@@ -1,2 +1,84 @@
-.app-wrap:has(> .native-combat-surface) { max-width:none; min-width:0; }
-.native-combat-surface { width:100%; min-width:0; box-sizing:border-box; margin:1rem 0; padding:0 1rem; }
+.app-wrap:has(> .native-combat-surface) {
+  max-width: none;
+  min-width: 0;
+  padding-inline: var(--workspace-inline-gutter, 20px);
+}
+.native-combat-surface { min-width: 0; }
+
+.app-chrome-header .combat-command-row {
+  position: relative;
+  top: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 12px;
+  min-height: var(--workspace-action-height);
+  box-sizing: border-box;
+  background: var(--ui-background-chrome);
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  border-radius: 0;
+  color: var(--ui-text-primary);
+  font-size: .875rem;
+}
+.combat-command-row.combat-roster-save-rail > label,
+.combat-command-row > .combat-toolbar-scope {
+  flex: 0 1 clamp(10rem, 18vw, 18rem);
+  min-width: 8rem;
+}
+.combat-command-row.combat-roster-active-toolbar > .combat-roster-turn-rail {
+  flex: 1 1 20rem;
+  min-width: 16rem;
+  background: none;
+  flex-wrap: nowrap;
+}
+.combat-command-row .combat-toolbar-turn { flex: 1; text-align: center; }
+.combat-command-row :is(.combat-toolbar-scope,.combat-toolbar-turn,.combat-manual-system) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.combat-command-row > details { margin: 0; }
+.app-chrome-header .combat-command-row > :disabled,
+.app-chrome-header .combat-command-row > label select:disabled { opacity: .65; }
+.combat-command-row > details > summary { list-style: none; cursor: pointer; }
+.combat-command-row > details > summary::after { content: "▾"; margin-left: .35rem; font-size: .75em; }
+.app-chrome-header .combat-command-row > button,
+.app-chrome-header .combat-command-row > label > select,
+.app-chrome-header .combat-command-row > details > summary,
+.app-chrome-header .combat-command-row > .combat-roster-turn-rail > button,
+.app-chrome-header .combat-manual-actions button {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 .5rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-background-chrome);
+  font: inherit;
+  color: var(--ui-text-primary);
+  white-space: nowrap;
+}
+.app-chrome-header .combat-command-row :is(button,summary,select):focus-visible {
+  outline: 2px solid var(--ui-accent-action);
+  outline-offset: -2px;
+}
+.app-chrome-header .combat-command-row > details[open] > summary,
+.app-chrome-header .combat-command-row > .combat-roster-turn-rail > .combat-toolbar-next:enabled,
+.app-chrome-header .combat-command-row :is(button:enabled,summary,select:enabled):hover {
+  border-color: var(--ui-accent-action);
+  color: var(--ui-accent-action);
+}
+.combat-command-row .combat-manual-actions,
+.combat-command-row .combat-manual-actions > div { display: contents; }
+.combat-command-row .combat-manual-system { flex: 1; }
+.combat-command-row .combat-manual-actions [role=status],
+.combat-command-row > [role=status]:not(.sr-only) { color: var(--ui-accent-action); white-space: nowrap; }
+@media (min-width: 960px) {
+  .app-chrome-header .combat-command-row { flex-wrap: nowrap; }
+}
+@media (max-width: 959px) {
+  .combat-command-row.combat-roster-active-toolbar > .combat-roster-turn-rail { order: 1; flex-basis: 100%; }
+}

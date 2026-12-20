@@ -16,9 +16,10 @@ from uuid import UUID
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, UUID4, model_validator
 
 if TYPE_CHECKING:
+    from application_state.content.types import CommittedPlayableRevision, ContentSnapshot
     from application_state.content.service import CurrentWorldPlanRead
 
 DEFAULT_REGISTRY_REL = "out/registries/workspace_documents.json"
@@ -94,6 +95,7 @@ class WorkspaceDocumentRegistryError(ValueError):
 
 
 class WorkspaceDocumentRecord(BaseModel):
+    require_processing_intent: bool = Field(default=False, exclude_if=lambda value: not value)
     schema_version: Literal["dmb_workspace_document_record_v1"] = RECORD_SCHEMA
     document_id: str
     title: str
@@ -203,6 +205,8 @@ class WorldOwnedRunbooksResponseV2(BaseModel):
 
 
 class CreateWorkspaceDocumentRequest(BaseModel):
+    require_processing_intent: bool = Field(default=False, strict=True)
+    first_save_id: UUID4 | None = None
     title: str
     campaign_id: str | None = None
     world_id: str | None = None
@@ -216,6 +220,7 @@ class CreateWorkspaceDocumentRequest(BaseModel):
 
 
 class CreateWorldOwnedPlanRequestV2(BaseModel):
+    first_save_id: UUID4 | None = None
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["dmb_workspace_document_create_v2"] = (
@@ -238,7 +243,9 @@ class CreateWorldOwnedRunbookRequestV2(BaseModel):
 
 
 class UpdateWorkspaceDocumentMetadataRequest(BaseModel):
+    world_id: str | None = None
     recap_campaign_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    recap_binding: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     register_recap_campaign: Literal[True] | None = None
     recap_session: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     title: str | None = None
@@ -261,6 +268,7 @@ class WorkspaceDocumentSnapshot(BaseModel):
         "dmb_workspace_document_snapshot_v1"
     )
     record: WorkspaceDocumentRecord
+    working_copy_revision: int | None = Field(default=None, exclude_if=lambda value: value is None)
     page_presentation: PagePresentation | None = None
     layout_writer_profile: Literal["dmb_page_layout_writer_v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -276,6 +284,8 @@ class WorkspaceDocumentSnapshot(BaseModel):
 
 
 class WorldOwnedPlanSnapshotV2(BaseModel):
+    work_revision_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_n: int | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_version: Literal["dmb_workspace_document_snapshot_v2"] = (
         "dmb_workspace_document_snapshot_v2"
     )
@@ -487,6 +497,7 @@ def _validate_worldbuilding_metadata(
     document_class: str | None,
     authority_state: Literal["draft", "reviewed", "canonical"] | None,
     visibility_state: Literal["internal", "player_safe"] | None,
+    allow_unclassified: bool = False,
 ) -> dict[str, Any]:
     if source_domain != "worldbuilding":
         raise WorkspaceDocumentRegistryError(
@@ -494,7 +505,7 @@ def _validate_worldbuilding_metadata(
             status_code=422,
         )
     cleaned_class = (document_class or "").strip()
-    if not cleaned_class:
+    if not cleaned_class and not allow_unclassified:
         raise WorkspaceDocumentRegistryError(
             "worldbuilding_source requires document_class",
             status_code=422,
@@ -511,21 +522,10 @@ def _validate_worldbuilding_metadata(
         )
     return {
         "source_domain": source_domain,
-        "document_class": cleaned_class,
+        "document_class": cleaned_class or None,
         "authority_state": authority_state,
         "visibility_state": visibility_state,
     }
-
-
-def _content_target_owner(target_relpath: str | None) -> str | None:
-    if target_relpath is None or target_relpath == "":
-        return None
-    from application_state.content.service import list_plans, list_runbooks
-
-    for obj in [*list_plans(status=None), *list_runbooks(status=None)]:
-        if obj.target_relpath == target_relpath:
-            return str(obj.work_object_id)
-    return None
 
 
 def create_workspace_document(
@@ -542,11 +542,20 @@ def create_workspace_document(
     authority_state: Literal["draft", "reviewed", "canonical"] | None = None,
     visibility_state: Literal["internal", "player_safe"] | None = None,
     _connected_reservation: tuple[str, str] | None = None,
+    first_save_document: str | None = None,
     authorize_allocation=None,
+    require_processing_intent: bool = False,
 ) -> WorkspaceDocumentRecord:
     from application_state.content import pages
     from application_state.errors import ApplicationStateError
 
+    if require_processing_intent and (
+        kind != "worldbuilding_source" or _connected_reservation is not None or document_class is not None
+    ):
+        raise WorkspaceDocumentRegistryError("Enrollment requires a new unclassified Build page", status_code=422)
+    if first_save_document and (kind != "worldbuilding_source" or _connected_reservation is not None
+                                or campaign_id != world_id):
+        raise WorkspaceDocumentRegistryError("First save requires a World page", status_code=422)
     cleaned_title = _validate_title(title)
     if kind == "worldbuilding_source":
         if target_relpath is not None or target_session is not None:
@@ -560,6 +569,7 @@ def create_workspace_document(
         fields = _validate_worldbuilding_metadata(
             source_domain=source_domain,
             document_class=document_class,
+            allow_unclassified=require_processing_intent,
             authority_state=authority_state,
             visibility_state=visibility_state,
         )
@@ -575,7 +585,9 @@ def create_workspace_document(
                 world_id=_validate_world_id(world_id),
                 title=cleaned_title,
                 campaign_id=campaign_id,
-                document_id=ident,
+                document_id=first_save_document or ident,
+                first_save=first_save_document is not None,
+                require_processing_intent=require_processing_intent,
                 **({"authorize_allocation": authorize_allocation} if authorize_allocation is not None else {}),
                 metadata=pages.PageMetadata(
                     document_class=fields["document_class"],
@@ -623,12 +635,12 @@ def create_workspace_document(
                 )
             except TiptapMarkdownWriteError as exc:
                 raise WorkspaceDocumentRegistryError(str(exc), status_code=422) from exc
-    from application_state.content.service import create_plan, create_runbook
+    from application_state.content.service import campaign_target_owner, create_plan, create_runbook
     from application_state.errors import ApplicationStateError
 
     create_fn = create_plan if kind == "plan" else create_runbook
     try:
-        owner = _content_target_owner(resolved_target)
+        owner = campaign_target_owner(resolved_target)
         if owner is not None:
             raise WorkspaceDocumentRegistryError(
                 "target_relpath is already owned by another workspace document: "
@@ -648,7 +660,7 @@ def create_workspace_document(
 
 
 def create_world_owned_plan_v2(
-    root: Path, *, world_id: str, title: str, authorize_allocation=None
+    root: Path, *, world_id: str, title: str, authorize_allocation=None, first_save_document: str | None = None
 ) -> WorldOwnedPlanRecordV2:
     cleaned_world = _validate_world_id(world_id)
     cleaned_title = _validate_title(title)
@@ -666,8 +678,9 @@ def create_world_owned_plan_v2(
                 "selected World identity does not match the managed World record",
                 status_code=409,
             )
-        document_id = str(uuid.uuid4())
+        document_id = first_save_document or str(uuid.uuid4())
         obj = create_world_plan(
+            first_save=first_save_document is not None,
             world_id=cleaned_world,
             title=cleaned_title,
             target_relpath=_plan_workspace_target_relpath(document_id),
@@ -689,6 +702,35 @@ def create_world_owned_plan_v2(
     return record
 
 
+class WorldPlanOption(BaseModel):
+    document_id: str
+    title: str
+    revision: int
+
+
+class WorldPlanOptions(BaseModel):
+    world_id: str
+    records: list[WorldPlanOption]
+
+
+def get_world_plan_options(world_id: str) -> WorldPlanOptions:
+    from application_state.content.service import list_world_plan_options
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _validate_world_id(world_id)
+    try:
+        rows = list_world_plan_options(world_id=cleaned_world)
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
+    return WorldPlanOptions(
+        world_id=cleaned_world,
+        records=[
+            WorldPlanOption(document_id=key, title=title, revision=revision)
+            for key, title, revision in rows
+        ],
+    )
+
+
 def list_world_owned_plans_v2(
     root: Path,
     *,
@@ -698,21 +740,11 @@ def list_world_owned_plans_v2(
     before: tuple[datetime, UUID] | None = None,
     title_query: str | None = None,
 ) -> WorldOwnedPlansResponseV2:
-    cleaned_world = _validate_world_id(world_id)
-    from apps.live_control_server.services.world_container_registry import (
-        WorldContainerRegistryError,
-        get_world_container,
-    )
     from application_state.content.service import list_plans
     from application_state.errors import ApplicationStateError
 
+    cleaned_world = _validate_world_id(world_id)
     try:
-        world = get_world_container(cleaned_world)
-        if world.world_id != cleaned_world:
-            raise WorkspaceDocumentRegistryError(
-                "selected World identity does not match the managed World record",
-                status_code=409,
-            )
         records = [
             _record_from_work_object(obj)
             for obj in list_plans(
@@ -720,10 +752,6 @@ def list_world_owned_plans_v2(
                 **({"title_query": title_query} if title_query else {}),
             )
         ]
-    except WorldContainerRegistryError as exc:
-        raise WorkspaceDocumentRegistryError(
-            str(exc), status_code=exc.status_code
-        ) from exc
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
     if any(not isinstance(record, WorldOwnedPlanRecordV2) for record in records):
@@ -823,12 +851,19 @@ def list_world_owned_runbooks_v2(
 def get_world_owned_runbook_v2(
     root: Path, *, world_id: str, document_id: str
 ) -> WorldOwnedRunbookRecordV2:
-    cleaned_world = _validate_world_id(world_id)
+    return get_world_owned_runbook_snapshot_v2(
+        root, world_id=world_id, document_id=document_id
+    ).record
+
+
+def _managed_document_world(world_id: str) -> str:
+    from application_state.errors import ApplicationStateError
     from apps.live_control_server.services.world_container_registry import (
         WorldContainerRegistryError,
         get_world_container,
     )
 
+    cleaned_world = _validate_world_id(world_id)
     try:
         world = get_world_container(cleaned_world)
         if world.world_id != cleaned_world:
@@ -836,34 +871,50 @@ def get_world_owned_runbook_v2(
                 "selected World identity does not match the managed World record",
                 status_code=409,
             )
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
     except WorldContainerRegistryError as exc:
         raise WorkspaceDocumentRegistryError(
             str(exc), status_code=exc.status_code
         ) from exc
-    record = get_workspace_document(root, document_id)
-    if not isinstance(record, WorldOwnedRunbookRecordV2):
-        raise WorkspaceDocumentRegistryError(
-            "Runbook is not owned by the selected World", status_code=404
+    return cleaned_world
+
+
+def get_world_runbook_revision(
+    document_id: str, *, world_id: str, revision_n: int | None = None,
+    expected_sha256: str | None = None,
+) -> WorldOwnedCommittedRevisionV2:
+    from application_state.content.pages import workspace_runbook_revision
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _managed_document_world(world_id)
+    try:
+        committed = workspace_runbook_revision(
+            _validate_document_id(document_id), world_id=cleaned_world,
+            revision_n=revision_n, expected_sha256=expected_sha256,
         )
-    if record.world_id != cleaned_world:
-        raise WorkspaceDocumentRegistryError(
-            "Runbook is not owned by the selected World", status_code=404
-        )
-    return record
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
+    result = _committed_record(committed, cleaned_world)
+    if not isinstance(result, WorldOwnedCommittedRevisionV2) or result.kind != "runbook":
+        raise WorkspaceDocumentRegistryError("Runbook is not owned by the selected World", status_code=404)
+    return result
 
 
 def get_world_owned_runbook_snapshot_v2(
     root: Path, *, world_id: str, document_id: str
 ) -> WorldOwnedRunbookSnapshotV2:
-    # Verify scope before reading Markdown bytes; the generic snapshot route has
-    # no World authority and cannot serve World-owned Runbooks.
-    get_world_owned_runbook_v2(root, world_id=world_id, document_id=document_id)
-    snapshot = get_workspace_document_snapshot(root, document_id)
-    if not isinstance(snapshot, WorldOwnedRunbookSnapshotV2):
-        raise WorkspaceDocumentRegistryError(
-            "Runbook snapshot is not World-owned", status_code=409
+    from application_state.content.pages import workspace_runbook_snapshot
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _managed_document_world(world_id)
+    try:
+        snapshot = _playable_snapshot(
+            workspace_runbook_snapshot(document_id, world_id=cleaned_world)
         )
-    if snapshot.record.world_id != _validate_world_id(world_id):
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
+    if not isinstance(snapshot, WorldOwnedRunbookSnapshotV2) or snapshot.record.world_id != cleaned_world:
         raise WorkspaceDocumentRegistryError(
             "Runbook is not owned by the selected World", status_code=404
         )
@@ -872,14 +923,12 @@ def get_world_owned_runbook_snapshot_v2(
 
 def get_workspace_document(root: Path, document_id: str) -> WorkspaceDocumentRecordAny:
     from application_state.content import pages
-    from application_state.content.service import snapshot_content
     from application_state.errors import ApplicationStateError
 
     try:
-        page = pages.find_page(document_id)
-        if page is not None:
-            return _record_from_page(page)
-        snap = snapshot_content(document_id)
+        snap = pages.workspace_record_state(document_id)
+        if isinstance(snap, pages.PageState):
+            return _record_from_page(snap)
         return _record_from_work_object(
             snap.work_object, from_working_copy=snap.from_working_copy
         )
@@ -894,11 +943,12 @@ def get_workspace_document_snapshot(
     from application_state.errors import ApplicationStateError
 
     try:
-        snap = pages.workspace_page_snapshot(document_id)
-        if snap is None:
-            return _postgres_plan_snapshot(document_id)
+        snap = pages.workspace_editor_snapshot(document_id)
+        if not isinstance(snap, pages.PageSnapshot):
+            return _playable_snapshot(snap)
         return WorkspaceDocumentSnapshot(
             record=_record_from_page(snap, from_working_copy=snap.from_working_copy),
+            working_copy_revision=snap.working_copy_revision,
             markdown=snap.markdown,
             page_presentation=snap.presentation,
             layout_writer_profile=snap.layout_writer_profile,
@@ -920,22 +970,7 @@ def get_workspace_document_snapshot(
         raise _map_application_state_error(exc) from exc
 
 
-def _postgres_plan_snapshot(document_id: str) -> WorkspaceDocumentSnapshotAny:
-    from application_state.content.service import snapshot_content
-    from application_state.errors import (
-        ApplicationStateError,
-        ApplicationStateNotFoundError,
-    )
-
-    try:
-        snap = snapshot_content(document_id)
-    except ApplicationStateNotFoundError as exc:
-        raise WorkspaceDocumentRegistryError(
-            f"workspace document not found: {_validate_document_id(document_id)}",
-            status_code=404,
-        ) from exc
-    except ApplicationStateError as exc:
-        raise _map_application_state_error(exc) from exc
+def _playable_snapshot(snap: ContentSnapshot) -> WorkspaceDocumentSnapshotAny:
     record = _record_from_work_object(
         snap.work_object, from_working_copy=snap.from_working_copy
     )
@@ -954,7 +989,12 @@ def _postgres_plan_snapshot(document_id: str) -> WorkspaceDocumentSnapshotAny:
         if layout is not None and isinstance(record, WorldOwnedPlanRecordV2)
         else {}
     )
+    pin = {}
+    if (isinstance(record, WorldOwnedPlanRecordV2) and record.content_status == "committed"
+            and record.status == "active" and snap.committed_revision_n is not None):
+        pin = dict(work_revision_id=snap.work_object.current_revision_id, revision_n=snap.committed_revision_n)
     return snapshot_model(
+        **pin,
         record=record,
         markdown=snap.markdown,
         content_sha256=snap.content_sha256,
@@ -1027,6 +1067,12 @@ def get_committed_playable_revision(
         raise WorkspaceDocumentRegistryError(str(exc), status_code=404) from exc
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
+    return _committed_record(committed, expected_world_id)
+
+
+def _committed_record(
+    committed: CommittedPlayableRevision, expected_world_id: str | None,
+) -> WorkspaceCommittedRevision | WorldOwnedCommittedRevisionV2:
     obj = committed.work_object
     revision = committed.work_revision
     if expected_world_id is not None and obj.world_id != _validate_world_id(
@@ -1101,6 +1147,7 @@ def update_workspace_document_metadata(
     expected_revision: int | None = None,
     recap_session: int | None = None,
     recap_campaign_id: str | None = None,
+    draft_title_only: bool = False,
     authorize_world=None,
 ) -> WorkspaceDocumentRecordAny:
     from application_state.content import pages
@@ -1110,6 +1157,8 @@ def update_workspace_document_metadata(
         state = pages.find_page(document_id)
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
+    if draft_title_only and state is not None:
+        raise WorkspaceDocumentRegistryError("Expected an Adventure draft", status_code=409)
     if state is not None:
         if target_relpath is not _UNSET and target_relpath is not None:
             raise WorkspaceDocumentRegistryError(
@@ -1128,6 +1177,8 @@ def update_workspace_document_metadata(
             }.items()
             if value is not _UNSET
         }
+        if state.require_processing_intent and document_class == "lore":
+            changes.update(recap_campaign_id=None, recap_session=None)
         metadata = pages.PageMetadata.model_validate(
             {**state.metadata.model_dump(), **changes}
         )
@@ -1161,6 +1212,8 @@ def update_workspace_document_metadata(
             f"workspace document not found: {_validate_document_id(document_id)}",
             status_code=404,
         )
+    if draft_title_only and existing.kind != "plan":
+        raise WorkspaceDocumentRegistryError("Expected an Adventure draft", status_code=409)
     if existing.kind not in ("plan", "runbook"):
         raise WorkspaceDocumentRegistryError(
             f"workspace document not found: {_validate_document_id(document_id)}",
@@ -1200,6 +1253,7 @@ def update_workspace_document_metadata(
     try:
         updated = update_fn(
             document_id,
+            **({"authorize_world": authorize_world, "draft_title_only": True} if draft_title_only else {}),
             title=None if title is _UNSET else str(title),
             target_session=None if target_session is _UNSET else target_session,  # type: ignore[arg-type]
             target_session_set=target_session is not _UNSET,
@@ -1350,6 +1404,7 @@ def _record_from_page(
         created_at=_iso_timestamp(obj.created_at),
         updated_at=_iso_timestamp(obj.updated_at),
         source_domain="worldbuilding",
+        require_processing_intent=state.require_processing_intent,
         **meta.model_dump(mode="json"),
     )
 
@@ -1362,7 +1417,7 @@ def get_committed_page_snapshot(
     from application_state.errors import ApplicationStateError
 
     try:
-        snap = pages.workspace_page_snapshot(document_id, committed=True)
+        snap = pages.workspace_committed_page(document_id)
         if snap is None:
             raise WorkspaceDocumentRegistryError(
                 "authored Page not found", status_code=404

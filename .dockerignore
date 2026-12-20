@@ -38,3 +38,25 @@ apps/live-control-ui/build/
 apps/live-control-ui/.npm-cache/
 apps/live-control-ui/**/*.tsbuildinfo
 apps/live-control-ui/**/*.local
+
+# Production UI compilation excludes these tests and their support files.
+apps/live-control-ui/src/**/*.test.ts
+apps/live-control-ui/src/**/*.test.tsx
+apps/live-control-ui/src/test/
+
+# Keep Ladle, browser verification, benchmarks and the standalone demo local.
+apps/live-control-ui/src/**/*.stories.tsx
+apps/live-control-ui/src/home/verifyHome.browser.mjs
+apps/live-control-ui/src/localWorld/**/*.browserHarness.*
+apps/live-control-ui/src/localWorld/worldGraphCanvas/fullGraphOverview.benchmark.tsx
+apps/live-control-ui/src/nativeGraphDemo/nativeGraphDemoEntry.tsx
+apps/live-control-ui/src/planSurface/graphReviewWorkbench/graphReviewLiveStateTestHarness.tsx
+
+# Historical SDK integrations are only referenced by offline fixtures.
+apps/live_control_server/services/hermes_agent_runtime.py
+apps/live_control_server/services/hermes_graph_agent.py
+apps/live_control_server/services/hermes_graph_agent_contract.py
+apps/live_control_server/services/hermes_graph_agent_host.py
+apps/live_control_server/services/hermes_graph_dispatch_adapter.py
+apps/live_control_server/services/hermes_graph_query.py
+src/graph_memory/hermes_graph_plugin.py

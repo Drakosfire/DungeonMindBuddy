@@ -3,7 +3,6 @@ import {runPins} from '../guidedTour/ownerPins';
 import type {WorldPlayRunRecordV2} from '../api/types';
 import {WorldSessionPreparation, type PlanHandoffReview} from '../combat/WorldSessionPreparation';
 import {inspectSession,cancelSession,type WorldSessionRequest,type SessionSource} from '../combat/runEncountersApi';
-import { latestAdventureRun } from "./adventureRun";
 import {exactIntent,withIntentLock} from '../combat/exactIntent';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -14,7 +13,7 @@ import {
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
   listWorldOwnedRunbooks,
-  listWorldPlayRuns,
+  getAdventureResumeId,
   listWorkspaceDocuments,
   putWorldPlayRun,
   putPlayRun,
@@ -167,10 +166,9 @@ export function StartRunPanel({
       const raw=localStorage.getItem(sessionKey);
       if(raw&&exactIntent(JSON.parse(raw))!==exactIntent(binding))throw new Error('Resolve the existing retained session creation first.');
       if (reuseExistingRun && binding.playableKind === "plan") {
-        const { records } = await listWorldPlayRuns(binding.worldId, { artifactId: binding.playableArtifactId, latestOnly: true });
-        const existing = latestAdventureRun(records, binding.playableArtifactId);
+        const existing = await getAdventureResumeId(binding.worldId, binding.playableArtifactId);
         if (existing) {
-          resolveExisting(existing.run_id);
+          resolveExisting(existing);
           throw new Error("This Adventure already has a run.");
         }
         if (!isCurrentSelection(renderedScope, binding.playableArtifactId, selectionGeneration)) {

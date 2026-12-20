@@ -3,13 +3,13 @@ document_id: dmb-design-play-surface-gm-cockpit-target
 title: Play Surface GM Cockpit — Anchoring Design Target
 document_class: product_design_anchor
 status: approved_target
-version: 1.1
+version: 1.2
 created_at: "2026-08-20"
-updated_at: "2026-08-26"
+updated_at: "2026-12-13"
 workstream: PLAY-SURFACE
 architecture_authority: "ARCHITECTURE-playable-material-and-runtime.md"
 companion_design: "DESIGN-play-surface-projection.md"
-image: "assets/play-surface-gm-cockpit-target.webp"
+unavailable_image: "assets/play-surface-gm-cockpit-target.webp"
 evidence:
   - "PR #628 — Beat-first Playable grammar and manifest foundation"
   - "APP-STATE AS2–AS5 — historical Playable revisions, PostgreSQL Runtime/continuity, Play file demolition"
@@ -18,9 +18,9 @@ evidence:
 
 # Play Surface GM Cockpit — Anchoring Design Target
 
-This image remains the approved **directional UX target** for the DungeonBuddy Play surface.
+The written target below remains approved. The archived WebP is truncated. Restore the original before embedding it again.
 
-![Play Surface GM cockpit target](assets/play-surface-gm-cockpit-target.webp)
+The [historical Play walkthrough](../Reports/REPORT-play-surface-bf3b-decision-cockpit-recut-2026-08-31.md) shows the implementation at that time. Its screenshots document behavior and cannot substitute for the original design.
 
 ## Status
 

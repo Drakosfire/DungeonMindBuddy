@@ -19,10 +19,10 @@ def sqlalchemy_url(dsn: str) -> str:
     return dsn
 
 
-def connect(dsn: str | None = None) -> psycopg.Connection:
+def connect(dsn: str | None = None, *, observe_later: bool = False) -> psycopg.Connection:
     target = dsn if dsn is not None else load_runtime_dsn()
     try:
-        return connect_with_observation(target, autocommit=False)
+        return connect_with_observation(target, observe_later=observe_later, autocommit=False)
     except psycopg.Error as exc:
         raise ApplicationStateUnavailableError(
             f"application-state PostgreSQL is unavailable: {exc}"

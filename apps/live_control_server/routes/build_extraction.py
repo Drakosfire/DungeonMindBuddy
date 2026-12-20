@@ -12,11 +12,13 @@ from apps.live_control_server.config import repo_root
 from apps.live_control_server.models.build_recap_launch import BuildRecapLaunchRequest
 from apps.live_control_server.models.exact_run_candidate_projection import ExactRunCandidateProjection
 from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
+from apps.live_control_server.routes.document_processing import router as processing_router
 from apps.live_control_server.routes.saved_recap_reads import router as saved_recap_router
 from apps.live_control_server.services.native_recap_source_admission import public_run
 
 router = APIRouter(tags=["build-extraction"])
 router.include_router(saved_recap_router)
+router.include_router(processing_router)
 
 
 @router.post("/build-recap-launches")
@@ -394,6 +396,10 @@ def post_extraction_run(body: dict[str, Any], request: Request = None) -> dict[s
             status_code=409,
             detail=f"revision mismatch: expected {expected_revision}, current {record.revision}",
         )
+
+    from application_state.ingest.document_work import requires_processing_intent
+    if requires_processing_intent(record.world_id, UUID(record.document_id)):
+        raise HTTPException(status_code=409, detail="Process this page through its saved document")
 
     try:
         artifact = create_source_artifact_from_workspace_document(

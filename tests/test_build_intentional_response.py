@@ -355,8 +355,8 @@ def test_current_page_navigation_refresh_preserves_identity_without_capability()
     from apps.live_control_server.services.build_jev_driver import freeze_interaction
     pointer=S(active_conversation_id=None,revision=0)
     adapter=S(world_id="synthetic",turn=None,budget={},
-        request=S(build_write_capability=None,build_draft_context=None,build_authored_references=None),
-        service=S(get_world_pointer=lambda _:pointer),work=S(build_source=S(document_id="first",title="Workshop")))
+        request=S(_admission=S(pointer=pointer),build_image_move_capture=None,build_write_capability=None,build_draft_context=None,build_authored_references=None),
+        service=S(),work=S(build_source=S(document_id="first",title="Workshop")))
     first=freeze_interaction(adapter)
     adapter.work=S(build_source=S(document_id="second",title="Workshop"))
     second=freeze_interaction(adapter)
@@ -853,28 +853,32 @@ def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_c
     assert c.known_semantics(old_menu, c.SCOPED_BUILD_RESOLVER_DIGEST)
 
 
-@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer"])
-def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change):
+@pytest.mark.parametrize("contextual", [False, True])
+@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer", "altered_request"])
+def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change, contextual):
     from types import SimpleNamespace as Record
     from uuid import uuid4
     from application_state.agent_conversation import build_clarification_choice as choices
     from application_state.agent_conversation.types import BuildClarificationChoiceV1
 
     saved = Record(turn_id=uuid4(), user_text="Develop the site.")
+    action = Record()
     choice = BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, option_index=1)
     submission = Record(
         world_id="world", conversation_id=uuid4(),
         provenance=Record(primary_work=Record(object_id="current-page")),
-        user_text=("Continue my original Build request using my answers below.\n\nOriginal request:\n"
-                   "Develop the site.\n\nMy answer to your clarifying question:\n\n"
-                   "Question: Which direction?\nMy answer: Outline its history"),
+        user_text="Outline its history from the recap." if contextual else "Outline its history",
+        graph_context_execution=Record(policy=Record(action=action)),
     )
+    action.clarification_inputs = ("Different request" if change == "altered_request" else saved.user_text, submission.user_text)
     latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
     if change == "mixed":
         latest = Record(envelope=saved)
     monkeypatch.setattr(choices.repository, "list_turn_page", lambda *args, **kwargs: ([latest], False))
     reply = {"kind": "questions", "source": {"surface_id": "build", "document_id": "current-page"},
              "questions": [{"text": "Which direction?", "options": ["Name the site", "Outline its history"]}]}
+    if contextual:
+        reply["continuations"] = ["Suggest a name from the recap.", "Outline its history from the recap."]
     monkeypatch.setattr(choices, "_reply_object", lambda *args: reply)
     if change == "other_page":
         reply["source"]["document_id"] = "unrelated-page"
@@ -887,3 +891,123 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     else:
         with pytest.raises(choices.BuildClarificationChoiceUnavailable):
             choices.validate_choice(None, submission, pointer, intent)
+
+
+def test_saved_page_discussion_proof_binds_scope_to_its_original_menu():
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    prior = "1f07f0f68bfcd083005cdc93eb110ccb4f31d3aca431055dfa31549e0a8d1e3c"
+    current = c.SCOPED_BUILD_MENU_DIGEST
+    assert prior != current
+    assert c.opening_work_question(prior, contextual=True)["criteria"] == (
+        c.opening_work_question(current, contextual=True)["criteria"])
+    assert c.opening_discussion_source_question(menu_digest=current) == c.opening_discussion_source_question()
+    for menu, other in ((prior, current), (current, prior), (c.WORLD_MENU, c._PRIOR_WORLD_MENU),
+                        (c._PRIOR_WORLD_MENU, c.WORLD_MENU), (c._PRIOR_SCOPED_MENU, current)):
+        questions = dict(requested_work=c.opening_work_question(menu),
+                         source_need=c.opening_discussion_source_question(menu_digest=menu))
+        wire = dict(model="jev-1.14.0", state=dict(user_question="Cite the saved page.", interaction={}),
+                    questions=questions)
+        response = DecisionResult(
+            answers={key: ChoiceDecisionAnswer(selected=choice, probabilities={
+                label: float(label == choice) for label in questions[key]["criteria"]})
+                for key, choice in (("requested_work", "discuss"), ("source_need", "source_lookup"))},
+            observation=InferenceObservation(provider="typesafe", resolved_model="jev-1.14.0",
+                response_model="jev-1.14.0", latency_ms=1, retry_count=0, state="completed",
+                provider_attempt_count=1),
+        ).model_dump(mode="json")
+        assert c.verify_build_intent_opening(wire, response, menu_digest=menu) == "discuss"
+        assert c.source_need(wire, response) == "source_lookup"
+        questions["source_need"] = c.opening_discussion_source_question(menu_digest=other)
+        with pytest.raises(ValueError, match="admitted ballot"):
+            c.verify_build_intent_opening(wire, response, menu_digest=menu)
+
+
+@pytest.mark.parametrize("answers,message,valid", [
+    (["Quiet", "A theft"], "1. Quiet\n2. A theft", True),
+    (["Quiet\n2. A theft", None], "1. Quiet\n2. A theft", False),
+    (["Quiet\n2. A theft", None], "1. Quiet\n   2. A theft", True),
+    ([None, "A theft"], "2. A theft", True),
+    ([None, "A theft"], "1. A theft", False),
+    (["Quiet"], "Quiet", False),
+    (["Quiet", "A theft"], "1. Quiet\n2. An ambush", False),
+])
+def test_bound_written_answers(monkeypatch, answers, message, valid):
+    from types import SimpleNamespace as Record
+    from application_state.agent_conversation import build_clarification_choice as choices
+
+    saved = Record(turn_id=uuid4(), user_text="Draft a scene.")
+    monkeypatch.setattr(choices.repository, "list_turn_page", lambda *a, **kw: ([saved], False))
+    monkeypatch.setattr(choices, "_reply_object", lambda *a: {
+        "kind": "questions", "source": {"surface_id": "build", "document_id": "page"},
+        "questions": [{"text": "Tone?"}, {"text": "Conflict?"}]})
+    submission = Record(world_id="world", conversation_id=uuid4(), user_text=message,
+                        graph_context_execution=Record(policy=Record(action=Record(clarification_inputs=(saved.user_text, *filter(None, answers))))),
+                        provenance=Record(primary_work=Record(object_id="page")))
+    choice = t.BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, answers=answers)
+    args = (None, submission, Record(revision=3), Record(clarification_choice=choice))
+    if valid:
+        choices.validate_choice(*args)
+    else:
+        with pytest.raises(choices.BuildClarificationChoiceUnavailable):
+            choices.validate_choice(*args)
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ((None, "As of session 4, at the harbor."), 4),
+    (("As of session 3, on the bridge.", "By the end of session 4, at the harbor."), 3),
+    (("First light", "As of session 9, at the harbor."), 7),
+])
+def test_search_keeps_each_clarification_bound_without_position_tokens(answers, expected):
+    from types import SimpleNamespace as Record
+    from application_state.agent_conversation.native_corpus import lexical_query_text, lexical_session_cutoff
+    from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
+
+    choice = t.BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=3, answers=answers)
+    message = "\n".join(f"{i}. {a}" for i, a in enumerate(answers, 1) if a is not None)
+    original = "As of session 7, who watched the tidekeepers?"
+    intent = Record(clarification_choice=choice, message=message)
+    from application_state.agent_conversation.build_clarification_choice import answer_inputs
+    action = Record(clarification_inputs=answer_inputs(Record(user_text=original), choice, message), intent=intent)
+    execution = Record(policy=Record(action=action), events=())
+    turn = Record(user_text=message, graph_context_execution=execution)
+    assert lexical_session_cutoff(execution, message) == expected
+    assert lexical_query_text(execution, message) == original + "\n" + "\n".join(filter(None, answers))
+    keywords = set(keyword_catalog_for_turn(turn, "scope").values())
+    assert {"harbor", "tidekeepers"} <= keywords and keywords.isdisjoint({"1", "2"})
+
+
+@pytest.mark.parametrize("reply", [{}, {"answers": []}, {"answers": [None]}, {"answers": ["  "]},
+                                   {"answers": ["both"], "option_index": 0}])
+def test_bound_written_answers_require_one_kind(reply):
+    with pytest.raises(ValueError):
+        t.BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, **reply)
+
+
+def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussion():
+    prior = "90b277b8ea0f0883a321eeee48a6f86fec21cf995a00d7412bf7b0d7401eac85"
+    assert prior != c.WORLD_MENU
+    before_preview = "687925164c6f726018e7134677d5bb77b441f48ab5e9a5ddaf132e066766dd8f"
+    old_resolver = "3a2f298ca463636b17107c3b8222db1266410e292542b7768c870269f5253c26"
+    for menu in (prior, before_preview):
+        assert c.known_semantics(menu, old_resolver)
+        assert not c.known_semantics(menu, c.WORLD_RESOLVER)
+    assert c.digest(c.opening_discussion_source_question(menu_digest=prior)) == (
+        "35a67da089fe1ad1396bb54a62fe0b9cc278e279b88b73be81fd4fec167e4655")
+    for contextual in (True, False):
+        assert c.opening_work_question(prior, contextual=contextual)["criteria"] == (
+            c.opening_work_question(before_preview, contextual=contextual)["criteria"])
+        assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
+            **c.opening_work_question(before_preview, contextual=contextual)["criteria"],
+            "preview_graph_connect": None,
+        }
+    current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
+    assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"
+    assert current == c.opening_discussion_source_question(menu_digest=c.SCOPED_BUILD_MENU_DIGEST)
+    assert "factual questions about what happened" in current["instructions"]
+    assert "hypothetical" in current["instructions"]
+    assert "correction supplies information" in current["instructions"]
+    assert "cite or verify a saved page" in current["instructions"]
+    assert current["criteria"] == c.source_need_question()["criteria"]
+    assert c.opening_discussion_source_question(saved_page_scope=True, menu_digest=prior) == (
+        c.opening_discussion_source_question(saved_page_scope=True, menu_digest=c.WORLD_MENU))

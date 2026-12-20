@@ -16,7 +16,7 @@
 @media (max-width: 600px) {
   /* Keep the phone toolbar's visual order in step with its keyboard order. */
   .app-chrome-header .surface-context-host .plan-surface-context :is(
-    #world-plan-document-select,
+    .adventure-loader,
     .surface-navbar-icon--new,
     .world-plan-context-toolbar > button,
     .world-plan-context-toolbar__save,
@@ -34,3 +34,5 @@
     display: none;
   }
 }
+
+.build-document-picker__body.adventure-loader__body { grid-template-columns: minmax(0, 1fr); }

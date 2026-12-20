@@ -1,3 +1,4 @@
+import * as reader from "../markdownReader/ReadOnlyBodyContent";
 import { createRef, useState } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -85,4 +86,35 @@ it("resizes the desktop column without changing scene selection", () => {
   expect(handle).toHaveAttribute("aria-valuenow", "144");
   expect(screen.getByRole("button", { name: "Show scene: First scene" })).toHaveAttribute("aria-current", "true");
   expect(selected).not.toHaveBeenCalled();
+});
+
+it("skips closed previews and rechecks only edited bodies during navigation", () => {
+  const validate = vi.spyOn(reader, "isReadableBodyContent");
+  const body = (text: string) => [{ type: "paragraph", content: [{ type: "text", text }] }];
+  const scenes = Array.from({ length: 40 }, (_, i) => ({
+    id: String(i), title: "Scene " + i, bodyContent: body("Cue " + i),
+  }));
+  const panel = (expanded: boolean, selectedId: string) => <Contents visible entries={scenes}
+    selectedId={selectedId} expanded={expanded} onSelect={vi.fn()} />;
+  const view = render(panel(false, "0"));
+  expect(validate).not.toHaveBeenCalled();
+  expect(view.container.querySelectorAll("li")).toHaveLength(0);
+  view.rerender(panel(true, "0"));
+  expect(validate).toHaveBeenCalledTimes(40);
+  validate.mockClear();
+  view.rerender(panel(true, "1"));
+  expect(validate).not.toHaveBeenCalled();
+  scenes[1] = { ...scenes[1], bodyContent: body("New cue") };
+  view.rerender(panel(true, "1"));
+  expect(validate).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("New cue")).toBeVisible();
+  const list = screen.getByRole("list");
+  fireEvent.scroll(list, { target: { scrollTop: 380 } });
+  view.rerender(panel(false, "1"));
+  expect(view.container.querySelectorAll("li")).toHaveLength(0);
+  scenes[1] = { ...scenes[1], bodyContent: body("Latest cue") };
+  view.rerender(panel(true, "1"));
+  expect(screen.getByRole("list").scrollTop).toBe(380);
+  expect(screen.getByText("Latest cue")).toBeVisible();
+  validate.mockRestore();
 });

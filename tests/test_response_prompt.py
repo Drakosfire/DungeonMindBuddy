@@ -23,7 +23,7 @@ def test_component_manifest_is_host_only_and_binds_actual_instructions():
     prompt = compose_response_prompt()
     manifest = prompt.manifest()
     assert manifest["instructions_sha256"] == sha256(prompt.instructions.encode()).hexdigest()
-    assert all(c["version"] == "1" for c in manifest["components"])
+    assert [c["version"] for c in manifest["components"]] == ["1", "1", "3", "1"]
     assert "\n\n".join(c["text"] for c in manifest["components"]) == prompt.instructions
     assert all(c["sha256"] == sha256(c["text"].encode()).hexdigest() for c in manifest["components"])
     assert "sha256" not in prompt.instructions and "buddy_response_v1" not in prompt.instructions
@@ -69,6 +69,56 @@ def test_build_source_status_is_explicit_and_does_not_change_other_profiles():
     build = compose_response_prompt(build_source_status=True)
     assert 'next-session pickup or resume instruction' not in base.instructions
     assert build.components[-1].name == 'build_source_status'
+    assert build.components[-1].version == '2'
+    for guidance in ('cite the offered saved page evidence', 'Respect draft-only requests',
+                     'distinguish the versions', 'Never cite saved text for a draft-only detail'):
+        assert guidance in build.instructions
+        assert guidance not in base.instructions
     assert 'Report supported completed events as completed' in build.instructions.replace('\n', ' ')
     with pytest.raises(ValueError):
         compose_response_prompt(task='clarify', build_source_status=True)
+
+
+def test_graph_guidance_preserves_topic_without_action_or_revision_authority():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.surface_action_catalog import (
+        GRAPH_ADVICE, GRAPH_CONNECT, GRAPH_LOOKUP, conversation_work, graph_guidance, has_graph_guidance,
+    )
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanAuthorScopeObservationV1, NativePlanAuthorScopeObservedV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+
+    assert conversation_work(GRAPH_ADVICE, {GRAPH_ADVICE: 1}) == "discuss"
+    assert graph_guidance(GRAPH_ADVICE, None) is True
+    assert graph_guidance(GRAPH_ADVICE, SimpleNamespace(relation="new_topic")) is True
+    assert graph_guidance(GRAPH_ADVICE, SimpleNamespace(relation="repeat")) is None
+    for choice in (GRAPH_LOOKUP, GRAPH_CONNECT, "discuss", None):
+        assert graph_guidance(choice, None) is None
+    unrelated = SimpleNamespace(graph_guidance=True)
+    assert not has_graph_guidance(SimpleNamespace(events=[unrelated]))
+    for enabled in (True, None):
+        plan = NativePlanAuthorScopeObservationV1.model_construct(graph_guidance=enabled)
+        for event in (
+            NativePlanAuthorScopeObservedV1.model_construct(scope_observation=plan),
+            NativeRetrievalSelectedV1.model_construct(graph_guidance=enabled),
+            BuildOpeningIntentSelectedV1.model_construct(graph_guidance=enabled),
+        ):
+            active = has_graph_guidance(SimpleNamespace(events=[event, unrelated]))
+            assert active is bool(enabled)
+            prompt = compose_response_prompt(graph_guidance=active)
+            assert ("Save connection" in prompt.instructions) is active
+            assert ("graph_guidance" in [c.name for c in prompt.components]) is active
+
+
+@pytest.mark.parametrize("task", ["answer", "plan_contextual_discussion"])
+def test_scene_evidence_applies_only_to_adventure_discussion(task):
+    prompt = compose_response_prompt(task=task, plan_discussion=True, prior_dialogue=True)
+    assert prompt.components[-1].name == "scene_evidence"
+    assert "shortest offered authored_excerpt" in prompt.instructions
+    assert "Do not restate" in prompt.instructions
+    assert "Respect draft-only requests" in prompt.instructions
+    for profile in ({"world_discussion": True}, {"run_discussion": True},
+                    {"plan_discussion": True, "rules_instructions": "Use rules."}):
+        assert "shortest offered authored_excerpt" not in compose_response_prompt(**profile).instructions

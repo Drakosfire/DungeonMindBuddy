@@ -1,13 +1,12 @@
 """Plan parent orchestration: semantic decisions, unique reads, one writer."""
 from contextlib import nullcontext
 import asyncio
-import json
 import logging
-import re
 from time import monotonic
 
 from application_state.agent_conversation.rules_authority_policy import rules_capability
 from .agent_runtime import AgentRuntimeDescriptor
+from .governed_conversation import GovernedConversationRuntime
 from .agent_turn_trace import host_work_observer
 from .plan_jev_dispatch import PlanJevDispatch, request_budget
 from .plan_jev_driver import PlanJevDriver
@@ -36,26 +35,29 @@ def _destination_unavailable():
     )
 
 
-class PlanJevHarness:
-    descriptor = AgentRuntimeDescriptor('buddy-plan-jev','generationengine','plan-jev-one-writer','graph')
-
-    def __init__(self, *, decision_transport=None, writer_transport=None, decision_api_key=None, writer_api_key=None):
-        self.decision_transport, self.writer_transport = decision_transport, writer_transport
-        self.decision_api_key, self.writer_api_key = decision_api_key, writer_api_key
-        self.calls = []
-        self.output_limit_exceeded = False
+class PlanJevHarness(GovernedConversationRuntime):
+    idle_jev = None
+    delivery_failure_suffix = "jev_delivery_failure"
+    descriptor = AgentRuntimeDescriptor('buddy-plan-pi','generationengine','pi-plan-one-writer','graph')
 
     def configured_budget(self, request):
         if request.surface.surface_id != 'plan' or request.plan_context_policy is None:
             raise ValueError('Plan Jev requires a governed Plan question')
         return request_budget()
 
-    def run_with_provider_authorization(self, *args, **kwargs):
-        raise ValueError('Plan Jev requires its trusted parent orchestration')
+    def _run_decision(self, dispatch, **options):
+        def decide(transport):
+            return dispatch.run(transport=transport, api_key=self.decision_api_key, **options)
+
+        if self.idle_jev is not None and self.decision_transport is None and self.decision_api_key is None:
+            return self.idle_jev.run(decide)
+        return asyncio.run(decide(self.decision_transport))
 
     def _observe_author_scope(self, dispatch, calls):
         try:
-            asyncio.run(dispatch.run(transport=self.decision_transport, api_key=self.decision_api_key))
+            from .conversation_opening import Opening
+            opening = Opening(dispatch.adapter, calls) if getattr(dispatch.parent.intent_opening, "capabilities", ()) else None
+            self._run_decision(dispatch, opening=opening)
         finally:
             if dispatch.call is not None:
                 calls.append(dispatch.call)
@@ -86,6 +88,9 @@ class PlanJevHarness:
         else:
             dispatch = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
             intent = self._observe_author_scope(dispatch, calls)
+        from .conversation_opening import selected
+        if selected(intent):
+            return intent
         if intent.scope_observation.requested_work == "different_destination":
             raise _destination_unavailable()
         return intent
@@ -126,13 +131,33 @@ class PlanJevHarness:
         trace = getattr(adapter, "trace", None)
         observer = host_work_observer.get()
         detailed = trace is not None and observer is not None
-        measure = trace.measure_host_work if detailed else lambda _: nullcontext()
+
+        async def write(proof):
+            nonlocal writer
+            if driver is not None and detailed:
+                completed_at = monotonic()
+                observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
+            if driver is None:
+                from .plan_source_turn import native_writer_work_proof
+                proof = native_writer_work_proof(adapter, dialogue)
+            writer = PlanJevWriter(adapter, proof, rules)
+            return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+
+        def run(opening=None):
+            from .pi_world_loop import run_conversation
+            return asyncio.run(run_conversation(
+                driver, adapter=adapter, dialogue=dialogue, write=write, opening=opening,
+                transport=self.decision_transport, api_key=self.decision_api_key,
+            ))
+
         try:
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
 
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
-                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
-                return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+                # Pi can still need a passage comparison before the writer packet is known.
+                adapter._claim_initial(None, resume_writer_handoff=True)
+                rules.restore_committed_lookup()
+                return run()
             from application_state.agent_conversation import types as t
             from application_state.agent_conversation.native_context import NativeProviderInputV1
             # Continue an existing SDK-admitted turn with its exact first wire.
@@ -152,12 +177,13 @@ class PlanJevHarness:
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
+                    from .conversation_opening import selected
+                    if selected(intent):
+                        from .conversation_opening import dispatch as dispatch_capability
+                        return dispatch_capability(adapter, intent, dialogue, author_scope_calls, self.decision_transport)
                     if prepare_retrieval_start(adapter) is not None:
-                        proof = dict(plan_markdown=adapter.work.plan_markdown,
-                            session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
-                            dialogue=list(dialogue))
-                        writer = PlanJevWriter(adapter, proof, rules)
-                        return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+                        adapter.turn = adapter.fence.turn
+                        return run()
 
                     def decide_graph_need():
                         dispatch = PlanGraphNeedDispatch(adapter, dialogue=dialogue)
@@ -189,11 +215,15 @@ class PlanJevHarness:
                 with trace.phase("plan_opening_candidate_preparation") if trace is not None else nullcontext():
                     semantic = PlanJevDispatch.requested_work(adapter, page_title=page_title,
                         author_scope=author_scope, **driver.decision_arguments())
-                    from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1
+                    from application_state.agent_conversation.native_plan_opening import NativePlanOpeningInputV1, can_finish_source_free_edit
                     if type(semantic.parent) is NativePlanOpeningInputV1:
-                        semantic.parent = semantic.parent.model_copy(
-                            update={'work_choice_guidance_version': 'v1'})
-            selected, _ = asyncio.run(semantic.run(transport=self.decision_transport, api_key=self.decision_api_key))
+                        source_free = can_finish_source_free_edit(
+                            semantic.parent, adapter.fence.turn.graph_context_execution.events)
+                        semantic.parent = semantic.parent.model_copy(update={
+                            'work_choice_guidance_version': 'v2' if source_free else 'v1',
+                            'finish_source_free_edit': source_free or None,
+                        })
+            selected, _ = self._run_decision(semantic)
             _require_guest_discussion_selection(adapter, selected)
             if selected == 'different_destination':
                 raise _destination_unavailable()
@@ -224,13 +254,7 @@ class PlanJevHarness:
                 from .corpus_source_navigation import NativeBodyNavigation
                 if isinstance(driver.native_sources, NativeBodyNavigation):
                     driver.native_sources.discover_initial()
-            proof = asyncio.run(driver.run(transport=self.decision_transport, api_key=self.decision_api_key,
-                                          opening=opening))
-            if detailed:
-                completed_at = monotonic()
-                observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
-            writer = PlanJevWriter(adapter, proof, rules)
-            return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+            return run(opening)
         except BaseException as exc:
             primary_error = True
             if writer is not None and writer.target_changed:
@@ -238,7 +262,7 @@ class PlanJevHarness:
                     code='plan_authoring_target_changed', status_code=409) from exc
             raise
         finally:
-            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + ([writer.call] if writer is not None and writer.call is not None else [])
+            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + list(getattr(adapter, "revision_calls", ())) + (writer.calls if writer is not None else [])
             self.output_limit_exceeded = writer.output_limit_exceeded if writer is not None else False
             if adapter.fence is not None:
                 try:
@@ -250,63 +274,6 @@ class PlanJevHarness:
                         raise
                     logging.getLogger(__name__).exception(
                         "Plan claim cleanup failed; preserving the original execution failure")
-
-    def execute_response(self, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
-        from .agent_turn_http_timing import reply_projection_phase
-        from .agent_turn_service import AgentTurnServiceError, _completed_turn_replay, _interrupt_policy_delivery
-        span=trace.start_phase('runtime_dispatch')
-        try:
-            completed=self.execute(adapter,dialogue=dialogue,retained_navigation=retained_navigation)
-        except BaseException as exc:
-            # Observe before fail_turn closes the attempt capture. This is a
-            # diagnostic, never completion/evidence or permission to retry.
-            surface=adapter.request.surface.surface_id
-            failure_code=f'{surface}_jev_delivery_failure'
-            code = exc.code if isinstance(exc, AgentTurnServiceError) else failure_code
-            if not isinstance(code, str) or re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code) is None:
-                code = failure_code
-            if adapter.context_capture is not None:
-                try:
-                    with trace.measure_app_storage("record_guarded_delivery_failure"):
-                        adapter.context_capture.observe(dict(kind='failure', phase='delivery', code=code))
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "Plan failure observation could not be recorded; preserving the execution failure")
-            trace.complete_phase(span,status='error')
-            try:
-                if adapter.fence is not None:
-                    current = adapter.fence.turn
-                    if current.status == "running":
-                        _interrupt_policy_delivery(adapter.service, current,
-                            trace=trace,
-                            output_limit_exceeded=self.output_limit_exceeded,
-                            failure_code_override=exc.code if isinstance(exc, AgentTurnServiceError) and exc.code in {
-                                "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",
-                                "authored_source_unavailable"} else None)
-            finally:
-                trace.finalize_and_log(status='error', model_calls=self.calls, observed_model_call_count=len(self.calls))
-            if isinstance(exc,AgentTurnServiceError): raise
-            raise AgentTurnServiceError(f'The {surface.title()} reply could not complete safely. No request was replayed.',
-                code=failure_code,status_code=503) from exc
-        trace.complete_phase(span)
-        final=trace.finalize_and_log(status='ok',model_calls=self.calls,observed_model_call_count=len(self.calls),
-            hermes_fields={'conversation_context':'structured'})
-        with reply_projection_phase("fresh_reply_receipt_projection"):
-            response = _completed_turn_replay(adapter.request, owner=owner, turn=completed)
-        with reply_projection_phase("fresh_reply_response_dump"):
-            payload = response.model_dump(mode='json', by_alias=True)
-        payload['answer']['trace']=final
-        # The durable projection deliberately omits live work on a replay. A
-        # fresh response must carry the committed basis resolved for this turn.
-        if adapter.request.surface.surface_id=='plan' and adapter.request.primary_work is not None:
-            payload['primary_work']['content_basis']=adapter.work.content_basis.model_dump(mode='json')
-        if payload.get('plan_context') is not None: payload['plan_context']['delivery_replay']=False
-        if payload.get('play_context') is not None: payload['play_context']['delivery_replay']=False
-        if payload.get('rules_context') is not None:
-            for key in ('base_context','unclaimed_context'):
-                if payload['rules_context'].get(key) is not None: payload['rules_context'][key]['delivery_replay']=False
-        with reply_projection_phase("fresh_reply_response_validation"):
-            return type(response).model_validate_json(json.dumps(payload))
 
 
 def default_plan_jev_runtime():

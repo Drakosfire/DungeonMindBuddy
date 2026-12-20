@@ -41,16 +41,15 @@ import {
   putPlayRunReferenceManifest,
   getWorldPlayRun,
   getWorldPlayRunOpening,
+  getAdventureResumeId,
   listWorldPlayRuns,
   putWorldPlayRun,
   putWorldPlayRunProgress,
   putWorldPlayRunRebase,
   prepareWorldRunbookMarkdownWrite,
   postLiveQuery,
-  postIndexAgentTurn,
-  postWorldPlanDocumentEditProposal,
+  apiFetch,
   getWorldPlanDocumentEditActions,
-  postWorldPlanAgentTurn,
   postThreatQueryHydration,
   postWorldGraphProjection,
   postManagedWorldGraphProjection,
@@ -63,16 +62,13 @@ import {
   getStatblockCandidate,
   createThreatDraft,
   generateThreatDraftCandidate,
+  authenticatedApiFetch,
   getThreatDraft,
   validateStatblockDefinition,
   acceptThreatDraftMechanics,
-  beginThreatPublicationOperation,
-  confirmThreatPublicationCommit,
   getAcceptanceOperation,
-  getThreatPublicationCommit,
   reconcileAcceptanceOperation,
   reviseThreatDraftCandidate,
-  prepareThreatIdentityCandidates,
   listGeneratedStatblocks,
   listStatblockWorkbenchDrafts,
   postCommand,
@@ -82,6 +78,12 @@ import {
   storeStatblockWorkbenchDraft,
   verifyStatblockRetrieval,
 } from "./liveApi";
+import { postWorldPlanAgentTurn } from "./worldTurnApi";
+import {
+  getThreatIdentityResolution,
+  getThreatPublicationOperation,
+  getThreatPublicationCommit,
+} from "./threatPublicationApi";
 import type {
   CreateWorkspaceDocumentRequest,
   ProjectionCommand,
@@ -89,7 +91,6 @@ import type {
   StoreStatblockDraftRequest,
   TiptapMarkdownWritePrepareResponse,
   WorldPlanAgentTurnRequestV1,
-  WorldPlanDocumentEditProposalRequest,
   WorkspaceDocumentRecord,
 } from "./types";
 
@@ -127,6 +128,10 @@ it("requests only the Graph object index for the selected World", async () => {
   }
 });
 
+function postAgentTurn(send: typeof apiFetch, request: unknown) {
+  return send("/api/live/agent/turn", { method: "POST", body: JSON.stringify(request) });
+}
+
 describe("Index Agent turn transport", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -146,7 +151,7 @@ describe("Index Agent turn transport", () => {
     };
     const response = { schema: "dmb_agent_turn_response_v1", turn_id: "turn-1" };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(response));
-    await expect(postIndexAgentTurn(request)).resolves.toEqual(response);
+    await expect(postAgentTurn(apiFetch, request)).resolves.toEqual(response);
     expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/agent/turn");
     expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe("POST");
     expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual(request);
@@ -157,7 +162,7 @@ describe("Index Agent turn transport", () => {
       { detail: "World ownership changed" },
       { ok: false, status: 409, statusText: "Conflict" },
     ));
-    await expect(postIndexAgentTurn({
+    await expect(postAgentTurn(apiFetch, {
       schema: "dmb_agent_turn_request_v1",
       client_thread_id: "thread-1",
       turn_id: "turn-1",
@@ -193,9 +198,9 @@ describe("Index Agent turn transport", () => {
       },
       graph_selection: null,
       message: "Read the graph.",
-    } as unknown as IndexAgentTurnRequestV1;
+    };
 
-    await postIndexAgentTurn(request);
+    await postAgentTurn(apiFetch, request);
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
       "Bearer test-only-local-operator-credential-value",
     );
@@ -372,86 +377,6 @@ describe("World Plan Agent turn transport", () => {
 describe("World Plan edit proposal transport", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("posts the exact session-free World proposal contract to its separate endpoint", async () => {
-    const request: WorldPlanDocumentEditProposalRequest = {
-      idempotency_key: "00000000-0000-4000-8000-000000000020",
-      document_id: "document-1",
-      world_id: "world-a",
-      base_revision: 3,
-      base_content_sha256: "a".repeat(64),
-      draft_markdown: "# Local draft",
-      draft_sha256: "b".repeat(64),
-      target_kind: "replace_selection",
-      selected_text: "Local draft",
-      instruction: "Make it more tense.",
-      conversation_history: [],
-    };
-    const response = { schema_version: "dmb_world_plan_document_edit_proposal_v1" };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(response));
-
-    await expect(postWorldPlanDocumentEditProposal(request)).resolves.toEqual(response);
-
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/world-plan-edit/propose");
-    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe("POST");
-    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual(request);
-    expect(JSON.stringify(request)).not.toContain("session");
-    expect(JSON.stringify(request)).not.toContain("campaign_id");
-  });
-
-  it("transports a typed selected-card body request and its correlated v2 receipt unchanged", async () => {
-    const request: WorldPlanDocumentEditProposalRequest = {
-      idempotency_key: "00000000-0000-4000-8000-000000000022",
-      document_id: "document-1",
-      world_id: "world-a",
-      base_revision: 3,
-      base_content_sha256: "a".repeat(64),
-      draft_markdown: "<!-- dmb-playable-element:v1 kind=scene id=scene:arrival -->\n## Arrival\nThe gate opens.\n",
-      draft_sha256: "b".repeat(64),
-      target_kind: "replace_playable_body",
-      selected_text: "",
-      playable_target: { kind: "scene", id: "scene:arrival" },
-      body_serialization_version: "plan-playable-body-markdown-v1",
-      target_body_markdown: "The gate opens.\n",
-      target_body_sha256: "c".repeat(64),
-      instruction: "Make the opening more urgent.",
-      conversation_history: [],
-    };
-    const response = {
-      schema_version: "dmb_world_plan_document_edit_proposal_v2",
-      action_id: "00000000-0000-4000-8000-000000000023",
-      idempotency_key: request.idempotency_key,
-      document_id: request.document_id,
-      world_id: request.world_id,
-      base_revision: request.base_revision,
-      base_content_sha256: request.base_content_sha256,
-      draft_sha256: request.draft_sha256,
-      target_kind: "replace_playable_body",
-      selected_text_sha256: null,
-      playable_target: request.playable_target,
-      marker_grammar_version: "v1",
-      body_scope: "heading_body",
-      range_semantics_version: "plan-playable-ranges-v1",
-      body_serialization_version: request.body_serialization_version,
-      target_body_sha256: request.target_body_sha256,
-      replacement_markdown: "A more urgent gate opening.",
-      summary: "Escalates the entrance.",
-      assumptions: [],
-      model: "test-model",
-      model_observed: true,
-      model_latency_ms: 1,
-      wall_latency_ms: 2,
-      usage: null,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(response));
-
-    await expect(postWorldPlanDocumentEditProposal(request)).resolves.toEqual(response);
-    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/world-plan-edit/propose");
-    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual(request);
-    expect(response.idempotency_key).toBe(request.idempotency_key);
-    expect(response.playable_target).toEqual(request.playable_target);
-    expect(response.target_body_sha256).toBe(request.target_body_sha256);
-  });
-
   it("reads the bounded World Plan action status projection by exact route identity", async () => {
     const response = {
       schema_version: "dmb_world_plan_action_projection_v1",
@@ -540,9 +465,7 @@ describe("local operator API destination policy", () => {
       mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }),
     );
 
-    await api.postIndexAgentTurn(
-      graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    );
+    await postAgentTurn(api.apiFetch, graphTurnRequest());
 
     expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/agent/turn");
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
@@ -560,9 +483,7 @@ describe("local operator API destination policy", () => {
         mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }),
       );
 
-      await api.postIndexAgentTurn(
-        graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-      );
+      await postAgentTurn(api.apiFetch, graphTurnRequest());
 
       expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(`${baseUrl}/api/live/agent/turn`);
       expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
@@ -577,9 +498,7 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postIndexAgentTurn(
-      graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    )).rejects.toMatchObject({
+    await expect(postAgentTurn(api.apiFetch, graphTurnRequest())).rejects.toMatchObject({
       name: "LiveApiError",
       status: 0,
       message: expect.stringContaining("loopback"),
@@ -592,7 +511,10 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.prepareThreatIdentityCandidates("draft-a", "operation-a")).rejects.toMatchObject({
+    await expect(api.authenticatedApiFetch(
+      "/api/live/threat-drafts/draft-a/publication-operations/operation-a/identity-candidates/prepare",
+      { method: "POST", body: "{}" },
+    )).rejects.toMatchObject({
       name: "LiveApiError",
       status: 0,
       message: expect.stringContaining("loopback"),
@@ -605,9 +527,7 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postIndexAgentTurn(
-      graphTurnRequest("none") as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    )).rejects.toMatchObject({ name: "LiveApiError", status: 0, message: expect.stringContaining("loopback") });
+    await expect(postAgentTurn(api.apiFetch, graphTurnRequest("none"))).rejects.toMatchObject({ name: "LiveApiError", status: 0, message: expect.stringContaining("loopback") });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -616,7 +536,8 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postWorldPlanAgentTurn({
+    const turns = await import("./worldTurnApi");
+    await expect(turns.postWorldPlanAgentTurn({
       schema: "dmb_agent_turn_request_v1",
       client_thread_id: "thread-plan-auth",
       turn_id: "turn-plan-auth",
@@ -767,7 +688,7 @@ describe("local operator API destination policy", () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "fresh-csrf" }))
       .mockImplementationOnce(async () => { providerWork += 1; return mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }); });
-    await api.postIndexAgentTurn(graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0]);
+    await postAgentTurn(api.apiFetch, graphTurnRequest());
     const turns = fetchSpy.mock.calls.filter(([url]) => String(url) === "/api/live/agent/turn");
     expect(turns).toHaveLength(2);
     expect(turns[0][1]?.body).toBe(turns[1][1]?.body);
@@ -862,15 +783,6 @@ describe("Threat publication API", () => {
   const proposalId = "33333333-3333-4333-8333-333333333333";
   const commitId = "44444444-4444-4444-8444-444444444444";
 
-  const beginRequest = {
-    schema: "dmb_begin_threat_publication_operation_request_v1" as const,
-    operation_id: operationId,
-    expected_draft_version: 2,
-    expected_parent_revision_id: "rev-head-1",
-    actor: "gm",
-    operator_note: null,
-  };
-
   const readyOperation = {
     schema: "dmb_threat_publication_operation_v1" as const,
     operation_id: operationId,
@@ -943,48 +855,51 @@ describe("Threat publication API", () => {
     message: "Another publication operation is active.",
   };
 
-  it("begin posts exact path + body; 201/200 returns envelope", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(mockJsonResponse(operationEnvelope, { ok: true, status: 201 }))
-      .mockResolvedValueOnce(mockJsonResponse(operationEnvelope, { ok: true, status: 200 }));
+  it("reads the exact historical operation without a write", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse(operationEnvelope));
+    expect(await getThreatPublicationOperation(draftId, operationId)).toEqual(operationEnvelope);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe(`/api/live/threat-drafts/${draftId}/publication-operations/${operationId}`);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(init?.body).toBeUndefined();
+  });
 
-    const created = await beginThreatPublicationOperation(draftId, beginRequest);
-    expect(created).toEqual(operationEnvelope);
+  it("checks historical identity candidates against the retained operation", async () => {
+    const resolutionId = "55555555-5555-4555-8555-555555555555";
+    const envelope = (candidateOperation: string) => ({
+      schema: "dmb_threat_publication_identity_response_v1",
+      draft_id: draftId, operation_id: operationId, predecessor_usable: true,
+      result_label: "publication_identity_refused",
+      resolution: {
+        schema: "dmb_threat_publication_identity_resolution_v1",
+        draft_id: draftId, operation_id: operationId, resolution_id: resolutionId,
+        candidate_set: {
+          schema: "dmb_threat_identity_candidate_set_v1",
+          draft_id: draftId, operation_id: candidateOperation,
+          candidates: [], candidate_set_digest: "sha256:" + "b".repeat(64),
+        },
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(mockJsonResponse(envelope(operationId)))
+      .mockResolvedValueOnce(mockJsonResponse(envelope("other")));
+    const read = () => getThreatIdentityResolution(draftId, operationId, resolutionId);
+    await expect(read()).resolves.toEqual(envelope(operationId));
     expect(fetchSpy.mock.calls[0][0]).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations`,
+      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/identity-resolutions/${resolutionId}`,
     );
-    expect(fetchSpy.mock.calls[0][1]?.method).toBe("POST");
-    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual(beginRequest);
-
-    const replayed = await beginThreatPublicationOperation(draftId, beginRequest);
-    expect(replayed).toEqual(operationEnvelope);
-    expect(fetchSpy.mock.calls[1][0]).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations`,
-    );
+    expect(fetchSpy.mock.calls[0][1]?.method ?? "GET").toBe("GET");
+    await expect(read()).rejects.toMatchObject({ name: "LiveApiError", status: 200 });
   });
 
   it("sends the in-memory credential on the identity-candidate graph read", async () => {
     setNativeGraphAccessToken("test-only-local-operator-credential-value");
-    const response = {
-      schema: "dmb_threat_publication_identity_response_v1",
-      draft_id: draftId,
-      operation_id: operationId,
-      result_label: "publication_identity_candidates_ready",
-      candidate_set: {
-        schema: "dmb_threat_identity_candidate_set_v1",
-        draft_id: draftId,
-        operation_id: operationId,
-        candidates: [],
-        candidate_set_digest: "sha256:" + "b".repeat(64),
-      },
-      predecessor_usable: true,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse(response),
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse({}));
+    await authenticatedApiFetch(
+      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/identity-candidates/prepare`,
+      { method: "POST", body: "{}" },
     );
-
-    await prepareThreatIdentityCandidates(draftId, operationId);
 
     const [url, init] = fetchSpy.mock.calls[0];
     expect(String(url)).toBe(
@@ -996,17 +911,17 @@ describe("Threat publication API", () => {
     expect(String(init?.body)).not.toContain("test-only-local-operator-credential-value");
   });
 
-  it("begin 409 with valid publication envelope returns envelope (does not throw)", async () => {
+  it("operation read 409 with valid publication envelope returns envelope (does not throw)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse(noRecordEnvelope, { ok: false, status: 409, statusText: "Conflict" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(noRecordEnvelope);
     expect(result.result_label).toBe("publication_busy");
   });
 
-  it("begin 503 with valid envelope returns envelope", async () => {
+  it("operation read 503 with valid envelope returns envelope", async () => {
     const unavailableEnvelope = {
       ...noRecordEnvelope,
       result_label: "publication_graph_unavailable" as const,
@@ -1016,12 +931,12 @@ describe("Threat publication API", () => {
       mockJsonResponse(unavailableEnvelope, { ok: false, status: 503, statusText: "Service Unavailable" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(unavailableEnvelope);
     expect(result.result_label).toBe("publication_graph_unavailable");
   });
 
-  it("begin 500 or 418 with JSON lacking result_label throws LiveApiError", async () => {
+  it("operation read 500 or 418 with JSON lacking result_label throws LiveApiError", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         mockJsonResponse({ schema: "dmb_error_v1", message: "Internal error" }, { ok: false, status: 500 }),
@@ -1030,17 +945,17 @@ describe("Threat publication API", () => {
         mockJsonResponse({ detail: "I am a teapot" }, { ok: false, status: 418, statusText: "I'm a teapot" }),
       );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 500,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 418,
     });
   });
 
-  it("begin 500 integrity envelope with known label is preserved", async () => {
+  it("operation read 500 integrity envelope with known label is preserved", async () => {
     const integrityEnvelope = {
       ...noRecordEnvelope,
       result_label: "publication_integrity_failure" as const,
@@ -1050,9 +965,22 @@ describe("Threat publication API", () => {
       mockJsonResponse(integrityEnvelope, { ok: false, status: 500, statusText: "Internal Server Error" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(integrityEnvelope);
     expect(result.result_label).toBe("publication_integrity_failure");
+  });
+
+  it.each(["constructor", "__proto__", "toString"])("rejects inherited label %s as an invalid envelope", async result_label => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse({
+      schema: "dmb_threat_publication_operation_response_v1",
+      draft_id: draftId,
+      result_label,
+    }, { ok: true, status: 200 }));
+
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
+      name: "LiveApiError",
+      status: 200,
+    });
   });
 
   it("wrong schema or unknown result_label fails closed", async () => {
@@ -1087,16 +1015,16 @@ describe("Threat publication API", () => {
         ),
       );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       message: expect.stringMatching(/schema|result_label|status|record/i),
       status: 200,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 200,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 200,
     });
@@ -1116,7 +1044,7 @@ describe("Threat publication API", () => {
       ),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 201,
     });
@@ -1139,7 +1067,7 @@ describe("Threat publication API", () => {
       ),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 201,
     });
@@ -1150,7 +1078,7 @@ describe("Threat publication API", () => {
       mockJsonResponse(operationEnvelope, { ok: false, status: 409, statusText: "Conflict" }),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 409,
     });
@@ -1228,7 +1156,7 @@ describe("Threat publication API", () => {
     expect(result.commit_admitted).toBeNull();
   });
 
-  it("begin HTML/non-JSON error body throws", async () => {
+  it("operation read HTML/non-JSON error body throws", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: false,
       status: 502,
@@ -1236,7 +1164,7 @@ describe("Threat publication API", () => {
       text: async () => "<html><body>Bad Gateway</body></html>",
     } as Response);
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toSatisfy(
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof Error
         && (error.name === "LiveApiError" || error.name === "Error")
@@ -1310,88 +1238,11 @@ describe("Threat publication API", () => {
     expect(String(url)).not.toContain("current");
   });
 
-  it("confirmThreatPublicationCommit POSTs exact path + body", async () => {
-    const confirmRequest = {
-      schema: "dmb_confirm_threat_publication_request_v1" as const,
-      commit_id: commitId,
-      sealed_proposal_digest: `sha256:${"a".repeat(64)}`,
-      expected_parent_revision_id: "rev-head-1",
-      actor: "gm",
-      operator_note: null,
-    };
-    const commitEnvelope = {
-      schema: "dmb_threat_publication_commit_response_v1" as const,
-      draft_id: draftId,
-      operation_id: operationId,
-      proposal_id: proposalId,
-      commit_id: commitId,
-      result_label: "publication_commit_verified" as const,
-      commit_admitted: true,
-      commit: {
-        schema: "dmb_threat_publication_commit_v1" as const,
-        commit_id: commitId,
-        request_digest: "sha256:req",
-        draft_id: draftId,
-        operation_id: operationId,
-        proposal_id: proposalId,
-        proposal_request_digest: "sha256:preq",
-        sealed_proposal_digest: `sha256:${"a".repeat(64)}`,
-        sealed_proposal_version: 1,
-        resolution_id: "55555555-5555-4555-8555-555555555555",
-        source_digest: "sha256:source",
-        resolution_request_digest: "sha256:resreq",
-        candidate_set_digest: "sha256:candidates",
-        world_id: "world-1",
-        campaign_id: "campaign-1",
-        expected_parent_revision_id: "rev-head-1",
-        expected_contribution_id: "contrib-1",
-        expected_contribution_source_payload_sha256: `sha256:${"b".repeat(64)}`,
-        accepted_assertion_ids: ["assert-1"],
-        decision: "create_new" as const,
-        threat_node_id: "threat:new-1",
-        selected_target: null,
-        external_resource_node_id: "resource-1",
-        binding_id: "binding-1",
-        binding_edge_id: "edge-1",
-        state: "committed_verified" as const,
-        merge_attempt_count: 1 as const,
-        committed_revision_id: "rev-head-2",
-        recovered_via_operation_lookup: false,
-        verification_status: "passed" as const,
-        verification_codes: [] as string[],
-        warnings: [] as string[],
-        created_by: "gm",
-        operator_note: null,
-        created_at: "2026-08-04T00:00:00.000Z",
-        updated_at: "2026-08-04T00:00:00.000Z",
-      },
-      retry_allowed: false,
-      message: null,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(commitEnvelope));
-
-    const result = await confirmThreatPublicationCommit(
-      draftId,
-      operationId,
-      proposalId,
-      confirmRequest,
-    );
-
-    expect(result).toEqual(commitEnvelope);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/proposals/${proposalId}/commits`,
-    );
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual(confirmRequest);
-  });
-
   it("propagates fetch transport rejection", async () => {
     const transportError = new TypeError("Failed to fetch");
     vi.spyOn(globalThis, "fetch").mockRejectedValue(transportError);
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toBe(transportError);
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toBe(transportError);
   });
 
   it("createThreatDraft via apiFetch still throws LiveApiError on ok:false without publication envelope", async () => {
@@ -1974,11 +1825,11 @@ describe("liveApi artifact/capability helpers", () => {
       }),
     );
 
-    await validateStatblockDefinition({ definition: definition as never });
+    await validateStatblockDefinition({ definition: definition as never }, "managed");
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe("/api/live/statblock-definitions:validate");
+    expect(String(url)).toBe("/api/live/statblock-definitions:validate?world_id=managed");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(String(init?.body))).toEqual({ definition });
   });
@@ -2354,201 +2205,23 @@ describe("liveApi World Graph error preservation", () => {
   });
 });
 
-describe("liveApi postLiveQuery Hermes serializer", () => {
+describe("liveApi postLiveQuery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("omits manifest_path and hermes_session_id for Hermes requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Who is Glowkindle?", "longmont-c2", 22, "hermes", {
-      hermesSessionId: "hermes-session-should-not-send",
-      hermesSessionPointer: "hptr-should-send",
-      agentThreadId: "thread-1",
-      traceRequested: true,
-    });
-
-    const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("manifest_path");
-    expect(body).not.toHaveProperty("hermes_session_id");
-    expect(body).toMatchObject({
-      campaign_id: "longmont-c2",
-      session: 22,
-      mode: "live",
-      query_backend: "hermes",
-      text: "Who is Glowkindle?",
-      agent_thread_id: "thread-1",
-      trace_requested: true,
-      hermes_session_pointer: "hptr-should-send",
-    });
-  });
-
-  it("sends the in-memory credential only when legacy query includes graph context", async () => {
+  it("sends only the live session question and manifest without a Graph credential", async () => {
     setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse({ answer: "ok", classification: {} }),
     );
-
-    await postLiveQuery("Read the graph.", "longmont-c2", 29, "hermes", {
-      worldGraphContext: {
-        schema: "dmb_agent_world_graph_query_context_request_v1",
-        world_id: "eldyrwild",
-        campaign_id: "longmont-c2",
-        focus: { kind: "none", session_id: null, campaign_id: null },
-        admissibility: "gm",
-        revision_pin: null,
-        scope_mode: "world",
-      },
-    });
-    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
-      "Bearer test-only-local-operator-credential-value",
-    );
-
-    fetchSpy.mockClear();
-    await postLiveQuery("Graphless question.", "longmont-c2", 29, "hermes");
-    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBeNull();
-  });
-
-  it("includes manifest_path and hermes_session_id for live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Who is Glowkindle?", "longmont-c2", 22, "live", {
-      hermesSessionId: "hermes-session-live",
-      agentThreadId: "thread-2",
-      traceRequested: false,
-    });
-
+    await postLiveQuery("Weather 7.", "longmont-c2", 22);
     const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body).toHaveProperty("manifest_path", DEFAULT_PLANNING_MANIFEST_PATH);
-    expect(body).toHaveProperty("hermes_session_id", "hermes-session-live");
-    expect(body).toMatchObject({
-      campaign_id: "longmont-c2",
-      session: 22,
-      mode: "live",
-      query_backend: "live",
-      text: "Who is Glowkindle?",
-      agent_thread_id: "thread-2",
-      trace_requested: false,
+    expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      campaign_id: "longmont-c2", session: 22, mode: "live",
+      text: "Weather 7.", manifest_path: DEFAULT_PLANNING_MANIFEST_PATH,
     });
-  });
-
-  it("includes world_graph_context for Hermes when provided and omits prior-turn fields", async () => {
-    setNativeGraphAccessToken("test-only-local-operator-credential-value");
-    const worldGraphContext = {
-      schema: "dmb_agent_world_graph_query_context_request_v1" as const,
-      world_id: "eldyrwild",
-      campaign_id: "longmont-c2",
-      focus: { kind: "session" as const, session_id: "session-22" },
-      admissibility: "gm" as const,
-      revision_pin: null,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Tripod threat?", "longmont-c2", 22, "hermes", {
-      worldGraphContext,
-    });
-
-    const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body.world_graph_context).toEqual(worldGraphContext);
-    expect(body).not.toHaveProperty("prior_turns");
-    expect(body).not.toHaveProperty("history");
-    expect(body).not.toHaveProperty("capability_policy");
-    expect(body).not.toHaveProperty("graph_root");
-  });
-
-  it("includes surface_context for Hermes when provided and omits it when absent", async () => {
-    const surfaceContext = {
-      schema: "dmb_agent_surface_context_request_v1" as const,
-      surface_id: "plan",
-      campaign_id: "longmont-c2",
-      document_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      session_number: 27,
-      pointers: [],
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("What does Lysandra know about the swarm?", "longmont-c2", 27, "hermes", {
-      surfaceContext,
-    });
-    let body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body.surface_context).toEqual(surfaceContext);
-    expect(JSON.stringify(body)).not.toContain("ambient");
-
-    await postLiveQuery("What does Lysandra know about the swarm?", "longmont-c2", 27, "hermes");
-    body = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("surface_context");
-  });
-
-  it("never serializes surface_context for Live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Live question?", "longmont-c2", 22, "live", {
-      surfaceContext: {
-        schema: "dmb_agent_surface_context_request_v1",
-        surface_id: "plan",
-        campaign_id: "longmont-c2",
-        document_id: null,
-        session_number: 22,
-        pointers: [],
-      },
-    });
-
-    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("surface_context");
-  });
-
-  it("omits conversation_history on first Hermes turn and includes normalized pairs on follow-up", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("First question?", "longmont-c2", 22, "hermes");
-    let body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("conversation_history");
-
-    await postLiveQuery("Follow-up?", "longmont-c2", 22, "hermes", {
-      conversationHistory: [
-        { role: "user", content: "First question?" },
-        { role: "assistant", content: "First answer." },
-      ],
-    });
-    body = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)) as Record<string, unknown>;
-    expect(body.conversation_history).toEqual([
-      { role: "user", content: "First question?" },
-      { role: "assistant", content: "First answer." },
-    ]);
-    expect(body.text).toBe("Follow-up?");
-    expect(JSON.stringify(body)).not.toContain("RAW_TRACE_SECRET");
-  });
-
-  it("never serializes conversation_history for Live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Live question?", "longmont-c2", 22, "live", {
-      conversationHistory: [
-        { role: "user", content: "prior" },
-        { role: "assistant", content: "answer" },
-      ],
-    });
-
-    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("conversation_history");
   });
 });
 
@@ -2662,6 +2335,16 @@ function worldbuildingRecord(overrides: Partial<WorkspaceDocumentRecord> = {}): 
 describe("liveApi world container contracts", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("explains an expired session while preserving the World list rejection for callers", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ detail: { code: "authentication_required" } }, { status: 401 }),
+    );
+    await expect(listWorldContainers()).rejects.toMatchObject({
+      status: 401, code: "authentication_required", message: "Please sign in again to continue.",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("listWorldContainers GETs /api/live/world-containers", async () => {
@@ -2992,13 +2675,15 @@ describe("World Play V2 API transport", () => {
     sealed_at: "2026-09-30T00:00:00Z",
   };
 
-  it("rejects a World Run opening with a foreign record or mismatched manifest", async () => {
+  it("rejects a World Run opening with a foreign record, mismatched manifest or unknown kind", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(mockJsonResponse({run: {...run, world_id: "other"}, manifest}))
-      .mockResolvedValueOnce(mockJsonResponse({run, manifest: {...manifest, run_id: documentId}}));
+      .mockResolvedValueOnce(mockJsonResponse({run, manifest: {...manifest, run_id: documentId}}))
+      .mockResolvedValueOnce(mockJsonResponse({run, manifest, source_kind: "page"}));
     await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("selected World");
     await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("requested Run");
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("source kind");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
   it("uses World V2 routes, owner data, exact revision pins, and CAS request bodies", async () => {
@@ -3061,7 +2746,7 @@ describe("World Play V2 API transport", () => {
       {schema_version:"dmb_world_session_creation_v1",state:"applied",run,manifest,receipt:{}},
       { ...run, run_revision: 5 },
       { ...run, run_revision: 6, playable_revision: 8, playable_content_sha256: "b".repeat(64) },
-      { run, manifest },
+      { run, manifest, source_kind: "runbook" },
     ];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => mockJsonResponse(responses.shift()));
     const playInventoryController = new AbortController();
@@ -3080,7 +2765,7 @@ describe("World Play V2 API transport", () => {
     const rebase = { expected_run_revision: 4, target_playable_revision: 8, target_playable_content_sha256: "b".repeat(64) };
     await putWorldPlayRunProgress(runId, worldId, progress);
     await putWorldPlayRunRebase(runId, worldId, rebase);
-    expect(await getWorldPlayRunOpening(runId, worldId)).toEqual({ run, manifest });
+    expect(await getWorldPlayRunOpening(runId, worldId)).toEqual({ run, manifest, source_kind: "runbook" });
 
     expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/live/workspace-documents/world-runbooks?world_id=world%20one",
@@ -3105,6 +2790,19 @@ describe("World Play V2 API transport", () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[11]?.[1]?.body))).toEqual(rebase);
   });
 
+  it("accepts only a scoped Adventure resume ID or explicit absence", async () => {
+    const found = { world_id: worldId, playable_artifact_id: documentId, run_id: run.run_id };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse(found));
+    await expect(getAdventureResumeId(worldId, documentId)).resolves.toBe(run.run_id);
+    expect(fetchSpy.mock.calls[0]?.[0]).toContain(`world_id=world%20one&view=resume&playable_artifact_id=${documentId}`);
+    fetchSpy.mockResolvedValueOnce(mockJsonResponse({ ...found, run_id: null }));
+    await expect(getAdventureResumeId(worldId, documentId)).resolves.toBeNull();
+    for (const bad of [{ world_id: "other" }, { playable_artifact_id: "other" }, { run_id: "bad" }, { run_id: undefined }]) {
+      fetchSpy.mockResolvedValueOnce(mockJsonResponse({ ...found, ...bad }));
+      await expect(getAdventureResumeId(worldId, documentId)).rejects.toThrow(/resume response/);
+    }
+  });
+
   it("limits World history to the selected playable artifact", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse({ schema_version: "dmb_world_play_runs_list_v2", records: [run] }),
@@ -3115,6 +2813,9 @@ describe("World Play V2 API transport", () => {
     );
     await listWorldPlayRuns(worldId, { artifactId: documentId, latestOnly: true });
     expect(fetchSpy.mock.calls[1]?.[0]).toContain(`&playable_artifact_id=${documentId}&latest_only=true`);
+    expect(fetchSpy.mock.calls[1]?.[0]).not.toContain("view=chooser");
+    await listWorldPlayRuns(worldId, { artifactId: documentId, latestOnly: true, chooser: true });
+    expect(fetchSpy.mock.calls[2]?.[0]).toContain(`&playable_artifact_id=${documentId}&latest_only=true&view=chooser`);
   });
 
   it("rejects foreign and campaign-shaped V2 ownership responses", async () => {
@@ -3437,7 +3138,7 @@ it("renews auth but never replays an uncorrelated unsafe turn", async () => {
     .mockResolvedValueOnce(Response.json({ detail: { code: "graph_auth_required" } }, { status: 401 }))
     .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "new" }));
   const request = { ...graphTurnRequest(), turn_id: "" };
-  await expect(api.postIndexAgentTurn(request as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0]))
+  await expect(postAgentTurn(api.apiFetch, request))
     .rejects.toMatchObject({ status: 401 });
   expect(fetchSpy.mock.calls.filter(([url]) => String(url) === "/api/live/agent/turn")).toHaveLength(1);
   expect(fetchSpy).toHaveBeenCalledTimes(3);
@@ -3519,6 +3220,22 @@ it.each(['prepare','confirm'])('refuses non-loopback first-World %s before sendi
     {method:'POST',body:'{}'})).rejects.toThrow('loopback');
   expect(fetch).not.toHaveBeenCalled();
   vi.restoreAllMocks();vi.unstubAllEnvs();
+});
+
+it("reads only numeric Buddy inventory durations from optional Server-Timing", async () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  const record = vi.fn();
+  try {
+    for (const value of ["edge;dur=2, buddy;dur=12.3", "buddy;dur=invalid", "otherbuddy;dur=45", ""]) {
+      fetchSpy.mockResolvedValueOnce(Response.json({ records: [] }, { headers: { "Server-Timing": value } }));
+      await listWorkspacePageInventory({}, undefined, undefined, record);
+    }
+    fetchSpy.mockResolvedValueOnce(Response.json({ records: [] }, { headers: { "Server-Timing": "buddy;dur=0.0" } }));
+    await listWorldPlanInventoryPage("world", undefined, undefined, undefined, record);
+    expect(record.mock.calls).toEqual([[12.3], [0]]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 it("forwards exact World Plan cursor timestamps and cancellation", async () => {

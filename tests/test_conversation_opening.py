@@ -1,0 +1,511 @@
+"""One pending objective across all opening producers."""
+import asyncio
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from application_state.agent_conversation.connect_objective import Continuation
+from apps.live_control_server.services import conversation_opening as opening
+
+
+def _connect_binding():
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+    binding, = (b for b in opening.bindings() if b.capability is CONNECT)
+    return binding
+
+
+@pytest.mark.parametrize("condition", ["owner", "guest", "hosted_guest", "foreign", "wrong_owner",
+                                        "retry", "unadmitted", "dirty", "no_card", "lost_access", "away"])
+def test_roster_offer_is_optional_and_an_answer_can_return_without_a_new_offer(condition):
+    from application_state.agent_conversation.surface_action_catalog import PREPARE, conversation_work
+
+    adapter = _adapter("workspace" if condition == "away" else "plan", condition)
+    req = adapter.request
+    req.world_question, req.working_text, req.client_work_state = True, None, "none"
+    req.origin_work = None if condition in ("no_card", "away") else SimpleNamespace(scene_saved=condition != "dirty")
+    if condition == "hosted_guest":
+        adapter.native_principal.auth_method = "hosted_guest"
+    if condition == "wrong_owner":
+        adapter.native_principal.managed_world_id = "foreign"
+    if condition != "lost_access":
+        adapter.authorize_saved_context = lambda _: None
+    assert (PREPARE.key in opening.available(adapter)) == (condition == "owner")
+    assert conversation_work(PREPARE.key, {PREPARE.key: .5}) == "discuss"
+    assert conversation_work(PREPARE.preview_key, {PREPARE.preview_key: 1.}) == "discuss"
+    if condition == "away":
+        req._admission = SimpleNamespace(question_turn=uuid4(), question_capability=PREPARE.key)
+        assert opening.Opening(adapter, []).pending()
+        assert PREPARE.key not in opening.available(adapter)
+
+
+def test_production_registration_has_one_owner_per_choice_and_answer():
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+
+    bindings = opening.bindings()
+    assert tuple(b.capability.key for b in bindings) == tuple(CAPABILITIES)
+    for binding in bindings:
+        assert binding.capability is CAPABILITIES[binding.capability.key]
+    choices = [key for capability in CAPABILITIES.values() for key in capability.choices()]
+    assert len(choices) == len(set(choices))
+    for attr in ("reply_type", "pending_type", "proposal_type"):
+        types = [getattr(c, attr) for c in CAPABILITIES.values() if getattr(c, attr)]
+        assert len(types) == len(set(types))
+
+
+@pytest.mark.parametrize("claimed", (True, False))
+@pytest.mark.parametrize("outcome", ("resolve", "new", "error", "cancel"))
+def test_preparation_never_sends_a_redundant_opening(monkeypatch, claimed, outcome):
+    steps = []
+    adapter = SimpleNamespace(fence=claimed or None)
+    answer = Continuation(question_turn=uuid4(), turn_id=uuid4(), change="select", participant="mira")
+    wire = object()
+
+    def claim(prepared):
+        assert prepared is wire and adapter.fence is None
+        steps.append("claim")
+        adapter.fence = True
+
+    async def authorize(prepared):
+        assert prepared is wire and adapter.fence
+        steps.append("authorize")
+        return True
+
+    async def record(event):
+        steps.append(event.outcome)
+        return True
+
+    async def decide(request):
+        try:
+            assert await client.authorize_wire(wire)
+        except asyncio.CancelledError:
+            assert await client.record_wire(SimpleNamespace(request=wire, outcome="known_not_sent"))
+            raise
+        await client.record_wire(SimpleNamespace(request=wire, outcome="sending"))
+        return request
+
+    async def resolve(owner, calls, transport):
+        assert owner is adapter and adapter.fence
+        steps.append("classify")
+        if outcome == "cancel":
+            raise asyncio.CancelledError
+        if outcome == "error":
+            raise ValueError("invalid scoped decision")
+        return answer if outcome == "resolve" else None
+
+    monkeypatch.setattr(opening, "resolve_question", resolve)
+    client = opening.PendingOpening(opening.Opening(adapter, [], claim), None, authorize, record)
+    client.client = SimpleNamespace(decide=decide)
+
+    async def run():
+        if outcome in {"error", "cancel"}:
+            with pytest.raises(ValueError if outcome == "error" else asyncio.CancelledError):
+                await client.decide("new opening")
+        elif outcome == "new":
+            assert await client.decide("new opening") == "new opening"
+            assert await client.decide("source") == "source"
+        else:
+            assert await client.decide("unused opening") is answer
+        assert not asyncio.all_tasks() - {asyncio.current_task()}
+
+    asyncio.run(run())
+    assert steps == ([] if claimed else ["claim"]) + ["classify"] + (
+        ["authorize", "sending"] * 2 if outcome == "new" else []
+    )
+
+
+def test_preparation_error_propagates_without_a_continuation():
+    async def failed(request):
+        raise RuntimeError("SDK preparation failed")
+
+    client = opening.PendingOpening(opening.Opening(SimpleNamespace(fence=None), []), None, None, None)
+    client.client = SimpleNamespace(decide=failed)
+    with pytest.raises(RuntimeError, match="SDK preparation failed"):
+        asyncio.run(client.decide("unused"))
+
+
+def _adapter(surface, access):
+    principal = SimpleNamespace(role="gm" if access != "guest" else "guest", auth_method="hosted_owner")
+    request = SimpleNamespace(
+        _admission=SimpleNamespace() if access != "unadmitted" else None,
+        surface=SimpleNamespace(surface_id=surface),
+        owner_scope=SimpleNamespace(kind="world", world_id="mill"),
+        graph_request=SimpleNamespace(world_id="elsewhere" if access == "foreign" else "mill"),
+        retry_of=SimpleNamespace(question_only=True) if access == "retry" else None,
+        plan_requested_operation=None, clarification_choice=None, reviewed_step=None,
+        native_statement_selection=None,
+    )
+    return SimpleNamespace(native_principal=principal, request=request)
+
+
+@pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "unadmitted"])
+def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
+    from dataclasses import replace
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, opening_action_menu
+    from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.pi_graph_connect import GraphConnect
+
+    adapter = _adapter(surface, access)
+    binding = _connect_binding()
+    executed = []
+    monkeypatch.setattr(opening, "_claim_and_dispatch", lambda *args: executed.append(args))
+    monkeypatch.setattr(opening, "bindings", lambda: () if access == "withheld" else (binding,))
+    menu = opening_action_menu(origin, capabilities=opening.available(adapter))
+    assert "discuss" in menu
+    assert (CONNECT.key in menu) == (CONNECT.preview_key in menu) == (access == "owner")
+    assert binding.capability is CONNECT
+    assert GraphConnect.name == CONNECT.key
+    if origin == "world":
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+        observation = NativeRetrievalSelectedV1.model_construct(world_action=CONNECT.key)
+    elif origin == "plan":
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+        observation = NativePlanAuthorScopeObservedV1.model_construct(
+            scope_observation=SimpleNamespace(requested_work=CONNECT.key))
+    else:
+        observation = BuildOpeningIntentSelectedV1.model_construct(requested_work=CONNECT.key)
+    if access == "owner":
+        opening.dispatch(adapter, observation, [], [], None)
+        assert len(executed) == 1
+    else:
+        with pytest.raises(AgentTurnServiceError):
+            opening.dispatch(adapter, observation, [], [], None)
+        assert not executed
+
+
+def test_preview_never_grants_an_effect_and_run_has_no_connect():
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, conversation_work
+    assert CONNECT.key not in opening.available(_adapter("play", "owner"))
+    assert conversation_work(CONNECT.preview_key, {CONNECT.preview_key: 1.0}) == "discuss"
+
+
+def test_recorded_menu_is_history_only():
+    from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+    old = NativePlanIntentInputV1(question="What happened?", offer_connect="scoped", source_use_version="v5")
+    assert old.model_dump(by_alias=True)["offer_connect"] == "scoped"
+    assert not old.capabilities
+    assert CONNECT.preview_key not in old.prepare().questions[0].options
+    fresh = NativePlanIntentInputV1(question=old.question, capabilities=(CONNECT.key,), source_use_version="v5")
+    assert "offer_connect" not in fresh.model_dump(by_alias=True)
+    assert CONNECT.preview_key in fresh.prepare().questions[0].options
+
+
+def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import build_intentional_response as build
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.errors import ApplicationStateConflictError
+
+    first = _connect_binding()
+    spec = replace(first.capability, key="sample", alternatives=(), reply_type=object, pending_type=SimpleNamespace)
+    registry = {first.capability.key: first.capability, spec.key: spec}
+    monkeypatch.setattr(catalog, "CAPABILITIES", registry)
+    monkeypatch.setattr(build, "CAPABILITIES", registry)
+    contracts = build._world_contracts(registry)
+    monkeypatch.setattr(build, "_WORLD_CONTRACTS", contracts)
+    monkeypatch.setattr(build, "_MENU_CONTRACTS", {
+        **build._MENU_CONTRACTS,
+        **{key: (build._WORLD_GUIDANCE, work, resolver) for key, work, resolver in contracts.values()},
+    })
+    adapter = _adapter("build", "owner")
+    from application_state.agent_conversation.conversation_objective import actor_key
+    adapter.native_principal.subject = "owner"
+    adapter.request.conversation_baseline = SimpleNamespace(question_answer=None)
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4(), user_text="another answer")
+    adapter.fence = SimpleNamespace(turn=turn)
+    admission = SimpleNamespace(question_turn=uuid4(), question_capability=spec.key, world_id="mill",
+                                actor=actor_key("owner"), conversation=turn)
+    adapter.request._admission = admission
+    adapter.service = SimpleNamespace(pending_objective=lambda *_: (admission, "instruction"))
+
+    async def resolve(*args):
+        return "sample answer"
+
+    second = replace(first, capability=spec, resolve=resolve)
+    for enabled in ((first, second), (first,), (second,)):
+        monkeypatch.setattr(opening, "bindings", lambda: enabled)
+        keys = opening.available(adapter)
+        for origin in ("build", "plan", "world"):
+            menu = catalog.opening_action_menu(origin, capabilities=keys)
+            assert set(menu).intersection(registry) == set(keys)
+            for item in registry.values():
+                assert (item.preview_key in menu) == (item.key in keys)
+                assert catalog.preview_capability(item.preview_key, None) == item.key
+                assert catalog.preview_capability(item.preview_key, SimpleNamespace(relation="accept")) is None
+        from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
+        from application_state.errors import ApplicationStateValidationError
+        event = BuildOpeningIntentSelectedV1.model_construct(event_id=uuid4(), requested_work=first.capability.key)
+        action = SimpleNamespace(requested_work_menu_sha256=build.build_menu(keys)[0])
+        execution = SimpleNamespace(events=[event], policy=SimpleNamespace(action=action))
+        turn.graph_context_execution = execution
+        turn.graph_context_receipt = None
+        turn.provenance = SimpleNamespace(direct_graph_write=False)
+        if first in enabled:
+            assert catalog.require_selection(turn, event.event_id, first.capability) == first.capability.key
+        else:
+            with pytest.raises(ApplicationStateValidationError):
+                catalog.require_selection(turn, event.event_id, first.capability)
+        assert opening.Opening(adapter, []).pending() == (second in enabled)
+        if second in enabled:
+            assert asyncio.run(opening.resolve_question(adapter, [], None)) == "sample answer"
+        else:
+            with pytest.raises(ApplicationStateConflictError):
+                asyncio.run(opening.resolve_question(adapter, [], None))
+
+
+def test_ask_user_projects_one_gap_without_exposing_host_keys():
+    from application_state.agent_conversation.objective_evidence import ObjectiveGap
+    from application_state.agent_conversation.types import QuestionAnswer
+    from apps.live_control_server.services.pi_world_loop import AskUser
+
+    key = uuid4()
+
+    class ExampleGap(ObjectiveGap):
+        gap: str = "destination"
+
+        def card(self):
+            return dict(question_turn=str(self.question_turn), mode="choose", prompt="Which one?",
+                        preview="Update the opening.", consequence="This will save the change.",
+                        choices=[dict(key=str(key), name="Annals", kind="page", detail="Winter",
+                                      view=dict(path="/build", parameter="documentId", id="private"))])
+
+    gap = ExampleGap(origin_turn=uuid4(), question_turn=uuid4(), revision_id="owner revision")
+    question = AskUser("Which one?", gap)
+    observation = question.observation()
+    assert observation.offers == (question.offer,)
+    assert question.offer["choices"] == dict(gap=["destination"], choices=["candidate_0"])
+    assert observation.evidence == dict(preview="Update the opening.", candidates=["Annals · page · Winter"])
+    assert "private" not in repr(observation) and str(key) not in repr(observation)
+    answer = QuestionAnswer(question_turn=gap.question_turn, action="select", key=key)
+    assert gap.accepts(answer, "Annals · page · Winter")
+    assert not gap.accepts(answer, "Annals · page · Summer")
+    for field in ("key", "question_turn"):
+        assert not gap.accepts(answer.model_copy(update={field: uuid4()}), "Annals · page · Winter")
+    for mode in ("reject", "cancel", "search"):
+        assert not gap.accepts(QuestionAnswer(question_turn=gap.question_turn, action=mode), "Annals")
+
+
+def test_unbound_acceptance_of_newer_offer_does_not_apply_older_preview(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.agent_conversation.surface_action_catalog import CONNECT
+
+    adapter = _adapter("build", "owner")
+    adapter.native_principal.subject = "owner"
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4(), turn_id=uuid4(), user_text="Do it")
+    adapter.fence = SimpleNamespace(turn=turn)
+    proposal = CONNECT.proposal_type.model_construct(question_turn=uuid4())
+    admission = SimpleNamespace(question_turn=proposal.question_turn, observed_reply_id=uuid4(),
+                                question_capability=CONNECT.key, world_id="mill", actor=actor_key("owner"),
+                                conversation=turn)
+    adapter.request._admission = admission
+    adapter.request.conversation_baseline = SimpleNamespace(question_answer=None)
+    adapter.service = SimpleNamespace(pending_objective=lambda *_: (proposal, "Preview this connection"))
+
+    async def interpret(*args):
+        return "classified"
+
+    owner = replace(_connect_binding(), resolve=interpret)
+    monkeypatch.setattr(opening, "bindings", lambda: (owner,))
+    assert asyncio.run(opening.resolve_question(adapter, [], None)) is None
+    latest = admission.observed_reply_id
+    admission.observed_reply_id = proposal.question_turn
+    assert asyncio.run(opening.resolve_question(adapter, [], None)) == "classified"
+    admission.observed_reply_id = latest
+    adapter.request.conversation_baseline.question_answer = SimpleNamespace(
+        question_turn=proposal.question_turn, action="apply")
+    assert asyncio.run(opening.resolve_question(adapter, [], None)).change == "apply"
+
+
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "actor", "preview", "historical", "wrong_root", "wrong_tool"])
+def test_recovery_uses_only_the_claimed_registration(monkeypatch, access):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key, EffectOwner
+    from application_state.errors import ApplicationStateConflictError
+
+    adapter = _adapter("build", access)
+    adapter.native_principal.subject = "other" if access == "actor" else "owner"
+    original = _connect_binding()
+    invoked = []
+
+    def recover(root):
+        invoked.append(root)
+        return opening.Recovery("different" if access == "wrong_tool" else "sample",
+                                uuid4() if access == "wrong_root" else root, lambda: 1, lambda: 2)
+
+    sample = replace(original, capability=replace(original.capability, key="sample"), recover=recover)
+    monkeypatch.setattr(opening, "bindings", lambda: (original,) if access == "withheld" else (original, sample))
+    owner = EffectOwner(root=uuid4(), capability="sample", actor=actor_key("owner"),
+                        grant=access if access in {"preview", "historical"} else "instruction")
+    if access == "owner":
+        step = opening.recovery(owner, adapter.request, adapter.native_principal)
+        assert (step.inspect(), step.resume()) == (1, 2)
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            opening.recovery(owner, adapter.request, adapter.native_principal)
+    assert invoked == ([owner.root] if access in {"owner", "wrong_root", "wrong_tool"} else [])
+
+
+def test_verified_change_comes_only_from_registered_history(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.types import Turn, VerifiedChange
+
+    change = VerifiedChange(before="previous", after="current")
+    turn = Turn.model_construct(graph_write_receipt=None)
+    second = replace(catalog.CONNECT, key="sample", verified_change=lambda saved: change if saved is turn else None)
+    assert turn.verified_change is None
+    monkeypatch.setattr(catalog, "CAPABILITIES", {catalog.CONNECT.key: catalog.CONNECT, second.key: second})
+    assert turn.verified_change is change
+    turn.graph_write_receipt = SimpleNamespace(change=change)
+    with pytest.raises(ValueError, match="Multiple verified effects"):
+        _ = turn.verified_change
+
+
+def test_effect_root_uses_only_the_persisted_journal_reference():
+    from application_state.agent_conversation.types import Turn, TurnProvenance
+
+    turn_id, root = uuid4(), uuid4()
+    for journal, expected in ((None, turn_id), (root, root)):
+        provenance = TurnProvenance.model_construct(graph_write_root_turn_id=journal)
+        assert Turn.model_construct(turn_id=turn_id, provenance=provenance).effect_root == expected
+
+
+def test_registered_world_decision_and_trace_require_their_own_result_shape(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.context_trace import TracePiAction
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    sample = replace(catalog.CONNECT, key="sample_action2", trace_links=frozenset())
+    event = dict(kind="native_retrieval_selected_v1", sequence=0, event_id=uuid4(),
+                 decision_request_id=uuid4(), controller_attempt_id=uuid4(), operation="finish_retrieval",
+                 world_action=sample.key, selected_handles=[],
+                 **{key: "a" * 64 for key in ("context_receipt_sha256", "execution_policy_sha256",
+                    "controller_envelope_sha256", "controller_response_sha256", "parent_request_sha256")})
+    trace = dict(sequence=0, elapsed_ms=1, operation_id=uuid4(), stage="recovered", tool=sample.key)
+    with pytest.raises(ValueError, match="Unknown World action"):
+        NativeRetrievalSelectedV1(**event)
+    with pytest.raises(ValueError, match="Unknown Pi action"):
+        TracePiAction(**trace)
+    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, sample.key: sample})
+    assert catalog.opening_choice(NativeRetrievalSelectedV1(**event)) == sample.key
+    from application_state.agent_conversation.trace_decision_projection import trace_decision_actions
+    rows = trace_decision_actions({"events": [event]}, start=0, stop=None)
+    assert rows[0].choice == sample.key
+    assert TracePiAction(**trace).tool == sample.key
+    with pytest.raises(ValueError, match="links"):
+        TracePiAction(**trace, assertion_id="wrong")
+    trace.update(tool=catalog.CONNECT.key)
+    with pytest.raises(ValueError, match="links"):
+        TracePiAction(**trace)
+    assert TracePiAction(**trace, assertion_id="edge").assertion_id == "edge"
+
+
+def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
+    from dataclasses import replace
+    from application_state.agent_conversation import native_play_opening as play
+    from application_state.agent_conversation import surface_action_catalog as catalog
+    from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+    from application_state.agent_conversation.native_execution import NativePlayActionV1, NativeWorldActionV1
+    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.errors import ApplicationStateValidationError
+
+    first = _connect_binding()
+    spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",))
+    second = replace(first, capability=spec, eligible=lambda req, principal: principal.role == "gm")
+    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
+    monkeypatch.setattr(opening, "bindings", lambda: (first, second))
+    adapter = _adapter("play", "owner")
+    assert not opening.available(_adapter("play", "unadmitted"))
+    assert not opening.available(_adapter("play", "guest"))
+    adapter.native_query = object()  # Already acquired, e.g. an attached reference or retry.
+    assert not opening.pending_offer(adapter, (), ())
+    adapter.native_query = NativePlayWorldPendingV1.model_construct()
+    assert not opening.pending_offer(adapter, ("candidate",), ())
+    assert not opening.pending_offer(adapter, (), ("examined",))
+    offer = opening.pending_offer(adapter, (), ())
+    assert offer == (spec.key,)
+    request = play.NativePlayOpeningInputV1(question="Use this fact.")
+    wire = play.prepare_play_opening(request, capabilities=offer)
+    assert spec.key in wire.questions[0].options and first.capability.key not in wire.questions[0].options
+    answer = SimpleNamespace(selected=spec.key, probabilities={spec.key: .5})
+    result = SimpleNamespace(answers={"requested_work": answer})
+    monkeypatch.setattr(play, "validated_choice_answers", lambda *_: {"requested_work": answer.selected})
+    assert play.decode_play_opening(result, capabilities=offer) == "discuss"
+    answer.probabilities[spec.key] = .9
+    with pytest.raises(ValueError, match="outside"):
+        play.decode_play_opening(result)
+    chosen = play.decode_play_opening(result, capabilities=offer)
+    event = NativePlayIntentSelectedV1.model_construct(
+        requested_work=chosen, operation="finish_retrieval", event_id=uuid4())
+    policy = SimpleNamespace(action=NativePlayActionV1.model_construct())
+    turn = SimpleNamespace(graph_context_execution=SimpleNamespace(events=[event], policy=policy),
+                           graph_context_receipt=SimpleNamespace(native_query=NativePlayWorldPendingV1.model_construct()),
+                           provenance=SimpleNamespace(direct_graph_write=False))
+    assert catalog.require_selection(turn, event.event_id, spec) == spec.key
+    assert opening.selected(event) is second
+    policy.action = NativeWorldActionV1.model_construct()
+    with pytest.raises(ApplicationStateValidationError):
+        catalog.require_selection(turn, event.event_id, spec)
+    monkeypatch.setattr(opening, "bindings", lambda: (first,))
+    assert not opening.available(adapter) and opening.selected(event) is None
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_surface_harness_delegates_to_one_registered_dispatch(surface):
+    """The World and Prep origins share the Plan harness. Inspect executable calls only."""
+    import ast
+    from pathlib import Path
+
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+
+    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
+    path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
+    tree = ast.parse(path.read_text())
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    dispatch = [name.asname or name.name for node in imports if node.module == "conversation_opening"
+                for name in node.names if name.name == "dispatch"]
+    assert len(dispatch) == 1
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    assert sum(isinstance(call.func, ast.Name) and call.func.id == dispatch[0] for call in calls) == 1
+    owners = {"pi_graph_connect", "conversation_graph_write", "connect_objective", "revision_commit"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            assert node.value not in keys
+        if isinstance(node, ast.ImportFrom):
+            assert not owners.intersection((node.module or "").split("."))
+        if isinstance(node, (ast.ImportFrom, ast.Import)):
+            assert not any(owners.intersection(name.name.split(".")) for name in node.names)
+
+
+def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
+    import ast
+    import sys
+    from pathlib import Path
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+    from evals.buddy_benchmark import action_invariants
+
+    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
+    for path in (Path(opening.__file__).with_name("pi_world_loop.py"), Path(action_invariants.__file__)):
+        module = ast.parse(path.read_text())
+        for node in module.body:
+            # Account for the existing wrapper imports until S6 removes the cited-offer path.
+            wrapper = isinstance(node, ast.AsyncFunctionDef) and node.name == "run_conversation"
+            for item in ast.walk(node):
+                if isinstance(item, ast.ImportFrom):
+                    if wrapper and (item.module, tuple(n.name for n in item.names)) in {
+                        ("conversation_opening", ("selected",)),
+                        ("revision_selection", ("compare", "pending")),
+                        ("revision_selection", ("complete_replay",)),
+                        ("application_state.agent_conversation.revision_replay", ("recalled",)),
+                    }:
+                        continue
+                    assert item.level == 0 and item.module.split(".")[0] in sys.stdlib_module_names
+                if isinstance(item, ast.Import):
+                    assert all(alias.name.split(".")[0] in sys.stdlib_module_names for alias in item.names)
+                if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                    assert item.value not in keys

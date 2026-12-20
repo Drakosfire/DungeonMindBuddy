@@ -1,7 +1,9 @@
+import * as receipts from "../api/documentReceipts";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import * as campaigns from "../api/buildCampaigns";
 import * as liveApi from "../api/liveApi";
 import * as worldbuildingApi from "../api/buildWorldbuildingApi";
 import * as selectedWorld from "../selectedWorld/SelectedWorldContext";
@@ -19,6 +21,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     getWorkspaceDocumentSnapshot: vi.fn(),
     getNativeWorldSourceAdmissionStatus: vi.fn(),
     admitNativeWorldSource: vi.fn(),
+    authenticatedApiFetch: vi.fn(),
     launchExtractionRun: vi.fn(),
     getExtractionRunStatus: vi.fn(),
     updateWorkspaceDocumentMetadata: vi.fn(),
@@ -135,57 +138,335 @@ describe("BuildIngestToolbar", () => {
     }
   });
 
-  it("opens a saved recap with its campaign and session selected", async () => {
+  describe("registered recap settings", () => {
+    const binding = "a".repeat(64);
+    const catalog = { binding, campaign_ids: ["winter-campaign"], can_create: true };
+    const renderToolbar = () => render(
+      <BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>,
+    );
     const saved = snapshot(DOC_ID, 2, "sha-2");
-    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
-      ...saved,
-      record: { ...saved.record, recap_campaign_id: "winter-campaign", recap_session: 8 },
+    function seed(recap_campaign_id?: string) {
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+        ...saved, record: { ...saved.record, world_id: "eldyrwild", title: "Session 31 – A Day at the Spa",
+          ...(recap_campaign_id ? { recap_campaign_id, recap_session: 8 } : {}) },
+      });
+    }
+    beforeEach(() => {
+      const world = vi.spyOn(selectedWorld, "useSelectedWorld").mockReturnValue({
+        kind: "managed", worldId: "eldyrwild", name: "World", documentId: DOC_ID,
+      });
+      const listing = vi.spyOn(campaigns, "listBuildCampaigns").mockResolvedValue(catalog);
+      seed();
+      return () => { world.mockRestore(); listing.mockRestore(); };
     });
-    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
-    expect(await screen.findByLabelText("Recap source campaign")).toHaveValue("winter-campaign");
-    expect(screen.getByLabelText("Recap source session")).toHaveValue(8);
-    expect(screen.getByRole("button", { name: "Save recap session" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Extract", exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Review extracted knowledge" })).not.toBeInTheDocument();
-  });
 
-  it("creates a campaign only after the explicit action for a missing campaign", async () => {
-    const user = userEvent.setup();
-    const saved = snapshot(DOC_ID, 2, "sha-2");
-    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
-      ...saved, record: { ...saved.record, world_id: "eldyrwild" },
+    it("keeps a legacy deep link available without launching or migrating", async () => {
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts").mockResolvedValue({
+        document_id:DOC_ID,world_id:"eldyrwild",revision:2,content_sha256:"sha-2",
+        blockers:[],history:[],current:null,state:"history_only",
+      });
+      try {
+        window.history.pushState({}, "", `/build?documentId=${DOC_ID}&extractionRunId=${RUN_ID}`);
+        vi.mocked(liveApi.getExtractionRunStatus).mockResolvedValue({
+          schema_version: "dmb_extraction_run_status_v1",
+          run: {
+            schema_version: "dmb_extraction_run_v1",
+            version: "1.0",
+            run_id: RUN_ID,
+            source_artifact_id: ARTIFACT,
+            source_domain: "worldbuilding",
+          profile_id: "worldbuilding_shepherds_flock_v0@0.1",
+            status: "reviewable",
+          },
+          source_artifact_id: ARTIFACT,
+          document_id: DOC_ID,
+          document_revision: 2,
+          source_content_sha256: "sha-2",
+          graph_review_handoff: {
+            href: `/build?extractionRunId=${RUN_ID}&sourceArtifactId=${ARTIFACT}&documentId=${DOC_ID}&revision=2`,
+            extraction_run_id: RUN_ID,
+            source_artifact_id: ARTIFACT,
+            document_id: DOC_ID,
+            document_revision: 2,
+          },
+        });
+        render(<BuildCanvasTestProvider documentId={DOC_ID}>
+          <BuildIngestToolbar documentId={DOC_ID} reviewTarget={document.createElement("div")} />
+        </BuildCanvasTestProvider>);
+        await userEvent.click(await screen.findByRole("button",{name:"Page status"}));
+        expect(await screen.findByTestId("build-open-graph-review")).toBeEnabled();
+        expect(screen.queryByText("Extraction")).toBeNull();
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+        expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      } finally {
+        window.history.replaceState({}, "", "/build");
+        read.mockRestore();
+        vi.unstubAllEnvs();
+      }
     });
-    vi.mocked(liveApi.updateWorkspaceDocumentMetadata)
-      .mockRejectedValueOnce(new liveApi.LiveApiError("Campaign is absent from this World.", 404))
-      .mockResolvedValueOnce({ ...saved.record, world_id: "eldyrwild", revision: 3,
-        recap_campaign_id: "new-campaign", recap_session: 1 });
-    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
-    await user.selectOptions(await screen.findByRole("combobox", {name: "Run mode"}), "recap");
-    const campaign = await screen.findByLabelText("Recap source campaign");
-    await user.clear(campaign);
-    await user.type(campaign, "new-campaign");
-    await user.type(screen.getByLabelText("Recap source session"), "1");
-    expect(screen.queryByRole("button", {name: "Create campaign and save recap session"})).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", {name: "Save recap session"}));
-    expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenNthCalledWith(1, DOC_ID, {
-      expected_revision: 2, recap_campaign_id: "new-campaign", recap_session: 1,
-    });
-    await user.click(await screen.findByRole("button", {name: "Create campaign and save recap session"}));
-    expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenNthCalledWith(2, DOC_ID, {
-      expected_revision: 2, recap_campaign_id: "new-campaign", recap_session: 1, register_recap_campaign: true,
-    });
-  });
 
-  it("offers Recap source configuration without changing the existing document",async()=>{
-    const user=userEvent.setup();
-    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID}/></BuildCanvasTestProvider>);
-    await screen.findByRole('combobox',{name:'Run mode'});
-    await user.selectOptions(screen.getByRole('combobox',{name:'Run mode'}),'recap');
-    expect(screen.getByLabelText('Recap source campaign')).toBeInTheDocument();
-    expect(screen.getByLabelText('Recap source session')).toBeInTheDocument();
-    expect(screen.getByText('Select a verified World to extract this recap.')).toBeInTheDocument();
-    expect(screen.getByTestId('build-extract-button')).toBeDisabled();
-    expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+    it("rechecks a delayed reservation without replaying a lost request", async () => {
+      const state = "queued";
+      sessionStorage.clear();
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts");
+      try {
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        const ready = {document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state:"ready" as const, current:null};
+        vi.mocked(liveApi.authenticatedApiFetch).mockRejectedValueOnce(Error("502"));
+        read.mockResolvedValueOnce(ready).mockResolvedValueOnce(ready).mockResolvedValue({ ...ready,
+          state, current:{state, revision:2, content_sha256:digest, source:"requested",
+            campaign_id:"winter-campaign", session:31, run_id:RUN_ID, source_artifact_id:ARTIFACT,
+            support:"unknown", extraction:"reviewable", publication:"unknown",
+            updated_at:"2026-12-16T00:00:00Z", counts:null}});
+        renderToolbar();
+        const action = await screen.findByRole("button",{name:/Process recap/});
+        await waitFor(()=>expect(action).toBeEnabled());
+        await userEvent.click(action);
+        await screen.findByRole("button",{name:"Check request"});
+        await screen.findByRole("button",{name:"Queued"}, {timeout:3500});
+        expect(liveApi.authenticatedApiFetch).toHaveBeenCalledTimes(1);
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); vi.unstubAllEnvs(); }
+    });
+
+    it.each(["queued","unknown","completed","failed","offline"] as const)(
+      "uses a single receipt slot and does not resubmit %s work", async state => {
+      sessionStorage.clear();
+      vi.stubEnv("VITE_BUILD_AUTHORING","1");
+      vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+      const read = vi.spyOn(receipts,"readDocumentReceipts");
+      try {
+        const digest = "c".repeat(64);
+        const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true,
+          document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+          committed_content_sha256:digest, committed_markdown:saved.markdown});
+        if (state === "offline") read.mockRejectedValue(Error("Unexpected token <html>"));
+        else read.mockResolvedValue({document_id:DOC_ID, world_id:"eldyrwild", revision:2, content_sha256:digest,
+          blockers:[], history:[], state, current:{state, revision:2, content_sha256:digest, source:"requested",
+            campaign_id:"winter-campaign", session:31, run_id:RUN_ID, source_artifact_id:ARTIFACT,
+            support:"unknown", extraction:"reviewable", publication:state==="completed"?"no_change":"unknown",
+            updated_at:"2026-12-16T00:00:00Z", counts:{created:0,changed:0,held:0,unknown:0,unchanged:0,rejected:0}}});
+        renderToolbar();
+        const label = {queued:"Queued",unknown:"Unconfirmed",completed:"No changes",failed:"Processing failed",offline:"Reconnecting…"}[state];
+        const result = await screen.findByRole("button",{name:label});
+        expect(screen.queryByRole("button",{name:/^Process (recap|changes)$/})).toBeNull();
+        await userEvent.click(result);
+        expect(screen.getByRole("dialog",{name:"Processing details"})).toBeVisible();
+        expect(screen.queryByText(/Unexpected token/)).toBeNull();
+        expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+        expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      } finally { read.mockRestore(); vi.unstubAllEnvs(); }
+    });
+
+    it.each(["delay","retry","missing"])("preserves a session edit across campaign lookup (%s)", async scenario => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const record = {...saved.record,world_id:"eldyrwild",require_processing_intent:true,document_class:"recap",
+        recap_campaign_id:"winter-campaign",recap_session:8};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved,record});
+      let release!: (value:typeof catalog) => void;
+      const delayed = new Promise<typeof catalog>(resolve => {release = resolve;});
+      const list = vi.mocked(campaigns.listBuildCampaigns);
+      if (scenario === "retry") list.mockRejectedValueOnce(Error("failed"));
+      list.mockReturnValueOnce(delayed);
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValue({...record,revision:3,recap_session:31});
+      renderToolbar();
+      const input = await screen.findByLabelText("Session number");
+      await user.clear(input);
+      await user.type(input,"31");
+      if (scenario === "retry") await user.click(screen.getByRole("button",{name:"Refresh campaigns"}));
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      release(scenario === "missing" ? {...catalog,campaign_ids:["other"]} : catalog);
+      if (scenario === "missing") {
+        await screen.findByText(/Choose a verified campaign again/);
+        expect(screen.getByRole("button",{name:"Process recap"})).toBeDisabled();
+        expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledWith(DOC_ID,{
+          expected_revision:2,recap_campaign_id:"winter-campaign",recap_session:31,recap_binding:binding,
+        }));
+      }
+      expect(input).toHaveValue("31");
+      expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
+    it.each([true, false])("flushes enrolled recap settings before an intentional R4 handoff, accepted=%s", async accepted => {
+      sessionStorage.clear();
+      const user = userEvent.setup();
+      const digest = "c".repeat(64);
+      const record = {...saved.record, world_id:"eldyrwild", require_processing_intent:true, document_class:null};
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...saved, record, content_sha256:digest,
+        committed_content_sha256:digest, committed_markdown:saved.markdown});
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockImplementationOnce(async () => {
+        if (!accepted) throw Error("conflict");
+        return {...record, revision:3, document_class:"recap", recap_campaign_id:"winter-campaign", recap_session:31};
+      });
+      vi.mocked(liveApi.authenticatedApiFetch).mockResolvedValue({response:Response.json({
+        operation_id:RUN_ID, page_revision:3, binding, content_sha256:digest}), csrf:null, requestEpoch:1});
+      renderToolbar();
+      await screen.findByRole("button", {name:"Worldbuilding", pressed:false});
+      await user.click(screen.getByRole("button", {name:"Recap"}));
+      await user.selectOptions(screen.getByLabelText("Campaign"), "winter-campaign");
+      await user.type(screen.getByLabelText("Session number"), "31");
+      expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", {name:"Process recap"}));
+      if (accepted) {
+        await screen.findByText("Processing request received.");
+        const calls = vi.mocked(liveApi.authenticatedApiFetch).mock.calls;
+        expect(calls).toHaveLength(1);
+        expect(JSON.parse(calls[0][1]?.body as string)).toMatchObject({document_id:DOC_ID, managed_world_id:"eldyrwild",
+          expected_revision:3, expected_content_sha256:digest, binding, kind:"recap", campaign_id:"winter-campaign", session:31});
+      } else {
+        await screen.findByText(/Processing didn’t start/);
+        expect(liveApi.authenticatedApiFetch).not.toHaveBeenCalled();
+      }
+      expect(liveApi.launchExtractionRun).not.toHaveBeenCalled();
+      sessionStorage.clear();
+    });
+
+    it("loads a saved campaign and prevents a second manual launch", async () => {
+      seed("winter-campaign");
+      renderToolbar();
+      expect(await screen.findByRole("combobox", { name: "Campaign" })).toHaveValue("winter-campaign");
+      expect(screen.getByLabelText("Session number")).toHaveValue("8");
+      expect(screen.getByRole("button", { name: "Apply recap details" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Worldbuilding" })).toBeDisabled();
+      expect(screen.queryByTestId("build-extract-button")).not.toBeInTheDocument();
+    });
+
+    it("preserves historical 2 until the GM explicitly chooses a verified replacement", async () => {
+      const user = userEvent.setup();
+      seed("2");
+      renderToolbar();
+      expect(await screen.findByText("2")).toBeInTheDocument();
+      const campaign = screen.getByRole("combobox", { name: "Campaign" });
+      expect(campaign).toHaveValue("");
+      const apply = screen.getByRole("button", { name: "Apply recap details" });
+      expect(apply).toBeDisabled();
+      await user.selectOptions(campaign, "winter-campaign");
+      await user.click(apply);
+      expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledWith(DOC_ID, {
+        expected_revision: 2, recap_campaign_id: "winter-campaign", recap_session: 8, recap_binding: binding,
+      });
+    });
+
+    it("suggests but never overwrites, and fences the session range", async () => {
+      const user = userEvent.setup();
+      renderToolbar();
+      await user.click(await screen.findByRole("button", { name: "Recap" }));
+      expect(await screen.findByRole("combobox", { name: "Campaign" })).toHaveValue("winter-campaign");
+      const session = screen.getByLabelText("Session number");
+      expect(session).toHaveValue("");
+      await user.click(screen.getByText("Use session 31 from title"));
+      expect(session).toHaveValue("31");
+      const apply = screen.getByRole("button", { name: "Apply recap details" });
+      expect(apply).toBeEnabled();
+      await user.clear(session);
+      await user.type(session, "2147483648");
+      expect(apply).toBeDisabled();
+      expect(screen.queryByText("Use session 31 from title")).not.toBeInTheDocument();
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+    });
+
+    it("disambiguates similar labels and clears selections on a World switch", async () => {
+      const user = userEvent.setup();
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValue({ ...catalog, campaign_ids: ["winter-campaign", "winter_campaign"] });
+      const { rerender } = renderToolbar();
+      await user.click(await screen.findByRole("button", { name: "Recap" }));
+      const campaign = await screen.findByRole("combobox", { name: "Campaign" });
+      expect(campaign).toHaveValue("");
+      await user.selectOptions(campaign, "Winter campaign (winter_campaign)");
+      vi.mocked(selectedWorld.useSelectedWorld).mockReturnValue({
+        kind: "managed", worldId: "other", name: "Other World", documentId: DOC_ID,
+      });
+      rerender(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID}/></BuildCanvasTestProvider>);
+      await user.click(screen.getByRole("button", { name: "Recap" }));
+      expect(screen.queryByLabelText("Campaign")).not.toBeInTheDocument();
+      expect(campaigns.listBuildCampaigns).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["denied", "unavailable"])("does not permit creation when %s", async state => {
+      const user = userEvent.setup();
+      const list = vi.mocked(campaigns.listBuildCampaigns);
+      if (state === "denied") list.mockResolvedValue("denied");
+      else list.mockRejectedValue(new Error("<html>"));
+      renderToolbar();
+      await user.click(await screen.findByRole("button", { name: "Recap" }));
+      expect(await screen.findByRole("button", { name: "Refresh campaigns" })).toBeVisible();
+      expect(screen.queryByText("New campaign")).not.toBeInTheDocument();
+      expect(screen.queryByText(/html/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId("build-extract-button")).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])("repairs missing membership without a page revision (pinned %s)", async pinned => {
+      const user = userEvent.setup();
+      const record = { ...saved.record, world_id: "eldyrwild", campaign_id: pinned ? "winter-campaign" : "eldyrwild",
+        recap_campaign_id: "winter-campaign", recap_session: 8 };
+      vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({ ...saved, record });
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValueOnce(record);
+      const listing = vi.mocked(campaigns.listBuildCampaigns);
+      listing.mockResolvedValueOnce({ ...catalog, campaign_ids: ["other"] });
+      renderToolbar();
+      await user.click(await screen.findByText("New campaign"));
+      const identifier = screen.getByLabelText(/New campaign identifier/);
+      if (pinned) expect(identifier).toHaveAttribute("readonly");
+      else await user.type(identifier, "winter-campaign");
+      expect(screen.queryByText("Session 8 is set for this page.")).not.toBeInTheDocument();
+      const create = screen.getByText("Create campaign and apply details");
+      expect(create).toBeEnabled();
+      await user.click(create);
+      expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledExactlyOnceWith(DOC_ID, {
+        expected_revision: 2, recap_campaign_id: "winter-campaign", recap_session: 8,
+        register_recap_campaign: true, recap_binding: binding,
+      });
+      expect(await screen.findByText("Session 8 is set for this page.")).toBeVisible();
+      expect(listing).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("combobox", { name: "Campaign" })).toHaveValue("winter-campaign");
+    });
+
+    it("creates a campaign only after an explicit action on a successful listing", async () => {
+      const user = userEvent.setup();
+      vi.mocked(campaigns.listBuildCampaigns).mockResolvedValue({ ...catalog, campaign_ids: [] });
+      vi.mocked(liveApi.updateWorkspaceDocumentMetadata).mockResolvedValueOnce({
+        ...saved.record, world_id: "eldyrwild", revision: 3, recap_campaign_id: "new-campaign", recap_session: 1,
+      });
+      renderToolbar();
+      await user.click(await screen.findByRole("button", { name: "Recap" }));
+      expect(await screen.findByText(/No campaigns/)).toBeVisible();
+      await user.click(screen.getByText("New campaign"));
+      await user.type(screen.getByLabelText(/New campaign identifier/), "new-campaign");
+      await user.type(screen.getByLabelText("Session number"), "1");
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+      await user.click(screen.getByText("Create campaign and apply details"));
+      expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenCalledExactlyOnceWith(DOC_ID, {
+        expected_revision: 2, recap_campaign_id: "new-campaign", recap_session: 1,
+        register_recap_campaign: true, recap_binding: binding,
+      });
+    });
+
+    it("exposes manual extraction only for an explicit external group", async () => {
+      const user = userEvent.setup();
+      renderToolbar();
+      await user.click(await screen.findByRole("button", { name: "Recap" }));
+      await user.click(await screen.findByText("Use an external group"));
+      const button = screen.getByTestId("build-extract-button");
+      expect(button).toBeDisabled();
+      await user.type(screen.getByLabelText("External group"), "2");
+      await user.type(screen.getByLabelText("Recap source session"), "31");
+      expect(button).toBeEnabled();
+      expect(liveApi.updateWorkspaceDocumentMetadata).not.toHaveBeenCalled();
+    });
   });
 
   it("portals a single collapsed menu outside the session without resetting selection on close", async () => {
@@ -372,7 +653,7 @@ describe("BuildIngestToolbar", () => {
     await user.click(screen.getByTestId("build-extract-button"));
     expect(await screen.findByTestId("build-extraction-run-id")).toHaveTextContent(RUN_ID);
     expect(await screen.findByTestId("build-extraction-error")).toHaveTextContent(
-      "OPENAI_API_KEY missing after loading server env",
+      "Extraction failed",
     );
     expect(screen.getByTestId("build-open-graph-review-disabled")).toBeInTheDocument();
   });

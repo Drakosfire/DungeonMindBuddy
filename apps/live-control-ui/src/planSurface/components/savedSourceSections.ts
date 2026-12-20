@@ -1,5 +1,5 @@
 import { parseMarkdownAst } from '../../tiptap/markdown/parseMarkdownAst';
-import { getCommittedPageSnapshot } from '../../api/liveApi';
+import { getSavedPagePassage } from '../../api/liveApi';
 import { stripLeadingYamlFrontmatter } from '../../tiptap/markdown/stripLeadingYamlFrontmatter';
 import { extractPlainTextFromPhrasing } from '../../markdownReader/markdownReaderHeadingId';
 
@@ -36,7 +36,7 @@ export function savedSourceSectionLabels(sections: readonly {title: string}[]): 
 }
 
 export async function readSavedSourcePage(worldId: string, documentId: string) {
-  const {record, committed_markdown, committed_content_sha256} = await getCommittedPageSnapshot(documentId);
+  const {record, committed_markdown, committed_content_sha256} = await getSavedPagePassage(documentId);
   if (record.kind !== 'worldbuilding_source' || record.world_id !== worldId ||
     record.document_id !== documentId || record.status !== 'active') {
     throw new Error('This source is unavailable in the selected World.');

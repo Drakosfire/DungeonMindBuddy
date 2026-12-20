@@ -12,6 +12,23 @@ from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSource
 from tests.test_native_plan_assertions import lane as native_build_lane
 
 
+@pytest.mark.parametrize("method_only", [False, True])
+def test_guest_cannot_acquire_revision_writer_or_save_authority(monkeypatch, method_only):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal
+    from apps.live_control_server.services.revision_selection import revision_authority
+
+    monkeypatch.setenv("DMB_HOSTED_GUEST_BUILD_PROPOSALS_ENABLED", "1")
+    fields = dict(subject="hosted_guest", role="gm", auth_method="hosted_guest",
+                  managed_world_id="guest-world", session_id="session", request=SimpleNamespace())
+    principal = SimpleNamespace(**fields) if method_only else HostedGuestGraphPrincipal(**fields)
+    adapter = SimpleNamespace(native_principal=principal, revision_access=lambda *args: True)
+    with pytest.raises(AgentTurnServiceError) as denied:
+        revision_authority(adapter)
+    assert denied.value.status_code == 403
+
+
 def test_guest_build_decision_guard_rejects_effects(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services.build_jev_driver import _require_guest_build_discussion
@@ -1079,7 +1096,7 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
     from application_state.content.service import create_world_plan, commit_plan
     from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
     from apps.live_control_server.services import play_jev_harness
-    from apps.live_control_server.services.play_jev_harness import PlayJevHarness
+    from apps.live_control_server.services.play_jev_harness import PlayPiRuntime
     monkeypatch.setenv('DMB_HOSTED_GUEST_PLAY_ENABLED', '1')
     monkeypatch.setenv('DMB_HOSTED_GUEST_PLAY_BUDDY_ENABLED', '1')
     play_plan = create_world_plan(title='Guest Play', world_id=world.world_id)
@@ -1102,11 +1119,11 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
                 'answer_segments': [{'kind': 'native_assertion_claim', 'text': 'A reports that B fled; uncertain.', 'assertion_handles': ['assertion0']}]})
             return await super().handle_async_request(req)
     play_wire = PlayWriter(None, '')
-    class PlayHarness(PlayJevHarness):
+    class PlayHarness(PlayPiRuntime):
         def execute(self, adapter, **kwargs):
             play_wire.adapter = adapter
             return super().execute(adapter, **kwargs)
-    monkeypatch.setattr(play_jev_harness, 'default_play_jev_runtime', lambda: PlayHarness(
+    monkeypatch.setattr(play_jev_harness, 'default_play_pi_runtime', lambda: PlayHarness(
         decision_transport=Decisions(), writer_transport=play_wire,
         decision_api_key='synthetic', writer_api_key='synthetic'))
     play_payload = {'schema': 'dmb_agent_turn_request_v1', 'client_thread_id': str(uuid4()), 'turn_id': str(uuid4()),
@@ -1506,9 +1523,14 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     monkeypatch.setenv("DMB_HOSTED_GUEST_PLAY_ENABLED", "1")
     contexts, _, _ = guests
     (first, token, world), (second, other_token, other_world) = contexts
-    plan = create_world_plan(title="Guest play", world_id=world)
+    example = {"world_id": world, "view": "guest-example"}
+    no_example = {"world_id": world, "document_id": None, "revision": None}
+    plan = create_world_plan(title="Sizzek's Apprentice", world_id=world)
     plan, revision = commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN,
                                  expected_world_id=world, expected_revision=plan.object_revision)
+    assert first.get("/api/live/world-play-runs/v2", params=example).json() == {
+        "world_id": world, "document_id": str(plan.work_object_id), "revision": plan.object_revision,
+    }
     run = str(uuid4())
     path = f"/api/live/world-play-runs/v2/{run}"
     scenes = structure_signature(V2_SOURCE_MARKDOWN)["membership"]["scenes"]
@@ -1529,9 +1551,26 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     created = first.put(path, params={"world_id": world}, headers=headers, json=body)
     assert created.status_code == 200, created.text
     inventory = "/api/live/world-play-runs/v2"
+    assert first.get(inventory, params=example).json() == no_example
+    assert second.get(inventory, params=example).status_code == 403
+    assert first.get(inventory, params={**example, "before_run_id": run}).status_code == 403
+    library = {"world_id": world, "view": "library"}
+    rows = first.get(inventory, params=library).json()["items"]
+    assert [row["run_id"] for row in rows] == [run]
+    more = dict(library, before_run_id=run, before_created_at=rows[0]["created_at"])
+    assert first.get(inventory, params=more).json() == {"items": [], "has_more": False}
+    assert second.get(inventory, params=more).status_code == 403
+    assert second.get(inventory, params=library).status_code == 403
+    assert first.get(inventory, params={**library, "latest_only": "true"}).status_code == 403
     selected = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}
     assert [row["run_id"] for row in first.get(inventory, params=selected).json()["records"]] == [run]
     latest = {**selected, "latest_only": "true"}
+    resume = {**selected, "view": "resume"}
+    assert first.get(inventory, params=resume).json()["run_id"] == run
+    assert second.get(inventory, params=resume).status_code == 403
+    chooser = {**latest, "view": "chooser"}
+    assert first.get(inventory, params=chooser).json()["ended_run_ids"] == []
+    assert second.get(inventory, params=chooser).status_code == 403
     assert [row["run_id"] for row in first.get(inventory, params=latest).json()["records"]] == [run]
     assert first.get(inventory, params=[*latest.items(), ("latest_only", "false")]).status_code == 400
     assert first.get(path, params={"world_id": world, "latest_only": "true"}).status_code == 403
@@ -1639,7 +1678,7 @@ def test_guest_play_write_serializes_with_reset(guests, application_state_dsn, m
         assert reset.result(timeout=10).status_code == 200
 
 
-def test_guest_create_save_and_reopen_isolated_document(guests):
+def test_guest_create_save_and_reopen_isolated_document(guests, monkeypatch):
     contexts, repo, source = guests
     (first, token, world), (second, other_token, other_world) = contexts
     headers = {"X-DMB-Index-Graph-CSRF": token}
@@ -1658,6 +1697,10 @@ def test_guest_create_save_and_reopen_isolated_document(guests):
                                  "writer_confirm_token": receipt["writer_confirm_token"],
                                  "expected_revision": receipt["registry_revision"]})
     assert committed.status_code == 200, committed.text
+    inventory = first.get("/api/live/workspace-documents/pages/inventory",
+                          params={"world_id": world, "title_query": "Guest notes"})
+    assert inventory.status_code == 200, inventory.text
+    assert any(record["document_id"] == doc for record in inventory.json()["records"])
     opened = first.get(f"/api/live/workspace-documents/{doc}/snapshot")
     assert opened.status_code == 200, opened.text
     assert "A fresh clue." in opened.json()["markdown"]
@@ -1668,8 +1711,23 @@ def test_guest_create_save_and_reopen_isolated_document(guests):
                        json={"document_id": doc, "markdown": "# Guest note\n\nA fresh clue.",
                              "writer_confirm_token": receipt["writer_confirm_token"], "expected_revision": receipt["registry_revision"]}).status_code == 403
     assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
-    reset = first.post("/api/live/index-graph/reset", headers=headers)
-    assert reset.status_code == 200
+
+    passage = f"/api/live/workspace-documents/{doc}/snapshot?view=passage"
+    assert first.get(passage).json()["committed_markdown"] == opened.json()["markdown"]
+    assert second.get(passage).status_code == 403
+    assert first.get(passage + "&view=editor").status_code == 400
+    read = workspace_documents.get_committed_page_snapshot
+
+    def reset_after_read(*args, **kwargs):
+        result = read(*args, **kwargs)
+        reset = first.post("/api/live/index-graph/reset", headers=headers)
+        assert reset.status_code == 200
+        return result
+
+    monkeypatch.setattr(workspace_documents, "get_committed_page_snapshot", reset_after_read)
+    stale = first.get(f"/api/live/workspace-documents/{doc}/snapshot?view=committed")
+    assert stale.status_code in (401, 403)
+    assert "A fresh clue." not in stale.text
     assert first.get(f"/api/live/workspace-documents/{doc}").status_code in (401, 403)
     assert other_world != world
 
@@ -1689,6 +1747,8 @@ def test_guest_plan_create_and_isolation(guests, monkeypatch):
     created = first.post(path, headers=headers, json=body)
     assert created.status_code == 200, created.text
     doc = created.json()["document_id"]
+    query = {"world_id": world, "title_query": "Guest plan"}
+    assert second.get(path + "/page", params=query).status_code == 403
     inventory = first.get(path, params={"world_id": world})
     assert inventory.status_code == 200, inventory.text
     assert any(record["document_id"] == doc for record in inventory.json()["records"])
@@ -1705,6 +1765,9 @@ def test_guest_plan_create_and_isolation(guests, monkeypatch):
     monkeypatch.setattr(guest_build_access, "MAX_GUEST_SAVED_BYTES", 16 * 1024 * 1024)
     saved = first.post("/api/live/tiptap/markdown-write/commit", headers=headers, json=commit)
     assert saved.status_code == 200, saved.text
+    matches = first.get(path + "/page", params=query)
+    assert matches.status_code == 200, matches.text
+    assert any(record["document_id"] == doc for record in matches.json()["records"])
     monkeypatch.setattr(guest_build_access, "MAX_GUEST_SAVED_BYTES", 1)
     assert first.post("/api/live/tiptap/markdown-write/commit", headers=headers, json=commit).status_code == 200
     snapshot = first.get(f"/api/live/workspace-documents/{doc}/snapshot")
@@ -2035,3 +2098,34 @@ def test_guest_proposal_storage_counts_toward_quota_and_is_cleaned(guests, monke
         assert conn.execute(
             'SELECT count(*) FROM agent.conversation_identity WHERE world_id=%s', (world,),
         ).fetchone()[0] == 0
+
+
+def test_guest_example_requires_one_exact_committed_plan(guests, monkeypatch):
+    from application_state.content.service import create_world_plan, commit_plan
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+
+    monkeypatch.setenv("DMB_HOSTED_GUEST_PLAN_ENABLED", "1")
+    monkeypatch.setenv("DMB_HOSTED_GUEST_PLAY_ENABLED", "1")
+    (client, _, world), (_, _, other) = guests[0]
+    title = "Sizzek's Apprentice"
+
+    def save(owner, name):
+        draft = create_world_plan(title=name, world_id=owner)
+        return commit_plan(str(draft.work_object_id), V2_SOURCE_MARKDOWN,
+                           expected_world_id=owner, expected_revision=draft.object_revision)[0]
+
+    def lookup():
+        response = client.get("/api/live/world-play-runs/v2", params={"world_id": world, "view": "guest-example"})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    empty = {"world_id": world, "document_id": None, "revision": None}
+    save(other, title)
+    save(world, title + " notes")
+    save(world, title.lower())
+    create_world_plan(title=title, world_id=world)
+    assert lookup() == empty
+    plan = save(world, title)
+    assert lookup() == {"world_id": world, "document_id": str(plan.work_object_id), "revision": plan.object_revision}
+    save(world, title)
+    assert lookup() == empty

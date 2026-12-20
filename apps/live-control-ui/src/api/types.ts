@@ -684,33 +684,6 @@ export interface AgentInteractionTurn {
   } | null;
 }
 
-/** Accepted generic turn route, narrowed to Index's honest no-work/no-graph contract. */
-export interface IndexAgentTurnRequestV1 {
-  schema: "dmb_agent_turn_request_v1";
-  client_thread_id: string;
-  turn_id: string;
-  surface: { surface_id: "index"; instance_id: string };
-  owner_scope: { kind: "world"; world_id: string } | null;
-  primary_work: null;
-  client_work_state: "none";
-  graph_request: { mode: "none" };
-  graph_selection: null;
-  message: string;
-}
-
-export interface IndexAgentTurnResponseV1 {
-  schema: "dmb_agent_turn_response_v1";
-  client_thread_id: string;
-  turn_id: string;
-  surface: { surface_id: string; instance_id: string; status: "resolved" | "rejected" | "unavailable" };
-  owner_scope: { status: "absent" | "resolved" | "rejected" | "unavailable"; kind: "world" | "campaign" | null; owner_id: string | null; name: string | null };
-  primary_work: { status: "absent" | "resolved" | "changed_since_expected" | "foreign" | "removed" | "unavailable"; kind: string | null; object_id: string | null; revision_used: string | number | null; expected_revision: number | null };
-  client_work_state_reported: "none" | "saved_clean" | "saved_dirty" | "new_unsaved";
-  graph: { status: "not_requested" | "ready" | "empty" | "unavailable" | "rejected"; world_id: string | null; campaign_id: string | null; scope_mode: "world" | "campaign" | null; revision_id: string | null; selection_node_id: string | null; selection_found: boolean | null; head_revision_id: string | null; is_head: boolean | null };
-  conversation: { client_thread_id: string; turn_id: string; pointer_status: "absent" | "accepted" | "recovered" | "rejected" | "reused"; pointer_id: string | null };
-  answer: { status: "ok" | "error"; text: string | null; code: string | null; message: string | null; graph_grounded: boolean; trace: Record<string, unknown> };
-}
-
 /** Bounded, source-free facts kept with one browser-local Index transcript turn. */
 export interface IndexAgentTurnResolvedSummary {
   surfaceId: "index";
@@ -788,12 +761,28 @@ export interface WorldPlanGraphContextFailureV1 {
   automatic_downgrade: false;
 }
 
-/** Accepted generic turn route, bound to one saved Plan in a verified World. */
-export interface WorldQuestionRequest {
+/** Host-only identity shared by World conversation turns, independent of editable work. */
+export type QuestionAnswer = {question_turn:string} & (
+  {action:"select"; key:string} | {action:"cancel" | "text" | "search" | "reject" | "apply"}
+);
+
+export const discussionSurfaces = ["build","plan","play","workspace"] as const;
+export type DiscussionSurface = typeof discussionSurfaces[number];
+
+export interface WorldConversationSubmission {
+  conversation_baseline: {
+    expected_active_conversation_id: string | null;
+    expected_pointer_revision: number;
+    observed_reply_id: string | null;
+    question_answer?: QuestionAnswer;
+  };
+}
+
+export interface WorldQuestionRequest extends WorldConversationSubmission {
+  working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append" | "section" | "branch"; title: string; text: string; selection: string; truncated: boolean};
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
   turn_id: string;
-  conversation_baseline: {expected_active_conversation_id: string | null; expected_pointer_revision: number};
   surface: {surface_id: "build" | "plan"; instance_id: string};
   owner_scope: {kind: "world"; world_id: string};
   primary_work: null;
@@ -803,7 +792,7 @@ export interface WorldQuestionRequest {
   message: string;
 }
 
-export interface WorldPlanAgentTurnRequestV1 {
+export interface WorldPlanAgentTurnRequestV1 extends WorldConversationSubmission {
   plan_requested_operation?: "discuss" | "write_current_page";
   authored_references?: AuthoredReferencesV2;
   plan_authoring_capture?: import("./planAuthoringReviewApi").PlanOpeningCapture | null;
@@ -843,7 +832,7 @@ export interface WorldPlayTarget {
 }
 
 /** Play submits an admitted World Run. The server resolves its Graph binding and revision. */
-export interface WorldPlayAgentTurnRequestV1 {
+export interface WorldPlayAgentTurnRequestV1 extends Partial<WorldConversationSubmission> {
   authored_references?: AuthoredReferencesV2;
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
@@ -866,9 +855,11 @@ export interface WorldPlayAgentTurnRequestV1 {
 
 export type ReviewedStepReference = {conversation_id:string;source_turn_id:string;command_id:string};
 
+export type BuildQuestionReply = {option_index: number} | {answers: (string | null)[]};
+
 /** Build retains a verified saved basis and separately captured authored working context. */
-export interface WorldBuildAgentTurnRequestV1 {
-  clarification_choice?: {turn_id: string; pointer_revision: number; option_index: number};
+export interface WorldBuildAgentTurnRequestV1 extends WorldConversationSubmission {
+  clarification_choice?: {turn_id: string; pointer_revision: number} & BuildQuestionReply;
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;
   retry_of?: {turn_id:string;revision:number;retained_snapshot_sha256?:string;question_only?:true;answer_in_conversation?:true};
@@ -1235,7 +1226,7 @@ export interface AgentPlanSourceContextResponseV1 extends Omit<LegacyWorldPlanAg
 }
 /** Shared native wire records; Core and APP retain admission/acceptance authority. */
 export type SurfaceNativeWorkContextV1 =
-  | {surface_id:"world"; origin_surface_id:"build" | "plan"; world_id:string}
+  | {surface_id:"world"; origin_surface_id:DiscussionSurface; world_id:string}
   | {surface_id:'build';source_basis:WorldBuildGraphReceiptV1['source_basis']}
   | {surface_id:'plan';plan_basis:WorldPlanGraphContextReceiptV1['plan_basis'];plan_context_policy:WorldPlanContextPolicyV2;playable_target:WorldPlanGraphContextReceiptV1['playable_target']}
   | {surface_id:'play';play_basis:WorldPlayRunContextReceiptV2;play_sources:WorldPlayGraphContextReceiptV1['play_sources'];play_source_frame_sha256:string};
@@ -1317,12 +1308,14 @@ export interface ConversationLorePageDraft {
 }
 export interface SurfaceNativeCompletionV1 {
   contextual_choice_requests?: string[];
-  schema:'dmb_surface_native_completion_v1';surface_id:'build'|'plan'|'play';context_receipt_sha256:string;
+  schema:'dmb_surface_native_completion_v1';surface_id:DiscussionSurface;context_receipt_sha256:string;
   producing_provider_attempt_id:string;answer_basis:'mixed_evidence';
   answer_context_status:SurfaceEvidenceCompletionV1['answer_context_status']|'discussion';
   answer_segments:(Exclude<SurfaceEvidenceCompletionV7['answer_segments'][number],{kind:'graph_claim'|'authored_quote'}>
+    | import('../shared/sessionRecordClaim').SessionRecordClaim
     | Extract<WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'draft_reference_claim'|'related_page_claim'|'saved_source_claim'}>
     | {kind:'discussion';text:string}
+    | {kind:'revision_offer';text:string;author_quote:string;basis_quote:string}
     | {kind:'statblock_pdf_claim';text:string;scope:import('./nativeGraphInspection').InspectionPin;assertion_id:string;evidence_ref_id:string})[];
   collaboration:ConversationCollaborationV3|ConversationConnectedPageProposal|ConversationRelationshipProposal|ConversationLorePageDraft|null;
   saved_source_citations:{segment_index:number;text_sha256:string;section_event_ids:string[]}[];
@@ -1503,7 +1496,7 @@ export interface AgentNativeSourceSectionReadResponseV1 {
   citation:NativeSourceSectionCitationV1;content:string;
 }
 export interface NativeBodyExcerptCitationV1 extends Omit<NativeSourceSectionCitationV1,'catalog_event_id'|'app_source_revision_id'|'selector_policy'> {
-  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'native_full_document_v1'|'native_published_recap_passage_v1';
+  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'markdown_sections_v5'|'native_full_document_v1'|'native_published_recap_passage_v1';
   prior_reference?: {turn_id: string; completion_sha256: string; citation_index: number};
 }
 export interface SurfaceEvidenceCompletionV5 extends Omit<SurfaceEvidenceCompletionV4,'schema'|'surface_id'> {
@@ -1730,6 +1723,7 @@ export interface AgentConversationHistoryReferenceV1 {
 }
 
 export interface AgentConversationTurnProvenanceV1 {
+  capability_reply?: true;
   direct_graph_write?: true;
   world_id: string;
   surface_resolution: "resolved" | "absent" | "unresolved" | "unavailable";
@@ -1740,19 +1734,42 @@ export interface AgentConversationTurnProvenanceV1 {
   selected_object: AgentConversationHistoryReferenceV1;
 }
 
-export type AgentConversationTurnLifecycleV1 =
-  | "accepted"
-  | "running"
-  | "completed"
-  | "failed"
-  | "interrupted";
+export const conversationLifecycles = [
+  "accepted", "running", "completed", "failed", "interrupted", "checking", "unconfirmed",
+] as const;
+export type AgentConversationTurnLifecycleV1 = typeof conversationLifecycles[number];
+export function isConversationLifecycle(value: unknown): value is AgentConversationTurnLifecycleV1 {
+  return conversationLifecycles.some(state => state === value);
+}
+
+export interface InverseReceipt {
+  operation_id: string;
+  receipt: string;
+}
+
+export interface VerifiedChange {
+  undo?: InverseReceipt;
+  before: string | null;
+  after: string;
+}
 
 export interface ConversationGraphWriteReceipt {
+  change?: VerifiedChange;
   node_id: string;
-  assertion_id: string;
+  additional_assertion_id?: string;
+  assertion_id: string | null;
+}
+
+export interface SavedPassageLink {
+  change?: VerifiedChange;
+  turn_id: string;
+  document_id: string;
+  title: string;
 }
 
 export interface WorldAgentConversationHistoryTurnV1 {
+  saved_plan_reply?: true;
+  saved_passage?: SavedPassageLink;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;
@@ -1974,21 +1991,6 @@ export interface WorldPlanEditConsultationProjection {
   graph_revision: string | null;
 }
 
-export interface WorldPlanEditClarificationResponse {
-  schema_version: "dmb_world_plan_edit_clarification_v1";
-  action_id: string;
-  idempotency_key: string;
-  document_id: string;
-  world_id: string;
-  base_revision: number;
-  base_content_sha256: string;
-  draft_sha256: string;
-  selected_text_sha256: string;
-  kind: "clarification" | "context_unavailable";
-  message: string;
-  consultation: WorldPlanEditConsultationProjection;
-}
-
 export interface WorldPlanActionBasis {
   world_id: string;
   document_id: string;
@@ -2010,6 +2012,7 @@ export interface WorldPlanPlayableTargetReceiptV1 {
 }
 
 export interface WorldPlanActionProjection {
+  reply_consumed?: true;
   action_id: string;
   action_type: "compose" | "revise";
   status: "pending" | "completed" | "failed" | "indeterminate";
@@ -2206,17 +2209,6 @@ export interface AgentSurfaceContextRequestV1 {
   document_id: string | null;
   session_number: number | null;
   pointers: AgentSurfacePointerRequestV1[];
-}
-
-export interface LiveQueryOptions {
-  agentThreadId?: string | null;
-  hermesSessionId?: string | null;
-  hermesSessionPointer?: string | null;
-  traceRequested?: boolean | null;
-  worldGraphContext?: AgentWorldGraphQueryContextRequest | null;
-  conversationHistory?: unknown;
-  /** Hermes-only; omit on live backend. Identity-only Plan/Surface snapshot. */
-  surfaceContext?: AgentSurfaceContextRequestV1 | null;
 }
 
 export interface AgentInteractionTurnMeta {
@@ -2721,6 +2713,7 @@ export type WorldbuildingAuthorityState = "draft" | "reviewed" | "canonical";
 export type WorldbuildingVisibilityState = "internal" | "player_safe";
 
 interface WorkspaceDocumentRecordFields {
+  require_processing_intent?: boolean;
   recap_campaign_id?: string | null;
   recap_session?: number | null;
   schema_version: "dmb_workspace_document_record_v1";
@@ -2769,6 +2762,8 @@ export interface WorldOwnedPlanRecordV2 {
   updated_at: string;
 }
 
+export type WorldPlanOption = Pick<WorldOwnedPlanRecordV2, "document_id" | "title" | "revision">;
+
 export interface WorldOwnedPlansResponseV2 {
   schema_version: "dmb_workspace_document_registry_v2";
   scope_mode: "world";
@@ -2777,6 +2772,8 @@ export interface WorldOwnedPlansResponseV2 {
 }
 
 export interface WorldOwnedPlanSnapshotV2 {
+  work_revision_id?: string;
+  revision_n?: number;
   schema_version: "dmb_workspace_document_snapshot_v2";
   record: WorldOwnedPlanRecordV2;
   markdown: string;
@@ -2804,6 +2801,7 @@ export interface WorldContainersListResponse {
   schema_version: "dmb_world_container_registry_v1";
   records: WorldContainerRecord[];
   creation_available?: boolean;
+  deletion_available?: boolean;
 }
 
 export interface CreateWorldContainerRequest {
@@ -2812,6 +2810,8 @@ export interface CreateWorldContainerRequest {
 }
 
 export interface CreateWorkspaceDocumentRequest {
+  require_processing_intent?: boolean;
+  first_save_id?: string;
   title: string;
   campaign_id: string;
   world_id?: string | null;
@@ -2827,6 +2827,7 @@ export interface CreateWorkspaceDocumentRequest {
 export interface UpdateWorkspaceDocumentMetadataRequest {
   recap_campaign_id?: string;
   register_recap_campaign?: true;
+  recap_binding?: string;
   recap_session?: number;
   title?: string | null;
   target_session?: number | null;
@@ -2837,11 +2838,8 @@ export interface UpdateWorkspaceDocumentMetadataRequest {
   visibility_state?: WorldbuildingVisibilityState | null;
 }
 
-export interface WorkspaceDocumentRevisionRequest {
-  expected_revision?: number | null;
-}
-
 export interface WorkspaceDocumentSnapshot {
+  working_copy_revision?: number | null;
   layout_writer_profile?: "dmb_page_layout_writer_v1";
   schema_version: "dmb_workspace_document_snapshot_v1";
   record: WorkspaceDocumentRecord;
@@ -3010,6 +3008,7 @@ export interface WorldPlayRunsListResponseV2 {
   schema_version: "dmb_world_play_runs_list_v2";
   records: WorldPlayRunRecordV2[];
   source_titles?: Record<string, string>;
+  ended_run_ids?: string[];
 }
 
 export interface PlayRunsListResponse {
@@ -5519,29 +5518,6 @@ export interface ThreatPublicationSourceSnapshotV1 {
   accepted_mechanics_ref: AcceptedMechanicsRefV1;
 }
 
-export interface BeginThreatPublicationOperationRequestV1 {
-  schema: "dmb_begin_threat_publication_operation_request_v1";
-  operation_id: string;
-  expected_draft_version: number;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
-
-export interface CancelThreatPublicationOperationRequestV1 {
-  schema: "dmb_cancel_threat_publication_operation_request_v1";
-  actor: string;
-  note?: string | null;
-}
-
-export interface RetryThreatPublicationOperationRequestV1 {
-  schema: "dmb_retry_threat_publication_operation_request_v1";
-  new_operation_id: string;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
-
 export interface ThreatPublicationOperationV1 {
   schema: "dmb_threat_publication_operation_v1";
   operation_id: string;
@@ -5594,11 +5570,6 @@ export type ThreatPublicationIdentityResultLabel =
   | "publication_identity_storage_unavailable"
   | "publication_identity_integrity_failure";
 
-export interface PrepareThreatIdentityCandidatesRequestV1 {
-  schema: "dmb_prepare_threat_identity_candidates_request_v1";
-  query_text?: string | null;
-}
-
 export interface ThreatIdentityCandidateV1 {
   node_id: string;
   label: string;
@@ -5628,20 +5599,6 @@ export interface ThreatIdentityCandidateSetV1 {
   truncated: boolean;
   candidates: ThreatIdentityCandidateV1[];
   candidate_set_digest: string;
-}
-
-export interface CreateThreatIdentityResolutionRequestV1 {
-  schema: "dmb_create_threat_identity_resolution_request_v1";
-  resolution_id: string;
-  matching_profile: "dmb_threat_identity_match_v1";
-  candidate_query: string;
-  candidate_set_digest: string;
-  decision: ThreatIdentityDecision;
-  target_node_id?: string | null;
-  rejected_candidate_node_ids: string[];
-  actor: string;
-  reason: string;
-  supersedes_resolution_id?: string | null;
 }
 
 export interface ThreatPublicationIdentityResolutionV1 {
@@ -5702,14 +5659,6 @@ export type ThreatPublicationProposalResultLabel =
   | "publication_proposal_graph_unavailable"
   | "publication_proposal_storage_unavailable"
   | "publication_proposal_integrity_failure";
-
-export interface PrepareThreatPublicationProposalRequestV1 {
-  schema: "dmb_prepare_threat_publication_proposal_request_v1";
-  proposal_id: string;
-  actor: string;
-  operator_note?: string | null;
-  supersedes_proposal_id?: string | null;
-}
 
 export interface ThreatPublicationEffectSummaryV1 {
   decision: ThreatPublicationProposalDecision;
@@ -5794,15 +5743,6 @@ export type ThreatPublicationCommitResultLabel =
   | "publication_commit_graph_unavailable"
   | "publication_commit_storage_unavailable"
   | "publication_commit_integrity_failure";
-
-export interface ConfirmThreatPublicationRequestV1 {
-  schema: "dmb_confirm_threat_publication_request_v1";
-  commit_id: string;
-  sealed_proposal_digest: string;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
 
 export interface ThreatPublicationCommitV1 {
   schema: "dmb_threat_publication_commit_v1";

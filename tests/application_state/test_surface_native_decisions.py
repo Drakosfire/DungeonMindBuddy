@@ -140,6 +140,16 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
             with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed'):
                 repo._append_plan_session_events(conn, **append_fields)
         assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+        for offset in ("-1 day", "1 day"):
+            with conn.transaction(force_rollback=True):
+                conn.execute("CREATE FUNCTION pg_temp.shift_append_time() RETURNS trigger "
+                             "LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at := NEW.updated_at + "
+                             f"interval '{offset}'; RETURN NEW; END $$")
+                conn.execute("CREATE TRIGGER shift_append_time BEFORE UPDATE ON agent.turn "
+                             "FOR EACH ROW EXECUTE FUNCTION pg_temp.shift_append_time()")
+                with pytest.raises(ApplicationStateIntegrityError, match="acknowledgement changed"):
+                    repo._append_plan_session_events(conn, **append_fields)
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
         conn.rollback()
 
 
@@ -1237,3 +1247,33 @@ def test_graph_write_guard_validates_final_rows_and_restores_checks(application_
             assert failure.value.orig.diag.constraint_name == lifecycle._LIFECYCLE
     finally:
         engine.dispose()
+
+
+def test_session_rules_guards_reuse_connection_with_independent_checks(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service as owner
+    from application_state.agent_conversation.native_plan_session import NativePlanSession
+    from psycopg.pq import TransactionStatus
+
+    case = sdk_case(application_state_dsn, native='current', readonly_session=True)
+    checks = []
+    verify = owner.assert_connection_at_head
+
+    def checked(conn):
+        verify(conn)
+        checks.append(conn)
+
+    monkeypatch.setattr(owner, "assert_connection_at_head", checked)
+    with owner.reuse_turn_connection():
+        with owner._turn_write() as leased:
+            pass
+        session = NativePlanSession(case.turn)
+        assert checks == [leased]
+        checks.clear()
+
+        def between_guards():
+            assert checks == [leased]
+            assert leased.info.transaction_status == TransactionStatus.IDLE
+
+        session.rules_checkpoint(between_guards, lambda: None)
+        assert checks == [leased, leased]
+        assert leased.info.transaction_status == TransactionStatus.IDLE

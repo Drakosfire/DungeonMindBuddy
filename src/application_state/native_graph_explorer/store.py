@@ -216,13 +216,27 @@ class NativeGraphExplorerStore:
             ),
         )
 
-    def mark_unknown(self, operation_id: str, *, updated_at: str) -> None:
+    def bind_turn(self, dispatch):
+        """The original request and its recovery pointer commit together."""
+        if self._transaction_depth != 1 or not self._session_lock_held:
+            raise RuntimeError("A turn requires the operation journal transaction")
+        dispatch.authorize(self._connection, self.managed_world_id, self.principal_subject)
         self._execute(
+            "INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
+            (dispatch.turn_id, dispatch.turn_id),
+        )
+
+    def mark_unknown(self, operation_id: str, *, updated_at: str) -> None:
+        cursor = self._execute(
             "UPDATE application_state.native_graph_explorer_operations "
             "SET status = 'unknown', updated_at = %s "
             "WHERE principal_subject = %s AND managed_world_id = %s AND operation_id = %s",
             (updated_at, self.principal_subject, self.managed_world_id, operation_id),
         )
+        # A World cleanup may have retired the row after get_operation.
+        # Never dispatch a native write without a durable recovery point.
+        if cursor.rowcount != 1:
+            raise NativeGraphExplorerStoreUnavailable("The graph operation is no longer available.")
 
     def mark_prepared(
         self,

@@ -291,36 +291,40 @@ test("collapses supporting panels when the Play canvas is narrow inside a wide v
   await page.setViewportSize(desktop);
   await page.goto("/?story=play-current-moment-cockpit--app-shell-responsive-cockpit&mode=preview");
   await expect(page.locator("html[data-storyloaded]")).toBeVisible();
+  await expect(page.getByTestId("play-workspace-current")).toContainText("North Gate");
 
   const cockpit = page.getByTestId("play-current-moment-cockpit");
   const shell = page.getByTestId("play-cockpit-shell");
-  const outlineToggle = page.getByTestId("play-beat-context-toggle");
-  const outcomesToggle = page.getByTestId("play-at-a-glance-toggle");
-  const compactOutlineToggle = page.getByTestId("play-compact-outline-toggle");
-  const compactOutcomesToggle = page.getByTestId("play-compact-outcomes-toggle");
-  await expect(outlineToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(outcomesToggle).toHaveAttribute("aria-expanded", "true");
+  const contents = page.getByRole("button", { name: "Contents", exact: true });
+  const more = page.getByRole("button", { name: "More Play controls" });
+  const record = page.getByTestId("play-at-a-glance");
+  await expect(contents).toHaveAttribute("aria-expanded", "true");
+  await expect(record).toBeHidden();
 
   await cockpit.evaluate((element) => {
     element.style.width = "800px";
     element.style.marginInline = "auto";
   });
-  await expect(compactOutlineToggle).toBeVisible();
-  await expect(compactOutcomesToggle).toBeVisible();
-  await expect(compactOutlineToggle).toHaveAttribute("aria-expanded", "false");
-  await expect(compactOutcomesToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(contents).toBeVisible();
+  await expect(more).toBeVisible();
+  await expect(contents).toHaveAttribute("aria-expanded", "false");
+  await expect(record).toBeHidden();
   await expect.poll(() => shell.evaluate((element) => (
     getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length
   ))).toBe(1);
 
-  await compactOutlineToggle.click();
-  await expect(compactOutlineToggle).toHaveAttribute("aria-expanded", "true");
+  await contents.click();
+  await expect(contents).toHaveAttribute("aria-expanded", "true");
   await cockpit.evaluate((element) => { element.style.width = "760px"; });
-  await expect(compactOutlineToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(contents).toHaveAttribute("aria-expanded", "true");
 
   await cockpit.evaluate((element) => { element.style.width = "1000px"; });
-  await expect(outlineToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(outcomesToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(contents).toHaveAttribute("aria-expanded", "true");
+  await expect(record).toBeHidden();
+  await expect.poll(() => shell.evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length)).toBe(2);
+  await more.click();
+  await page.getByRole("button", { name: "Run record" }).click();
+  await expect(record).toBeVisible();
   await expect.poll(() => shell.evaluate((element) => (
     getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean).length
   ))).toBe(3);
@@ -330,16 +334,17 @@ test("keeps compact scene navigation and the Run record directly reachable", asy
   await page.setViewportSize({ width: 768, height: 900 });
   await page.goto("/?story=play-current-moment-cockpit--app-shell-responsive-cockpit&mode=preview");
   await expect(page.locator("html[data-storyloaded]")).toBeVisible();
+  await expect(page.getByTestId("play-workspace-current")).toContainText("North Gate");
 
-  const compactOutline = page.getByTestId("play-compact-outline-toggle");
-  const compactOutcomes = page.getByTestId("play-compact-outcomes-toggle");
+  const compactOutline = page.getByRole("button", { name: "Contents", exact: true });
+  const more = page.getByRole("button", { name: "More Play controls" });
   const scene = page.getByTestId("play-central-workspace");
   const outline = page.getByTestId("play-beat-context");
   const outcomes = page.getByTestId("play-at-a-glance");
   await expect(compactOutline).toBeVisible();
-  await expect(compactOutcomes).toBeVisible();
+  await expect(more).toBeVisible();
   await expect(compactOutline).toHaveAttribute("aria-expanded", "false");
-  await expect(compactOutcomes).toHaveAttribute("aria-expanded", "false");
+  await expect(outcomes).toBeHidden();
 
   const sceneTopBefore = await scene.evaluate((element) => element.getBoundingClientRect().top);
   await compactOutline.click();
@@ -353,22 +358,25 @@ test("keeps compact scene navigation and the Run record directly reachable", asy
   expect(Math.abs(positions[0] - sceneTopBefore)).toBeLessThan(1);
   expect(Math.abs(positions[1] - positions[0])).toBeLessThan(1);
 
-  await compactOutcomes.click();
+  await more.click();
+  await page.getByRole("button", { name: "Run record" }).click();
   await expect(outline).toBeHidden();
   await expect(outcomes).toBeVisible();
   await expect(compactOutline).toHaveAttribute("aria-expanded", "false");
-  await expect(compactOutcomes).toHaveAttribute("aria-expanded", "true");
-  await compactOutcomes.click();
+  await page.getByRole("button", { name: "Collapse saved choices and notes" }).press("Enter");
+  await expect(more).toBeFocused();
   await expect(outcomes).toBeHidden();
 
   await compactOutline.click();
   await expect(scene).toHaveAttribute("inert", "");
-  for (let tab = 0; tab < 3; tab += 1) {
+  for (let tab = 0; tab < 20; tab += 1) {
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => (
       document.activeElement?.closest("[data-testid='play-central-workspace']") != null
     ))).toBe(false);
+    if (await outline.locator(":focus").count()) break;
   }
+  await expect(outline.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(outline).toBeHidden();
   await expect(compactOutline).toBeFocused();
@@ -376,11 +384,11 @@ test("keeps compact scene navigation and the Run record directly reachable", asy
 
   await compactOutline.click();
   await outline.getByRole("button", { name: /Lower Cistern/ }).click();
-  const inspectedHeading = page.getByRole("heading", { name: "Inspecting Lower Cistern" });
+  const inspectedHeading = page.getByRole("heading", { name: "Lower Cistern" });
   await expect(inspectedHeading).toBeFocused();
   await expect(outline).toBeHidden();
   await expect(outcomes).toBeHidden();
-  await page.getByTestId("play-workspace-back").click();
+  await page.getByRole("button", { name: "Return to current" }).click();
   const currentHeading = page.getByRole("heading", { name: "North Gate" });
   await expect(currentHeading).toBeVisible();
   await expect(compactOutline).toBeFocused();

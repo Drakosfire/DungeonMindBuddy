@@ -339,6 +339,8 @@ def test_pin_history_durable_replay_and_independent_progress(
     initial = read(run_id)
     assert initial.source == "pinned" and initial.edition_revision == 0
     assert initial.markdown == pin.markdown
+    with pytest.raises(ApplicationStateNotFoundError):
+        read(run_id, revision_n=1)
     req1 = request_for(initial)
     cmd1 = str(uuid4())
     receipt1 = save(run_id, req1, cmd1)
@@ -347,6 +349,8 @@ def test_pin_history_durable_replay_and_independent_progress(
     receipt2 = save(run_id, request_for(v1, "Second edition"))
     assert receipt2.accepted_edition_revision == 2
     assert read(run_id).edition_revision == 2
+    with pytest.raises(ApplicationStateNotFoundError):
+        read(run_id, revision_n=3)
     assert read(run_id, revision_n=0).markdown == initial.markdown
     assert read(run_id, revision_n=1).markdown == req1.markdown
     assert save(run_id, req1, cmd1) == receipt1
@@ -523,6 +527,32 @@ def test_rebase_and_first_edition_race_freezes_winning_origin(application_state_
         )
 
 
+def test_late_corruption_blocks_earlier_reads_and_replay(application_state_dsn):
+    from application_state.errors import ApplicationStateIntegrityError
+
+    _, _, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    cmd = str(uuid4())
+    first = request_for(read(run_id))
+    receipt = save(run_id, first, cmd)
+    save(run_id, request_for(read(run_id)))
+    assert save(run_id, first, cmd) == receipt
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE play.run_edition_revision SET markdown = markdown || ' damaged' "
+            "WHERE run_id = %s AND revision_n = 2",
+            (run_id,),
+        )
+    for operation in (
+        lambda: read(run_id, revision_n=0),
+        lambda: read(run_id, revision_n=1),
+        lambda: read_command(run_id=str(run_id), world_id=WORLD, command_id=cmd),
+        lambda: save(run_id, first, cmd),
+    ):
+        with pytest.raises(ApplicationStateIntegrityError, match="chain or content hash"):
+            operation()
+
+
 @pytest.mark.parametrize(
     "table,column,value",
     [
@@ -554,17 +584,62 @@ def test_corrupt_content_fails_closed_including_replay(
         save(run.run.run_id, request, cmd)
 
 
-def test_upgrade_preserves_old_run_and_downgrade_refuses_history(application_state_dsn):
+def test_upgrade_preserves_old_run_and_downgrade_refuses_history(
+    application_state_dsn, application_state_database,
+):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    from application_state.cli import _current_and_head, upgrade_to_head
+    from tests.application_state.database_fixture import empty_app_state
+
     _, _, run = create_source_run()
+    run_id = run.run.run_id
     before = snapshot(application_state_dsn)
-    command.downgrade(alembic_config(), "20261018_0034")
-    command.upgrade(alembic_config(), "head")
-    assert snapshot(application_state_dsn) == before
-    initial = read(run.run.run_id)
-    save(run.run.run_id, request_for(initial))
-    with pytest.raises(RuntimeError, match="refusing to discard"):
-        command.downgrade(alembic_config(), "20261018_0034")
-    assert read(run.run.run_id).edition_revision == 1
+    request = request_for(read(run_id))
+    receipt = save(run_id, request)
+    edited = read(run_id)
+    with psycopg.connect(application_state_dsn) as conn:
+        edition = conn.execute("SELECT row_to_json(e) FROM play.run_edition e").fetchone()[0]
+        revision = conn.execute("SELECT row_to_json(r) FROM play.run_edition_revision r").fetchone()[0]
+
+    # Project valid fixture data onto the columns present at each historical step.
+    def restore(conn, table, row):
+        conn.execute(
+            sql.SQL("INSERT INTO {0} SELECT * FROM jsonb_populate_record(NULL::{0}, %s)").format(
+                sql.Identifier(*table.split("."))
+            ),
+            (Jsonb(row),),
+        )
+
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, "20261018_0034")
+        with psycopg.connect(dsn) as conn:
+            # The object and revision reference each other. Restore the pointer last.
+            (obj,), = before["content.work_object"]
+            restore(conn, "content.work_object", {**obj, "current_revision_id": None})
+            for table in ("content.work_revision", "content.working_copy",
+                          "play.run", "play.run_manifest"):
+                for (row,) in before[table]:
+                    restore(conn, table, row)
+            conn.execute(
+                "UPDATE content.work_object SET current_revision_id=%s WHERE work_object_id=%s",
+                (obj["current_revision_id"], obj["work_object_id"]),
+            )
+        legacy = snapshot(dsn)
+        command.upgrade(config, "20261018_0035")
+        assert snapshot(dsn) == legacy
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT count(*) FROM play.run_edition").fetchone() == (0,)
+            restore(conn, "play.run_edition", edition)
+            restore(conn, "play.run_edition_revision", revision)
+        with pytest.raises(RuntimeError, match="refusing to discard"):
+            command.downgrade(config, "20261018_0034")
+        assert _current_and_head(dsn)[0] == "20261018_0035"
+        upgrade_to_head(dsn=dsn)
+        assert snapshot(dsn) == before
+        assert read(run_id) == edited
+        assert save(run_id, request, receipt.command_id) == receipt
 
 
 def test_world_v1_unsupported_and_legacy_entry_cannot_rebase_editions(
@@ -623,7 +698,8 @@ def test_database_head_and_previous_revision_are_same_run_fenced(application_sta
     save(first.run.run_id, request_for(read(first.run.run_id)))
     with psycopg.connect(application_state_dsn) as conn:
         header = edition_repository.get_edition(conn, first.run.run_id)
-        row = edition_repository.revisions(conn, first.run.run_id)[0]
+        with edition_repository.revisions(conn, first.run.run_id) as rows:
+            row, = rows
     # Run B cannot use Run A's revision 1 as its own previous revision.
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         with psycopg.connect(application_state_dsn) as conn:
@@ -678,6 +754,36 @@ print(json.dumps({"content":read_content(run_id=sys.argv[1],world_id=sys.argv[2]
     assert recovered["content"] == read(run.run.run_id, revision_n=1).model_dump(
         mode="json"
     )
+
+
+@pytest.mark.parametrize("expected_run_revision", [None, 42])
+def test_edition_digest_matches_persisted_json_format(expected_run_revision):
+    import hashlib
+    import json
+    from application_state.play.edition_service import request_digest
+
+    run_id, command_id = uuid4(), uuid4()
+    request = ContentCommit(
+        schema_version="dmb_world_play_run_content_commit_v1",
+        expected_origin={
+            "playable_artifact_id": str(uuid4()),
+            "playable_revision": 2,
+            "playable_work_revision_id": str(uuid4()),
+            "playable_content_sha256": "a" * 64,
+        },
+        expected_edition_revision=3,
+        expected_content_sha256="b" * 64,
+        expected_run_revision=expected_run_revision,
+        markdown='Café 🧙 "quote" \\ /\r\n\u2028' + "".join(map(chr, range(32))),
+    )
+    payload = {
+        "world_id": WORLD,
+        "run_id": str(run_id),
+        "command_id": str(command_id),
+        **request.model_dump(mode="json", exclude_none=True),
+    }
+    stored = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert request_digest(WORLD, run_id, command_id, request) == hashlib.sha256(stored.encode()).hexdigest()
 
 
 def test_exact_utf8_and_line_endings_survive_readback(application_state_dsn):
@@ -744,6 +850,8 @@ def test_session_read_checks_schema_once_on_its_own_connection(application_state
 
 def test_verified_history_reuses_only_matching_structure_and_content(application_state_dsn, monkeypatch):
     from collections import OrderedDict
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateIntegrityError
     from application_state.play import edition_service as service
     from apps.live_control_server.services import play_run_edition_structure as proof
 
@@ -768,17 +876,31 @@ def test_verified_history_reuses_only_matching_structure_and_content(application
 
     parsed.clear()
     assert read(run_id, revision_n=1) == first
-    assert parsed == [origin.markdown]
+    assert parsed == []
 
-    # The same bytes cannot stand in for validation against a different structure.
-    from application_state.errors import ApplicationStateIntegrityError
-    other = proof.EditionStructure({}, "f" * 64)
-    for _ in range(2):
-        with pytest.raises(ApplicationStateIntegrityError):
-            service._check_stored_structure(other, first.markdown, first.content_sha256)
-    assert parsed == [origin.markdown, first.markdown, first.markdown]
+    # The same pinned Markdown cannot authorize a changed manifest.
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        stored = conn.execute("SELECT manifest FROM play.run_manifest WHERE run_id=%s", (run_id,)).fetchone()[0]
+        changed = {**stored, "beats": [{**beat, "beat_kind": "optional"} for beat in stored["beats"]]}
+        conn.execute("UPDATE play.run_manifest SET manifest=%s WHERE run_id=%s", (Jsonb(changed), run_id))
+        with pytest.raises(ApplicationStateIntegrityError, match="Origin structure disagrees"):
+            read(run_id)
+        conn.execute("UPDATE play.run_manifest SET manifest=%s WHERE run_id=%s", (Jsonb(stored), run_id))
+    assert read(run_id).markdown == request.markdown
+    assert parsed == []
+
+    # A warm digest must still be compared with the exact origin.
+    other = proof.EditionStructure.from_markdown(origin.markdown + "\n## Another boundary\n")
+    parsed.clear()
+    with pytest.raises(ApplicationStateIntegrityError, match="preserve origin structure"):
+        service._check_stored_structure(other, first.markdown, first.content_sha256)
+    assert parsed == []
 
     monkeypatch.setattr(service, "_STRUCTURE_LIMIT", 2)
     save(run_id, request_for(read(run_id), "Third"))
     assert read(run_id).edition_revision == 3
     assert len(service._verified_structures) == 2
+    assert origin.content_sha256 not in service._verified_structures
+    parsed.clear()
+    assert read(run_id, revision_n=1) == first
+    assert parsed[0] == origin.markdown

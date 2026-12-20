@@ -901,6 +901,7 @@ def _claim_generation_request_unlocked(
     request_digest: str,
     request_body: dict[str, Any],
     ref_candidate_ids: set[str],
+    require_existing: bool = False,
     ref_entries: list[tuple[str, str]] | None = None,
 ) -> tuple[ClaimOutcome, GenerationOperationV2 | GenerationTombstoneV1]:
     """Claim under an already-held ``_reconciliation_lock``.
@@ -974,6 +975,9 @@ def _claim_generation_request_unlocked(
             _write_operation_unlocked(root, refreshed)
             return "dispatched_retry", refreshed
 
+    if require_existing:
+        raise GenerationReconciliationError("Generation claim no longer exists", status_code=409)
+
     usage = _capacity_usage(entries, ref_candidate_ids=ref_candidate_ids)
     # Symmetric with revise admission: count unbound revise reservations too.
     # Caller must hold draft_candidate_capacity_lock for atomic shared capacity.
@@ -1037,22 +1041,21 @@ def claim_generation_request(
     request_digest: str,
     request_body: dict[str, Any],
     ref_candidate_ids: set[str],
+    require_existing: bool = False,
     ref_entries: list[tuple[str, str]] | None = None,
 ) -> tuple[ClaimOutcome, GenerationOperationV2 | GenerationTombstoneV1]:
-    """Atomically claim capacity and observe prior durable outcomes.
+    """Recovery needs an existing record. New claims lock the draft before capacity."""
+    from contextlib import ExitStack
+    from apps.live_control_server.services.statblock_candidate_capacity import draft_candidate_capacity_lock
+    from apps.live_control_server.services.threat_draft_store import _draft_write, locked_threat_draft
 
-    For brand-new generation against a ThreatDraft that may race acceptance
-    Phase 1, prefer ``statblock_candidate_generation``'s store-locked admission
-    path so workflow/version checks and this claim share one admission boundary.
-
-    Lock order: ``draft_candidate_capacity_lock`` → ``_reconciliation_lock``.
-    """
-    from apps.live_control_server.services.statblock_candidate_capacity import (
-        draft_candidate_capacity_lock,
-    )
-
-    with draft_candidate_capacity_lock(root, draft_id):
-        with _reconciliation_lock(root):
+    with ExitStack() as stack:
+        if not require_existing:
+            draft = stack.enter_context(locked_threat_draft(root, draft_id))
+            if draft.version != draft_version or draft.workflow_state == "mechanics_saved":
+                raise GenerationReconciliationError("Draft unavailable for generation", status_code=409)
+            stack.enter_context(_draft_write(root, draft))
+        with draft_candidate_capacity_lock(root, draft_id), _reconciliation_lock(root):
             return _claim_generation_request_unlocked(
                 root,
                 draft_id=draft_id,
@@ -1061,6 +1064,7 @@ def claim_generation_request(
                 request_digest=request_digest,
                 request_body=request_body,
                 ref_candidate_ids=ref_candidate_ids,
+                require_existing=require_existing,
                 ref_entries=ref_entries,
             )
 

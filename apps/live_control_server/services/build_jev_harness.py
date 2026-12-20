@@ -8,7 +8,7 @@ import json
 import logging
 import sys
 import time
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from uuid import UUID, uuid4
@@ -60,6 +60,7 @@ _BUILD_GRAPH_PREPARATION = ThreadPoolExecutor(max_workers=4, thread_name_prefix=
 
 
 class BuildJevHarness:
+    idle_jev = None
     descriptor = AgentRuntimeDescriptor(
         "buddy-jev", "generationengine", "jev-one-writer", "graph"
     )
@@ -197,7 +198,7 @@ class BuildJevHarness:
                 raise
             if target_unavailable:
                 raise AgentTurnServiceError(
-                    "Select the passage you want Buddy to revise, then continue the saved request.",
+                    "Buddy couldn’t identify the passage. Retry or describe which passage to revise.",
                     code="build_compose_target_unavailable", status_code=409,
                 ) from exc
             if self.output_limit_exceeded:
@@ -232,6 +233,8 @@ class BuildJevHarness:
                 unclaimed_context["delivery_replay"] = False
             with reply_projection_phase("fresh_reply_response_validation"):
                 return AgentRulesTurnResponseV1.model_validate_json(json.dumps(payload))
+        if not isinstance(completed, MixedCompletedTurnV1) and completed.provenance.owner_reply:
+            return type(response).model_validate(payload)
         payload["knowledge_context"]["delivery_replay"] = False
         with reply_projection_phase("fresh_reply_response_validation"):
             return AgentBuildGraphTurnResponseV1.model_validate(payload)
@@ -250,7 +253,7 @@ class BuildJevHarness:
             measure = getattr(getattr(adapter, "trace", None), "phase_before_first_jev", nullcontext)
             with measure("build_first_jev_driver_creation"):
                 driver = adapter.create_build_jev_driver(with_actions=True)
-            from application_state.agent_conversation.dialogue_projection import expand_dialogue
+            from application_state.agent_conversation.dialogue_projection import expand_dialogue, dialogue_messages
             with measure("build_first_jev_dialogue_expansion"):
                 history = expand_dialogue(driver._interaction["history"])
             adapter.build_frozen_history = history
@@ -277,7 +280,12 @@ class BuildJevHarness:
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
             if driver._selection_intent is not None:
-                asyncio.run(self._decide(adapter, driver))
+                opening = self._opening_decision(adapter, driver)
+                if opening is not None:
+                    from application_state.agent_conversation.dialogue_projection import dialogue_messages
+                    from .conversation_opening import dispatch as dispatch_capability
+                    return dispatch_capability(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
+                                                self.calls, self.decision_transport)
             if adapter.turn is not None and adapter.turn.status == "completed":
                 return adapter.turn
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
@@ -347,8 +355,7 @@ class BuildJevHarness:
                 from .build_graph_reference import BuildGraphReferenceDriver, prepare_build_graph_reference_decision
 
                 try:
-                    dialogue = tuple(RetrievalDialogue(role=role, content=row[role])
-                                     for row in history for role in ("user", "assistant"))
+                    dialogue = tuple(RetrievalDialogue(**message) for message in dialogue_messages(history))
                     nomination = prepare_build_graph_reference_decision(
                         adapter._broker_execution(), adapter.native_query_context.principal,
                         title=driver._interaction["current_page"]["title"], dialogue=dialogue,
@@ -404,9 +411,9 @@ class BuildJevHarness:
             if driver.operation == "prepare_build_image":
                 from .build_image_writer import prepare_image
                 self.failure_stage = "image_prepare"
-                return prepare_image(self, adapter, driver)
+                return asyncio.run(prepare_image(self, adapter, driver))
             if driver.operation == "propose_build_insertion":
-                return self._proposal(adapter, driver)
+                return asyncio.run(self._proposal(adapter, driver))
             while not isinstance(driver.step, Disposition):
                 if isinstance(driver.step, DecisionIntent):
                     asyncio.run(self._decide(adapter, driver))
@@ -490,6 +497,9 @@ class BuildJevHarness:
             return adapter.complete_build_writer(result)
         except Exception as exc:
             primary_error = True
+            if getattr(exc, "code", None) == "conversation_graph_write_unverified":
+                # The Graph owner already closed the claim and recorded the failure.
+                raise
             if adapter.request.build_authored_references is not None and adapter.failure is not None:
                 # The SDK's gate error must not hide the parent's precise refused read.
                 self._capture_failure(adapter, adapter.failure)
@@ -649,16 +659,16 @@ class BuildJevHarness:
             rules = PlanRulesRuntime(adapter, self.rules_capability)
             # Use the same frozen pairs as Build work selection and writing. Prior
             # dialogue resolves follow-up references; it is never source evidence.
-            dialogue = tuple({'role': role, 'content': pair[role]}
-                for pair in adapter.build_frozen_history for role in ('user', 'assistant'))
+            from application_state.agent_conversation.dialogue_projection import dialogue_messages
+            dialogue = tuple(dialogue_messages(adapter.build_frozen_history))
         retrieval = None
         writer = None
         try:
             proof = {}
             if pending:
-                from application_state.agent_conversation.build_intentional_response import is_anchored_discussion
+                from application_state.agent_conversation.build_intentional_response import uses_anchored_page
 
-                if (is_anchored_discussion(work_driver.selection)
+                if (uses_anchored_page(work_driver.selection)
                         and adapter.request.build_draft_context is None):
                     proof = {'saved_page_markdown': adapter.work.build_source.markdown}
             if pending or recovering:
@@ -666,36 +676,56 @@ class BuildJevHarness:
                     rules.restore_committed_lookup()
             if needs_retrieval:
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
-                proof = asyncio.run(retrieval.run(transport=self.decision_transport,
-                    observe_round=self._observe_settled_retrieval_round if pending else None))
-            if work_driver.operation=='propose_build_insertion' and question is None:
-                return self._proposal(adapter,work_driver,native_rules=rules,native_proof=proof)
-            if work_driver.operation=='prepare_build_image':
-                from .build_image_writer import prepare_image
-                return prepare_image(self,adapter,work_driver,native_rules=rules,native_proof=proof)
-            self.failure_stage = "writer_prepare"
-            writer = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
-            if question is not None:
-                writer.instructions += (
-                    "\nPlacement is unresolved. Return only the inline questions review. "
-                    "Leave answer_segments empty. Ask one question in collaboration.questions about "
-                    "the missing placement detail. Use the current request to preserve any anchor, "
-                    "section, or before/after direction the author already supplied. "
-                    "Use this guidance only for details that still need clarification: " + question
-                )
-            return asyncio.run(writer.deliver(transport=self.writer_transport))
+            observe = self._observe_settled_retrieval_round if pending else None
+            from .pi_world_loop import run_conversation
+
+            async def write(acquired):
+                nonlocal writer
+                evidence = proof if acquired is None else acquired
+                if work_driver.operation == "propose_build_insertion" and question is None:
+                    return await self._proposal(adapter, work_driver, native_rules=rules, native_proof=evidence)
+                if work_driver.operation == "prepare_build_image":
+                    from .build_image_writer import prepare_image
+                    return await prepare_image(self, adapter, work_driver, native_rules=rules, native_proof=evidence)
+                self.failure_stage = "writer_prepare"
+                writer = PlanJevWriter(adapter, evidence, rules,
+                    dialogue=dialogue_messages(adapter.build_frozen_history, writer=True))
+                if question is not None:
+                    writer.instructions += (
+                        "\nPlacement is unresolved. Return only the inline questions review. "
+                        "Leave answer_segments empty. Ask one question in collaboration.questions about "
+                        "the missing placement detail. Use the current request to preserve any anchor, "
+                        "section, or before/after direction the author already supplied. "
+                        "Use this guidance only for details that still need clarification: " + question
+                    )
+                return await writer.deliver(transport=self.writer_transport)
+
+            return asyncio.run(run_conversation(retrieval, adapter=adapter, dialogue=dialogue, write=write,
+                                              transport=self.decision_transport, observe_round=observe))
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
-            if writer is not None and writer.call is not None:
-                self.calls.append(writer.call)
+            self.calls.extend(getattr(adapter, "revision_calls", ()))
             if writer is not None:
+                self.calls.extend(writer.calls)
                 self.output_limit_exceeded = writer.output_limit_exceeded
                 self.failure_stage = {"prepare":"writer_prepare", "generation":"writer_generation", "capture":"writer_validation"}[writer.failure_stage]
             if adapter.fence is not None:
                 adapter.stop()
 
+    def _opening_decision(self, adapter, driver):
+        if self.idle_jev is None or self.decision_transport is not None:
+            return asyncio.run(self._decide(adapter, driver))
+        with self._decision(adapter, driver) as (dispatch, finish):
+            result = self.idle_jev.run(dispatch)
+            return asyncio.run(finish(result))
+
     async def _decide(self, adapter, driver):
+        with self._decision(adapter, driver) as (dispatch, finish):
+            return await finish(await dispatch(self.decision_transport))
+
+    @contextmanager
+    def _decision(self, adapter, driver):
         from .build_jev_writer_selection import WriterSelectionDriver
 
         self.failure_stage = "controller_prepare"
@@ -777,32 +807,48 @@ class BuildJevHarness:
             nonlocal opening_dispatched
             opening_dispatched = True
 
-        client = decision_client(
-            authorize=authorize, record=record, select_context=select_context,
-            transport=self.decision_transport, trace=trace,
-            on_dispatch=dispatch_started,
-        )
-        started = time.perf_counter()
-        try:
-            self.failure_stage = "controller_dispatch"
-            preparation.enter_context(measure(prefix + "request_preparation"))
-            result = await client.decide(
-                DecisionRequest(
-                    provider=decision_policy.PROVIDER,
-                    model=decision_policy.MODEL,
-                    state=plan.state(),
-                    questions=tuple(
-                        BinaryDecisionQuestion(name=q.name, question=q.question)
-                        if q.kind == "binary"
-                        else ChoiceDecisionQuestion(
-                            name=q.name, question=q.question, options=q.options
-                        )
-                        for q in intent.questions
-                    ),
-                    max_transport_retries=0,
-                )
+        from .conversation_opening import Opening
+
+        def claim_opening(prepared):
+            preparation.close()
+            driver.claim_opening(prepared, plan)
+
+        opening = Opening(adapter, self.calls, claim_opening) if getattr(driver, "split_opening", False) and adapter.fence is None else None
+
+        from .conversation_opening import selected
+
+        async def decide(transport):
+            client = decision_client(
+                authorize=authorize, record=record, select_context=select_context, opening=opening,
+                transport=transport, trace=trace,
+                on_dispatch=dispatch_started,
             )
-            observe_jev_sdk_result(trace, decision_attempt_id)
+            try:
+                result = await client.decide(
+                    DecisionRequest(
+                        provider=decision_policy.PROVIDER,
+                        model=decision_policy.MODEL,
+                        state=plan.state(),
+                        questions=tuple(
+                            BinaryDecisionQuestion(name=q.name, question=q.question)
+                            if q.kind == "binary"
+                            else ChoiceDecisionQuestion(
+                                name=q.name, question=q.question, options=q.options
+                            )
+                            for q in intent.questions
+                        ),
+                        max_transport_retries=0,
+                    )
+                )
+                if not selected(result):
+                    observe_jev_sdk_result(trace, decision_attempt_id)
+                return result
+            finally:
+                await client.aclose()
+
+        async def finish(result):
+            if selected(result):
+                return result
             with measure_storage("build_controller_usage"):
                 self._observe(result, started, "controller")
             # Retain actual received bytes before a host gate can reject them.
@@ -817,6 +863,13 @@ class BuildJevHarness:
                 intent = adapter._broker_execution().events[-1]
                 if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
                     raise ValueError("Build source handling requires its saved intent")
+                if selected(intent):
+                    return intent
+                from application_state.agent_conversation.revision_replay import recalled
+                if recalled(intent):
+                    from .revision_selection import complete_replay
+                    complete_replay(adapter)
+                    return
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
                 from .build_contextual_reasoning import resolve_admitted_build_search
@@ -926,13 +979,20 @@ class BuildJevHarness:
                     adapter.context_capture.observe({"kind": "failure", "phase": "delivery",
                         "code": "build_controller_decision_rejected"})
                 raise
+
+        started = time.perf_counter()
+        try:
+            self.failure_stage = "controller_dispatch"
+            preparation.enter_context(measure(prefix + "request_preparation"))
+            yield decide, finish
         except Exception as exc:
-            # The APP retry gate refused before a durable turn/provider authorization.
+            # The APP admission gate refused before a durable turn/provider authorization.
             # Preserve that disposition through the SDK's dispatch-gate wrapper.
             from .agent_turn_service import AgentTurnServiceError
             refusal = getattr(adapter, "failure", None)
             if (adapter.turn is None and isinstance(refusal, AgentTurnServiceError)
-                    and refusal.code == "build_retry_unavailable" and refusal.provider_dispatched is False):
+                    and refusal.code in {"build_retry_unavailable", "build_choice_unavailable"}
+                    and refusal.provider_dispatched is False):
                 raise refusal from exc
             self._failed(exc, started, "controller")
             if admission_failure is not None:
@@ -942,7 +1002,6 @@ class BuildJevHarness:
             raise
         finally:
             preparation.__exit__(*sys.exc_info())
-            await client.aclose()
 
     def _observe_settled_retrieval_round(self, dispatch, *, finished):
         if not finished:
@@ -975,7 +1034,7 @@ class BuildJevHarness:
             adapter.context_capture.controller_decision_response(
                 raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
             )
-        if (projection.host_phase != "select" or set(projection.questions()) not in (
+        if (projection.host_phase != "select" or set(projection.questions()) - {"revision_reply", "revision_source"} not in (
                 {"requested_work"}, {"requested_work", "source_need"})
                 or not getattr(getattr(adapter, "_build_jev_driver", None), "split_opening", False)
                 or type(adapter._broker_receipt()) not in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1)):
@@ -989,14 +1048,23 @@ class BuildJevHarness:
         wire = json.loads(request)
         choice = verify_build_intent_opening(wire, response,
             menu_digest=execution.policy.action.requested_work_menu_sha256)
+        from application_state.agent_conversation.revision_objective import build_response
+        from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
+        revision = build_response(getattr(adapter, "revision_objective", None), wire, response)
         event = BuildOpeningIntentSelectedV1(
+            revision_response=revision,
+            preview_capability=preview_capability(result.answers["requested_work"].selected, revision),
+            graph_guidance=graph_guidance(result.answers["requested_work"].selected, revision),
             kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=len(execution.events),
             controller_attempt_id=UUID(prepared.attempt_id), controller_envelope_sha256=prepared.body_sha256,
             controller_response_sha256=sha256(raw.encode()).hexdigest(), requested_work=choice,
             discussion_scope=opening_discussion_scope(execution, wire, response, choice),
         )
+        from .native_statement_clause_reads import revision_readers
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
-            "record_pending_build_opening_intent", decision=event, request_json=request,
+            "record_pending_build_opening_intent",
+            revision_readers=revision_readers(adapter.native_principal),
+            decision=event, request_json=request,
             response_json=raw, authorize_current_access=access,
         ))
 
@@ -1195,7 +1263,7 @@ class BuildJevHarness:
         finally:
             await client.aclose()
 
-    def _proposal(self, adapter, driver, *, native_rules=None, native_proof=None):
+    async def _proposal(self, adapter, driver, *, native_rules=None, native_proof=None):
         self.failure_stage = "proposal_prepare"
         capability = adapter.request.build_write_capability
         if capability is None:
@@ -1317,18 +1385,16 @@ class BuildJevHarness:
         started = time.perf_counter()
         self.failure_stage = "proposal_compose"
         try:
-            action = asyncio.run(
-                proposal_owner.compose_with_writer(
-                    request,
-                    TextDispatchGate(authorize, record),
-                    writer_model=writer_model,
-                    transport=self.writer_transport,
-                    frozen_history=history,
-                    proposal_authorize_transaction=adapter.service._authorize_transaction,
-                    proposal_validate_transaction=adapter.service._validate_transaction,
-                    **inputs,
-                    **({'_native_output_capture':capture_native} if native_rules is not None else {}),
-                )
+            action = await proposal_owner.compose_with_writer(
+                request,
+                TextDispatchGate(authorize, record),
+                writer_model=writer_model,
+                transport=self.writer_transport,
+                frozen_history=history,
+                proposal_authorize_transaction=adapter.service._authorize_transaction,
+                proposal_validate_transaction=adapter.service._validate_transaction,
+                **inputs,
+                **({'_native_output_capture':capture_native} if native_rules is not None else {}),
             )
         except Exception as exc:
             self._failed(exc, started, "writer")

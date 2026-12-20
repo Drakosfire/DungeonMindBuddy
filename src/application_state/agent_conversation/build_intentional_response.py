@@ -206,6 +206,7 @@ def question(*, guidance=None, work_options=None):
 
 SOURCE_NEED_OPTIONS = ("anchored", "source_lookup")
 RECORDED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
+CURRENT_PAGE_ONLY = "current_page_only"
 OTHER_SOURCE_LOOKUP = "other_source_lookup"
 DISCUSSION_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
 _RETAINED_SOURCE_NEED_GUIDANCE = (
@@ -263,8 +264,43 @@ def source_need_question(*, contextual=False):
     return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
-def opening_discussion_source_question(*, saved_page_scope=False):
+def current_page_discussion_question():
+    return {
+        "type": "choice",
+        "criteria": dict.fromkeys((*SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY)),
+        "instructions": (
+            "For discuss, choose current_page_only for facts, quotations or citations requested "
+            "from this open Build page alone. Read its saved text. Choose anchored for discussion "
+            "of draft-only material, supplied premises, corrections, prior dialogue or requests "
+            "to avoid searches. Choose source_lookup for other factual questions, World research, "
+            "rules, another page or any comparison requiring additional sources. An open page "
+            "alone does not limit scope. For other work select anchored here and the host ignores it."
+        ),
+    }
+
+
+def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU):
+        question["instructions"] = (
+            "Choose anchored for discussion of a supplied premise, hypothetical, correction, draft or prior dialogue. "
+            "A correction supplies information. Honor any request to avoid new searches. "
+            "Choose source_lookup for factual questions about what happened, even without a named source. "
+            "Names in the request and an open draft are leads, not evidence. Use source_lookup to research "
+            "the World, resolve competing accounts, or cite or verify a saved page."
+        )
+    elif not saved_page_scope and menu_digest in (_PRIOR_SCOPED_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
+        question["instructions"] = (
+            "Choose anchored when the author supplies a correction or asks for an offer "
+            "based on it, unless they also ask you to research it. A correction supplies "
+            "new facts and does not itself request verification. Stay anchored for discussion "
+            "of the working draft, conversation or carried evidence, and for no-new-search "
+            "requests even if evidence is missing. Choose source_lookup for requests to "
+            "research World facts, resolve competing accounts from records, or cite or verify "
+            "a saved page including the active page. A draft cannot establish what is saved. "
+            "An explicit limit to earlier reads or supplied material always takes priority: "
+            "choose anchored even for factual questions."
+        )
     if saved_page_scope:
         question["criteria"] = dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS)
         question["instructions"] = (
@@ -330,10 +366,14 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
+    if question == current_page_discussion_question():
+        options = clarification_choices = (*SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY)
+    elif question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
         options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
     elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
-                    opening_discussion_source_question()):
+                    opening_discussion_source_question(menu_digest=SCOPED_BUILD_MENU_DIGEST),
+                    opening_discussion_source_question(menu_digest=_PRIOR_SCOPED_MENU),
+                    opening_discussion_source_question(menu_digest=_RESEARCH_MENU_DIGEST)):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
@@ -394,6 +434,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
             state["user_question"], state["interaction"]["current_page_title"], catalog,
             caret=write_capability.basis.caret,
             generated_image=requested_work == PLACE_GENERATED_IMAGE,
+            history=state["interaction"].get("history", ()),
         )
         followup_state["interaction"][OPENING_STATE_KEY] = placement_state
         questions.update({
@@ -448,9 +489,18 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         raise ValueError("Contextual opening requires an eligible transcript-only follow-up")
     expected = opening_work_question(menu_digest, contextual=contextual)
     questions = {"requested_work": expected}
-    if not contextual and "source_need" in offered:
+    if "pending_revision" in state["interaction"]:
+        from .revision_objective import reply_questions
+        if contextual:
+            raise ValueError("A pending revision already identifies the contextual follow-up")
+        for name, instructions, options in reply_questions(state["interaction"]["pending_revision"]):
+            questions[name] = dict(type="choice", instructions=instructions, criteria=dict.fromkeys(options))
+    if offered.get("source_need") == current_page_discussion_question():
+        questions["source_need"] = current_page_discussion_question()
+    elif "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
-        questions["source_need"] = opening_discussion_source_question(saved_page_scope=saved_page_scope)
+        questions["source_need"] = opening_discussion_source_question(
+            saved_page_scope=saved_page_scope, menu_digest=menu_digest)
     if (
         set(opening_wire) != {"model", "state", "questions"}
         or opening_wire["model"] != MODEL
@@ -461,19 +511,37 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     ):
         raise ValueError("Build opening request differs from its admitted ballot")
 
-    validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
+    answers = validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
+    if "revision_reply" in answers:
+        answers["revision_reply"] = _selected_choice(
+            opening_response["answers"]["revision_reply"], tuple(questions["revision_reply"]["criteria"]), top_tie_fallback="unclear")
     choice = _selected_choice(
         opening_response["answers"]["requested_work"], expected["criteria"],
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,
     )
-    return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
+    # A reply to the previous source never grants an edit of the open page.
+    if answers.get("revision_reply") in {"repeat", "accept", "page_title", "passage", "redirect", "explain", "preview", "cancel", "unclear"}:
+        return "discuss"
+    return "discuss" if choice == RESOLVE_FROM_DIALOGUE else conversation_work(
+        choice, opening_response["answers"]["requested_work"]["probabilities"])
+
+
+def _resolve_dialogue_first(response):
+    # Called only after verifying the exact opening vote. A provisional source
+    # vote cannot authorize a search before the referent has been resolved.
+    return response["answers"]["requested_work"]["selected"] == RESOLVE_FROM_DIALOGUE
 
 
 def opening_discussion_scope(execution, request, response, requested_work):
     """Apply a scope vote only to the ordinary discussion that offered it."""
+    if _resolve_dialogue_first(response):
+        return None
     question = request["questions"].get("source_need")
     saved_page_scope = question == opening_discussion_source_question(saved_page_scope=True)
-    if requested_work != "discuss" or question != opening_discussion_source_question(saved_page_scope=saved_page_scope):
+    page_ballot = question == current_page_discussion_question()
+    if requested_work != "discuss" or not page_ballot and question != opening_discussion_source_question(
+        saved_page_scope=saved_page_scope, menu_digest=execution.policy.action.requested_work_menu_sha256
+    ):
         return None
     from .build_contextual_execution import BuildReasoningAuthorizedV1
     from .native_execution import uses_build_source_observation
@@ -481,15 +549,31 @@ def opening_discussion_scope(execution, request, response, requested_work):
     action = execution.policy.action
     explicit = getattr(action, "shared_saved_page_ballot", False)
     if (not (uses_build_source_observation(execution) or explicit)
+            or (page_ballot and (explicit or action.intent.build_draft_context_sha256 is None
+                                 or getattr(action.intent, "authored_references", None) is not None))
             or (saved_page_scope and (not explicit or action.intent.build_draft_context_sha256 is None))
             or action.image_move_capture is not None or action.related_page_catalog is not None
             or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
             or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
         raise ValueError("Opening scope cannot replace a decision that uses newly resolved context")
+    scope = _relationship_scope(response["answers"]["requested_work"]["selected"], request, response,
+                                saved_page_scope=saved_page_scope)
+    if scope is not None:
+        return scope
     try:
         return source_need(request, response, clarify_scope_tie=True)
     except UnresolvedDiscussionSource:
         return "unresolved"
+
+
+def _relationship_scope(choice, request, response, *, saved_page_scope=False):
+    """Validate the source vote without letting it redirect a World relationship decision."""
+    if choice not in capability_choices(True) and choice not in capability_choices(tuple(CAPABILITIES)):
+        return None
+    source_need(request, response, tie_fallback="anchored")
+    if choice == GRAPH_LOOKUP:
+        return OTHER_SOURCE_LOOKUP if saved_page_scope else "source_lookup"
+    return "anchored"
 
 
 def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
@@ -497,7 +581,8 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
     from .jev_retrieval_contract import validated_choice_answers
 
     requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
-    if requested_work == "discuss" and "source_need" in opening_wire["questions"]:
+    if (requested_work == "discuss" and "source_need" in opening_wire["questions"]
+            and not (_resolve_dialogue_first(opening_response) and contextual_query is not None)):
         raise ValueError("Build discussion already has a source vote in its opening")
     expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
         write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query,
@@ -529,13 +614,18 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 
         if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
             return "anchored"
+    if requested_work == "discuss":
+        scope = _relationship_scope(opening_response["answers"]["requested_work"]["selected"], wire, response)
+        if scope is not None:
+            return scope
     scope_work = requested_work if retained is not None else resolve_question_retry_work(policy, requested_work)
     return source_need(wire, response, clarify_scope_tie=scope_work == "discuss")
 
 
 def selected(response, *, menu=None, tie_fallback=None):
     options = WORK if menu is None else _menu_work(menu)
-    return _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
+    choice = _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
+    return conversation_work(choice, response["answers"]["requested_work"]["probabilities"])
 
 
 def opening_image_choice(policy, response, answers, question):
@@ -936,14 +1026,86 @@ Choose place_generated_image when the author explicitly asks to insert or place 
 just-generated image from this conversation on this page. A request for a new image
 remains prepare_image. A request to move an image already on the page remains page editing.
 """
-_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
+_RESEARCH_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
 Researching the World corpus, verifying what was recorded, or resolving competing
 accounts from evidence is discussion unless the author also requests an edit.
 """
+_PRIOR_SCOPED_GUIDANCE = _RESEARCH_SCOPED_BUILD_GUIDANCE + """
+Choose discuss for a correction to the account, a statement of what should change,
+or a request to offer a revision for the author to decide. Even detailed replacement
+facts are discussion until the author asks for writing. Choose write_current_page
+only for a direction to write on the active page. Its presence alone never selects it.
+"""
+_RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
+_PRIOR_SCOPED_MENU = digest(question(guidance=_PRIOR_SCOPED_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
+_SCOPED_BUILD_GUIDANCE = _PRIOR_SCOPED_GUIDANCE + (
+    "Use discuss for factual questions about past events and offers to revise later. "
+    "A draft requires a request to produce the actual text.\n"
+)
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
+from .surface_action_catalog import CAPABILITIES, GRAPH_LOOKUP, capability_choices, conversation_work
+
+
+def _world_work(keys):
+    return MappingProxyType({
+        **{key: Work("create", description, key) if key in CAPABILITIES else Work("discuss", description)
+           for key, description in capability_choices(keys).items()},
+        **_SCOPED_BUILD_WORK,
+    })
+
+
+_WORLD_PREFIX = (
+    "Choose the destination the user requested. The active page and its available editor "
+    "operations do not constrain World actions.\n"
+)
+_PRIOR_WORLD_GUIDANCE = _WORLD_PREFIX + _PRIOR_SCOPED_GUIDANCE
+_WORLD_GUIDANCE = _WORLD_PREFIX + _SCOPED_BUILD_GUIDANCE
+
+# History verifies the menu and resolver that were actually sent.
+_PRIOR_WORK = _world_work("scoped")
+_PRIOR_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_PRIOR_WORK))
+_EXECUTE_WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_PRIOR_WORK))
+_SAVED_WORLD_WORK = _world_work(True)
+_SAVED_WORLD_MENU = digest(question(guidance=_PRIOR_WORLD_GUIDANCE, work_options=_SAVED_WORLD_WORK))
+
+
+def _world_contract(keys):
+    work = _world_work(keys)
+    return (digest(question(guidance=_WORLD_GUIDANCE, work_options=work)), work, _resolver_digest(work))
+
+
+def _world_contracts(keys):
+    # Freeze full and independently available offers for replay, including
+    # when one registration is withheld. Never enumerate a power set.
+    offers = dict.fromkeys((tuple(keys), *((key,) for key in keys)))
+    return MappingProxyType({offer: _world_contract(offer) for offer in offers if offer})
+
+
+_WORLD_CONTRACTS = _world_contracts(CAPABILITIES)
+_WORLD_DIGESTS = frozenset(menu for menu, _, _ in _WORLD_CONTRACTS.values())
+
+
+def menu_offered(digest, key):
+    return any(menu == digest and key in keys for keys, (menu, _, _) in _WORLD_CONTRACTS.items())
+
+
+def build_menu(keys):
+    if not keys:
+        return SCOPED_BUILD_MENU_DIGEST, SCOPED_BUILD_RESOLVER_DIGEST
+    menu, _, resolver = _WORLD_CONTRACTS[keys]
+    return menu, resolver
+
+
+WORLD_MENU, WORLD_RESOLVER = build_menu(tuple(CAPABILITIES))
 _MENU_CONTRACTS = MappingProxyType({
+    **{menu: (_WORLD_GUIDANCE, work, resolver) for menu, work, resolver in _WORLD_CONTRACTS.values()},
+    _EXECUTE_WORLD_MENU: (_WORLD_GUIDANCE, _PRIOR_WORK, _resolver_digest(_PRIOR_WORK)),
+    _PRIOR_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _PRIOR_WORK, _resolver_digest(_PRIOR_WORK)),
+    _SAVED_WORLD_MENU: (_PRIOR_WORLD_GUIDANCE, _SAVED_WORLD_WORK, _resolver_digest(_SAVED_WORLD_WORK)),
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
+    _RESEARCH_MENU_DIGEST: (_RESEARCH_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
+    _PRIOR_SCOPED_MENU: (_PRIOR_SCOPED_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     digest(question(guidance=_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
         (_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
@@ -1027,8 +1189,8 @@ def resolution_for(policy, label, *, source_scope=None):
         raise ValueError("Unknown semantic menu or resolver")
     resolution = json.loads(canonical(resolve(label, caps, work_options=_menu_work(menu))))
     if source_scope is not None:
-        if (source_scope not in (*RECORDED_SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
-                or (source_scope == OTHER_SOURCE_LOOKUP and label != "discuss")):
+        if (source_scope not in (*RECORDED_SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP, CURRENT_PAGE_ONLY)
+                or (source_scope in {OTHER_SOURCE_LOOKUP, CURRENT_PAGE_ONLY} and label != "discuss")):
             raise ValueError("Invalid Build source scope")
         resolution["source_scope"] = source_scope
     return resolution
@@ -1090,6 +1252,20 @@ def is_anchored_discussion(selection):
     return (isinstance(selection, BuildRequestedWorkResolutionV1)
             and selection.requested_work == "discuss"
             and selection.resolution.get("source_scope") == "anchored")
+
+
+def is_anchored_chat_draft(selection):
+    from .types import BuildRequestedWorkResolutionV1
+
+    return (type(selection) is BuildRequestedWorkResolutionV1
+            and selection.requested_work == "draft_in_conversation"
+            and selection.resolution.get("source_scope") == "anchored"
+            and selection.resolution.get("barrier") is None
+            and selection.operation == "answer_from_sources")
+
+
+def uses_anchored_page(selection):
+    return is_anchored_discussion(selection) or is_anchored_chat_draft(selection)
 
 
 def is_variant_approval(selection):
@@ -1276,6 +1452,10 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
                 != split.controller_response_sha256):
             raise ValueError("Build resolution differs from its saved opening proof")
         label = verify_build_intent_opening(request, raw_response, menu_digest=menu)
+        from .revision_objective import build_response
+        objective = split.revision_response.objective if split.revision_response else None
+        if build_response(objective, request, raw_response) != split.revision_response:
+            raise ValueError("Build follow-up changed the saved revision response")
         if label != split.requested_work:
             raise ValueError("Build resolution differs from its saved opening action")
         if followup:
@@ -1299,7 +1479,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             source_scope = "anchored"
         else:
             source_scope = split.discussion_scope
-            if source_scope not in DISCUSSION_SOURCE_NEED_OPTIONS:
+            if source_scope not in (*DISCUSSION_SOURCE_NEED_OPTIONS, CURRENT_PAGE_ONLY):
                 raise ValueError("Build resolution requires the separate source ballot")
     capture = getattr(getattr(policy, "action", None), "image_move_capture", None)
     from application_state.build_proposal.image_move_decision import (
@@ -1482,7 +1662,7 @@ def decision_instructions(menu_digest=MENU_DIGEST):
 
 RESOLVE_FROM_DIALOGUE = "resolve_from_dialogue"
 _CONTEXTUAL_OPENING_GUIDANCE = (
-    " resolve_from_dialogue: contextual follow-up. Select for a compact continuation that makes "
+    " resolve_from_dialogue: contextual follow-up. Select for a continuation that makes "
     "sense only with prior dialogue and still needs interpretation before acting. A brief answer, "
     "decline, correction, evidence recheck, or unconfirmed selection among previous choices may "
     "need this route. Do not use it when the current utterance plus history already forms an "
@@ -1495,7 +1675,7 @@ def contextual_opening_state(state):
     """Check the eligibility evidence visible in the captured opening."""
     utterance = state.get("user_question")
     interaction = state.get("interaction")
-    return (isinstance(utterance, str) and 1 <= len(utterance.split()) <= 3 and len(utterance) <= 80
+    return (isinstance(utterance, str) and bool(utterance.strip())
             and isinstance(interaction, dict) and isinstance(interaction.get("history"), list)
             and bool(interaction["history"])
             and interaction.get("surface") == "build"
@@ -1507,8 +1687,9 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     instructions = decision_instructions(menu_digest)
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
-        if menu_digest != SCOPED_BUILD_MENU_DIGEST:
-            raise ValueError("Contextual opening requires the current scoped Build menu")
+        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _PRIOR_SCOPED_MENU, _RESEARCH_MENU_DIGEST,
+                               *_WORLD_DIGESTS, _EXECUTE_WORLD_MENU, _PRIOR_WORLD_MENU, _SAVED_WORLD_MENU):
+            raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None
     return {"type": "choice", "instructions": instructions, "criteria": criteria}
@@ -1963,41 +2144,17 @@ def budget_fields(fields):
     }
 
 
-def semantic_collaboration(card):
-    """Prior proposed work is human context; source read IDs are not."""
-    from copy import deepcopy
-    if card is None:
-        return None
-    kind = card.get("kind")
-    if kind == "lore_page":
-        from .lore_page_review import ProposedLorePage
-
-        draft = ProposedLorePage.model_validate(card)
-        return {"kind": kind, "title": draft.destination.title}
-    fields = {
-        "plan": {"kind", "objective", "steps"},
-        "questions": {"kind", "questions"},
-        "connected_page": {"kind", "title", "quote", "person_label", "relationships", "instructions"},
-        "relationship": {"kind", "quote", "source", "target", "predicate", "label", "context"},
-    }.get(kind)
-    if fields is None or set(card) - fields - {"read_id"}:
-        raise ValueError("Unknown proposed-work context presentation")
-    return {key: deepcopy(card[key]) for key in card if key in fields}
-
-
 def semantic_routing_state(question, interaction, references, *, write_capability=None, include_paragraph_catalog=True, include_surface=False, include_related_catalog=True):
     """Project typed parent context, never scrub arbitrary user/source strings."""
-    from .dialogue_projection import expand_dialogue
+    from .dialogue_projection import semantic_pairs
     from .authored_graph_references import AuthoredSourceReferenceV1
-    history = []
-    for row in expand_dialogue(interaction["history"]):
-        history.append({"user": row["user"], "assistant": row["assistant"],
-            **({"proposed_work": semantic_collaboration(row["collaboration"])}
-               if row.get("collaboration") is not None else {})})
+    history = semantic_pairs(interaction["history"])
     context = {"allowed_operations": list(interaction["allowed_operations"]),
         "current_page_title": interaction["current_page"]["title"],
         "history": history, "page_target": interaction["page_target"],
         "working_draft_available": interaction["working_draft"] is not None}
+    if "pending_revision" in interaction:
+        context["pending_revision"] = interaction["pending_revision"]
     if include_surface:
         context["surface"] = "build"
     if references is not None:
@@ -2014,7 +2171,7 @@ def semantic_routing_state(question, interaction, references, *, write_capabilit
     if catalog is not None:
         if include_paragraph_catalog:
             context[OPENING_STATE_KEY], _ = build_boundary_opening(
-                question, context["current_page_title"], catalog, caret=write_capability.basis.caret)
+                question, context["current_page_title"], catalog, caret=write_capability.basis.caret, history=history)
         context["page_target"] = {"kind": "contextual_paragraph"}
     return {"user_question": question, "interaction": context}
 

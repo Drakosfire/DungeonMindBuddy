@@ -6,6 +6,43 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Adventure combat receipt permissions
+
+After App migration 0259, verify the target host, database, table owner and
+recovery backup. Record the current table grants. Before routing traffic to
+any image that uses roster receipts, run the
+[receipt grant](../../deploy/production/grant-scene-roster-receipt.sql)
+as the App table owner with psql error stopping enabled. The existing runtime
+role needs combat schema usage. From 0268 onward, verify that the runtime can
+also read the parent encounter and World IDs in `combat.scene_template`, use
+the `workspace` schema, execute `workspace.check_world_write(text, boolean)`
+and read the World claim in `workspace.purge_operation`. Migration 0262 grants
+function execution only if the role already exists. Check these prerequisites
+again after a role recreation. The grant adds SELECT and INSERT on the receipt
+table only. Manual encounter creation and cancellation also need this read
+access to detect operation conflicts. If broader write privileges are detected, stop and have the owner
+review direct, inherited and PUBLIC grants before retrying. Keep receipts
+intact during rollback. Verify preparation and exact retry on a disposable
+card through the signed-in app. Check that only one encounter was created
+and that reopening the card after reload shows the same roster.
+
+### Image Library deletion permissions
+
+Verify the production host, App database, table owner and current recovery backup.
+As the App table owner apply [the media deletion grant](../../deploy/production/grant-media-deletion.sql)
+with psql error stopping enabled. Verify the runtime has DELETE on those four tables only
+within the scope of the new grant. Preserve Graph and map publication foreign keys.
+Check a linked disposable image is refused before confirming removal of an unused test upload.
+
+### First-save allocation permissions
+
+After APP 0244 and role provisioning, verify the intended host, App database,
+migration head, recovery evidence and table owner. As that owner apply
+[the allocation grant](../../deploy/production/grant-first-save-allocation.sql)
+with psql error stopping enabled. Verify the runtime can select and insert,
+and cannot update, delete or truncate. Retry a signed-in first save and reload
+the page. Running the migration as owner cannot prove runtime access.
+
 ### Build image move review permissions
 
 After provisioning the App role and schema, verify the target host, App database,

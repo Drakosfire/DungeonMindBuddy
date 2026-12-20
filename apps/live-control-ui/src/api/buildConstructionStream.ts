@@ -34,7 +34,8 @@ function normalized(value:unknown):unknown{
 }
 const stable=(value:unknown):string=>JSON.stringify(normalized(value));
 
-export type BuildReplyEvent = {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
+export type DocumentActivity = {surface: "plan" | "build"; document_id: string; conversation_id: string; idempotency_key: string; turn_id: string};
+export type BuildReplyEvent = {kind: "activity_available"; claim?: DocumentActivity} | {kind: "context_ready"} | {kind: "text"; sequence: number; text: string};
 
 export type RetrievalFrame =
   | { sequence: number; stage: 'intent'; options: string[]; selected: string }
@@ -80,11 +81,23 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
+export type SavedDiscussionOrigin =
+  | {work:import("./types").WorldBuildAgentTurnRequestV1["primary_work"]}
+  | {work:import("./types").WorldPlanAgentTurnRequestV1["primary_work"];
+      playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1; scene_saved?:true}
+  | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_target:import("./types").WorldPlayTarget};
+
+export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
+  origin_work?: SavedDiscussionOrigin;
+  surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
+  client_work_state:"none";
+};
+
 export type StreamedWorldTurn = import("./types").WorldQuestionRequest | WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
 export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
 
 /** Verify delivery identity without interpreting the reply's domain details. */
-export function matchesTerminalReply(request: StreamedWorldTurn, response: unknown) {
+export function matchesTerminalReply(request: StreamedWorldTurn | DiscussionRequest, response: unknown) {
   if (response === null || typeof response !== "object") return false;
   const value = response as {
     turn_id?: unknown; client_thread_id?: unknown;
@@ -98,22 +111,42 @@ export function matchesTerminalReply(request: StreamedWorldTurn, response: unkno
 }
 
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
-export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn,
+export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn | DiscussionRequest,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
-  onRetrieval?:RetrievalObserver, onTerminal?:()=>void):Promise<WorldPlanAgentTurnResponse> {
+  onRetrieval?:RetrievalObserver, onTerminal?:()=>void,
+  onDraft?:(event:Record<string,unknown>,open:()=>boolean)=>void):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
-  let buffer='';let sequence=0;let identity:string|null=null;
+  let partialLine = "";
+  const dataLines: string[] = [];
+  let sequence=0;let identity:string|null=null;
   let retrievalSequence = 0;
+  let activityAvailable = false;
   let replyReady = false;
+  let draftOpen = !!onDraft;
   let replySequence = 0;
   let replyLength = 0;
   let replyInvalid = false;
 
   function reply(event: Record<string, unknown>) {
     if (!onReply || replyInvalid) return;
+    if (event.kind === "activity_available") {
+      if (activityAvailable || replyReady) return;
+      activityAvailable = true;
+      const claim = event.claim as Record<string, unknown> | undefined;
+      const work = request.primary_work;
+      const matched = claim && (work?.kind === "plan" || work?.kind === "build")
+        && claim.surface === work.kind && claim.world_id === request.owner_scope.world_id
+        && claim.document_id === work.object_id && uuid(claim.conversation_id)
+        && uuid(claim.idempotency_key) && uuid(claim.turn_id);
+      try { onReply(matched ? {kind: "activity_available", claim: {
+        surface: work.kind, document_id: work.object_id, conversation_id: claim.conversation_id as string,
+        idempotency_key: claim.idempotency_key as string, turn_id: claim.turn_id as string,
+      }} : {kind: "activity_available"}); } catch { /* Observation only. */ }
+      return;
+    }
     if (event.kind === "reply_context_ready") {
       if (replyReady) return;
       replyReady = true;
@@ -178,17 +211,37 @@ export async function readBuildConstructionStream(response:Response, request:Str
   try{
     while(true){
       const chunk=await reader.read();assertCurrent();
-      buffer=(buffer+decoder.decode(chunk.value,{stream:!chunk.done})).replace(/\r\n/g,'\n');
-      let end:number;
-      while((end=buffer.indexOf('\n\n'))>=0){
-        const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);
-        const data=frame.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
+      // Scan only new text. A large terminal JSON line can span many reads.
+      const text = decoder.decode(chunk.value, {stream: !chunk.done});
+      let start = 0;
+      let end: number;
+      while ((end = text.indexOf("\n", start)) >= 0) {
+        let line = partialLine + text.slice(start, end);
+        partialLine = "";
+        start = end + 1;
+        if (line.endsWith("\r")) line = line.slice(0, -1);
+        if (line) {
+          if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+          continue;
+        }
+        const data = dataLines.join("\n");
+        dataLines.length = 0;
         if(!data)continue;
         const event=JSON.parse(data) as Record<string,unknown>;
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
+        // Even malformed reply output closes the earlier private read window.
+        if (event.kind === "reply_context_ready" || event.kind === "reply_text") draftOpen = false;
+        if(event.kind==='draft_requested'){
+          if (draftOpen && onDraft) {
+            const read = onDraft;
+            onDraft = undefined;
+            read(event, () => draftOpen);
+          }
+          continue;
+        }
         if(event.kind==='construction'){progress(event.progress);continue;}
-        if(event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
+        if(event.kind==='activity_available'||event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
         if (event.kind === 'retrieval_trail') {
           const frames: RetrievalFrame[] = [];
           if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 41) {
@@ -219,9 +272,11 @@ export async function readBuildConstructionStream(response:Response, request:Str
         }
         throw new Error('The reply stream was invalid. Check the saved request.');
       }
+      partialLine += text.slice(start);
       if(chunk.done)throw new Error('The reply stream stopped. Check the saved request before retrying.');
     }
   }finally{
+    draftOpen = false;
     try{await reader.cancel();}catch{/* Cleanup cannot replace an already observed outcome. */}
     reader.releaseLock();
   }

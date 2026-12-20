@@ -16,11 +16,11 @@ describe("conversation availability", () => {
   });
 
   it.each(["build", "play"] as const)("requires the admitted %s target in the active World", kind => {
-    const surface = {kind, workWorld: "w", preparing: false};
+    const surface = {kind, workWorld: "w"};
     expect(decide({...ready, surface}).sendReady).toBe(true);
     for (const workWorld of [undefined, "other"])
       expect(decide({...ready, surface: {...surface, workWorld}}).blocked).toBe("work");
-    expect(decide({...ready, surface: {...surface, preparing: true}}).blocked).toBe("running");
+    expect(decide({...ready, surface, running: true}).blocked).toBe("running");
   });
 
   it("keeps a World change, recovery or history failure from sending stale work", () => {

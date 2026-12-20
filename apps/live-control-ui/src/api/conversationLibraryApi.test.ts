@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {readConversationTurns,readExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
+import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
 import {authenticatedApiFetch} from './liveApi';
 import type {BrowserHistoryStep, ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
@@ -9,6 +9,10 @@ const object={kind:'questions',questions:[{text:'Which shop?'}],source};
 const page=()=>({schema:'dmb_conversation_library_turns_v3',world_id:'world',conversation_id:cid,turns:[{turn_id:tid,sequence:1,status:'completed',user_text:'Ask me',assistant_text:'',retry_context:null,reply_object:object}],next_before_sequence:null});
 function response(body:unknown,headers?:HeadersInit){vi.mocked(authenticatedApiFetch).mockResolvedValue({response:Response.json(body,{headers})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);}
 beforeEach(()=>vi.clearAllMocks());
+it.each([502,504,403])('preserves HTTP %i for non-JSON deletion errors',async status=>{
+ vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({response:new Response('<html>',{status})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+ await expect(changeConversationLifecycle({world_id:'world',conversation_id:cid,command_id:tid,expected_pointer_revision:8,expected_active_conversation_id:cid},'delete')).rejects.toMatchObject({status});
+});
 it.each([true, false])('joins the active message request, JSON and validation once with valid owner=%s', async valid => {
  const steps: string[] = [];
  const requestIds: string[] = [];
@@ -94,9 +98,55 @@ it('admits only scoped active-message metadata without execution or action grant
  const v={schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:4,
   messages:[{turn_id:tid,idempotency_key:tid,revision:2,sequence:3,status:'completed',user_text:'Question',assistant_text:'Answer',citation_preview:null,reply_object:null,authored_references:null,provenance:{world_id:'world',surface_id:'build'}}],next_before_sequence:3};
  response(v);expect((await readActiveConversationMessages('world')).messages[0].assistant_text).toBe('Answer');
+ const plan = {...v.messages[0], provenance:{world_id:'world',surface_id:'plan'}, plan_review_state:'discarded'};
+ response({...v,messages:[plan]});
+ expect((await readActiveConversationMessages('world')).messages[0].plan_review_state).toBe('discarded');
+ for (const row of [{...plan, status:'running'}, {...plan, plan_review_state:'editing'}, {...plan, provenance:v.messages[0].provenance}]) {
+   response({...v,messages:[row]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
  for(const patch of [{world_id:'foreign'},{active_conversation_id:tid},{pointer_revision:-1},{next_before_sequence:4},{messages:[{...v.messages[0],completion:{}}]},{messages:[{...v.messages[0],provenance:{world_id:'foreign'}}]}]){response({...v,...patch});await expect(readActiveConversationMessages('world')).rejects.toThrow();}
  response(v);await expect(readActiveConversationMessages('world',3)).rejects.toThrow();
  response({...v,conversation_state:'absent',conversation_id:null,active_conversation_id:null,messages:[],next_before_sequence:null});expect((await readActiveConversationMessages('world')).conversation_state).toBe('absent');
+});
+
+it('reads saved passage links as metadata on completed turns', async () => {
+  const receipt = { turn_id: tid, document_id: cid, title: 'My page' };
+  const message = {
+    turn_id: tid, idempotency_key: tid, revision: 2, sequence: 3, status: 'completed',
+    user_text: 'Do it.', assistant_text: 'Saved the revised passage.',
+    citation_preview: null, reply_object: null, authored_references: null,
+    provenance: { world_id: 'world', surface_id: 'build' }, saved_passage: receipt,
+  };
+  const page = {
+    schema: 'dmb_active_conversation_messages_v4', world_id: 'world', conversation_state: 'active',
+    conversation_id: cid, active_conversation_id: cid, pointer_revision: 4,
+    messages: [message], next_before_sequence: null,
+  };
+  response(page);
+  expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(receipt);
+  const saved_passage = { ...receipt, change: { before: 'Old', after: 'New' } };
+  const owner = { ...message, provenance: { ...message.provenance, capability_reply: true }, saved_passage };
+  response({ ...page, messages: [owner] });
+  expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(saved_passage);
+  for (const patch of [
+    { provenance: message.provenance },
+    { saved_passage: { ...saved_passage, turn_id: cid } },
+    { graph_write_receipt: {} }, { user_question: {} },
+    { provenance: { ...owner.provenance, graph_write_root_turn_id: tid } },
+  ]) {
+    response({ ...page, messages: [{ ...owner, ...patch }] });
+    await expect(readActiveConversationMessages('world')).rejects.toThrow('Saved passage');
+  }
+  for (const change of [
+    { status: 'running' },
+    { saved_passage: { ...receipt, turn_id: 'invalid' } },
+    { saved_passage: { ...receipt, document_id: 'invalid' } },
+    { saved_passage: { ...receipt, href: '/graph?world=foreign' } },
+  ]) {
+    response({ ...page, messages: [{ ...message, ...change }] });
+    await expect(readActiveConversationMessages('world')).rejects.toThrow('Saved passage');
+  }
 });
 
 it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
@@ -114,8 +164,22 @@ it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
   };
   response(page);
   expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(receipt);
+  const pair = { ...receipt, additional_assertion_id: 'assertion:second' };
+  response({ ...page, messages: [{ ...message, graph_write_receipt: pair }] });
+  expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(pair);
+  const standalone = { ...receipt, assertion_id: null };
+  response({ ...page, messages: [{ ...message, graph_write_receipt: standalone }] });
+  expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(standalone);
   for (const change of [
     { status: 'running' },
+    { provenance: { ...message.provenance, capability_reply: true } },
+    { graph_write_receipt: { ...receipt, change: { before: null } } },
+    { graph_write_receipt: { ...standalone, change: { before: null, after: 'Invented' } } },
+    { graph_write_receipt: { ...receipt, change: { before: null, after: 'Fact', href: '/foreign' } } },
+    { graph_write_receipt: { node_id: receipt.node_id } },
+    { graph_write_receipt: { ...pair, assertion_id: null } },
+    { graph_write_receipt: { ...pair, additional_assertion_id: receipt.assertion_id } },
+    { graph_write_receipt: { ...pair, additional_assertion_id: null } },
     { graph_write_receipt: { ...receipt, assertion_id: '' } },
     { graph_write_receipt: { ...receipt, href: '/graph?world=foreign' } },
   ]) {
@@ -236,4 +300,83 @@ it('does not retry an unsupported selector after cancellation',async()=>{
  vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({response:Response.json({detail:'Unexpected or repeated conversation selector'},{status:422})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
  await expect(readActiveConversationMessages('world',undefined,controller.signal)).rejects.toThrow();
  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+});
+
+it('requests and verifies 100 turns only for export, keeping normal history bounded', async () => {
+ const turns = Array.from({length: 100}, (_, i) => ({
+  ...page().turns[0], sequence: i + 1, reply_object: null,
+  turn_id: tid.slice(0, -3) + String(i).padStart(3, '0'),
+ }));
+ const digest = {page_sha256: 'a'.repeat(64), next_before_sequence: 1};
+ response({...page(), turns, ...digest});
+ expect((await readExportTurns('world', cid, 101)).turns).toHaveLength(100);
+ response({schema:'dmb_conversation_library_turn_digest_v1', world_id:'world', conversation_id:cid, ...digest});
+ await verifyExportTurns('world', cid, digest, 101);
+ expect(vi.mocked(authenticatedApiFetch).mock.calls.map(([url]) =>
+  Object.fromEntries(new URLSearchParams(String(url).split('?')[1]))
+ )).toEqual(['full', 'digest'].map(view => ({limit: '100', view, before_sequence: '101'})));
+ response({...page(), turns: [...turns, {...turns[0], sequence: 101}], ...digest});
+ await expect(readExportTurns('world', cid)).rejects.toThrow('Transcript differs');
+ response({...page(), turns: turns.slice(0, 51)});
+ await expect(readConversationTurns('world', cid)).rejects.toThrow('Transcript differs');
+});
+
+it('accepts only distinct choices attached to the saved question', async () => {
+  const choice = {key: tid, name: 'Shepherd', view: {path:'/graph', parameter:'node', id:'one'}, kind: 'person', detail: 'Keeps the flock'}
+  const other = {...choice, key: cid, view: {path:'/graph', parameter:'node', id:'two'}, detail: 'Ferryman'}
+  const question = {surfaces:["build","plan"], question_turn: tid, mode:'choose', prompt:'Which Shepherd?', preview:'… → leads → Watch', consequence:'Choose a match to save this connection.', choices: [choice, other]}
+  const message = {turn_id:tid, idempotency_key:tid, revision:2, sequence:1, status:'completed',
+    user_text:'Connect', assistant_text:'Which one?', citation_preview:null, reply_object:null,
+    authored_references:null, provenance:{world_id:'world',surface_id:'plan'}, user_question:question}
+  const page = {schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',
+    conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[message],next_before_sequence:null}
+  response(page)
+  expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(question)
+  for (const patch of [{surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
+      {choices:[choice, {...other, href:'bad'}]}]) {
+    response({...page, messages:[{...message, user_question:{...question,...patch}}]})
+    await expect(readActiveConversationMessages('world')).rejects.toThrow()
+  }
+})
+
+it('binds Undo to the saved Graph turn and rejects unverified replies', async () => {
+  const {undoSavedAction, isConversationGraphWriteReceipt} = await import('./conversationLibraryApi');
+  const undo = {operation_id: cid, receipt: '42'};
+  const change = {before:null, after:'A → mentors → B', undo};
+  const receipt = {node_id:'a', assertion_id:'relation', change};
+  expect(isConversationGraphWriteReceipt(receipt)).toBe(true);
+  expect(isConversationGraphWriteReceipt({...receipt,change:{...change,undo:{}}})).toBe(false);
+  response({turn_id:tid, undo});
+  await expect(undoSavedAction('world',cid,tid)).resolves.toEqual(undo);
+  expect(authenticatedApiFetch).toHaveBeenCalledWith(
+    '/api/live/agent/worlds/world/conversations/'+cid+'/turns/'+tid+'/undo', expect.objectContaining({method:'POST'}));
+  response({turn_id:cid, undo});
+  await expect(undoSavedAction('world',cid,tid)).rejects.toThrow('verify Undo');
+});
+
+it.each(['build', 'adventure'] as const)('throttles composer warming after a refresh and a failed hint on %s', async surface => {
+  const {warmIdleConversation} = await import('./conversationLibraryApi');
+  const page = {schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+    conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[],next_before_sequence:null} as const;
+  const lastRead = {build: performance.now(), adventure: performance.now()};
+  const active = {...page, messages: []};
+  warmIdleConversation(active, lastRead, surface);
+  lastRead.build -= 121000;
+  lastRead.adventure -= 121000;
+  warmIdleConversation({...active, active_conversation_id:null}, lastRead, surface);
+  expect(authenticatedApiFetch).not.toHaveBeenCalled();
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
+  warmIdleConversation(active, lastRead, surface);
+  warmIdleConversation(active, lastRead, surface);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+  expect(authenticatedApiFetch).toHaveBeenCalledWith(
+    '/api/live/agent/worlds/world/conversations/active/messages?warm_conversation='+cid+'&warm_revision=4&warm_surface='+surface,
+    {cache:'no-store',priority:'low'});
+  const other = surface === 'build' ? 'adventure' : 'build';
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error('offline'));
+  warmIdleConversation(active, lastRead, other);
+  warmIdleConversation(active, lastRead, other);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(2);
+  expect(authenticatedApiFetch).toHaveBeenLastCalledWith(
+    expect.stringContaining('warm_surface='+other), {cache:'no-store',priority:'low'});
 });

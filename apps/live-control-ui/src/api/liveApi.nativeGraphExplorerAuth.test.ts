@@ -373,7 +373,8 @@ it("authenticates native complete-object reads with their exact revision pin", a
 
   const scope = { ...entityInspectionBody.scope, scope_mode: "world" as const };
   const signal = new AbortController().signal;
-  await api.postNativeWorldGraphCompleteObject(request, scope, signal);
+  await Promise.all([api.postNativeWorldGraphCompleteObject(request, scope, signal),
+    api.postNativeWorldGraphCompleteObject(request, scope)]);
 
   expect(fetch).toHaveBeenCalledTimes(1);
   const [url, init] = fetch.mock.calls[0]!;
@@ -381,7 +382,7 @@ it("authenticates native complete-object reads with their exact revision pin", a
   expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-managed-graph-token");
   expect(init).toMatchObject({ method: "POST", credentials: "same-origin", redirect: "error" });
   expect(JSON.parse(String(init?.body))).toEqual({ request, scope });
-  expect(init?.signal).toBe(signal);
+  expect(init?.signal?.aborted).toBe(false);
 });
 
 it("uses hosted cookies only for a complete-object read with a matching World pin", async () => {
@@ -493,6 +494,38 @@ it("reads effective hosted run content with the session cookie and one World sel
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("cancels a dismissed Graph statblock read in the hosted transport", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const controller = new AbortController();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")));
+    }),
+  );
+  const read = api.listWorldMechanicsAssociations("managed", "ent:one", controller.signal);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  controller.abort();
+  await expect(read).rejects.toMatchObject({ name: "AbortError" });
+  await vi.waitFor(() => expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true));
+});
+
+it("reads one Graph node statblock through the hosted session", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
+  await api.listWorldMechanicsAssociations("managed", "ent:one & two");
+  const path = "/api/live/world-mechanics/associations?world_id=managed&node_id=ent%3Aone+%26+two";
+  expect(fetch.mock.calls[0][0]).toBe(path);
+  expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "same-origin", cache: "no-store" });
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  for (const extra of ["&node_id=other", "&world_id=foreign", "&view=picker"]) {
+    await expect(api.authenticatedApiFetch(path + extra)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("lists hosted World mechanics from the exact picker route using session cookies", async () => {
   const api = await setup();
   hostedOrigin();
@@ -505,7 +538,17 @@ it("lists hosted World mechanics from the exact picker route using session cooki
   await expect(api.authenticatedApiFetch("/api/live/world-mechanics/associations?world_id=managed", {
     method: "POST", body: "{}",
   })).rejects.toThrow(/exact same-origin/);
-  expect(fetch).toHaveBeenCalledTimes(1);
+  const path = "/api/live/world-mechanics/associations?world_id=managed&view=picker";
+  fetch.mockResolvedValueOnce(Response.json({ draft: ["rev_a"] }));
+  const signal = new AbortController().signal;
+  expect((await api.loadPublishedRevisions("managed", signal)).get("draft")).toEqual(["rev_a"]);
+  expect(fetch.mock.calls[1][0]).toBe(path);
+  expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: "same-origin", cache: "no-store", signal });
+  expect(new Headers(fetch.mock.calls[1][1]?.headers).has("Authorization")).toBe(false);
+  for (const extra of ["&world_id=foreign", "&view=picker", "&limit=10"]) {
+    await expect(api.authenticatedApiFetch(path + extra)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("opens an exact hosted statblock revision using session cookies", async () => {
@@ -787,7 +830,7 @@ it("reads captured diagnostic prompts through the hosted session", async () => {
   const api = await setup();
   hostedOrigin();
   api.setNativeGraphAccessToken("local-bearer");
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ results: [] }));
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ results: [] }));
   const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
   await api.getWorldAgentTurnPrompt("elderwyld", id, id, id);
   await api.getWorldAgentTurnPrompts("elderwyld", id, [{ trace_id: id, provider_attempt_id: id }]);
@@ -1381,6 +1424,15 @@ it("reopens a Build extraction whose saved run ID contains a colon", async () =>
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("keeps server HTML and local setup commands out of failed authoring responses", async () => {
+  const api = await setup();
+  hostedOrigin();
+  vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("Internal Server Error",{status:500}));
+  await expect(api.createWorldOwnedPlan({
+    schema_version:"dmb_workspace_document_create_v2", scope_mode:"world", world_id:"managed", title:"Plan",
+  })).rejects.toMatchObject({message:"Buddy returned an unreadable response (HTTP 500).",status:500});
+});
+
 it("uses the hosted session for World Plan inventory and creation", async () => {
   const api = await setup();
   hostedOrigin();
@@ -1741,6 +1793,35 @@ it('rejects remote API bases for native manual transport before any credential d
 });
 
 
+it.each(["local", "hosted"])("routes a saved source anchor on %s", async destination => {
+  const api = await setup();
+  if (destination === "hosted") hostedOrigin();
+  api.setNativeGraphAccessToken("synthetic-managed-graph-token");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const request = {
+    schema: "dmb_world_graph_source_anchor_read_request_v1" as const,
+    worldId: "native", campaignId: "campaign", revisionPin: "saved-revision",
+    focus: { kind: "session" as const, sessionId: "session-22" },
+    admissibility: "gm" as const, anchorId: "source-anchor:v1:exact", maxChars: 4000,
+  };
+  const turnId = "11111111-1111-4111-8111-111111111111";
+  await api.postWorldGraphSourceAnchorRead(request, { worldId: "managed", turnId, claimId: "claim / original" });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = fetch.mock.calls[0]!;
+  if (destination === "hosted") {
+    const parsed = new URL(String(url), "https://buddy.example");
+    expect(parsed.pathname).toBe(`/api/live/agent/worlds/managed/conversation/turns/${turnId}/graph-evidence`);
+    expect([...parsed.searchParams]).toEqual([["claim_id", "claim / original"], ["anchor_id", request.anchorId]]);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+  } else {
+    expect(url).toBe("/api/live/world-graph/retrieval/source-anchor/read");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual(request);
+  }
+});
+
 it.each(["local", "hosted"])("opens saved related recap pages through claim-bound GET on %s", async (destination) => {
   const api = await setup();
   if (destination === "hosted") hostedOrigin();
@@ -1783,14 +1864,68 @@ it.each([403, 404, 409, 500, "network"])("never falls back to public recap POST 
   expect(fetch.mock.calls[0]![1]?.method ?? "GET").toBe("GET");
 });
 
+it("delivers a terminal stream failure as a shared LiveApiError without retrying", async () => {
+  const api = await setup();
+  const turns = await import("./worldTurnApi");
+  hostedOrigin();
+  const request = {
+    turn_id: "failure-test", client_thread_id: "thread-test", surface: {surface_id: "build"},
+    owner_scope: {kind: "world", world_id: "managed-a"}, primary_work: {kind: "build"},
+    graph_request: {mode: "world", world_id: "managed-a"},
+  } as Parameters<typeof turns.postWorldBuildAgentTurn>[0];
+  const frame = {
+    schema: "dmb_build_turn_stream_v1", client_turn_id: request.turn_id, kind: "error",
+    status: 409, detail: {code: "revision_conflict", message: "Revision changed"},
+  };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(
+    "data: " + JSON.stringify(frame) + "\n\n", {headers: {"content-type": "text/event-stream"}},
+  ));
+  const onTerminal = vi.fn();
+  const send = turns.postWorldBuildAgentTurn(request, undefined, undefined, undefined, {onTerminal});
+  await expect(send).rejects.toBeInstanceOf(api.LiveApiError);
+  await expect(send).rejects.toMatchObject({status: 409, ...frame.detail});
+  expect(onTerminal).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("preserves only the saved-turn preference on hosted discussion (stream %s)", async stream => {
+  const api = await setup();
+  const turns = await import("./worldTurnApi");
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const request = {
+    turn_id:"reply-test", client_thread_id:"thread", surface:{surface_id:"play"},
+    owner_scope:{kind:"world",world_id:"managed-a"}, primary_work:null,
+  } as Parameters<typeof turns.postSavedDiscussion>[0];
+  const result = {...request,owner_scope:{owner_id:"managed-a"},answer:{text:"Saved reply"},saved_turn:{sequence:1}};
+  const frame = {schema:"dmb_build_turn_stream_v1",client_turn_id:request.turn_id,kind:"result",response:result};
+  const fetch = vi.spyOn(globalThis,"fetch").mockResolvedValueOnce(stream
+    ? new Response("data: " + JSON.stringify(frame) + "\n\n",{headers:{"content-type":"text/event-stream"}})
+    : Response.json(result)).mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({}));
+  await expect(turns.postSavedDiscussion(request,new AbortController().signal,vi.fn(),stream ? vi.fn() : undefined))
+    .resolves.toEqual(result);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const sent = new Headers(fetch.mock.calls[0]?.[1]?.headers);
+  expect(sent.get("Prefer")).toBe("return=saved-turn");
+  expect(sent.has("Authorization")).toBe(false);
+  await api.authenticatedApiFetch("/api/live/agent/turn", {
+    method:"POST",body:JSON.stringify(request),headers:{Prefer:"return=saved-turn, wait=30"},
+  });
+  await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
+    method:"POST",body:JSON.stringify({managed_world_id:"managed-a"}),headers:{Prefer:"return=saved-turn"},
+  });
+  for (const [,init] of fetch.mock.calls.slice(1)) expect(new Headers(init?.headers).has("Prefer")).toBe(false);
+});
+
 it("preserves hosted stream opt-ins only on the exact Build turn request", async () => {
   const api = await setup();
+  const turns = await import("./worldTurnApi");
   hostedOrigin();
   api.setNativeGraphAccessToken("local-bearer");
   const request = {
     turn_id: "reply-test", client_thread_id: "thread-test", surface: {surface_id: "build"}, owner_scope: {kind: "world", world_id: "managed-a"},
     primary_work: {kind: "build"}, graph_request: {mode: "world", world_id: "managed-a"},
-  } as Parameters<typeof api.postWorldBuildAgentTurn>[0];
+  } as Parameters<typeof turns.postWorldBuildAgentTurn>[0];
   const frame = (kind: string, extra: object = {}) => "data: " + JSON.stringify({
     schema: "dmb_build_turn_stream_v1", client_turn_id: request.turn_id, kind, ...extra,
   }) + "\n\n";
@@ -1803,13 +1938,13 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
   )).mockResolvedValueOnce(Response.json({}));
   const observe = vi.fn();
   const retrieve = vi.fn();
-  await expect(api.postWorldBuildAgentTurn(request, undefined, observe, retrieve)).resolves.toEqual(final);
+  await expect(turns.postWorldBuildAgentTurn(request, undefined, observe, retrieve)).resolves.toEqual(final);
   expect(retrieve).toHaveBeenCalledExactlyOnceWith([start]);
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("/api/live/agent/turn");
   expect(init).toMatchObject({credentials: "same-origin", redirect: "error"});
   expect(Object.fromEntries(new Headers(init?.headers))).toEqual({
-    accept: "text/event-stream", "content-type": "application/json", "x-buddy-reply-stream": "1", "x-buddy-retrieval-stream": "1",
+    accept: "text/event-stream", "content-type": "application/json", "x-buddy-activity-stream": "1", "x-buddy-reply-stream": "1", "x-buddy-retrieval-stream": "1",
   });
   expect(observe.mock.calls.flat()).toEqual([
     {kind: "context_ready"}, {kind: "text", sequence: 1, text: "Real answer"},
@@ -1817,14 +1952,16 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
 
   await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
     method: "POST", body: JSON.stringify({managed_world_id: "managed-a"}),
-    headers: {"X-Buddy-Reply-Stream": "1", "X-Buddy-Retrieval-Stream": "1"},
+    headers: {"X-Buddy-Activity-Stream": "1", "X-Buddy-Reply-Stream": "1", "X-Buddy-Retrieval-Stream": "1"},
   });
+  expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Activity-Stream")).toBe(false);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Reply-Stream")).toBe(false);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Retrieval-Stream")).toBe(false);
 });
 
 it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the existing retrieval stream', async surface => {
   const api = await setup();
+  const turns = await import("./worldTurnApi");
   hostedOrigin();
   api.setNativeGraphAccessToken('local-bearer');
   const request = {
@@ -1832,10 +1969,10 @@ it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the exi
     primary_work: {kind: surface === 'plan' ? 'plan' : 'run'},
   };
   const send = surface === 'plan'
-    ? (observe?: Parameters<typeof api.postWorldPlanAgentTurn>[1]) => api.postWorldPlanAgentTurn(
-        request as Parameters<typeof api.postWorldPlanAgentTurn>[0], observe)
-    : (observe?: Parameters<typeof api.postWorldPlayAgentTurn>[1]) => api.postWorldPlayAgentTurn(
-        request as Parameters<typeof api.postWorldPlayAgentTurn>[0], observe);
+    ? (observe?: Parameters<typeof turns.postWorldPlanAgentTurn>[1]) => turns.postWorldPlanAgentTurn(
+        request as Parameters<typeof turns.postWorldPlanAgentTurn>[0], observe)
+    : (observe?: Parameters<typeof turns.postWorldPlayAgentTurn>[1]) => turns.postWorldPlayAgentTurn(
+        request as Parameters<typeof turns.postWorldPlayAgentTurn>[0], observe);
   const emit = (kind: string, fields: object) => 'data: ' + JSON.stringify({
     schema: 'dmb_build_turn_stream_v1', client_turn_id: request.turn_id, kind, ...fields,
   }) + '\n\n';
@@ -1853,5 +1990,241 @@ it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the exi
   expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).has('X-Buddy-Reply-Stream')).toBe(false);
   await expect(send()).resolves.toEqual(result);
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has('X-Buddy-Retrieval-Stream')).toBe(false);
+  if (surface === 'plan') {
+    fetch.mockResolvedValueOnce(new Response(emit('activity_available', {}) + emit('result', {response: result}),
+      {headers: {'content-type': 'text/event-stream'}}));
+    const reply = vi.fn();
+    await turns.postWorldPlanAgentTurn(request as Parameters<typeof turns.postWorldPlanAgentTurn>[0], observe, undefined, reply);
+    expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get('X-Buddy-Activity-Stream')).toBe('1');
+    expect(reply).toHaveBeenCalledExactlyOnceWith({kind: 'activity_available'});
+  }
+  expect(fetch).toHaveBeenCalledTimes(surface === 'plan' ? 3 : 2);
+});
+
+it("reads World library sessions with cookies and rejects mismatched deletion targets", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const row = {
+    world_id: "managed", title: null, created_at: "2026-12-12T00:00:00Z", run_revision: 2,
+    run_id: "11111111-1111-4111-8111-111111111111", playable_artifact_id: "22222222-2222-4222-8222-222222222222",
+  };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({items:[row],has_more:true}));
+  const read = () => api.listLibrarySessions("managed", new AbortController().signal);
+  const next = {createdAt:row.created_at, runId:row.run_id};
+  expect(await read()).toEqual({items:[row], next});
+  fetch.mockResolvedValueOnce(Response.json({items:[row],has_more:true}));
+  await expect(api.listLibrarySessions("managed", new AbortController().signal, next)).rejects.toThrow(/selected World/);
+  expect(fetch.mock.calls[1][0]).toContain("before_created_at=2026-12-12T00%3A00%3A00Z&before_run_id=" + row.run_id);
+  fetch.mockResolvedValueOnce(Response.json({items:[],has_more:true}));
+  await expect(read()).rejects.toThrow(/selected World/);
+  expect(fetch.mock.calls[0][0]).toBe("/api/live/world-play-runs/v2?world_id=managed&view=library");
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  for (const changes of [{world_id:"foreign"}, {campaign_id:"campaign"}, {run_revision:0}, {run_id:"bad"}, {playable_artifact_id:"bad"}]) {
+    fetch.mockResolvedValueOnce(Response.json({items:[row, {...row, ...changes}],has_more:false}));
+    await expect(read()).rejects.toThrow(/selected World/);
+  }
+});
+
+it("requires an exact guest example revision or an explicit empty result for this World", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const read = () => api.getGuestExamplePlan("managed", new AbortController().signal);
+  const pin = {document_id:"11111111-1111-4111-8111-111111111111", revision:2};
+  fetch.mockResolvedValueOnce(Response.json({world_id:"managed", ...pin}));
+  await expect(read()).resolves.toEqual(pin);
+  fetch.mockResolvedValueOnce(Response.json({world_id:"managed", document_id:null, revision:null}));
+  await expect(read()).resolves.toBeNull();
+  for (const bad of [{world_id:"other"}, {document_id:"bad"}, {revision:null}, {revision:0}, {document_id:null}]) {
+    fetch.mockResolvedValueOnce(Response.json({world_id:"managed", ...pin, ...bad}));
+    await expect(read()).rejects.toThrow(/selected World/);
+  }
+});
+
+it("shares Graph inspection catalogs only while pending in the same read wave", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const { getReadWaveVersion, startReadWave } = await import("./inFlightReads");
+  const scope = { managed_world_id: "managed-a", scope_mode: "world" as const, campaign_id: null };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ objects: [] }));
+  const before = getReadWaveVersion();
+  const picker = new AbortController();
+  const cancelled = expect(api.getNativeGraphObjects(scope, picker.signal)).rejects.toMatchObject({ name: "AbortError" });
+  const explorer = api.getNativeGraphObjects(scope);
+  picker.abort();
+  await cancelled;
+  await expect(explorer).resolves.toEqual({ objects: [] });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(getReadWaveVersion()).toBe(before);
+  const first = api.getNativeGraphObjects(scope);
+  const second = api.getNativeGraphObjects(scope);
+  startReadWave();
+  await Promise.all([first, second, api.getNativeGraphObjects(scope), api.getNativeNamedClasses("managed-a"),
+    api.getNativeGraphObjects({ ...scope, managed_world_id: "managed-b" })]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("shares Graph inspection details without combining pins, rich selections or accounts", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const read = (body: unknown) => api.authenticatedApiFetch("/api/live/native-graph-inspection/read",
+    { method: "POST", body: JSON.stringify(body) });
+  const { scope, selection } = entityInspectionBody;
+  const responses = await Promise.all([read(entityInspectionBody), read(entityInspectionBody),
+    read({ scope: { ...scope, revision_id: "revision-b" }, selection }),
+    read({ scope, selection: { ...selection, include_tagged_documents: true, include_depictions: true } })]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await expect(responses[0]!.response.json()).resolves.toEqual({});
+  api.invalidateHostedGraphAccess("owner-b");
+  await expect(responses[1]!.response.json()).rejects.toThrow(/session changed|account changed/);
+});
+
+it("shares matching visualizer mention searches without invalidating other Graph readers", async () => {
+  const api = await setup();
+  api.setNativeGraphAccessToken("synthetic-managed-graph-token");
+  const { getReadWaveVersion } = await import("./inFlightReads");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const search = (query: string) => api.authenticatedApiFetch("/api/live/native-graph-explorer/mentions/search",
+    { method: "POST", body: JSON.stringify({ managed_world_id: "managed-a", query }) });
+  const before = getReadWaveVersion();
+  await Promise.all([search("mill"), search("mill"), search("miller")]);
   expect(fetch).toHaveBeenCalledTimes(2);
+  expect(getReadWaveVersion()).toBe(before);
+});
+
+it("only posts an empty Undo request for an exact saved Graph turn on the hosted origin", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const path = `/api/live/agent/worlds/managed/conversations/${id}/turns/${id}/undo`;
+  await api.authenticatedApiFetch(path, { method: "POST" });
+  expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "same-origin" });
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {method:"POST",body:"{}"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path + "?other=turn", {method:"POST"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("shares pending Build and Graph source reads without invalidating object lists", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const { getReadWaveVersion } = await import("./inFlightReads");
+  const before = getReadWaveVersion();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const scope = { managed_world_id: "managed-a", scope_mode: "world" as const, campaign_id: null };
+  const pin = { ...entityInspectionBody.scope, ...scope };
+  const source = { source_artifact_id: "artifact", source_revision_id: "source-a", evidence_ref_id: "evidence" };
+  await Promise.all([
+    api.getNativeGraphObjects(scope), api.getNativeSourceCatalog(scope), api.getNativeSourceCatalog(scope),
+    api.readNativeSource(pin, source), api.readNativeSource(pin, source),
+    api.readNativeSource(pin, { ...source, include_sections: false }),
+    api.readNativeSource({ ...pin, revision_id: "other" }, source), api.getNativeGraphObjects(scope),
+  ]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+  expect(getReadWaveVersion()).toBe(before);
+  await api.getNativeSourceCatalog(scope);
+  expect(fetch).toHaveBeenCalledTimes(6);
+  expect(fetch.mock.calls.at(-1)?.[1]?.cache).toBe("no-store");
+});
+
+it.each([
+  ["published-recap", { managed_world_id: "managed-a", campaign_id: "campaign", session_id: "session" }],
+  ["published-recap/objects", { managed_world_id: "managed-a", scope: entityInspectionBody.scope, entity_id: "node" }],
+] as const)("shares pending %s reads only within the current account", async (suffix, body) => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const read = () => api.authenticatedApiFetch("/api/live/native-source-inspection/" + suffix,
+    { method: "POST", body: JSON.stringify(body) });
+  const [one, two] = await Promise.all([read(), read()]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await expect(one.response.json()).resolves.toEqual({});
+  api.invalidateHostedGraphAccess("owner-b");
+  await expect(two.response.json()).rejects.toThrow(/session changed|account changed/);
+});
+
+it("lists campaigns only through an exact hosted page GET and rejects the wrong World", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const { listBuildCampaigns } = await import("./buildCampaigns");
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const path = "/api/live/workspace-documents/" + id + "/recap-campaigns";
+  const listing = { world_id: "north", binding: "b".repeat(64), campaign_ids: ["winter"], can_create: true };
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(listing));
+  await expect(listBuildCampaigns(id, "north")).resolves.toEqual(listing);
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe(path);
+  expect(init).toMatchObject({ cache: "no-store", credentials: "same-origin", redirect: "error" });
+  expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+  await expect(listBuildCampaigns(id, "south")).rejects.toThrow(/Unexpected campaign/);
+  await expect(api.authenticatedApiFetch(path + "?world_id=other")).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, { method: "POST" })).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("sends only conditional image deletes to the exact hosted artwork route", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, {status: 204}));
+  const path = "/api/live/media/images/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  const version = '"2026-12-18T04:20:00.123456Z/staged"';
+  const options = {method: "DELETE", headers: {"If-Match": version, Authorization: "local"}};
+  await api.authenticatedApiFetch(path, options);
+  const headers = new Headers(fetch.mock.calls[0][1]?.headers);
+  expect(headers.get("If-Match")).toBe(version);
+  expect(headers.has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path, {method: "DELETE"})).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(path, {...options, body: "{}"})).rejects.toThrow(/exact same-origin/);
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("admits only scoped Players calls over hosted cookie transport", async () => {
+  const api = await setup();
+  api.setNativeGraphAccessToken("local-secret");
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({}));
+  const path="/api/live/worlds/demo/players";
+  await api.authenticatedApiFetch(path);
+  await api.authenticatedApiFetch(path+"?pc_id=pc%3A1");
+  await api.authenticatedApiFetch(path+"?view=sheets");
+  const type="application/vnd.dungeonmind.player-sheet";
+  const body=new Blob(["{}\n%PDF-test"],{type});
+  await api.authenticatedApiFetch(path,{method:"POST",headers:{"Content-Type":type},body});
+  await expect(api.authenticatedApiFetch(path,{method:"POST",body})).rejects.toThrow();
+  await api.authenticatedApiFetch(path+"?pc_id=pc%3A1&view=sheets");
+  await expect(api.authenticatedApiFetch(path+"?view=sheets&world_id=foreign")).rejects.toThrow();
+  await api.authenticatedApiFetch(path+"/source?pc_id=pc%3A1&revision=1");
+  await api.authenticatedApiFetch(path+"/extract",{method:"POST",body:new Blob(["test"]),headers:{"Content-Type":"application/pdf"}});
+  await api.authenticatedApiFetch(path,{method:"POST",body:JSON.stringify({sheet:{}})});
+  await expect(api.authenticatedApiFetch(path+"?world_id=foreign")).rejects.toThrow();
+  expect(fetch.mock.calls).toHaveLength(8);
+  for (const [,init] of fetch.mock.calls) {
+    expect(new Headers(init?.headers).has("authorization")).toBe(false);
+    expect(init).toMatchObject({credentials:"same-origin",redirect:"error",cache:"no-store"});
+  }
+});
+
+it("restricts hosted inventory to exact cookie-scoped selection reads", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const path = "/api/live/world-containers/inventory";
+  const init = {method: "POST", body: JSON.stringify({world_ids:["w"]})};
+  await api.authenticatedApiFetch(path, init);
+  expect(fetch.mock.calls[0][1]).toMatchObject({credentials:"same-origin",redirect:"error",cache:"no-store"});
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  await expect(api.authenticatedApiFetch(path+"?all", init)).rejects.toThrow();
+  await expect(api.authenticatedApiFetch(path, {...init, body:'{"world_ids":["w"],"actor":"a"}'})).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

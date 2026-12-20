@@ -98,7 +98,12 @@ class _ObservedJevTransport(httpx2.AsyncBaseTransport):
             self.on_dispatch()
         self.observe(attempt_id, "dispatch")
         try:
-            response = await self.transport.handle_async_request(request)
+            if self.trace is not None and attempt_id is not None:
+                from .agent_turn_trace import send_with_wire_timing
+                response = await send_with_wire_timing(
+                    self.transport, request, lambda mark: self.observe(attempt_id, mark))
+            else:
+                response = await self.transport.handle_async_request(request)
         except BaseException:
             self.observe(attempt_id, "transport_interrupted")
             raise
@@ -115,12 +120,17 @@ class _ObservedJevTransport(httpx2.AsyncBaseTransport):
         await self.transport.aclose()
 
 
-def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None):
+def decision_client(*, authorize, record, transport=None, api_key=None, select_context=None, trace=None, on_dispatch=None, opening=None):
     with trace.phase("jev_client_setup") if trace is not None else nullcontext():
         from generationengine import GenerationClient
         from generationengine.decision_dispatch import DecisionDispatchGate
         from generationengine.providers.typesafe_decision import TypeSafeDecisionProvider
 
+        pending = None
+        if opening is not None and opening.pending():
+            from .conversation_opening import PendingOpening
+            pending = PendingOpening(opening, transport, authorize, record)
+            authorize, record = pending.authorize_wire, pending.record_wire
         if trace is not None or on_dispatch is not None:
             transport = _ObservedJevTransport(transport or httpx2.AsyncHTTPTransport(retries=0), trace, on_dispatch)
 
@@ -132,7 +142,11 @@ def decision_client(*, authorize, record, transport=None, api_key=None, select_c
         options = {"dispatch_gate": DecisionDispatchGate(authorize, observed_record, select_context), "transport": transport}
         if api_key is not None:
             options["api_key"] = api_key
-        return GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
+        client = GenerationClient(decision_providers={PROVIDER: TypeSafeDecisionProvider(**options)})
+        if pending is not None:
+            pending.client = client
+            return pending
+        return client
 
 
 def verify_initial_input(view, request, work, parent):
@@ -141,7 +155,8 @@ def verify_initial_input(view, request, work, parent):
         NativePlayRetrievalDecisionInputV1, NativeRetrievalDecisionInputV2,
     )
     if request.world_question:
-        valid_basis = type(parent) is NativeRetrievalDecisionInputV2 and work is None
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
+        valid_basis = type(parent) in (NativeRetrievalDecisionInputV2, NativePlanBatchDecisionInputV3) and work is None
     elif request.surface.surface_id == "play":
         valid_basis = (isinstance(parent, NativePlayRetrievalDecisionInputV1)
                        and work is not None and work.play_context_receipt is not None)
@@ -165,6 +180,17 @@ def _pending_ballot_identity(turn):
         turn.provenance, turn.graph_context_receipt)
 
 
+def _opening_source_version(action, editor_focus):
+    from application_state.agent_conversation.native_execution import NativePlanActionV3
+
+    if (type(action) is NativePlanActionV3 and editor_focus == 'text_selection'
+            and not action.authoring_capture.saved_reply):
+        return 'v6'
+    if getattr(action.intent.playable_target, 'kind', None) == 'scene':
+        return 'v8'
+    return 'v5'
+
+
 class PlanJevDispatch:
     """One actual GE call, durable dispatch gate and typed-result admission.
 
@@ -185,6 +211,11 @@ class PlanJevDispatch:
         authority = getattr(adapter, "native_source_authority", None)
         self._pending_prefix = None
         self.proof = None
+        if (getattr(adapter, "revision_objective", None) is not None and adapter.request.world_question
+                and not candidates and not examined_candidates
+                and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
+                and (turn is None or not turn.graph_context_execution.events)):
+            fields["revision_objective"] = adapter.revision_objective
         if pending:
             from application_state.agent_conversation.native_retrieval import retrieval_ballot_scope
 
@@ -195,7 +226,7 @@ class PlanJevDispatch:
             fields.update(scope_sha256=self._pending_scope,
                 question=self._pending_prefix.policy.action.intent.message)
             self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins)
-        elif adapter.request.surface.surface_id=='play' and authority is not None:
+        elif adapter.request.surface.surface_id == 'play' and not adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
             )
@@ -216,6 +247,10 @@ class PlanJevDispatch:
             codec = NativePlayRetrievalDecisionInputV1
             if play_intent_opening:
                 codec = NativePlayIntentDecisionInputV1
+                from .conversation_opening import pending_offer
+                fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
+                from .revision_selection import run_revision_objective
+                fields["revision_objective"] = run_revision_objective(adapter)
             elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
                 codec = NativePlayBatchDecisionInputV1
             self.parent=codec(**fields,**pins,play_work=project_work(
@@ -225,8 +260,8 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2, NativeBuildRetrievalDecisionInputV4
             codec = (NativeBuildRetrievalDecisionInputV4
                 if receipt.work_context.surface_id == "build" else NativeRetrievalDecisionInputV2)
-            from application_state.agent_conversation.native_corpus import initial_source_discovery_enabled
-            if initial_source_discovery_enabled(adapter.fence.turn.graph_context_execution):
+            from application_state.agent_conversation.native_retrieval import readonly_batch_enabled
+            if readonly_batch_enabled(adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
                 codec = NativePlanBatchDecisionInputV3
                 fields['graph_relevance_version'] = 'v1'
@@ -236,6 +271,18 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
+            from .conversation_opening import pending_offer
+            fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
+            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+            if (type(adapter.native_query) is NativePlayWorldPendingV1
+                    and not candidates and not examined_candidates
+                    and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
+                    and (turn is None or not turn.graph_context_execution.events)):
+                fields["world_opening_version"] = "v1"
+                if getattr(adapter, "resolve_saved_context", None) is not None:
+                    fields["saved_origin"] = adapter.request.surface.surface_id
+                if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
+                    fields["draft_origin"] = adapter.request.surface.surface_id
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -292,7 +339,12 @@ class PlanJevDispatch:
             from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
             if type(adapter.fence.turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1:
-                navigation["captured_selection_version"] = "v1"
+                navigation["captured_selection_version"] = (
+                    "v2" if getattr(capture, "saved_reply", None) else "v1"
+                )
+                from application_state.agent_conversation.plan_scene import can_promote
+                if author_scope is not None and can_promote(capture):
+                    navigation["selection_format_version"] = "v1"
         elif parent_type is NativePlanOpeningInputV3:
             navigation['column_scope_version'] = 'v1'
             navigation['implicit_caret_version'] = 'v1'
@@ -345,7 +397,19 @@ class PlanJevDispatch:
         review = tuple(NativePlanOpeningScopeBindingV1(
             observation_event_id=event.event_id, observation=event.scope_observation) for event in review_scope)
         dispatch = cls(adapter, (), dialogue=dialogue)
-        editor_focus = author_editor_focus(turn.graph_context_execution.policy.action)
+        action = turn.graph_context_execution.policy.action
+        editor_focus = author_editor_focus(action)
+        source_version = None
+        if type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1:
+            source_version = _opening_source_version(action, editor_focus)
+        objective = getattr(adapter, "revision_objective", None)
+        if not (intent_opening and objective and adapter.request.plan_requested_operation is None
+                and not getattr(adapter.request.authored_references, "references", ())
+                and callable(getattr(adapter, "revision_access", None))
+                and type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1):
+            objective = None
+        from .conversation_opening import available
+        capabilities = available(adapter) if intent_opening and source_version else ()
         dispatch.parent = NativePlanAuthorScopeParentV1(
             question=turn.user_text, dialogue=tuple(dialogue), quote_context=prior_scope is not None,
             assess_page_edit=not review,
@@ -359,9 +423,9 @@ class PlanJevDispatch:
             scope_sha256=scope_digest(turn), request_manifest_sha256=admission.manifest_sha256,
             prior_scope_event_id=prior_scope.event_id if prior_scope is not None else None,
             scope_review=review or None,
+            revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=('v4' if type(turn.graph_context_receipt.source_authority)
-                                    is NativePlanSourcePendingV1 else None)) if intent_opening else None)
+                source_use_version=source_version, capabilities=capabilities) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
@@ -383,6 +447,22 @@ class PlanJevDispatch:
                 raise ValueError("Native Build decision counter differs from its actual policy")
             self._prepared_capacity = PreparedDecisionCapacity.measure(prepared, accounting, host_phase=self._host_phase())
             return self._prepared_capacity.request.context_mode
+
+    def claim_opening(self, prepared):
+        self._claim_view(self._wire_view(prepared))
+
+    @staticmethod
+    def _wire_view(prepared):
+        return {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
+                "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
+                "payloadUtf8Bytes": prepared.body_size}
+
+    def _claim_view(self, view):
+        self.adapter._active_plan_jev_request = self.parent
+        try:
+            self.adapter._ensure_claimed(view)
+        finally:
+            self.adapter._active_plan_jev_request = None
 
     def authorize(self, prepared):
         # This callback follows SDK preparation of the actual wire request.
@@ -409,9 +489,7 @@ class PlanJevDispatch:
                     or getattr(a, "_plan_graph_read_services", None) is not None):
                 return False
             native_build = self._native_accounting() is not None
-            view = {"provider": PROVIDER, "model": MODEL, "apiMode": "decision",
-                "payloadJson": prepared.body.decode(), "payloadSha256": prepared.body_sha256,
-                "payloadUtf8Bytes": prepared.body_size}
+            view = self._wire_view(prepared)
             if native_build:
                 from .build_jev_dispatch import prepared_view
                 if a._build_jev_accounting.descriptor != self._native_accounting():
@@ -428,18 +506,15 @@ class PlanJevDispatch:
                         status_code=413, provider_dispatched=False)
                     return False
             elif not author_scope:
-                a._active_plan_jev_request = self.parent
                 try:
-                    a._ensure_claimed(view)
+                    self._claim_view(view)
                 except AgentTurnServiceError as exc:
                     a.failure = exc
                     raise
-                finally:
-                    a._active_plan_jev_request = None
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             play_opening = type(self.parent) is NativePlayIntentDecisionInputV1
-            if not pending and a.request.surface.surface_id == "play" and not play_opening and not any(
+            if not pending and a.request.surface.surface_id == "play" and not a.request.world_question and not play_opening and not any(
                 isinstance(e, t.ProviderAttemptAuthorizedEventV1)
                 for e in a.fence.turn.graph_context_execution.events
             ):
@@ -501,16 +576,24 @@ class PlanJevDispatch:
                 **({"build_context":build_context} if native else {}), **opening_fields)
             self.proof = {"parent_request_json": self.parent.model_dump_json(by_alias=True), "request_json": raw}
             preparation.close()
+            from .agent_context_trace_collector import ContextTraceCollector
+            combined = (not pending and author_scope and auth.intent_opening is True
+                        and auth.sequence == 0 and type(a.context_capture) is ContextTraceCollector
+                        and not a.context_capture.trace.observations)
             if pending:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     "authorize_pending_native_retrieval", "authorization", auth,
                     prepared_input_proof=self.proof, authorize_current_access=a.pending_build_access))
                 a._prepared_build_decision = prepared
+            elif combined:
+                a.turn = _require_fresh_execution_append(
+                    a.context_capture.authorize_plan_intent(view, auth, self.proof))
             else:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     "authorize_plan_jev_provider", "authorization", auth, producer_proof=self.proof))
             a.last_provider_attempt_id = auth.provider_attempt_id
-            a._capture_prepared_prompt(view, auth)
+            if not combined:
+                a._capture_prepared_prompt(view, auth)
             if pending:
                 from .build_jev_driver import capture_draft_context
 
@@ -645,16 +728,29 @@ class PlanJevDispatch:
                 event_type, kind = t.PlanRequestedWorkSelectedV2, 'plan_requested_work_selected_v2'
             elif semantic:
                 event_type, kind = t.PlanRequestedWorkSelectedV1, 'plan_requested_work_selected_v1'
-            elif type(self.parent) is NativePlayIntentDecisionInputV1:
-                from application_state.agent_conversation.native_play_opening import decode_play_opening
-                from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
-
-                selected_fields["requested_work"] = decode_play_opening(result)
-                event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
             elif planned:
                 event_type, kind = NativeRetrievalSelectedV2, 'native_retrieval_selected_v2'
             elif native:
-                event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
+                from application_state.agent_conversation.native_retrieval import revision_response
+                selected_fields["revision_response"] = revision_response(self.parent, result)
+                from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
+                if work := result.answers.get("requested_work"):
+                    selected_fields["preview_capability"] = preview_capability(work.selected, selected_fields["revision_response"])
+                    selected_fields["graph_guidance"] = graph_guidance(work.selected, selected_fields["revision_response"])
+                if type(self.parent) is NativePlayIntentDecisionInputV1:
+                    from application_state.agent_conversation.native_play_opening import decode_play_opening
+                    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+                    selected_fields["requested_work"] = decode_play_opening(
+                        result, self.parent.revision_objective, capabilities=self.parent.capabilities)
+                    event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
+                else:
+                    from application_state.agent_conversation.jev_retrieval_contract import (
+                        selected_draft_origin, selected_saved_origin, selected_world_action,
+                    )
+                    selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
+                    selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
+                    selected_fields["world_action"] = selected_world_action(self.parent, result)
+                    event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
             from application_state.agent_conversation.native_retrieval import eligible_offer_sha256, native_selection_types
@@ -680,7 +776,7 @@ class PlanJevDispatch:
             else:
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
-                    'selection', event, producer_proof=self.proof))
+                    'selection', event, producer_proof=self.proof, **_revision_access(a, event)))
             with measure_interval("controller_selection_post_append"):
                 if not semantic and getattr(event, "exclusion_replay", None) is not None:
                     from .build_construction_stream import observe_retrieval_exclusions
@@ -705,6 +801,7 @@ class PlanJevDispatch:
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         with measure("controller_selection_preparation"):
             execution = adapter.fence.plan_execution_checkpoint()
+            from application_state.agent_conversation.native_retrieval import revision_response
             observation = decode_author_scope_decision(self.parent, result)
             event = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=execution.sequence,
                 decision_request_id=self.parent.request_id, controller_attempt_id=self.authorization.provider_attempt_id,
@@ -712,12 +809,13 @@ class PlanJevDispatch:
                 execution_policy_sha256=execution.execution_policy_sha256,
                 parent_request_sha256=self.parent.digest, controller_envelope_sha256=self.prepared.body_sha256,
                 controller_response_sha256=sha256(raw.encode()).hexdigest(), scope_observation=observation,
+                revision_response=revision_response(self.parent, result),
                 actual_input_tokens=result.observation.input_tokens, actual_output_tokens=result.observation.output_tokens)
             proof = {'parent_request_json': self.parent.model_dump_json(by_alias=True),
                 'request_json': self.prepared.body.decode(), 'response_json': raw}
         adapter.turn = _require_fresh_execution_append(adapter.fence.append(
             'record_plan_author_scope_observation', 'observation', event,
-            producer_proof=proof))
+            producer_proof=proof, **_revision_access(adapter, event)))
         self.selection_event, self.selection = event, observation
         return observation
 
@@ -734,7 +832,7 @@ class PlanJevDispatch:
         self.call.update(status=status, response_model=raw.get("response_model") or raw.get("resolved_model"),
             duration_ms=elapsed, api_duration=elapsed / 1000, usage=usage, inference_observation=raw)
 
-    async def run(self, *, transport=None, api_key=None, client=None):
+    async def run(self, *, transport=None, api_key=None, client=None, opening=None):
         trace = getattr(self.adapter, "trace", None)
         measure = getattr(trace, "measure_host_work", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -744,7 +842,7 @@ class PlanJevDispatch:
             owns_client = client is None
             if owns_client:
                 client = decision_client(authorize=authorize, record=record, transport=transport,
-                    api_key=api_key, select_context=self.select_context, trace=trace)
+                    api_key=api_key, select_context=self.select_context, trace=trace, opening=opening)
             started = perf_counter()
             try:
                 with trace.measure_host_work("plan_jev_request_preparation") if trace is not None else nullcontext():
@@ -760,6 +858,10 @@ class PlanJevDispatch:
                 with self._sdk_preparation as preparation:
                     preparation.enter_context(measure("controller_sdk_preparation"))
                     result = await client.decide(request)
+                    from .conversation_opening import selected
+                    if selected(result):
+                        self.selection_event = result
+                        return result, None
                     if trace is not None and self.prepared is not None:
                         observe_jev_sdk_result(trace, self.prepared.attempt_id)
                 observation = result.observation
@@ -804,3 +906,13 @@ class PlanJevDispatch:
                     if owns_client:
                         with measure_interval("controller_owned_client_close"):
                             await client.aclose()
+
+
+def _revision_access(adapter, event):
+    from application_state.agent_conversation.revision_objective import requires_destination
+    from .native_statement_clause_reads import revision_readers
+
+    if not requires_destination(getattr(event, "revision_response", None)):
+        return {}
+    return dict(revision_readers=revision_readers(adapter.native_principal),
+                revision_access=getattr(adapter, "revision_access", None))

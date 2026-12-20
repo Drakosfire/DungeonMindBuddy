@@ -1,64 +1,182 @@
 """Execute an explicit, bounded Graph command from the current user message."""
 
-import re
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
-from application_state.agent_conversation.types import ConversationGraphWriteReceipt
+from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
+from application_state.agent_conversation.types import ConversationGraphWriteReceipt, VerifiedChange
 from apps.live_control_server.models.native_graph_explorer import (
-    NativeGraphExplorerCreateAndConnectRequest,
-    NativeGraphExplorerGraphRequest,
     NativeGraphExplorerOperationRequest,
 )
 
-from . import native_graph_explorer as explorer
+from .conversation_opening import Binding, EffectUnverified, ReceiptUnavailable, Recovery
+from .pi_world_loop import AskUser
+from . import native_graph_explorer as explorer, pi_graph_connect
 
-# Match the entire user message. Context, quoted examples and model output
-# never enter this parser. Double quotes may delimit individual names.
-_NAME = r'(?:"[^"\r\n]{1,120}"|[\w][\w\x20\x27-]{0,119}?)'
-_COMMAND = re.compile(
-    rf"(?:please )?create (?:a )?(?P<kind>person|location) (?:called |named )?"
-    rf"(?P<name>{_NAME}) and connect (?:(?P<source>it to) |(?P<reverse>from) )"
-    rf"(?P<existing>{_NAME})(?(reverse) to it) as (?P<predicate>[a-z][a-z0-9_ -]*?)\.?$",
-    re.IGNORECASE,
-)
-_INCOMPLETE = re.compile(
-    rf"(?:please )?create (?:a )?(?:person|location) (?:called |named )?"
-    rf"{_NAME} and connect (?:it to|from) {_NAME}(?: to it)?\.?$",
-    re.IGNORECASE,
-)
+command_for_turn = pi_graph_connect.discover
 
 
-@dataclass(frozen=True)
-class CreateAndConnectCommand:
-    kind: str
-    name: str
-    existing: str
-    new_object_end: str
-    predicate: str
-
-
-def parse_command(message: str) -> CreateAndConnectCommand | str | None:
-    text = message.strip()
-    match = _COMMAND.fullmatch(text)
-    if match is None:
-        if _INCOMPLETE.fullmatch(text):
-            return "Which relationship should I use? For example, say “connect it to Mirathorn as located in.”"
-        return None
-    name = match["name"].strip('" ').strip()
-    existing = match["existing"].strip('" ').strip()
-    if not name or not existing:
-        return "What should I name the new object, and which existing object should I connect?"
-    return CreateAndConnectCommand(
-        kind=match["kind"].lower(),
-        name=name,
-        existing=existing,
-        new_object_end="source" if match["source"] is not None else "target",
-        predicate="_".join(match["predicate"].lower().split()),
+def has_write_authority(request, principal):
+    scope = request.owner_scope
+    return (
+        getattr(principal, "role", None) == "gm"
+        and getattr(principal, "auth_method", None) == "hosted_owner"
+        and scope is not None and scope.kind == "world"
+        and getattr(request.graph_request, "world_id", None) in (None, scope.world_id)
     )
 
 
-class GraphWriteUnverified(RuntimeError):
+def question_only_retry(request):
+    return request.retry_of is not None and request.retry_of.question_only
+
+
+def can_connect(request, principal):
+    return (
+        has_write_authority(request, principal)
+        and not question_only_retry(request)
+        and not request.plan_requested_operation and not request.clarification_choice
+        and not request.reviewed_step and not request.native_statement_selection
+    )
+
+
+async def resolve_question(adapter, calls, transport, pending, instruction):
+    """Interpret only a free answer with an open domain choice."""
+    fence = adapter.fence
+    turn = fence.turn
+    action = pi_graph_connect.GraphAction(
+        {}, None, _identity(turn.world_id, str(turn.turn_id), step=pi_graph_connect.ConnectOperation.step),
+        adapter.native_principal, fence.renewer.renew_now, fence.trace, calls, transport,
+        adapter.context_capture.observe if adapter.context_capture else None, question_turn=pending.question_turn)
+    return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
+
+
+def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
+    baseline = adapter.request.conversation_baseline
+    answer = baseline and baseline.question_answer
+    command = pi_graph_connect.ConnectRequest(
+        turn.user_text, tuple(dialogue), turn.turn_id, state[0], state[1], decision, preview=state[2],
+        dispatch=Dispatch(capability=pi_graph_connect.CONNECT.key,
+                          turn_id=turn.turn_id, attempt=turn.attempt),
+        choice_key=str(answer.key) if answer and answer.action == "select" else None,
+    )
+    return complete_claim(
+        adapter.fence, command, principal=adapter.native_principal, calls=calls,
+        transport=transport, capture=adapter.context_capture,
+    )
+
+
+def journal_step(root, command):
+    from functools import partial
+    return Recovery(command.tool, root, partial(recover_committed, command, turn_id=str(root)),
+                    partial(complete_claim, command=command))
+
+
+def undo_connection(conn, world, turn, root, principal, key):
+    from application_state.agent_conversation.types import InverseReceipt
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateUnavailableError
+    from psycopg.types.json import Jsonb
+
+    row = conn.execute(
+        "SELECT receipt FROM agent.turn_graph_write WHERE turn_id=%s AND root_turn_id=%s FOR UPDATE",
+        (turn, root),
+    ).fetchone()
+    if not row or not row[0]:
+        raise ApplicationStateConflictError("No verified change is available")
+    saved = ConversationGraphWriteReceipt.model_validate(row[0])
+    if not saved.change:
+        raise ApplicationStateConflictError("No verified change is available")
+    if saved.change.undo:
+        return saved.change.undo
+    try:
+        epoch = explorer.withdraw_connection(
+            _identity(world, root, step=pi_graph_connect.ConnectOperation.step), principal,
+            source_id=saved.node_id, assertion_id=saved.assertion_id)
+    except explorer.NativeGraphExplorerError as exc:
+        if exc.status >= 500:
+            raise ApplicationStateUnavailableError("Check Undo again.") from exc
+        raise ApplicationStateConflictError("Undo unavailable. Check the current record.") from exc
+    inverse = InverseReceipt(operation_id=key, receipt=str(epoch))
+    conn.execute(
+        """UPDATE agent.turn_graph_write SET receipt=jsonb_set(receipt,'{change,undo}',%s)
+           WHERE turn_id=%s AND root_turn_id=%s""",
+        (Jsonb(inverse.model_dump(mode="json")), turn, root),
+    )
+    return inverse
+
+
+CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_question, _start_connect,
+                          lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()), undo_connection)
+
+
+def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
+    """One fenced execution, receipt and failure path, including resumed writes."""
+    from application_state.agent_conversation.types import TurnFailure, TurnResult
+    from .agent_context_trace_collector import ContextTraceCollector
+    from .agent_turn_service import AgentTurnServiceError, ApplicationStateError
+
+    current = fence.turn
+    root = str(current.effect_root)
+    try:
+        try:
+            capture = capture or ContextTraceCollector(fence)
+            context = dict(renew=fence.renewer.renew_now, trace=fence.trace, calls=calls,
+                           transport=transport, observe=capture.observe)
+            if verified_reply is not None:
+                identity = _identity(current.world_id, root, step=command.step)
+                pi_graph_connect.record_action(capture.observe, identity, "recovered", verified_reply, tool=command.tool)
+                if getattr(command, "link", None):
+                    context["verified"] = verified_reply
+                    verified_reply = None
+            reply = verified_reply if verified_reply is not None else execute(
+                command, principal=principal, world_id=current.world_id, turn_id=root, **context,
+            )
+        finally:
+            current, error = fence.stop()
+            if error is not None:
+                raise ApplicationStateError("Graph turn claim expired") from error
+    except GraphWriteUnverified as exc:
+        fence.service.fail_turn(TurnFailure(
+            world_id=current.world_id, conversation_id=current.conversation_id,
+            turn_id=current.turn_id, expected_revision=current.revision,
+            failure_code="conversation_graph_write_unverified",
+        ))
+        raise AgentTurnServiceError(
+            str(exc), code="conversation_graph_write_unverified",
+            status_code=503, provider_dispatched=bool(calls),
+        ) from exc
+    clarification = isinstance(reply, AskUser)
+    result = TurnResult(
+        world_id=current.world_id, conversation_id=current.conversation_id,
+        turn_id=current.turn_id, expected_revision=current.revision,
+        assistant_text=reply.text if clarification or isinstance(reply, CommittedGraphWrite) else reply,
+        graph_write_receipt=reply.receipt if isinstance(reply, CommittedGraphWrite) else None,
+    )
+    if isinstance(command, pi_graph_connect.ConnectOperation):
+        if isinstance(reply, HiddenCommit):
+            return fence.service.complete_unlinked_connect(result, outcome="committed")
+        if isinstance(reply, pi_graph_connect.RejectedWrite):
+            return fence.service.complete_unlinked_connect(result, outcome="rejected")
+    if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.answer_to):
+        outcome = ("question" if reply.pending else "cancelled") if clarification else (
+            "committed" if result.graph_write_receipt else "rejected"
+        )
+        return fence.service.complete_objective_turn(result, Transition(
+            capability=command.tool, actor_key=actor_key(principal.subject),
+            previous_question=command.answer_to,
+            outcome=outcome, pending=reply.pending if clarification else None,
+        ))
+    return fence.service.complete_turn(result)
+
+
+class HiddenCommit(str):
+    """The owner verified publication but cannot expose the original edge."""
+
+
+class GraphReceiptUnavailable(ReceiptUnavailable):
+    """The owner could not finish verification. Keep the same operation for another read."""
+
+
+class GraphWriteUnverified(EffectUnverified):
     """The durable outcome must be checked with the same turn identity."""
 
 
@@ -68,60 +186,77 @@ class CommittedGraphWrite:
     receipt: ConversationGraphWriteReceipt
 
 
-def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
+def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
+    identity = _identity(world_id, turn_id, step=command.step)
+    if isinstance(command, pi_graph_connect.ConnectRequest) and command.dispatch:
+        dispatch = command.dispatch
+        if (dispatch.capability != command.tool or command.turn_id != dispatch.turn_id
+                or str(dispatch.turn_id) != turn_id):
+            raise ValueError("Connect authorization belongs to a different operation")
     try:
-        return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
+        return pi_graph_connect.execute(command, identity, principal, **context)
     except explorer.NativeGraphExplorerError as exc:
+        pi_graph_connect.record_action(context.get("observe"), identity,
+                                       "rejected" if exc.status < 500 else "unknown", tool=command.tool)
         if exc.status < 500:
             return f"The Graph change was rejected. {exc}"
-        raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.") from exc
+        raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.") from exc
 
 
-def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
-    """Resolve against the authorized World and reconcile an exact operation ID."""
+def _identity(world_id, turn_id, *, step=None):
+    if step:
+        turn_id = f"{turn_id}:{step}"
     operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
-    identity = NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
-    result = explorer.operation(identity, principal)
-    if result["status"] == "not_found":
-        envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=world_id), principal)
-        graph = envelope["graph"]
-        if any(graph["completeness"].get(key) for key in ("omitted_entities", "unexamined_entities")):
-            return "The graph view is incomplete, so I can't identify the existing object safely."
-        matches = [
-            node for node in graph["nodes"]
-            if command.existing.casefold() in {
-                name.casefold() for name in (node["name"], *node["presentation"]["recorded_names"])
-            }
-        ]
-        if len(matches) != 1:
-            return f"I found {len(matches)} matches for “{command.existing}” in this World. Which existing object should I connect?"
-        if command.predicate not in graph["capabilities"]["allowed_predicates"]:
-            labels = ", ".join(graph["capabilities"]["allowed_predicates"])
-            return f"Which approved relationship should I use? Available labels: {labels}."
-        result = explorer.prepare(NativeGraphExplorerCreateAndConnectRequest(
-            **identity.model_dump(),
-            native_world_id=envelope["native_world_id"],
-            binding_version=envelope["binding_version"],
-            expected_revision_id=graph["revision_id"],
-            kind="create_and_connect", object_kind=command.kind, name=command.name,
-            existing_id=matches[0]["id"], new_object_end=command.new_object_end,
-            predicate=command.predicate,
-        ), principal)
-    if result.get("recovery_action") == "retry_prepare":
-        result = explorer.retry_create_and_connect(identity, principal)
-    if result["status"] == "prepared":
-        result = explorer.confirm(identity, principal)
-    if result["status"] == "unknown":
-        result = explorer.operation(identity, principal)
-    if result["status"] == "committed":
-        reply = f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+    return NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
+
+
+def recover_committed(command, *, principal, world_id, turn_id):
+    """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
+    try:
+        identity = _identity(world_id, turn_id, step=command.step)
+        recovering = isinstance(command, pi_graph_connect.ConnectRecovery)
+        checks = {"resume": True, "expected_kind": command.kind} if recovering else {}
+        result = explorer.operation(identity, principal, receipt_only=True, **checks)
+        if recovering and (result["status"] in {"prepared", "rejected"} or result.get("recovery_action") in {
+                "retry_prepare", "retry_confirm"}):
+            # Only the newly fenced owner may resume this journal entry.
+            return None
+    except explorer.NativeGraphExplorerError as exc:
+        if exc.status >= 500 or exc.status in (408, 429):
+            raise GraphReceiptUnavailable("Graph receipt lookup unavailable") from exc
+        raise GraphWriteUnverified("No confirmed Graph receipt") from exc
+    if result["status"] != "committed":
+        raise GraphWriteUnverified("No confirmed Graph receipt")
+    return committed_reply(result, command.tool)
+
+
+def committed_reply(result, tool):
+    if tool == "graph_add":
         node_id = result.get("created_node_id")
-        edge_id = result.get("assertion_id")
-        if not node_id or not edge_id:
-            return f"{reply} The saved records are unavailable in the current Graph view."
-        return CommittedGraphWrite(reply, ConversationGraphWriteReceipt(
-            node_id=node_id, assertion_id=edge_id,
-        ))
-    if result["status"] == "rejected":
-        return f"The Graph change was rejected. {result.get('error', '')}".strip()
-    raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")
+        node = next((n for n in result["graph"]["graph"]["nodes"] if n["id"] == node_id), None) if node_id else None
+        if not node:
+            return "The object was committed. It isn't visible in the current Graph view."
+        return CommittedGraphWrite(f'Saved in Graph — {node["name"]}.',
+            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=None))
+    assertion = result.get("assertion_id")
+    atomic = tool == "graph_create_and_connect"
+    if atomic and not (assertion and result.get("created_node_id")):
+        return "The object and connection were committed. Both records aren't visible together in Graph."
+    if assertion:
+        graph = result["graph"]["graph"]
+        edge = next(e for e in graph["edges"] if e["id"] == assertion)
+        names = {node["id"]: node["name"] for node in graph["nodes"]}
+        source, target = edge["source_id"], edge["target_id"]
+        node_id = result["created_node_id"] if atomic else source
+        if node_id not in (source, target):
+            raise GraphWriteUnverified("The saved object doesn't match the connection.")
+        label = "Saved in one Graph commit" if atomic else "Saved in Graph"
+        fact = " → ".join((names[source], edge["predicate"], names[target]) if atomic
+                           else result["connection_at_commit"])
+        # Connect rejects an existing tuple before reservation. Only the owner
+        # can return the new assertion after verifying the exact native child.
+        change = VerifiedChange(before=None, after=fact) if tool == pi_graph_connect.CONNECT.key else None
+        return CommittedGraphWrite(
+            f'{label} — {fact}.',
+            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion, change=change))
+    return HiddenCommit("The connection was committed. It isn't visible in the current Graph view.")

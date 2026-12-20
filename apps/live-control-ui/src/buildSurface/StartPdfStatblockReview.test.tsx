@@ -1,3 +1,4 @@
+import { uploadPdfSource } from "../api/retainedPdfRegions";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { authenticatedApiFetch } from "../api/liveApi";
@@ -31,11 +32,22 @@ it("creates a review from multiple selected source regions and guidance", async 
   );
 });
 
-it("lets the author remove a selected region before extraction", () => {
+it("distinguishes same-page regions and moves focus to the remaining action", () => {
   const onRemoveRegion = vi.fn();
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first, second]} onRemoveRegion={onRemoveRegion} />);
-  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+  const right = { ...second, page: first.page };
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" prepareWholePdf={async () => [first]} regions={regions} onRemoveRegion={onRemoveRegion} />;
+  const { rerender } = render(view([first, right]));
+  const leftButton = screen.getByRole("button", { name: "Remove region 1 from page 1, left" });
+  const rightButton = screen.getByRole("button", { name: "Remove region 2 from page 1, right" });
+  fireEvent.click(leftButton);
   expect(onRemoveRegion).toHaveBeenCalledWith(first);
+  rerender(view([right]));
+  expect(rightButton).toHaveFocus();
+  fireEvent.click(rightButton);
+  expect(onRemoveRegion).toHaveBeenLastCalledWith(right);
+  rerender(view([]));
+  expect(screen.getByText("Extraction options")).toHaveFocus();
 });
 
 it("shows incomplete extraction details without opening or saving a review", async () => {
@@ -60,16 +72,19 @@ it("explains an invalid structured response without offering a saved review", as
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
-it("surfaces the generation failure code with an actionable explanation", async () => {
+it.each([
+  ["pdf_statblock_generation_unavailable", "could not generate a structured statblock"],
+  ["pdf_statblock_ocr_unavailable", "could not read the selected regions with OCR"],
+])("explains %s without offering a saved draft", async (code, message) => {
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockResolvedValue({ response: Response.json({ detail: {
-    code: "pdf_statblock_generation_unavailable",
+    code,
   } }, { status: 503 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
   render(<StartPdfStatblockReview worldId="elderwyld" regions={[first]} onRemoveRegion={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Create statblock review" }));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("could not generate a structured statblock");
-  expect(alert).toHaveTextContent("pdf_statblock_generation_unavailable");
+  expect(alert).toHaveTextContent(message);
+  expect(alert).toHaveTextContent(code);
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
@@ -88,9 +103,14 @@ it("shows a safe unknown error code without exposing server detail", async () =>
 it("offers an existing review after a conflict", async () => {
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockResolvedValue({ response: new Response(null, { status: 409 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first]} onRemoveRegion={vi.fn()} />);
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" regions={regions} onRemoveRegion={vi.fn()} />;
+  const { rerender } = render(view([first]));
   fireEvent.click(screen.getByRole("button", { name: "Create statblock review" }));
-  expect(await screen.findByRole("link", { name: "Open existing statblock review" })).toBeInTheDocument();
+  const link = await screen.findByRole("link", { name: "Open existing statblock review" });
+  fireEvent.click(screen.getByRole("button", { name: /Remove region/ }));
+  rerender(view([]));
+  expect(link).toHaveFocus();
 });
 
 it("prepares the current crop and routes directly to the saved editor", async () => {
@@ -144,4 +164,57 @@ it("extracts both full pages without a crop and opens the editor", async () => {
     method: "POST", body: JSON.stringify({ regions: pages, instruction: "", whole_pdf: true }),
   });
   expect(new URL(window.location.href).searchParams.get("pdfReview")).toBeTruthy();
+});
+
+const admission = { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+const pdf = new File(["pdf"], "example.pdf");
+const reply = (status: number, body: unknown) => ({
+  response: Response.json(body, { status }), csrf: null, requestEpoch: 0,
+});
+
+it("shows a rejected upload before extraction and retries the same admission", async () => {
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear()
+    .mockResolvedValueOnce(reply(422, {}))
+    .mockResolvedValueOnce(reply(200, first))
+    .mockResolvedValueOnce(reply(200, { revision: 1 }));
+  render(<StartPdfStatblockReview worldId="world" regions={[]} onRemoveRegion={vi.fn()}
+    prepareWholePdf={async () => [{ ...first, ...await uploadPdfSource("world", pdf, admission) }]} />);
+  const extract = () => fireEvent.click(screen.getByRole("button", { name: "Extract whole PDF" }));
+  extract();
+  expect((await screen.findByRole("alert")).textContent).toContain("Export a new copy");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  extract();
+  await screen.findByRole("link", { name: "Open statblock review" });
+  expect(fetch.mock.calls[1]).toEqual(fetch.mock.calls[0]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("skips oversized uploads and accepts the exact size limit for transfer", async () => {
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear().mockResolvedValueOnce(reply(413, {}));
+  const file = new File([], "large.pdf");
+  const size = vi.spyOn(file, "size", "get").mockReturnValue(32 * 1024 * 1024 + 1);
+  await expect(uploadPdfSource("world", file, admission)).rejects.toThrow("32 MB");
+  expect(fetch).not.toHaveBeenCalled();
+  size.mockReturnValue(32 * 1024 * 1024);
+  await expect(uploadPdfSource("world", file, admission)).rejects.toThrow("32 MB");
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps transport details and incomplete receipts out of review", async () => {
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error("private"))
+    .mockResolvedValueOnce(reply(200, { source_revision_id: "private" }))
+    .mockResolvedValueOnce(reply(403, {}));
+  for (const message of ["Check your account", "Check your account", "Sign in"]) {
+    await expect(uploadPdfSource("world", pdf, admission)).rejects.toThrow(message);
+  }
+});
+
+it("warns about a possible save when the account changes during upload or receipt decoding", async () => {
+  const changed = Object.assign(new Error("private"), { status: 401 });
+  const saved = reply(200, first);
+  vi.spyOn(saved.response, "json").mockRejectedValueOnce(changed);
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(changed).mockResolvedValueOnce(saved);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(uploadPdfSource("world", pdf, admission)).rejects.toThrow("World library before retrying");
+  }
 });

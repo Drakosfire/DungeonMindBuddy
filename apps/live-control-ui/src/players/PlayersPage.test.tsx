@@ -1,0 +1,813 @@
+import {StrictMode} from "react";
+import * as live from "../api/liveApi";
+import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import {it,expect,vi} from "vitest";
+import {Players} from "./PlayersPage";
+import {fromFields} from "./importSheet";
+import {roster,type Catalog} from "./api";
+vi.mock("pdfjs-dist",()=>({GlobalWorkerOptions:{},getDocument:()=>({promise:Promise.resolve({numPages:1,getPage:async()=>{throw Error("unavailable");}}),destroy:async()=>{}})}));
+vi.mock("./api",async original=>({...await original<typeof import("./api")>(),roster:vi.fn(),readingInventory:vi.fn(),acceptReading:vi.fn(),readCharacter:vi.fn().mockImplementation(async(_w,_c,_s,preview)=>preview?{base:"auto",reading:comparison(2,"Signals"),exceptions:[]}:null),original:vi.fn(),save:vi.fn()}));
+
+const records=[5,5,4].map((level,i)=>({pc_id:"one",revision:3-i,operation_id:"op"+i,digest:"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  created_at:"2026-09-15",sheet:{...fromFields([]),name:"Scout",player:"Morgan",level,max_hp:30-i}}));
+const data:Catalog={native_world_id:"space",graph_revision:"r",binding_version:1,can_create:true,
+  sheets:records.slice(0,1),characters:[{id:"one",name:"Scout"}]};
+
+it("returns keyboard focus to Add player after the catalog load and dialog close",async()=>{
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.mocked(roster).mockResolvedValueOnce({...data,graph_revision:null,sheets:[]})
+    .mockResolvedValueOnce({...data,sheets:[]});
+  render(<Players world="test" name="Demo"/>);
+  const add=await screen.findByRole("button",{name:/Add player/});
+  await waitFor(()=>expect(add).toBeEnabled());
+  add.focus();
+  fireEvent.click(add);
+  const close=await screen.findByLabelText("Close");
+  close.focus();
+  fireEvent.click(close);
+  await waitFor(()=>expect(add).toHaveFocus());
+});
+
+it("keeps same-level revisions distinct, compares history and restores current",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,sheets:records});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  expect(screen.getByText("Inventory").parentElement).not.toHaveAttribute("open");
+  const history=screen.getByText("Level history");
+  expect(history).toHaveAttribute("aria-expanded","false");
+  const party=screen.getByText("Party roster");
+  fireEvent.click(party);
+  fireEvent.click(history);
+  expect(party).toHaveAttribute("aria-expanded","false");
+  fireEvent.click(screen.getByRole("button",{name:/Level 5.*v2/}));
+  expect(history).toHaveFocus();
+  fireEvent.click(history);
+  expect(screen.queryByText("Edit sheet")).toBeNull();
+  expect(screen.getByText(/Upload new sheet/)).toBeDisabled();
+  fireEvent.click(screen.getByText("Compare with current"));
+  expect(screen.getByText(/29 → 30/)).toBeTruthy();
+  await screen.findByText(/Accept readings for both revisions/);
+  fireEvent.click(screen.getByText("Back to current"));
+  expect(screen.getByText("Edit sheet")).toBeTruthy();
+  fireEvent.click(screen.getByText("Party roster"));
+  fireEvent.change(screen.getByLabelText("Search party"),{target:{value:"Morgan"}});
+  expect(screen.getByRole("button",{name:/Scout/})).toBeTruthy();
+  await screen.findByText("Beacon");
+});
+
+it("requires explicit catalog review in older Worlds",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce({...data,can_create:false,sheets:[]});
+  render(<Players world="test" name="Demo"/>);
+  expect(await screen.findByText("Review World update")).toBeTruthy();
+  expect(screen.getByText(/Add player/)).toBeDisabled();
+});
+
+it("allows correction of invalid input but freezes an uncertain save for exact retry",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const write=vi.spyOn(api,"save").mockRejectedValueOnce(new api.InvalidSheet("Fix values"))
+    .mockRejectedValueOnce(Error("Uncertain")).mockResolvedValueOnce(records[0]);
+  const done=vi.fn();
+  const {unmount}=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
+  fireEvent.click(await screen.findByText("Save new version"));
+  await screen.findByText("Fix values");
+  const name=screen.getByLabelText("Character *");
+  expect(name).toBeEnabled();
+  fireEvent.change(name,{target:{value:"Scout edited"}});
+  fireEvent.click(screen.getByText("Save new version"));
+  await screen.findByText("Uncertain");
+  expect(name).toBeDisabled();
+  fireEvent.click(screen.getByText("Retry save"));
+  expect(write.mock.calls[2][1]).toBe(write.mock.calls[1][1]);
+  unmount();
+  Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+});
+
+
+it("prepares a new World once, retries failures and still requires profile review",async()=>{
+  const init=vi.spyOn(live,"initializeWorldGraph").mockRejectedValueOnce(Error("Preparation failed"))
+    .mockResolvedValue({} as Awaited<ReturnType<typeof live.initializeWorldGraph>>);
+  const before=vi.mocked(roster).mock.calls.length;
+  try{
+    vi.mocked(roster).mockResolvedValueOnce({...data,sheets:[],can_create:false});
+    render(<StrictMode><Players world="new" name="Demo" provisioning/></StrictMode>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Preparation failed");
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(init).toHaveBeenCalledWith("new");
+    expect(roster).toHaveBeenCalledTimes(before);
+    fireEvent.click(screen.getByText("Retry"));
+    expect(await screen.findByText("Review World update")).toBeEnabled();
+    expect(init).toHaveBeenCalledTimes(2);
+    expect(roster).toHaveBeenCalledTimes(before+1);
+  }finally{init.mockRestore();}
+});
+
+it("ignores a late source error after switching revisions and retries a failed action read",async()=>{
+  const {SheetActions}=await import("./SheetActions");
+  const api=await import("./api");
+  const pdf=await import("pdfjs-dist");
+  let rejectOld!:(e:Error)=>void;
+  vi.mocked(api.original).mockImplementationOnce(()=>new Promise((_,reject)=>{rejectOld=reject;}))
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(Object.assign(new File([],"pc.pdf"),{arrayBuffer:async()=>new ArrayBuffer(0)}));
+  const task={promise:Promise.resolve({numPages:1,getPage:async()=>({getAnnotations:async()=>[{fieldName:"Actions1",fieldValue:"Parry"}]})}),destroy:async()=>{}};
+  const spy=vi.spyOn(pdf,"getDocument").mockReturnValue(task as unknown as ReturnType<typeof pdf.getDocument>);
+  try{
+    const page=render(<SheetActions world="test" record={records[0]}/>);
+    page.rerender(<SheetActions world="test" record={records[1]}/>);
+    fireEvent.click(await screen.findByText("Retry actions"));
+    await screen.findByText("Parry");
+    rejectOld(Error("late"));
+    await Promise.resolve();
+    expect(screen.queryByText("Retry actions")).toBeNull();
+    expect(api.original).toHaveBeenLastCalledWith("test",records[1]);
+  }finally{spy.mockRestore();}
+});
+
+it("opens first revisions without history or graph discovery and checks binding before edits",async()=>{
+  const list={...data,graph_revision:null,can_create:null,sheets:[{...records[0],revision:1}]};
+  const calls=vi.mocked(roster).mockClear().mockResolvedValueOnce(list)
+    .mockResolvedValueOnce({...data,binding_version:2});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  expect(calls).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Review World update")).toBeNull();
+  fireEvent.click(screen.getByText("Edit sheet"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("World or sheet changed");
+  expect(calls).toHaveBeenLastCalledWith("test",undefined,true);
+});
+
+it("rejects a rebound World between roster and history",async()=>{
+  vi.mocked(roster).mockResolvedValueOnce(data).mockResolvedValueOnce({...data,native_world_id:"other",sheets:records});
+  render(<Players world="test" name="Demo"/>);
+  expect(await screen.findByRole("alert")).toHaveTextContent("World changed");
+  expect(screen.queryByText("Edit sheet")).toBeNull();
+});
+
+it("keeps the current revision selected during edit discovery",async()=>{
+  const fast={...data,graph_revision:null,can_create:null};
+  vi.mocked(roster).mockResolvedValueOnce(fast).mockResolvedValueOnce({...fast,sheets:records})
+    .mockReturnValueOnce(new Promise<Catalog>(()=>{}));
+  render(<Players world="test" name="Demo"/>);
+  fireEvent.click(await screen.findByText("Edit sheet"));
+  fireEvent.click(screen.getByText("Level history"));
+  expect(screen.getByText("Compare previous level")).toBeDisabled();
+  expect(screen.getByRole("button",{name:/Level 5.*v2/})).toBeDisabled();
+});
+
+it("keeps a 995 KB PDF below one MiB with escaped multiline metadata",async()=>{
+  const {sheetUpload}=await import("./api");
+  const bytes=new Uint8Array(995000);
+  bytes.set([37,80,68,70,45,10,0,255]);
+  const pdf=new File([bytes],"test.pdf");
+  const meta={name:"Écho",notes:"one\ntwo"};
+  const body=sheetUpload(meta,pdf);
+  const line=new TextEncoder().encode(JSON.stringify(meta)+"\n");
+  expect(body.size).toBe(line.length+bytes.length);
+  expect(body.size).toBeLessThan(1024*1024);
+  const sent=await new Promise<Uint8Array>((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsArrayBuffer(body);
+  });
+  expect(line.every((value,i)=>sent[i]===value)).toBe(true);
+  expect(bytes.every((value,i)=>sent[line.length+i]===value)).toBe(true);
+});
+
+it("reads a reviewed sheet without PDF downloads and suppresses stale failures",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const original=vi.mocked(api.original).mockClear();
+  let reject!:(e:Error)=>void;
+  vi.mocked(api.readCharacter).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}))
+    .mockResolvedValueOnce(null).mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce({
+      base:"base",exceptions:[],reading:{
+        evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+          spans:[{id:"a",page:2,text:"🌙\nGlow • 0 / Day\nLight the path.",locator:{field:"Lamps"}}]},
+        interpretation:{version:"v",review:"accepted",links:[],unresolved:[{reason:"Repeated label",refs:["a"],candidates:["x"]}],entries:[
+          {id:"x",label:"Glow",roles:["passage"],facts:[{key:"printed_usage",printed:"0 / Day",state:"known"}],
+            refs:[["a",2,32]]}]},
+        view:{groups:[{id:"g",layout:"rows",label:"Lamps",entries:["x"]}]}
+      }});
+  const view=render(<CharacterReader world="test" catalog={data} record={records[0]}/>);
+  await Promise.resolve();
+  view.rerender(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  fireEvent.click(await screen.findByText("Retry reading"));
+  expect((await screen.findByText("Glow")).tagName).toBe("B");
+  expect(screen.queryByText(/Printed limits don’t track|Check against the printed sheet/)).toBeNull();
+  expect(screen.queryByText("Repeated label")).toBeNull();
+  fireEvent.click(screen.getByText("Source notes · 1"));
+  expect(await screen.findByText("Repeated label")).toBeVisible();
+  expect(screen.getByText("Glow").parentElement).toHaveTextContent("Glow · 0 / Day");
+  expect(screen.getByText("Light the path.")).toBeVisible();
+  reject(Error("stale"));
+  await Promise.resolve();
+  expect(screen.queryByText("stale")).toBeNull();
+  expect(original).not.toHaveBeenCalled();
+});
+
+it("shows roster values during a switch but waits for history before allowing combat",async()=>{
+  const next={...records[0],pc_id:"two",operation_id:"another",sheet:{...records[0].sheet,name:"Vale"}};
+  const list={...data,sheets:[records[0],next]};
+  let reject!:(error:Error)=>void;
+  vi.mocked(roster).mockResolvedValueOnce(list).mockResolvedValueOnce({...data,sheets:records})
+    .mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}));
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Scout"});
+  const party=screen.getByText("Party roster");
+  fireEvent.click(party);
+  fireEvent.keyDown(screen.getByLabelText("Search party"),{key:"Escape"});
+  expect(party).toHaveFocus();
+  fireEvent.click(party);
+  fireEvent.click(await screen.findByRole("button",{name:/Vale/}));
+  expect(party).toHaveAttribute("aria-expanded","false");
+  expect(screen.getByRole("heading",{name:"Vale"})).toBeVisible();
+  expect(screen.queryByText("Add to combat")).toBeNull();
+  reject(Error("History unavailable"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("History unavailable");
+  expect(screen.getByRole("heading",{name:"Scout"})).toBeVisible();
+  await screen.findByText("Beacon");
+  vi.mocked(roster).mockResolvedValueOnce(list).mockResolvedValueOnce({...list,sheets:[next]});
+  fireEvent.click(screen.getByText("Retry"));
+  await screen.findByRole("heading",{name:"Vale"});
+  expect(roster).toHaveBeenLastCalledWith("test","two");
+  await screen.findByText("Beacon");
+});
+
+it("opens reviewed links on collections and options and separates assertions from quotations",async()=>{
+  const {ReadingView}=await import("./Reading");
+  const names=["Signals","Beacon","Flint"];
+  render(<ReadingView exceptions={[]} decisions={[{changes:[
+    {change:{kind:"relation",target:"a"},assertion:"Adjusted cost"},
+    {change:{kind:"relation",target:"d"},assertion:"My prerequisite"},
+    {change:{kind:"relation",target:"b"},assertion:"Old rule"},
+  ]},{changes:[{change:{kind:"relation",target:"b"},assertion:null}]}]} reading={{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:names.map(id=>({id,page:1,text:id,locator:{field:id}}))},
+    interpretation:{version:"v",review:"accepted",unresolved:[],entries:names.map((id,i)=>({
+      id,label:id,roles:[["collection","option","resource"][i]],refs:[[id,0,id.length]],facts:[],
+    })),links:[
+      {id:"c",from:"Signals",to:"Beacon",kind:"contains",facts:[]},
+      {id:"a",from:"Beacon",to:"Flint",kind:"spends",facts:[{key:"amount",value:2,state:"known",printed:"Use Flint."}]},
+      {id:"d",from:"Beacon",to:"Flint",kind:"requires",facts:[]},
+      {id:"b",from:"Signals",to:"Flint",kind:"restores",facts:["amount","trigger"].map((key,i)=>({
+        key,value:i?"sunset":1,state:"known",printed:"Restore 1 at sunset.",
+      }))},
+    ]},view:{groups:[{id:"g",layout:"list",label:"Signals",entries:["Beacon"]}]}
+  }}/>);
+  fireEvent.click(screen.getByText("Beacon"));
+  fireEvent.click(screen.getByText("Beacon spends Flint"));
+  expect(await screen.findByText("amount · 2")).toBeVisible();
+  expect(screen.getByText("Owner supplied · Adjusted cost")).toBeVisible();
+  fireEvent.click(screen.getByText("Beacon requires Flint"));
+  expect(await screen.findByText("Owner supplied · My prerequisite")).toBeVisible();
+  fireEvent.click(screen.getByText("Signals"));
+  fireEvent.click(within(screen.getByText("Signals").closest("details")!).getByText("Signals restores Flint"));
+  expect(await screen.findByText("trigger · sunset")).toBeVisible();
+  expect(screen.queryByText(/Old rule/)).toBeNull();
+  expect(screen.getAllByText("Restore 1 at sunset.")).toHaveLength(1);
+});
+
+it("retries an unconfirmed correction with the same base, version and operation",async()=>{
+  const {ReadingReview}=await import("./ReadingReview");
+  const api=await import("./api");
+  const reload=vi.fn();
+  const accept=vi.mocked(api.acceptReading).mockRejectedValueOnce(Error("timeout")).mockResolvedValueOnce();
+  render(<ReadingReview world="test" catalog={data} record={records[1]} reload={reload}
+    data={{base:"same",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+        spans:[{id:"a",page:2,text:"Glow",locator:{field:"Lamps"}}]},
+      interpretation:{version:"v",review:"accepted",links:[],unresolved:[],entries:[
+        {id:"x",label:"Glow",roles:["passage"],facts:[],refs:[["a",0,4]]}]},
+      view:{groups:[]}
+    }}}/>);
+  fireEvent.click(screen.getByText("Correct reading"));
+  fireEvent.change(screen.getByLabelText("Entry"),{target:{value:"x"}});
+  fireEvent.change(screen.getByLabelText("New label"),{target:{value:"Glimmer"}});
+  fireEvent.change(screen.getByLabelText("Owner note"),{target:{value:"Preferred name"}});
+  fireEvent.click(screen.getByText("Save correction"));
+  fireEvent.click(await screen.findByText("Retry same save"));
+  await waitFor(()=>expect(reload).toHaveBeenCalledWith(false));
+  expect(accept.mock.calls[1][1]).toBe(accept.mock.calls[0][1]);
+  expect(accept.mock.calls[0][1]).toMatchObject({expected:"v",base:"same",revision:2,pc_id:"one",
+    changes:[{change:{kind:"label",target:"x",replacement:"Glimmer"},assertion:"Preferred name"}]});
+  expect(reload).toHaveBeenCalledWith(false);
+});
+
+it("can add a shared resource link with an owner-scoped ID when accepting a draft",async()=>{
+  const {ReadingReview}=await import("./ReadingReview");
+  const api=await import("./api");
+  const reload=vi.fn();
+  const accept=vi.mocked(api.acceptReading).mockClear().mockResolvedValueOnce();
+  const ids=["Flare","Light"];
+  render(<ReadingReview world="test" catalog={data} record={records[1]} reload={reload}
+    data={{base:"same",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+        spans:ids.map(id=>({id,page:2,text:id,locator:{field:"Lamps"}}))},
+      interpretation:{version:"v",review:"draft",links:[],unresolved:[],entries:ids.map(id=>({
+        id,label:id,roles:["passage"],facts:[],refs:[[id,0,5]]}))},
+      view:{groups:[]}
+    }}}/>);
+  fireEvent.click(screen.getByText("Correct and accept reading"));
+  for(const [label,value] of [["Correction","add"],["Entry","Flare"],["Related entry","Light"],["Amount","1"],["Owner note","Shared pool"]])
+    fireEvent.change(screen.getByLabelText(label),{target:{value}});
+  fireEvent.click(screen.getByText("Accept with correction"));
+  await waitFor(()=>expect(reload).toHaveBeenCalledWith(false));
+  expect(accept.mock.calls[0][1]).toMatchObject({expected:null,changes:[{change:{
+    kind:"relation",target:expect.stringMatching(/^owner-/),origin:"Flare",destination:"Light",relationship:"spends",amount:"1",
+  }}]});
+});
+
+it("drops an edit on version change and distinguishes two recoveries with the same citation",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const ids=["Torch","Spark"];
+  const reading=(version:string):import("./api").SavedReading=>({base:"base",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:ids.map(id=>({id,page:2,text:id,locator:{field:"Lamps"}}))},
+    interpretation:{version,review:"accepted",unresolved:[],entries:ids.map(id=>({
+      id,label:id,roles:["passage"],facts:[],refs:[[id,0,5]]})),
+      links:[1,2].map(value=>({id:"owner-"+value,from:"Torch",to:"Spark",kind:"restores",
+        facts:[{key:"amount",value,state:"known",printed:"Recovery table"}]}))},
+    view:{groups:[]}
+  }});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce(reading("first")).mockResolvedValueOnce(reading("next"));
+  const page=render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  fireEvent.click(await screen.findByText("Correct reading"));
+  fireEvent.change(screen.getByLabelText("Correction"),{target:{value:"remove"}});
+  for(const i of [1,2])expect(screen.getByRole("option",{name:new RegExp("amount "+i+" · owner-"+i)})).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Owner note"),{target:{value:"old note"}});
+  page.rerender(<CharacterReader world="test" catalog={{...data}} record={records[1]}/>);
+  await waitFor(()=>expect(screen.getByLabelText("Owner note")).toHaveValue(""));
+  expect(screen.getByLabelText("Correction")).toHaveValue("label");
+});
+
+it("reports the saved revision when reading acceptance is cancelled without repeating the sheet save",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const pdf=Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)});
+  vi.mocked(api.original).mockResolvedValueOnce(pdf);
+  const write=vi.mocked(api.save).mockClear().mockResolvedValueOnce(records[0]);
+  const preview=vi.spyOn(api,"previewUpload").mockResolvedValueOnce({exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"draft",revision:null,sha256:"test"},
+      spans:[{id:"a",page:1,text:"Flare",locator:{field:"Actions"}}]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }});
+  const accept=vi.spyOn(api,"acceptUpload").mockImplementationOnce(()=>new Promise<void>(()=>{}));
+  const done=vi.fn();
+  const page=render(<SheetReview mode="correct" world="test" catalog={data} prior={records[1]} close={vi.fn()} done={done}/>);
+  try{
+    fireEvent.click(await screen.findByText("Preview actions & features"));
+    const box=await screen.findByLabelText("Accept this reading when saving the sheet");
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText("Save new version"));
+    fireEvent.click(await screen.findByLabelText("Cancel reading"));
+    await waitFor(()=>expect(done).toHaveBeenCalledWith(records[0],expect.stringContaining("Reading unconfirmed")));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(accept).toHaveBeenCalledTimes(1);
+  }finally{
+    page.unmount();preview.mockRestore();accept.mockRestore();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("accepts only reviewed matching content after assignment of a real revision",async()=>{
+  const api=await vi.importActual<typeof import("./api")>("./api");
+  const fetch=vi.spyOn(live,"authenticatedApiFetch");
+  const source={managed_world:"test",native_world:"space",pc:"one",revision:3,sha256:records[0].digest};
+  const preview={binding_version:1,exceptions:[],reading:{
+    evidence:{source:{...source,pc:"draft",revision:null},spans:[{id:"a",page:1,text:"Flare",locator:{field:"Actions"}}]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }};
+  const stored={...preview,base:"pinned",reading:{...preview.reading,evidence:{...preview.reading.evidence,source},
+    interpretation:{...preview.reading.interpretation,version:"new"}}};
+  function reply(body:unknown){
+    fetch.mockResolvedValueOnce({response:Response.json(body),csrf:null,requestEpoch:1});
+  }
+  try{
+    reply(preview);
+    const result=await api.previewUpload("test",data,new File([],"sample.pdf"));
+    reply(stored);reply({});
+    await api.acceptUpload("test",data,records[0],result);
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({base:"pinned",revision:3,expected:null});
+    reply({...stored,exceptions:[{reason:"Changed"}]});
+    await expect(api.acceptUpload("test",data,records[0],result)).rejects.toThrow("Reading changed");
+    await expect(api.acceptUpload("test",data,{...records[0],digest:"different"},result)).rejects.toThrow("Source changed");
+    expect(fetch.mock.calls.filter(([url])=>url.endsWith("/reading/accept"))).toHaveLength(1);
+  }finally{fetch.mockRestore();}
+});
+
+it("follows a shared pool from either spender and keeps split evidence and recovery clauses distinct",async()=>{
+  const {ReadingView}=await import("./Reading");
+  const names=["Spark pool","Drift","Brace","Mend","Mend (see Techniques)","Brace","Brace notes"];
+  const texts=["Spark pool · four d8s.","Drift spends one spark.","Brace spends","Mend · 3 uses.",
+    "Recover all at dawn. Unless…","Brace · iron fitting."," one spark.","Only if…"];
+  const link=(id:string,from:string,to:string,kind:string,amount:string,trigger?:string)=>({
+    id,from,to,kind,facts:[{key:"amount",printed:"",state:"known",value:amount},
+      ...(trigger?[{key:"trigger",printed:"",state:"known",value:trigger}]:[])]
+  });
+  render(<ReadingView exceptions={[]} reading={{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},
+      spans:texts.map((text,i)=>({id:String(i),page:i===4?2:1,text,locator:{field:"Column "+i}}))},
+    interpretation:{version:"v",review:"accepted",entries:names.map((label,i)=>({
+      id:String(i),label,roles:["capability"],facts:[],refs:i===2?[["2",0,12],["6",0,11]]:i===6?[["7",0,8]]:[[String(i),0,texts[i].length]]
+    })),links:[link("alt","2","6","alternate-description",""),link("d","1","0","spends","1"),link("b","2","0","spends","1"),
+      link("m","3","4","alternate-description",""),link("r","3","3","restores","1","dusk"),
+      link("f","4","3","restores","all","dawn")],
+      unresolved:[{reason:"Missing condition",refs:[["7",0,8]],candidates:["6"]},{reason:"Incomplete text",refs:[["4",0,texts[4].length]],candidates:["4"]}]},
+    view:{groups:[{id:"g",layout:"rows",label:"Techniques",entries:["0","1","2","3"]},
+      {id:"h",layout:"rows",label:"Gifts",entries:["4"]},{id:"i",layout:"rows",label:"Equipment",entries:["5"]}]}
+  }}/>);
+  fireEvent.click(screen.getByText("Drift"));
+  const drift=within(screen.getByText("Drift").closest("details")!);
+  fireEvent.click(drift.getByText("Drift spends Spark pool"));
+  fireEvent.click(await drift.findByText("Brace spends Spark pool"));
+  expect(await drift.findByText("Brace spends")).toBeVisible();
+  expect(drift.getByText("one spark.")).toBeVisible();
+  expect(drift.getByText("Only if…")).toBeVisible();
+  expect(drift.getByText("Missing condition")).toBeVisible();
+  expect(drift.queryByText(/iron fitting/)).toBeNull();
+  fireEvent.click(screen.getByText("Mend (see Techniques)"));
+  expect(screen.getAllByText("Incomplete text").some(el=>el.closest("details")?.open)).toBe(true);
+  expect(screen.getAllByText("Mend restores Mend")).toHaveLength(2);
+  expect(screen.getAllByText("Mend (see Techniques) restores Mend")).toHaveLength(2);
+});
+
+it("resumes only unprepared revisions after a pause and never publishes a draft silently",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const list=records.map((s,i)=>({...s,name:"Scout",level:"4",base:i===0?"accepted":null,
+    version:i===0?"version":null,exceptions:null,unresolved:null}));
+  vi.mocked(api.readingInventory).mockResolvedValueOnce(list)
+    .mockResolvedValueOnce(list.map((r,i)=>i===1?{...r,base:"staged",exceptions:0,unresolved:0}:r));
+  const draft={base:"staged",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},spans:[]},
+    interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+  }};
+  const read=vi.mocked(api.readCharacter).mockClear().mockResolvedValueOnce(draft)
+    .mockImplementationOnce(()=>new Promise<null>(()=>{})).mockResolvedValueOnce(draft);
+  const accept=vi.mocked(api.acceptReading).mockClear();
+  const page=render(<ReadingQueue world="test" catalog={data} close={vi.fn()}/>);
+  try{
+    fireEvent.click(await screen.findByText("Prepare 2 remaining"));
+    await screen.findByText(/Preparing 2 of 2/);
+    fireEvent.click(screen.getByText("Pause"));
+    expect(read.mock.calls[1][4]?.aborted).toBe(true);
+    fireEvent.click(screen.getByText("Refresh progress"));
+    fireEvent.click(await screen.findByText("Prepare 1 remaining"));
+    await screen.findByText(/2 to review · 0 unprepared/);
+    expect(read.mock.calls.map(call=>call[2].revision)).toEqual([2,1,1]);
+    expect(accept).not.toHaveBeenCalled();
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("skips an unreadable PDF but stops on an authorization failure",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const list=records.map(s=>({...s,name:"Scout",level:"4",base:null,version:null,exceptions:null,unresolved:null}));
+  vi.mocked(api.readingInventory).mockResolvedValueOnce(list);
+  const read=vi.mocked(api.readCharacter).mockClear().mockRejectedValueOnce(new api.InvalidSheet("bad PDF"))
+    .mockResolvedValueOnce({base:"ok",exceptions:[],reading:{
+      evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:2,sha256:"test"},spans:[]},
+      interpretation:{review:"draft",entries:[],version:"draft",links:[],unresolved:[]},view:{groups:[]},
+    }}).mockRejectedValueOnce(Error("Access revoked"));
+  const page=render(<ReadingQueue world="test" catalog={data} close={vi.fn()}/>);
+  try{
+    fireEvent.click(await screen.findByText("Prepare 3 remaining"));
+    expect(await screen.findByRole("alert",{hidden:true})).toHaveTextContent("Access revoked");
+    expect(screen.getByText(/Check PDF/)).toBeTruthy();
+    expect(screen.getByText(/1 to review · 2 unprepared/)).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(3);
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+it("keeps a delayed queue acceptance on its own revision and refreshes the roster on close",async()=>{
+  const {ReadingQueue}=await import("./ReadingQueue");
+  const api=await import("./api");
+  const proto=HTMLDialogElement.prototype;
+  Object.assign(proto,{showModal:vi.fn(),close:vi.fn()});
+  const row={...records[0],name:"Scout",level:"5",base:"a",version:null,exceptions:0,unresolved:0};
+  vi.mocked(api.readingInventory).mockResolvedValueOnce([row]).mockResolvedValueOnce([{...row,version:"accepted"}]);
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"a",exceptions:[],reading:{
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:3,sha256:records[0].digest},
+      spans:[{id:"a",page:2,text:"Glow",locator:{field:"Lamps"}}]},
+    interpretation:{version:"v",review:"draft",links:[],unresolved:[],entries:[
+      {id:"x",label:"Glow",roles:["passage"],facts:[],refs:[["a",0,4]]}]},
+    view:{groups:[]}
+  }});
+  let complete!:()=>void;
+  vi.mocked(api.acceptReading).mockImplementationOnce(()=>new Promise<void>(resolve=>{complete=resolve;}));
+  const close=vi.fn();
+  const page=render(<ReadingQueue world="test" catalog={data} close={close}/>);
+  try{
+    fireEvent.click(await screen.findByText("Review"));
+    fireEvent.click(await screen.findByText("Accept reading"));
+    expect(screen.getByText(/All revisions/)).toBeDisabled();
+    expect(screen.getByLabelText("Close review")).toBeDisabled();
+    fireEvent(page.container.querySelector("dialog")!,new Event("cancel",{cancelable:true}));
+    expect(close).not.toHaveBeenCalled();
+    complete();
+    await screen.findByText(/1 accepted/);
+    fireEvent.click(screen.getByLabelText("Close review"));
+    expect(close).toHaveBeenCalledWith(true);
+  }finally{
+    page.unmount();
+    Reflect.deleteProperty(proto,"showModal");Reflect.deleteProperty(proto,"close");
+  }
+});
+
+import {compareReadings} from "./Progression";
+import type {Reading} from "./Reading";
+
+function comparison(cost:number,group:string):Reading{
+  const labels=["Beacon","Beacon","Signal Flint",cost===2?"Flash":"Spark"];
+  return {
+    evidence:{source:{managed_world:"test",native_world:"space",pc:"one",revision:3-cost,sha256:"test"},
+      spans:labels.map((label,i)=>({id:String(i),page:1,locator:{field:i===1?"Equipment":"Actions"},
+        text:[label+" fires","lantern","Restore one at sunset",label][i]}))},
+    interpretation:{version:"v",review:"accepted",unresolved:[],
+      entries:labels.map((label,i)=>({label,id:String(i),refs:[String(i)],roles:["passage"],facts:[]})),
+      links:[{id:"link",from:"0",to:"2",kind:"spends",facts:[{key:"amount",state:"known",printed:"",value:cost}]}]},
+    view:{groups:[{id:"g",label:group,entries:["1"],layout:"rows"}]},
+  };
+}
+
+it("compares reviewed costs separately from printed and grouping changes",()=>{
+  const a=comparison(2,"Gear"),b=comparison(1,"Equipment");
+  const diff=compareReadings(a,b);
+  expect(diff.map(d=>d.kind)).toEqual(["Interpretation changed","Grouping only","Removed from reading","Added to reading"]);
+  expect(diff[0].before?.terms[0]).toContain("amount 2");
+  expect(diff[0].after?.terms[0]).toContain("amount 1");
+  b.evidence.spans[0].text="Beacon fires twice";
+  expect(compareReadings(a,b)[0].kind).toBe("Source changed");
+});
+
+it("abstains on repeated identities within one field and on moved entries",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  b.evidence.spans[1].locator.field="Actions";
+  b.evidence.spans[2].locator.field="Pools";
+  expect(compareReadings(a,b).map(d=>d.kind)).toEqual(Array(6).fill("Uncertain match"));
+});
+
+it("shows unchanged recovery beside changed costs and disambiguates linked passages",async()=>{
+  const {Progression}=await import("./Progression");
+  const api=await import("./api");
+  const a=comparison(2,"Gear"),b=comparison(1,"Gear");
+  for(const reading of [a,b])vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"ok",reading,exceptions:[]});
+  render(<Progression world="test" catalog={data} before={records[1]} after={records[0]}/>);
+  fireEvent.click(await screen.findByText("Beacon"));
+  expect(screen.getByText("Linked source text unchanged")).toBeVisible();
+  expect(screen.getAllByText(/Restore one at sunset/)[0]).toBeVisible();
+  const c=comparison(2,"Gear");
+  c.interpretation.entries[3].label="Signal Flint";
+  a.interpretation.entries[3].label="Signal Flint";
+  c.interpretation.links[0].to="3";
+  expect(compareReadings(a,c)[0].kind).toBe("Interpretation changed");
+});
+
+it("retains zero when a previously blank metric gains a value",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  a.evidence.spans[3].text="";
+  b.evidence.spans[3].text="0";
+  expect(compareReadings(a,b)).toMatchObject([{kind:"Source changed",before:{text:""},after:{text:"0"}}]);
+});
+
+it("keeps swapped costs paired with same-name pool passages",()=>{
+  const a=comparison(2,"Gear"),b=comparison(2,"Gear");
+  for(const item of [a,b]){
+    item.interpretation.entries[3].label="Signal Flint";
+    const link=item.interpretation.links[0];
+    item.interpretation.links.push({...link,id:"second",to:"3",facts:[{...link.facts[0],value:1}]});
+  }
+  b.interpretation.links[0].facts[0].value=1;
+  b.interpretation.links[1].facts[0].value=2;
+  expect(compareReadings(a,b)[0]).toMatchObject({kind:"Interpretation changed",before:{name:"Beacon"}});
+});
+
+import {CombatReference} from "./CombatReference";
+
+it("opens the pinned combat revision on demand and refuses mismatched sources",async()=>{
+  const api=await import("./api");
+  const read=vi.mocked(api.readCharacter);
+  const pin={native_world_id:"space",pc_id:"one",operation_id:"op1",revision:2,initiative_bonus:0};
+  vi.mocked(roster).mockResolvedValue({...data,sheets:records});
+  const reading=comparison(2,"Signals");
+  reading.view.groups[0].entries=["0","2"];
+  reading.interpretation.links.push({id:"r",from:"0",to:"2",kind:"requires",facts:[]});
+  read.mockClear().mockResolvedValueOnce({reading,base:"v",exceptions:[]});
+  const view=render(<CombatReference world="test" pin={pin}/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(/Show sheet reference/));
+  expect(await screen.findByText(/Remaining uses are unknown/)).toBeVisible();
+  expect(read).toHaveBeenCalledWith("test",expect.anything(),records[1],false,expect.anything());
+  fireEvent.click(screen.getByText("Beacon"));
+  const ability=within(screen.getByText("Beacon").closest("details")!);
+  fireEvent.click(await ability.findByText("Beacon spends Signal Flint"));
+  expect(await ability.findByText("amount · 2")).toBeVisible();
+  expect(ability.getByText("Beacon requires Signal Flint")).toBeVisible();
+  expect(ability.getByText("Restore one at sunset")).toBeVisible();
+  for(const wrong of [{native_world_id:"another"},{operation_id:"op2"},{revision:1},{pc_id:"other"}]){
+    view.rerender(<CombatReference world="test" pin={{...pin,...wrong}}/>);
+    await screen.findByText(/Pinned sheet unavailable/);
+    expect(screen.queryByText(/Remaining uses are unknown/)).toBeNull();
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+import {Availability} from "./Availability";
+
+it("answers only from the reauthorized revision and never reports capacity as remaining",async()=>{
+  const api=await import("./api");
+  const reading=comparison(2,"Gear");
+  reading.interpretation.entries[2].facts=[{state:"known",key:"printed_usage",printed:"4 per trip"}];
+  const read=vi.mocked(api.readCharacter).mockClear()
+    .mockResolvedValueOnce({base:"v",reading,exceptions:[]})
+    .mockRejectedValueOnce(Error("private"))
+    .mockResolvedValueOnce({base:"v",reading,exceptions:[]});
+  render(<Availability world="test" record={records[2]} catalog={data} reading={reading}/>);
+  fireEvent.click(screen.getByText("Ask Buddy about availability"));
+  const entry=await screen.findByLabelText("Sheet entry");
+  fireEvent.change(entry,{target:{value:"0"}});
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText("Beacon · Revision 1")).toBeVisible();
+  expect(screen.getByText("Printed limit · 4 per trip")).toBeVisible();
+  expect(screen.getByText(/Remaining uses and current conditions are unknown/)).toBeVisible();
+  expect(screen.getByText(/amount 2/)).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 2")).toBeVisible();
+  fireEvent.change(entry,{target:{value:"1"}});
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  await screen.findByText(/Unable to verify access/);
+  expect(screen.queryByText(/Printed limit/)).toBeNull();
+  fireEvent.click(screen.getByText("Dismiss answer"));
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText("No reviewed usage terms found.")).toBeVisible();
+});
+
+it("answers from the linked Actions passage when asked via Features",async()=>{
+  const api=await import("./api");
+  const reading=comparison(2,"Gear");
+  reading.interpretation.entries[3].label="Beacon (see Actions)";
+  reading.interpretation.links.push({id:"alt",kind:"alternate-description",from:"0",to:"3",facts:[]});
+  vi.mocked(api.readCharacter).mockResolvedValueOnce({base:"v",reading,exceptions:[]});
+  render(<Availability world="test" record={records[2]} catalog={data} reading={reading}/>);
+  fireEvent.click(screen.getByText("Ask Buddy about availability"));
+  fireEvent.change(await screen.findByLabelText("Sheet entry"),{target:{value:"3"}});
+  fireEvent.click(screen.getByText("Can I use this now?"));
+  expect(await screen.findByText(/amount 2/)).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 0")).toBeVisible();
+  expect(screen.getByText("p. 1 · Actions · 3")).toBeVisible();
+});
+
+it("renders a level-free revision without fabricated scores or a null level",async()=>{
+  const sheet={...records[2].sheet,level:null,name:"Pilot",inventory:"Chart"};
+  vi.mocked(roster).mockResolvedValueOnce({...data,sheets:[{...records[2],sheet}]});
+  render(<Players world="test" name="Demo"/>);
+  await screen.findByRole("heading",{name:"Pilot"});
+  expect(screen.getByText("Sheet history")).toBeVisible();
+  expect(screen.queryByText("Ability scores")).toBeNull();
+  expect(screen.queryByText(/Level null/)).toBeNull();
+  fireEvent.click(screen.getByText("Saved fields"));
+  expect(screen.getByText(/Chart/)).toBeVisible();
+});
+
+it("requires a conscious choice to save without a level and keeps the sheet identity",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  vi.spyOn(api,"original").mockResolvedValue(Object.assign(new File(["%PDF-test"],"sheet.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)}));
+  const upload=vi.spyOn(api,"sheetUpload");
+  const write=vi.spyOn(api,"save").mockResolvedValueOnce(records[0]);
+  const done=vi.fn();
+  render(<SheetReview mode="correct" world="test" catalog={data} prior={records[0]} close={vi.fn()} done={done}/>);
+  fireEvent.change(await screen.findByLabelText("Level *"),{target:{value:""}});
+  expect(screen.getByText("Save new version")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("This sheet has no level"));
+  expect(screen.queryByLabelText("Level *")).toBeNull();
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(done).toHaveBeenCalled());
+  expect(upload).toHaveBeenCalledWith(expect.objectContaining({level_free:true,pc_id:"one",expected:3,
+    sheet:expect.objectContaining({name:"Scout",level:null})}),expect.any(File));
+  upload.mockRestore();
+  write.mockRestore();
+});
+
+it("does not carry a no-level decision to a new PDF",async()=>{
+  const api=await import("./api");
+  const {SheetReview}=await import("./SheetReview");
+  Object.assign(HTMLDialogElement.prototype,{showModal:vi.fn(),close:vi.fn()});
+  const prior={...records[2],sheet:{...records[2].sheet,level:null}};
+  const pdf=Object.assign(new File(["%PDF-test"],"new.pdf"),{arrayBuffer:async()=>new ArrayBuffer(9)});
+  const parser=vi.spyOn(await import("./importSheet"),"readWidgets").mockResolvedValueOnce(records[1].sheet);
+  const upload=vi.spyOn(api,"sheetUpload");
+  const write=vi.spyOn(api,"save").mockResolvedValueOnce(records[1]);
+  const done=vi.fn();
+  render(<SheetReview mode="update" world="test" catalog={data} prior={prior} close={vi.fn()} done={done}/>);
+  fireEvent.change(screen.getByLabelText("Character sheet PDF"),{target:{files:[pdf]}});
+  expect(await screen.findByLabelText("This sheet has no level")).not.toBeChecked();
+  expect(screen.getByLabelText("Level *")).toHaveValue(5);
+  fireEvent.click(screen.getByText("Save new version"));
+  await waitFor(()=>expect(done).toHaveBeenCalled());
+  const metadata=upload.mock.calls[0][0];
+  expect(metadata).toMatchObject({sheet:{level:5},expected:1});
+  expect(metadata).not.toHaveProperty("level_free");
+  parser.mockRestore();upload.mockRestore();write.mockRestore();
+});
+
+it("uses passage headings for repeated PDF fields and spaces fallback labels",async()=>{
+  const {ReadingView}=await import("./Reading");
+  const fields=["SaveModifiers","ProficienciesLang","ProficienciesLang","ProficienciesLang","VitalFields"];
+  const headings=["SaveModifiers","WEAPONS","TOOLS","LANGUAGES","HP"];
+  const values=["Save bonus","Bow","Compass","Elvish","30"];
+  render(<ReadingView exceptions={[]} reading={{
+    evidence:{spans:fields.map((field,i)=>({id:String(i),page:1,text:values[i],locator:{field}}))},
+    interpretation:{links:[],unresolved:[],entries:fields.map((label,i)=>({
+      id:String(i),label,roles:["passage"],facts:[],refs:[String(i)]
+    }))},
+    view:{groups:headings.map((label,i)=>({id:String(i),label,layout:"rows",entries:[String(i)]}))}
+  }}/>);
+  fireEvent.click(screen.getByText(/Other fields/));
+  await screen.findByText("Save Modifiers");
+  expect(screen.queryByText("ProficienciesLang")).toBeNull();
+  ["Save Modifiers","Weapons","Tools","Languages","HP"].forEach((label,i)=>{
+    fireEvent.click(screen.getByText(label));
+    expect(screen.getByText(values[i])).toBeVisible();
+  });
+});
+
+it("automatically previews only missing revisions and never accepts on open",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const reading=comparison(2,"Signals");
+  reading.interpretation.review="draft";
+  const read=vi.mocked(api.readCharacter).mockClear().mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({base:"draft",reading,exceptions:[]});
+  const accept=vi.mocked(api.acceptReading).mockClear();
+  render(<StrictMode><CharacterReader world="test" catalog={data} record={records[1]}/></StrictMode>);
+  await screen.findByText("Beacon");
+  expect(read.mock.calls.map(c=>c[3])).toEqual([false,true]);
+  expect(accept).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Preview actions|Read action fields/)).toBeNull();
+});
+
+it.each(["invalid","unavailable"])("uses verified PDF fields when preview is %s",async kind=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  const saved={base:"saved",reading:comparison(2,"Signals"),exceptions:[]};
+  saved.reading.interpretation.entries[1].refs=[["1",0,7]];
+  const read=vi.mocked(api.readCharacter);
+  if(kind==="invalid")read.mockResolvedValueOnce(null).mockRejectedValueOnce(new api.InvalidSheet("Unreadable"));
+  else read.mockResolvedValueOnce(saved).mockRejectedValueOnce(new api.PreviewUnavailable("offline")).mockResolvedValueOnce(saved);
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File([],"pc.pdf"),{arrayBuffer:async()=>new ArrayBuffer(0)}));
+  const pdf=await import("pdfjs-dist");
+  const task={promise:Promise.resolve({numPages:1,getPage:async()=>({getAnnotations:async()=>[{fieldName:"Actions1",fieldValue:"Parry"}]})}),destroy:async()=>{}};
+  const spy=vi.spyOn(pdf,"getDocument").mockReturnValue(task as unknown as ReturnType<typeof pdf.getDocument>);
+  try{
+    render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+    if(kind==="unavailable")fireEvent.click(await screen.findByText("Reinterpret saved source"));
+    await screen.findByText("Parry");
+    if(kind==="unavailable"){
+      fireEvent.click(screen.getByText("Back to saved reading"));
+      await screen.findByText("Beacon");
+      expect(screen.queryByText("Parry")).toBeNull();
+    }
+  }finally{spy.mockRestore();}
+});
+
+it("does not download a PDF when preview detects a changed source",async()=>{
+  const {CharacterReader}=await import("./CharacterReader");
+  const api=await import("./api");
+  vi.mocked(api.readCharacter).mockResolvedValueOnce(null).mockRejectedValueOnce(Error("Source changed"));
+  const original=vi.mocked(api.original).mockClear();
+  render(<CharacterReader world="test" catalog={data} record={records[1]}/>);
+  await screen.findByText("Source changed");
+  expect(original).not.toHaveBeenCalled();
+});
+
+it("rejects fallback bytes from a different revision before parsing",async()=>{
+  const {SheetActions}=await import("./SheetActions");
+  const api=await import("./api");
+  vi.mocked(api.original).mockResolvedValueOnce(Object.assign(new File([],"wrong.pdf"),{arrayBuffer:async()=>new ArrayBuffer(1)}));
+  const spy=vi.spyOn(await import("pdfjs-dist"),"getDocument");
+  try{
+    render(<SheetActions world="test" record={records[0]}/>);
+    await screen.findByText("Retry actions");
+    expect(spy).not.toHaveBeenCalled();
+  }finally{spy.mockRestore();}
+});

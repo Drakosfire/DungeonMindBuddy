@@ -1,7 +1,11 @@
+import { createPortal } from "react-dom";
+import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { WorkspaceDocumentButton } from "../chrome/DocumentButton";
+import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { BuildNativeDocument } from "./BuildNativeDocument";
-import { findRetainedPdf, readRetainedPdfDocuments, type RetainedPdf } from "../api/retainedPdfRegions";
+import { pdfShortcuts } from "../api/retainedPdfRegions";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
@@ -13,14 +17,14 @@ import { homeDestination, rememberHomeContinuation } from "../home/homeContinuat
 import { MarkdownCanvasSessionProvider } from "../markdownCanvas/MarkdownCanvasSession";
 import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
-import { BuildPdfPreview } from "./BuildPdfPreview";
-import { BuildPdfStatblockReview } from "./BuildPdfStatblockReview";
+import { BuildPdfPreview, BuildPdfStatblockReview } from "./deferredPdf";
 import { BuildIngestToolbar } from "./BuildIngestToolbar";
+import { BuildProcessingReceipt } from "./BuildProcessingReceipt";
 import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
-import { buildDraftScope } from "./buildStudioActions";
+import { buildDraftKey, buildDraftScope, buildPageStorage, buildUnsavedStarterPrefix } from "./buildStudioActions";
 import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
 
@@ -31,7 +35,14 @@ export function BuildSurfacePage() {
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const controller = useBuildWorkspaceDocumentController();
+  const documentHost = useWorkspacePrimaryNavigation()?.documentHost;
+  const standalonePicker = documentHost && worldId && createPortal(
+    <WorkspaceDocumentButton key={JSON.stringify([auth.subject, worldId, window.location.search])}
+      worldId={worldId} disabled={controller.switching || controller.creating} />, documentHost);
+  const pageScope = buildDraftScope(auth.status, auth.subject, controller.activeRecord?.world_id ?? null);
+  const pageStorage = useMemo(() => hosted ? buildPageStorage(pageScope) : undefined, [hosted, pageScope]);
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
+  const [pageDetails, setPageDetails] = useState<HTMLDivElement | null>(null);
   const [documentHeader, setDocumentHeader] = useState<HTMLDivElement | null>(null);
   const [draftActionsHost, setDraftActionsHost] = useState<HTMLDivElement | null>(null);
   const [reviewTarget, setReviewTarget] = useState<HTMLDivElement | null>(null);
@@ -58,28 +69,14 @@ export function BuildSurfacePage() {
   }, []);
   const params = new URLSearchParams(entrySearch);
   const localDraftId = params.get(BUILD_LOCAL_DRAFT_PARAM);
-  const draftWorldId = localDraftId && !guestBuildActive() ? null : worldId;
-  const draftScope = buildDraftScope(auth.status, auth.subject, draftWorldId);
-  const draftKey = localDraftId ? JSON.stringify([draftScope, localDraftId]) : draftScope;
+  const draftKey = buildDraftKey(auth.status, auth.subject, worldId, localDraftId);
+  const unassignedKey = worldId && localDraftId && !guestBuildActive()
+    ? buildUnsavedStarterPrefix + buildDraftKey(auth.status, auth.subject, null, localDraftId) : null;
   const nativeDocumentId = params.get("world") === worldId ? params.get("nativeDocument") : null;
   const pdfId = params.get("world") === worldId ? params.get("pdf") : null;
-  const [authorityPdf, setAuthorityPdf] = useState<{ worldId: string; id: string; entry?: RetainedPdf }>();
   const localPdf = useMemo(() => !hosted && worldId && pdfId
-    ? readRetainedPdfDocuments(worldId).find(entry => entry.locator.source_revision_id === pdfId)
+    ? pdfShortcuts(worldId, pdfId).get(pdfId)
     : undefined, [hosted, worldId, pdfId]);
-  useEffect(() => {
-    if (!worldId || !pdfId || localPdf) return;
-    const request = new AbortController();
-    findRetainedPdf(worldId, pdfId, request.signal).then(
-      entry => {
-        if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId, entry });
-      },
-      () => { if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId }); },
-    );
-    return () => request.abort();
-  }, [worldId, pdfId, localPdf]);
-  const resolvedPdf = authorityPdf?.worldId === worldId && authorityPdf?.id === pdfId ? authorityPdf : undefined;
-  const retainedPdf = localPdf ?? resolvedPdf?.entry;
   const graphPointer = useMemo(() => parseBuildGraphPointerFromLocation(entrySearch), [entrySearch]);
   const nativeObject = graphPointer?.nativePin;
   const statblock = readSavedStatblockTarget("/build" + entrySearch);
@@ -115,14 +112,14 @@ export function BuildSurfacePage() {
         }
       }} onDrop={handlePdfDrop}>
       {pdfReviewId && reviewWorldId ? (
-        <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
+        <>{standalonePicker}<BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} /></>
       ) : statblock && statblock.worldId === worldId ? (
         <>
           <BuildSurfaceContext {...controller} />
           <SavedStatblockFullView target={statblock} toolbarHost={hosted ? null : primaryActions} />
         </>
       ) : graphPointer && nativeObject && nativeObject.managed_world_id === worldId ? (
-        <BuildGraphObjectContext key={entrySearch} pointer={graphPointer} />
+        <>{standalonePicker}<BuildGraphObjectContext key={entrySearch} pointer={graphPointer} /></>
       ) : nativeDocumentId && worldId ? (
         <>
           <BuildSurfaceContext {...controller} />
@@ -132,36 +129,40 @@ export function BuildSurfacePage() {
         <>
           <BuildSurfaceContext {...controller} />
           <section className="build-pdf-workspace" aria-label="PDF workspace">
-            {retainedPdf ? <BuildPdfPreview key={entrySearch} worldId={worldId} initialRetained={retainedPdf} persistShortcuts={!hosted} />
-              : <p role="status">{(!pdfId || resolvedPdf) ? "This retained PDF could not be found." : "Opening PDF…"}</p>}
+            {pdfId ? <BuildPdfPreview key={entrySearch} worldId={worldId} initialRetained={localPdf ?? pdfId} persistShortcuts={!hosted} />
+              : <p role="status">This retained PDF could not be found.</p>}
           </section>
         </>
       ) : droppedPdf && droppedPdf.worldId === worldId ? (
         <section className="build-pdf-workspace" aria-label="PDF workspace">
+          {standalonePicker}
           <BuildPdfPreview key={droppedPdf.version} worldId={droppedPdf.worldId} initialFile={droppedPdf.file} persistShortcuts={!hosted}
             toolbarControls={<button type="button" onClick={() => setDroppedPdf(undefined)}>Close PDF</button>} />
         </section>
       ) : controller.activeDocumentId ? (
         <MarkdownCanvasSessionProvider
-          key={controller.activeDocumentId}
+          key={JSON.stringify([pageScope, controller.activeDocumentId])}
+          storage={pageStorage}
           documentId={controller.activeDocumentId}
           initialSnapshot={controller.initialEditorSnapshot ?? undefined}
           surface={BUILD_MARKDOWN_CANVAS.surface}
           kind={BUILD_MARKDOWN_CANVAS.kind}
           saveConflictsWith={BUILD_SAVE_CONFLICTS_WITH}
         >
-          <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
-          <BuildReferenceCapability documentId={controller.activeDocumentId}>
-            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
-            <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
+          <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} pageDetailsRef={setPageDetails} />
+          <BuildReferenceCapability documentId={controller.activeDocumentId} detailsHost={pageDetails}>
+            {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} documents={controller.documents} target={extractionTarget} reviewTarget={reviewTarget} />}
+            {!compactBuild() && import.meta.env.VITE_BUILD_RECEIPTS === "1" && !guestBuildActive() && worldId && documentHeader && (
+              <BuildProcessingReceipt worldId={worldId} documentId={controller.activeDocumentId} target={documentHeader} />
+            )}
+            <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={compactBuild() ? undefined : setDocumentHeader} />
           </BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
       ) : (
         <>
           <BuildSurfaceContext {...controller} draftActionsRef={setDraftActionsHost} />
-          <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={draftWorldId} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
-            loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />
-          <BuildReferenceCapability documentId={null} />
+          {selectedWorld.kind !== "loading" && selectedWorld.kind !== "error" && <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={worldId} authenticated={auth.status === "authenticated" && !!auth.subject && !guestBuildActive()} unassignedKey={unassignedKey} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
+            loadStatus={controller.loadStatus} saveError={controller.createError ?? controller.activationError} saving={controller.creating || controller.switching} />}
         </>
       )}
       </div>

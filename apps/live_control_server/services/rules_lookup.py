@@ -96,6 +96,15 @@ def admitted_bundle(corpus: str) -> RulesBundle:
             return load_bundle(digest, path)
     raise RulesCorpusUnavailable
 
+def _example_questions(corpus: str, bundle: RulesBundle) -> list[str]:
+    """Give each admitted source its own starting points without a client registry."""
+    if corpus == SEED_DIGEST:
+        return ["Can I end my move in an ally’s space?", "Can two enemies share a square?"]
+    if corpus == ENLARGE_REDUCE_DIGEST:
+        return ["How long does Enlarge/Reduce last?", "Does Enlarge/Reduce require concentration?"]
+    return list(dict.fromkeys(unit.section for unit in bundle.units))[:2]
+
+
 def catalog() -> dict:
     entries = []
     if not 1 <= len(ADMITTED_BUNDLES) <= 8:
@@ -104,7 +113,8 @@ def catalog() -> dict:
         try:
             bundle = admitted_bundle(digest)
             entries.append({"corpus": digest, "available": True, "ruleset_id": bundle.ruleset_id,
-                            "title": bundle.title, "coverage": bundle.coverage, "unit_count": len(bundle.units)})
+                            "title": bundle.title, "coverage": bundle.coverage, "unit_count": len(bundle.units),
+                            "examples": _example_questions(digest, bundle)})
         except RulesCorpusUnavailable:
             entries.append({"corpus": digest, "available": False})
     return {"schema": "dmb_rules_catalog_v1", "sources": entries}

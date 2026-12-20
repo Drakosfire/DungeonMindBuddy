@@ -337,6 +337,28 @@ def test_unclaimed_mixed_rules_library_keeps_prose_without_reply_object(applicat
     assert row["reply_object"] is None
 
 
+def test_active_selection_is_independent_of_message_projection(application_state_dsn, monkeypatch):
+    service = AgentConversationService()
+    empty = {
+        "schema": "dmb_active_conversation_selection_v1", "world_id": "world-one",
+        "active_conversation_id": None, "pointer_revision": 0, "next_turn_sequence": 1,
+    }
+    assert library.read_active_selection("world-one") == empty
+    cid = archive(service, 3, keep_active=True)
+    pointer = service.get_world_pointer("world-one")
+
+    def broken(*args, **kwargs):
+        raise AssertionError("Message projection failed")
+
+    monkeypatch.setattr(library, "_message_page", broken)
+    with pytest.raises(AssertionError, match="Message projection failed"):
+        library.read_active_messages("world-one")
+    assert library.read_active_selection("world-one") == {
+        **empty, "active_conversation_id": str(cid),
+        "pointer_revision": pointer.revision, "next_turn_sequence": 4,
+    }
+
+
 def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
     application_state_dsn, monkeypatch
 ):
@@ -372,8 +394,17 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
                 assert projection.count("graph_context_execution") == 1
                 assert projections.count(projection) == 1
                 projections = projections.replace(library._VARIANT_APPROVAL_PREVIEW_SELECT, "")
+            # Delivery reads only the opening surface discriminator, never the ledger.
+            delivery = repo.delivery_status_sql()
+            assert delivery.count("graph_context_execution") == 1
+            projections = projections.replace(delivery, "")
+            # Saved revisions project two named fields of the final event only.
+            for field in ("revision_receipt", "revision_replay"):
+                projections = projections.replace(
+                    "t.graph_context_execution #> '{events,-1," + field + "}' END AS " + field, "", 1
+                )
             assert "graph_context_execution" not in projections
-            if "graph_context_execution" in query:
+            if "graph_context_execution" in query.replace(delivery, ""):
                 assert "AS authored_reference_inputs" in query
                 assert "jsonb_path_query_array" in query
             if "graph_context_receipt" in query:
@@ -574,6 +605,26 @@ def test_retry_history_hydrates_populated_page(application_state_dsn, monkeypatc
     assert transcript["turns"][:2] == page["turns"]
 
 
+def test_turn_page_checks_parent_only_when_no_turn_proves_membership(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import repository
+    from unittest.mock import Mock
+
+    service = AgentConversationService()
+    cid = archive(service, 1)
+    lookup = Mock(wraps=repository.get_conversation)
+    monkeypatch.setattr(repository, "get_conversation", lookup)
+    assert len(library.read_turns("world-one", cid)["turns"]) == 1
+    assert len(service.list_turns("world-one", cid, opening=True)) == 1
+    lookup.assert_not_called()
+
+    assert service.list_turns("world-one", cid, before_sequence=1) == []
+    lookup.assert_called_once()
+    with pytest.raises(ApplicationStateNotFoundError):
+        library.read_turns("world-two", cid)
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.list_turns("world-one", uuid4())
+
+
 def test_transcript_without_build_turns_uses_one_transaction(
     application_state_dsn, monkeypatch,
 ):
@@ -646,3 +697,29 @@ def test_lightweight_retry_lineage_is_scoped_and_display_only(application_state_
         before_sequence=rows[str(child.turn_id)]["sequence"], retry_lineage=True)
     assert older["messages"][0]["retry_lineage"]["successor_id"] == str(child.turn_id)
     assert library.read_active_messages("another-world", retry_lineage=True)["messages"] == []
+
+
+def test_history_session_reuses_connection_with_independent_snapshot(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import service as sessions
+
+    cid = archive(AgentConversationService(), 2, keep_active=True)
+    idle = sessions.IdleTurnConnection()
+    read = library._message_page
+
+    def observe(conn, *args, **kwargs):
+        assert conn is original
+        assert conn.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"] == "repeatable read"
+        assert conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"] == "on"
+        return read(conn, *args, **kwargs)
+
+    monkeypatch.setattr(library, "_message_page", observe)
+    try:
+        with sessions.reuse_turn_connection(idle=idle):
+            with sessions._turn_write() as original:
+                assert original.execute("SELECT 1").fetchone() == (1,)
+            assert library.read_active_messages("world-one")["conversation_id"] == str(cid)
+        with sessions.reuse_turn_connection(idle=idle), sessions._turn_write() as next_read:
+            assert next_read is original
+            assert next_read.execute("SHOW transaction_read_only").fetchone() == ("off",)
+    finally:
+        idle.close()

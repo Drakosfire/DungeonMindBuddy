@@ -1,9 +1,13 @@
+import { mountConversationDialog } from "./mountConversationDialog";
+import {conversationLifecycles} from '../api/types';
+import {deliveryNotice} from './deliveryNotice';
 import {SurfaceGraphReferenceInput} from '../surface/SurfaceGraphReferenceInput';
 import {ConversationExport} from './ConversationExport';
 import {LiveApiError} from '../api/liveApi';
 import {groupRetryLineage} from './conversationAttemptGroups';
 import {ConversationRetryAttempts} from './ConversationRetryAttempts';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {LibrarySelectionActions,useLibrarySelection} from '../shared/LibrarySelection';
+import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {listConversations,readConversationName,readConversationTurns,readConversationMessages,renameConversation,type ConversationSummary,type LibraryTurn,type ResumeConversationCommand,type ConversationLifecycleOperation,type ConversationLibraryFilter} from '../api/conversationLibraryApi';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
@@ -36,7 +40,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const pendingOperation=useRef<'reopen'|ConversationLifecycleOperation|null>(null);
  const pendingResume=useRef<ResumeConversationCommand|null>(null),continueInFlight=useRef(false);
  useEffect(()=>{pendingResume.current=null;pendingOperation.current=null;continueInFlight.current=false;setContinuing(false);},[worldId]);
- const dialog=useRef<HTMLDialogElement>(null),mounted=useRef(true),scope=useRef({worldId});
+ const mounted=useRef(true),scope=useRef({worldId});
  if(scope.current.worldId!==worldId)scope.current={worldId};
  const detailRequest=useRef<AbortController|null>(null);
  const listRequest=useRef<AbortController|null>(null);
@@ -46,8 +50,15 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<ConversationSummary|null>(null),[turns,setTurns]=useState<LibraryTurn[]>([]);
  const [before,setBefore]=useState<number|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [title,setTitle]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState('');
- useEffect(()=>{mounted.current=true;dialog.current?.showModal();return()=>{mounted.current=false;listEpoch.current++;detailEpoch.current++;};},[]);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;listEpoch.current++;detailEpoch.current++;};},[]);
  const alive=(owner:typeof scope.current)=>mounted.current&&scope.current===owner;
+ function clearReader(){
+  detailEpoch.current++;
+  detailRequest.current?.abort();
+  detailRequest.current=null;
+  setSelected(null);setDetail(null);setTurns([]);setBefore(null);
+  setLoading(false);setRenaming(false);setSaving(false);setTitle('');setError('');setNotice('');
+ }
  function startDetailRead(){
   detailRequest.current?.abort();
   const request=new AbortController();
@@ -77,15 +88,16 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   try{const page=await listConversations(worldId,filter,older?next??undefined:undefined,request.signal);
    if(!alive(owner)||epoch!==listEpoch.current)return;
    setListOwner(worldId);setItems(old=>older?[...new Map([...old,...page.items].map(item=>[item.conversation_id,item])).values()]:page.items);setNext(page.next_before);
-   if(!older&&page.items.length){
+   if(!older){
     const initial=page.items.find(item=>item.status==='active')??page.items[0];
-    void select(initial.conversation_id,fullDetails,initial);
+    if(initial)void select(initial.conversation_id,fullDetails,initial);
+    else clearReader();
    }
   }catch(reason){if(alive(owner)&&epoch===listEpoch.current)setListError(message(reason));}
   finally{if(listRequest.current===request)listRequest.current=null;if(alive(owner)&&epoch===listEpoch.current){setListing(false);pageBusy.current=false;}}
  }
- useEffect(()=>{detailEpoch.current++;setLifecycleNotice('');setItems([]);
-  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
+ useEffect(()=>{clearReader();setLifecycleNotice('');setItems([]);
+  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
  async function olderTurns(){
   if(!selected||before===null||loading)return;
   const owner=scope.current,epoch=detailEpoch.current,id=selected,cursor=before;setLoading(true);setError('');
@@ -139,8 +151,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    if(!alive(owner))return;
    pendingResume.current=null;pendingOperation.current=null;
    if(operation!=='reopen'){
-    detailEpoch.current++;detailRequest.current?.abort();
-    setSelected(null);setDetail(null);setTurns([]);setBefore(null);setLoading(false);setRenaming(false);
+    clearReader();
     setItems(old=>old.filter(item=>item.conversation_id!==id));
     setLifecycleNotice(operation==='archive'?'Conversation archived.':operation==='trash'?'Conversation moved to Trash.'
      :detail.library_archived?'Conversation restored to Archived.':'Conversation restored to Recent.');
@@ -157,15 +168,6 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   }}
   finally{if(alive(owner)){continueInFlight.current=false;setContinuing(false);}}
  }
- function toggleBulkSelection(item:ConversationSummary){
-  setBulkSelection(previous=>{
-   const selection=new Map(previous);
-   if(selection.has(item.conversation_id))selection.delete(item.conversation_id);
-   else selection.set(item.conversation_id,item.title);
-   return selection;
-  });
- }
-
  function makePlan(operation:BulkConversationOperation,selection:ReadonlyMap<string,string>):BulkConversationPlan|null{
   if(!pointer||!selection.size)return null;
   const loadedTitles=new Map(items.map(item=>[item.conversation_id,item.title]));
@@ -190,10 +192,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     ? {...result,applied:[...previous.applied,...result.applied],failed:[...previous.failed,...result.failed]}
     :result);
    setItems(previous=>previous.filter(item=>!applied.has(item.conversation_id)));
-   if(selected&&applied.has(selected)){
-    detailEpoch.current++;detailRequest.current?.abort();
-    setSelected(null);setDetail(null);setTurns([]);setBefore(null);setRenaming(false);setLoading(false);
-   }
+   if(selected&&applied.has(selected))clearReader();
    void loadList();
   }catch(reason){if(alive(owner))setBulkError(message(reason));}
   finally{if(alive(owner)){bulkInFlight.current=false;setBulkBusy(false);}}
@@ -211,11 +210,12 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
- const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
- const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
- const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
- const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
- return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
+ const {visible:visibleItems, hidden:hiddenSelectionCount, toggle:toggleBulkSelection, actions}=useLibrarySelection(
+  listOwner===worldId?items:[],titleFilter,conversationRows,bulkSelection,setBulkSelection,
+ );
+ const bulkDeleteBlocker=batchBlocker??(!bulkRetry&&hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
+
+ return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
   <header className="conversation-library__shell-header"><h2>Conversations</h2><button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>
@@ -250,15 +250,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    </div>
    {onBulkLifecycle&&<div className="conversation-library__bulk">
     <div className="conversation-library__batch-actions">
-     <button type="button" disabled={!visibleItems.length||libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(previous=>{
-      const selection=new Map(previous);
-      for(const item of visibleItems){
-       if(allShownSelected)selection.delete(item.conversation_id);
-       else selection.set(item.conversation_id,item.title);
-      }
-      return selection;
-     })}>{allShownSelected?'Deselect shown':'Select shown'}</button>
-     {bulkSelection.size>0&&<button type="button" disabled={libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(new Map())}>Clear selection</button>}
+     <LibrarySelectionActions actions={actions} disabled={libraryBusy||Boolean(bulkRetry)} />
     </div>
     {bulkSelection.size>0&&<>
      <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}{hiddenSelectionCount>0&&` (${hiddenSelectionCount} outside this view)`}</p>
@@ -289,7 +281,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     {onBulkLifecycle&&<input type="checkbox" aria-label={`Select ${item.title}`} checked={bulkSelection.has(item.conversation_id)}
      disabled={libraryBusy||Boolean(bulkRetry)} onChange={()=>toggleBulkSelection(item)}/>}
     <button type="button" disabled={libraryBusy} aria-pressed={selected===item.conversation_id} title={item.title} onClick={()=>void select(item.conversation_id)}>
-    <strong>{item.title}</strong><span><span className={item.status==='active'?'conversation-library__current':undefined}>{item.status==='active'?'Current':item.status==='trashed'?'Trash':item.library_archived?'Archived':'Saved'}</span> · {item.turn_count} {item.turn_count===1?'turn':'turns'} · {new Date(item.updated_at).toLocaleDateString()}</span></button></li>)}</ul>
+    <ConversationRowLabel item={item}/></button></li>)}</ul>
    {listing&&<p role="status">Loading conversations…</p>}{!listing&&!items.length&&!listError&&<p>{filter==='trashed'?'Trash is empty.':filter==='explicitly_archived'?'No archived conversations.':'No recent conversations.'}</p>}
    {!listing&&items.length>0&&!visibleItems.length&&<p>No loaded conversations match.</p>}
    {next&&<button type="button" className="conversation-library__more" disabled={listing||libraryBusy} onClick={()=>void loadList(true)}>More conversations</button>}</div>
@@ -320,28 +312,51 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    {notice&&<p role="status">{notice}</p>}
    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">Loading messages…</p>}
    {before!==null&&<button type="button" disabled={loading} onClick={()=>void olderTurns()}>Earlier messages</button>}
-   {ownDetail&&groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
-    <h3>You</h3><p className="conversation-library__question">{turn.user_text}</p>
-    {turn.authored_references&&<SurfaceGraphReferenceInput worldId={worldId} label="Message references" readOnly value={turn.authored_references.references} onChange={()=>{}}/>}<h3>Buddy</h3>
-    {turn.assistant_text&&<WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/>}
-    {turn.reply_object?.kind==='questions'&&<section aria-label="Saved clarifying questions"><h4>Clarifying questions</h4><ol>{turn.reply_object.questions.map((q,i)=><li key={i}>{q.text}</li>)}</ol></section>}
-    {turn.reply_object?.kind==='page_object'&&<p>{turn.reply_object.object_kind==='plan'?'Work plan proposed on page.':turn.reply_object.object_kind==='connected_page'?'Connected-page review prepared.':'Relationship review prepared.'}{' '}<a href={'/'+turn.reply_object.source.surface_id+'?'+new URLSearchParams({world:turn.reply_object.source.world_id,documentId:turn.reply_object.source.document_id})}>Open source page</a></p>}
-    {!turn.assistant_text&&!turn.reply_object&&<p>{!fullDetails&&turn.status==='completed'?'Load saved details to inspect this reply.':['failed','interrupted'].includes(turn.status)?'This reply did not finish.':['accepted','running'].includes(turn.status)?'Reply in progress.':'No saved reply.'}</p>}
-    {fullDetails&&turn.retry_context&&<ConversationRetryAttempts context={turn.retry_context}/>}
-    {fullDetails&&<SavedTurnTrace worldId={worldId} conversationId={ownDetail.conversation_id} turnId={turn.turn_id} status={turn.status}/>}
-
-   </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;})}
+   {ownDetail&&<SavedTranscript turns={turns} worldId={worldId} conversationId={ownDetail.conversation_id} fullDetails={fullDetails}/>}
    {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
   </div></section></div>
  </dialog>,document.body);
 }
 
+const ConversationRowLabel=memo(function ConversationRowLabel({item}:{item:ConversationSummary}){
+ const status=item.status==='active'?'Current':item.status==='trashed'?'Trash':item.library_archived?'Archived':'Saved';
+ return <>
+  <strong>{item.title}</strong>
+  <span><span className={item.status==='active'?'conversation-library__current':undefined}>{status}</span> · {item.turn_count} {item.turn_count===1?'turn':'turns'} · {new Date(item.updated_at).toLocaleDateString()}</span>
+ </>;
+});
+
+const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationId,fullDetails}:{
+ turns:LibraryTurn[];
+ worldId:string;
+ conversationId:string;
+ fullDetails:boolean;
+}){
+ return groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
+    <h3>You</h3><p className="conversation-library__question">{turn.user_text}</p>
+    {turn.authored_references&&<SurfaceGraphReferenceInput worldId={worldId} label="Message references" readOnly value={turn.authored_references.references} onChange={()=>{}}/>}<h3>Buddy</h3>
+    {turn.assistant_text&&<WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/>}
+    {turn.reply_object?.kind==='questions'&&<section aria-label="Saved clarifying questions"><h4>Clarifying questions</h4><ol>{turn.reply_object.questions.map((q,i)=><li key={i}>{q.text}</li>)}</ol></section>}
+    {turn.reply_object?.kind==='page_object'&&<p>{turn.reply_object.object_kind==='plan'?'Work plan proposed on page.':turn.reply_object.object_kind==='connected_page'?'Connected-page review prepared.':'Relationship review prepared.'}{' '}<a href={'/'+turn.reply_object.source.surface_id+'?'+new URLSearchParams({world:turn.reply_object.source.world_id,documentId:turn.reply_object.source.document_id})}>Open source page</a></p>}
+    {!turn.assistant_text&&!turn.reply_object&&<p>{deliveryNotice(turn.status) ?? (!fullDetails&&turn.status==='completed'?'Load saved details to inspect this reply.':['failed','interrupted'].includes(turn.status)?'This reply did not finish.':['accepted','running'].includes(turn.status)?'Reply in progress.':'No saved reply.')}</p>}
+    {fullDetails&&turn.retry_context&&<ConversationRetryAttempts context={turn.retry_context}/>}
+    {fullDetails&&<SavedTurnTrace worldId={worldId} conversationId={conversationId} turnId={turn.turn_id} status={turn.status}/>}
+
+   </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;});
+});
+
 function SavedTurnTrace({worldId,conversationId,turnId,status}:{worldId:string;conversationId:string;turnId:string;status:string}){
  const [open,setOpen]=useState(false);
- const lifecycle=(['accepted','running','completed','failed','interrupted'] as const).find(value=>value===status);
+ const lifecycle=conversationLifecycles.find(value=>value===status);
  const view=<details onToggle={event=>setOpen(event.currentTarget.open)}><summary>Trace</summary>
   {open&&(lifecycle?<BuddyContextTraceLoader enabled worldId={worldId} conversationId={conversationId} turnId={turnId}/>
    :<p role="alert">This saved turn has an unsupported status. Its trace cannot be inspected.</p>)}
  </details>;
  return lifecycle?<BuddyTurnInspection worldId={worldId} conversationId={conversationId} turnId={turnId} lifecycle={lifecycle}>{view}{lifecycle!=='accepted'&&lifecycle!=='running'&&<BuddyInlineRetrieval worldId={worldId} conversationId={conversationId} turnId={turnId}/>}</BuddyTurnInspection>:view;
 }
+
+
+const conversationRows = {
+ id: (item:ConversationSummary) => item.conversation_id,
+ label: (item:ConversationSummary) => item.title,
+};

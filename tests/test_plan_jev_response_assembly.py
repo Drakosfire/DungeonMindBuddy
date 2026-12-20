@@ -59,7 +59,7 @@ def staged(surface, *, requested='discuss', rules=False, current_plan=False, dia
              **{k: v for k, v in work.items() if k != 'work_proof'})
     if surface == 'play':
         turn.play_context_receipt = context.work_context.play_basis
-    adapter = N(fence=N(turn=turn), budget={'outputReserveTokens': 4096, 'contextLimitTokens': 128000},
+    adapter = N(fence=N(turn=turn), native_principal=None, budget={'outputReserveTokens': 4096, 'contextLimitTokens': 128000},
                 _broker_execution=lambda: record)
     rule_owner = N(frame=lambda: N(ruleset='dnd_2024_srd_5_2_1', supports=(),
                                   lookups=(N(lookup=0, status='no_evidence'),) if rules else ()))
@@ -82,7 +82,7 @@ def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface, monke
     writer, _ = staged(surface)
     assert len(bindings) == 1
     prompt = (compose_response_prompt(task='build_discussion', build_source_status=True)
-              if surface == 'build' else compose_response_prompt())
+              if surface == 'build' else compose_response_prompt(plan_discussion=surface in ('plan', 'plan_current')))
     assert writer.instructions == prompt.instructions
     assert writer.prompt_components == prompt.manifest()
     sent = []
@@ -153,7 +153,7 @@ def test_rules_guidance_requires_actual_supplied_lookup():
     assert active.output_format['type'] == 'json_schema'
     assert active.output_format['strict'] is True
     # The capability guidance must not leak into an ordinary no-lookup response.
-    assert plain.instructions == compose_response_prompt().instructions
+    assert plain.instructions == compose_response_prompt(plan_discussion=True).instructions
 
 
 def test_clarify_uses_only_its_active_task_component():
@@ -170,7 +170,7 @@ def test_build_dispatch_operation_alone_does_not_grant_ordinary_prompt(requested
     selection = build_resolution(record.policy, first, 3, requested=requested)
     # Use the actual closed event type; the work owner validates its resolution.
     record = record.model_copy(update={'events': (selection,)})
-    assert _conversation_response_task(record) == ('answer' if requested == 'discuss' else 'explain_capability')
+    assert _conversation_response_task(record) == ('build_discussion' if requested == 'discuss' else 'explain_capability')
 
 
 def test_variant_approval_uses_its_own_workflow_guidance():
@@ -191,7 +191,7 @@ def test_frame_like_objects_cannot_select_a_product_response_contract():
 
 def test_current_plan_constructor_uses_its_reconstructed_native_work():
     writer, _ = staged('plan', current_plan=True)
-    assert writer.instructions == compose_response_prompt().instructions
+    assert writer.instructions == compose_response_prompt(plan_discussion=True).instructions
     assert writer.provider_work['requested_work'] == 'discuss'
 
 
@@ -200,7 +200,9 @@ def test_ordinary_assembly_does_not_construct_legacy_instructions_first(surface,
     from apps.live_control_server.services import plan_jev_writer
     monkeypatch.setattr(plan_jev_writer, 'INSTRUCTIONS', None)
     writer, _ = staged(surface)
-    assert writer.instructions == compose_response_prompt().instructions
+    expected = (compose_response_prompt(task="build_discussion", build_source_status=True)
+                if surface == "build" else compose_response_prompt(plan_discussion=surface in ('plan', 'plan_current')))
+    assert writer.instructions == expected.instructions
 
 
 @pytest.mark.parametrize('requested', ['discuss', 'clarify', 'review_connected_page'])
@@ -268,6 +270,42 @@ def test_native_response_schema_does_not_advertise_image_preparation(surface):
     candidate['answer_segments'][0]['label'] = 'image_prompt'
     with pytest.raises(ValidationError):
         Draft202012Validator(schema).validate(candidate)
+
+@pytest.mark.parametrize("surface", ["build", "plan", "plan_current", "play"])
+def test_dialogue_recall_uses_literal_questions_only_with_history(surface):
+    from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
+
+    question = "Which road should lead to the shrine?"
+    card = {"kind": "questions", "questions": [{"text": question, "options": None}]}
+    dialogue = ({"role": "user", "content": "Ask about the road first."},
+                {"role": "assistant", "content": "", "proposed_work": card})
+    fresh, _ = staged(surface)
+    if surface == "build":
+        writer, _ = staged(surface, dialogue=dialogue)
+        assert json.loads(writer.messages[1]["content"]) == {"conversation": "", "proposed_work": card}
+        assert writer.messages[2:] == fresh.messages
+    else:
+        proof = fresh.proof | {"dialogue": [dialogue[0], {"role": "assistant",
+            "content": json.dumps({"conversation": "", "proposed_work": card})}]}
+        writer = PlanJevWriter(fresh.adapter, proof, fresh.rules)
+        assert len(writer.messages) == len(fresh.messages)
+    assert json.dumps(writer.messages).count(question) == 1
+    assert writer.instructions.count(DIALOGUE_RECALL.text) == 1
+    assert DIALOGUE_RECALL.text not in fresh.instructions
+    assert question not in writer.instructions
+    assert "prior_graph_save" not in json.dumps(writer.output_format)
+    if surface == "plan_current":
+        from application_state.agent_conversation.revision_offer import RevisionOffer
+        # History enables a correction offer. It cannot prove a saved operation.
+        from copy import deepcopy
+        expected = deepcopy(fresh.output_format)
+        expected["name"] = "surface_native_evidence_selectors_v12"
+        expected["schema"]["properties"]["answer_segments"]["items"]["anyOf"].insert(
+            -1, RevisionOffer.model_json_schema())
+        assert writer.output_format == expected
+    else:
+        assert writer.output_format == fresh.output_format
+
 
 def test_build_writer_keeps_prior_gm_decisions_in_provider_messages():
     dialogue = (
@@ -512,3 +550,120 @@ def test_anchored_actual_native_read_can_bind_only_its_offered_citation(native_l
     stored, auth, proof = completion.producing_case(context, record, completion.answer([bad]))
     with pytest.raises(ValueError, match='excerpt selections'):
         normalize_output(context, stored, auth, **proof)
+
+
+def test_competing_directions_require_same_entity_and_predicate():
+    from apps.live_control_server.services.plan_jev_writer import _competing_directions
+
+    def edge(left, right, predicate="mentors"):
+        return dict(assertion=dict(subject=left, predicate=predicate, value=dict(kind="entity_ref", entity=right)))
+
+    def competing(*rows):
+        return _competing_directions(dict(native_assertions=dict(assertions=rows)))
+
+    assert not _competing_directions(dict(native_assertions=None))
+    assert not competing(edge("a", "b"), edge("a", "c"), edge("b", "a", "knows"))
+    assert competing(edge("a", "b"), edge("b", "c"))
+
+    from apps.live_control_server.services.plan_jev_writer import _discussion_reasoning_effort
+
+    def effort(task="plan_contextual_discussion", *, rules=False, authoring=False):
+        return _discussion_reasoning_effort("low", shared=True, provider_work={"requested_work": "discuss"},
+            task=task, rules_active=rules, authoring=authoring,
+            evidence=dict(native_assertions=dict(assertions=[edge("a", "b"), edge("b", "c")])))
+
+    assert effort() == "medium"
+    assert effort("answer") == "medium"
+    assert effort(rules=True) == effort(authoring=True) == effort("clarify") == "low"
+
+
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_captured_preview_follows_writer_acknowledgement(monkeypatch, acknowledged):
+    from unittest.mock import Mock
+    from apps.live_control_server.services import build_reply_writer
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    events = []
+    token = reply_sink.set(events.append)
+    try:
+        writer, _ = staged("play")
+    finally:
+        reply_sink.reset(token)
+    selected = '{"answer_segments":[{"kind":"authored_excerpt","selection_id":"work4"}]}'
+
+    async def unphased(client, request):
+        # No live deltas. Only the captured reply can supply a preview.
+        return N(text=selected, observation=None)
+
+    def capture(result, response, provider):
+        assert events == [None]
+        if not acknowledged:
+            raise ValueError("capture rejected")
+        events.append("captured")
+        return N(text=result.text)
+
+    monkeypatch.setattr(build_reply_writer, "generate_build_reply", unphased)
+    monkeypatch.setattr(writer, "capture", capture)
+    monkeypatch.setattr(writer, "capture_draft", Mock())
+    monkeypatch.setattr(writer, "observe", Mock())
+    writer.adapter.context_capture = Mock()
+    writer.adapter.stop = lambda: writer.adapter.fence.turn
+    def complete(turn, reply, *, preview, work_proof):
+        assert reply.text == selected
+        preview("Selected answer")
+        events.append("settled")
+
+    writer.rules.complete = complete
+    if acknowledged:
+        asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
+        assert events == [None, "captured", "Selected answer", "settled"]
+    else:
+        with pytest.raises(ValueError, match="capture rejected"):
+            asyncio.run(writer.run(transport=httpx.MockTransport(Mock()), api_key="synthetic"))
+        assert events == [None]
+
+
+@pytest.mark.parametrize("path", ["clarify", "placement", "rules"])
+def test_plan_announces_ready_without_streaming_text(monkeypatch, path):
+    from generationengine import GenerationClient
+    from unittest.mock import Mock
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    if path == "placement":
+        from apps.live_control_server.services import plan_jev_writer
+        monkeypatch.setattr(plan_jev_writer, '_conversation_response_task', lambda _: 'plan_placement_clarify')
+    events = []
+    token = reply_sink.set(events.append)
+    try:
+        requested = "discuss" if path == "rules" else "clarify"
+        writer, _ = staged('plan', requested=requested, current_plan=True,
+                           rules=path == "rules")
+    finally:
+        reply_sink.reset(token)
+    assert writer._reply_sink is None
+    writer.adapter.context_capture = Mock()
+    monkeypatch.setattr(writer, "capture_draft", Mock())
+    assert events == []
+
+    async def generate(client, request):
+        assert events == [None]
+        raise RuntimeError("stopped before network")
+
+    monkeypatch.setattr(GenerationClient, 'generate_structured', generate)
+    with pytest.raises(RuntimeError, match="stopped before network"):
+        asyncio.run(writer.run(transport=httpx.MockTransport(lambda request: pytest.fail()),
+                               api_key="synthetic"))
+    assert events == [None]
+
+
+def test_placement_question_omits_competing_answer_instructions():
+    question = compose_response_prompt(task="plan_placement_clarify", prior_dialogue=True)
+    assert [c.name for c in question.components] == [
+        "plan_question_output", "plan_placement_clarification_task"]
+    assert "single proposal segment" in question.instructions
+    assert "invented_idea" in question.instructions
+    assert "intended paragraph" in question.instructions
+    assert "authored_excerpt" not in question.instructions
+    assert "authored_excerpt" in compose_response_prompt(plan_discussion=True).instructions
+    mixed = compose_response_prompt(task="plan_placement_clarify", rules_instructions="Keep Rules")
+    assert "Keep Rules" in mixed.instructions and "single proposal segment" not in mixed.instructions

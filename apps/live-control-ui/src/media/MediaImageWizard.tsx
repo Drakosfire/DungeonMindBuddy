@@ -1,8 +1,10 @@
+import {resumeLibrary} from "./useToolboxImages";
+import { importWorldImage } from "./importWorldImage";
 import { useSelectedWorld } from '../selectedWorld/SelectedWorldContext';
 import { guestBuildActive } from '../guestWorld/guestBuildSession';
 import {useTourNavigationGuard} from '../guidedTour/Navigation';
 import {useTourImage} from '../guidedTour/ImageObservations';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { authenticatedApiFetch } from '../api/liveApi';
 import './MediaImageWizard.css';
@@ -18,6 +20,8 @@ export type ImageGenerationInput = { prompt: string; model: string; width: numbe
 type CatalogModel = { endpoint_id: string; metadata: Record<string, unknown>; executable_model: string | null; selectable: boolean };
 type CatalogPage = { models: CatalogModel[]; next_cursor: string | null; has_more: boolean; fetched_at: string };
 export type ImageGenerationPort = {
+  upload?: typeof importWorldImage;
+  remove?: (record: MediaRecord) => Promise<void>;
   capabilities: (worldId?: string) => Promise<{ configured: boolean; library_ready: boolean; storage_configured: boolean; models: Model[]; default_model_id?: string; map_framing?: string }>;
   catalog?: (cursor?: string, worldId?: string) => Promise<CatalogPage>;
   list: (cursor?: string, worldId?: string) => Promise<{ items: MediaRecord[] }>;
@@ -32,6 +36,16 @@ async function request(path: string, input?: ImageGenerationInput | Record<strin
   return body;
 }
 const livePort: ImageGenerationPort = {
+  upload: importWorldImage,
+  async remove(record) {
+    const { response } = await authenticatedApiFetch("/api/live/media/images/" + encodeURIComponent(record.asset_id), {
+      method: "DELETE", headers: { "If-Match": JSON.stringify(record.created_at + "/" + record.state) },
+    });
+    if (response.status !== 204) {
+      const message = (await response.json().catch(() => null))?.detail;
+      throw new Error(typeof message === "string" ? message : "Could not confirm deletion. Refresh the library and try again.");
+    }
+  },
   capabilities: worldId => request('capabilities' + (worldId ? '?' + new URLSearchParams({world_id: worldId}) : '')), catalog: (cursor, worldId) => {
     const query = new URLSearchParams();
     if (cursor) query.set('cursor', cursor);
@@ -98,11 +112,16 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [storageConfigured, setStorageConfigured] = useState(false);
   const [libraryReady, setLibraryReady] = useState(false);
   const [library, setLibrary] = useState<MediaRecord[]>([]);
+  // Keep upload order separate from the server's creation-time pagination cursor.
+  const [uploads, setUploads] = useState<MediaRecord[]>([]);
+  const visibleImages = [...new Map([...uploads, ...library].map(item => [item.asset_id, item])).values()];
+  const panelId = useId();
+  const focusPrompt = useRef(initialView === "create");
+  useEffect(() => { focusPrompt.current = false; }, []);
   const [libraryOpen, setLibraryOpen] = useState(initialView === "library");
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const saveBusy = useRef(false);
-  const [view, setView] = useState<'create' | 'preview'>('create');
   const [completion, setCompletion] = useState<GeneratedMediaImage | null>(null);
   const libraryOpenRef = useRef(initialView === "library");
   const initialLibraryPending = useRef(initialView === "library");
@@ -178,13 +197,13 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         }).catch(() => { /* Completion still opens the acknowledged asset. */ });
       }
       // Keep the reader's library selection visible; completion is always reachable in chrome.
-      if (!libraryOpenRef.current) { setResult(generated); setView('preview'); }
+      if (!libraryOpenRef.current) setResult(generated);
     }
     catch (error) { if (scopeIsCurrent()) setError(error instanceof Error ? error.message : 'Image generation did not complete.'); }
     finally { inFlight.current = false; setPending(false); }
   };
   const openLibrary = async (more = false) => {
-    if (libraryBusy) return;
+    if (libraryBusy || uploading) return;
     const sequence = ++browseSequence.current;
     setLibraryBusy(true); setLibraryOpen(true); libraryOpenRef.current = true;
     try {
@@ -203,13 +222,14 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   });
   const reopen = async (id: string) => {
     const sequence = ++browseSequence.current;
+    const access = getNativeGraphAccessGeneration();
     setLibraryBusy(true); setError(''); libraryOpenRef.current = true;
     try {
       const record = await port.get(id);
-      if (sequence !== browseSequence.current) return;
-      const prompt = record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Saved image';
-      const savedModel = record.provenance.model ?? 'flux-2-pro';
-      if (!inFlight.current) {
+      if (sequence !== browseSequence.current || access !== getNativeGraphAccessGeneration()) return;
+      const prompt = record.provenance.authored_prompt ?? record.provenance.prompt ?? (record.provenance.origin === 'import' ? 'Uploaded image' : 'Saved image');
+      const savedModel = record.provenance.model ?? (record.provenance.origin === 'import' ? 'import' : 'flux-2-pro');
+      if (!inFlight.current && record.provenance.origin !== 'import') {
         setPrompt(prompt);
         if (models.some(model => model.id === savedModel)) setModelId(savedModel);
         const settings = record.provenance.settings;
@@ -222,9 +242,37 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         setSeed(typeof options?.seed === 'number' ? String(options.seed) : '');
       }
       setResult({ prompt: record.provenance.prompt ?? prompt, model: savedModel, images: [{ asset_id: record.asset_id, media_type: record.mime_type, data_url: record.data_url ?? '', state: record.state, delivery_url: record.delivery_url }] });
-      setView('preview'); setLibraryOpen(false);
+      setLibraryOpen(false);
     } catch (error) { if (sequence === browseSequence.current) setError(error instanceof Error ? error.message : 'This image could not be opened.'); }
     finally { if (sequence === browseSequence.current) setLibraryBusy(false); }
+  };
+  const imageFile = useRef<HTMLInputElement>(null);
+  const mapFile = useRef<HTMLInputElement>(null);
+  const uploadController = useRef<AbortController | null>(null);
+  const [uploading, setUploading] = useState(false);
+  useEffect(() => () => uploadController.current?.abort(), []);
+  const upload = async (file: File, asMap: boolean) => {
+    if (!worldId || !port.upload || guest || !libraryReady || libraryBusy || uploadController.current) return;
+    const controller = new AbortController();
+    uploadController.current = controller;
+    const sequence = ++browseSequence.current;
+    const generation = getNativeGraphAccessGeneration();
+    const active = () => !controller.signal.aborted && sequence === browseSequence.current && generation === getNativeGraphAccessGeneration();
+    setUploading(true);
+    setError('');
+    try {
+      const image = await port.upload(worldId, file, asMap, controller.signal);
+      if (!active()) return;
+      setUploads(items => [image, ...items.filter(item => item.asset_id !== image.asset_id)]);
+      void port.list('', worldId).then(page => {
+        if (active()) setLibrary(page.items);
+      }).catch(() => { /* The acknowledged upload remains available for placement. */ });
+    } catch (reason) {
+      if (active()) setError(reason instanceof Error ? reason.message : 'Upload failed. Try again.');
+    } finally {
+      uploadController.current = null;
+      if (mounted.current) setUploading(false);
+    }
   };
   const saveImage = async (id: string) => {
     if (saveBusy.current) return;
@@ -249,11 +297,62 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     catch (reason) { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : selectionOnly ? 'The image could not be selected.' : 'The image could not be placed.'); setCollapsed(false); } }
     finally { if (placementAbort.current === controller) placementAbort.current = null; setPlacing(false); }
   };
-  const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); setView('create'); };
+  const [target, setTarget] = useState<MediaRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const confirmation = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (target && confirmation.current && !confirmation.current.open) confirmation.current.showModal();
+  }, [target]);
+  const removeImage = async () => {
+    if (!target || !port.remove || deleting || guest || !worldId) return;
+    const id = target.asset_id;
+    ++browseSequence.current;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await port.remove(target);
+      if (!mounted.current) return;
+      setLibrary(items => items.filter(item => item.asset_id !== id));
+      setUploads(items => items.filter(item => item.asset_id !== id));
+      setCompletion(item => item?.asset_id === id ? null : item);
+      setResult(previous => {
+        if (!previous) return null;
+        const images = previous.images.filter(item => item.asset_id !== id);
+        return images.length ? {...previous, images} : null;
+      });
+      setTarget(null);
+      setError("");
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : "Image deletion failed.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+  const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); };
   const cancelPlacement = () => { placementAbort.current?.abort(); placementAbort.current = null; setPlacing(false); setCollapsed(false); };
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
   const placementLabel = chooseLabel === 'Insert into page' ? 'Place on page' : chooseLabel;
   const phase = placing ? (selectionOnly ? 'Selecting image…' : directPlacement ? 'Placing image…' : placeAfterBlock ? 'Click or drop on a block to place the image after it' : 'Click the page or drop the image to place it') : pending ? 'Generating…' : saving ? 'Saving…' : error ? 'Couldn’t finish — expand for details' : completion || result ? 'Image ready' : 'Ready';
+  const [resumeRequested, setResumeRequested] = useState(false);
+  const libraryButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selectionOnly) return;
+    const resume = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      setCollapsed(false);
+      setResumeRequested(true);
+    };
+    window.addEventListener(resumeLibrary, resume);
+    return () => window.removeEventListener(resumeLibrary, resume);
+  }, [selectionOnly]);
+  useEffect(() => {
+    if (!resumeRequested || collapsed) return;
+    setResumeRequested(false);
+    libraryButton.current?.click();
+    libraryButton.current?.focus();
+  }, [resumeRequested, collapsed]);
   const studio = <section className={'media-image-wizard' + (collapsed ? ' is-collapsed' : '')} aria-label="Create an image" aria-busy={pending}>
     <header className="media-image-wizard__header" role="toolbar" aria-label="Image Studio controls">
       <h2>Image Studio</h2>
@@ -262,8 +361,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       <p className="media-image-wizard__phase" role="status" title={phase}>{phase}</p>
       <div className="media-image-wizard__actions">
         {placing && <button type="button" onClick={cancelPlacement}>Cancel placement</button>}
-        {libraryOpen && <button type="button" autoFocus={initialView === "library"} onClick={showCreate}>Back to studio</button>}
-      {completion && (collapsed || libraryOpen || !result?.images.some(image => image.asset_id === completion.asset_id)) && <button type="button" disabled={placing || saving !== null} onClick={() => { setCollapsed(false); void reopen(completion.asset_id); }} aria-label="Open generated image in library">View generated image</button>}
+      {completion && (collapsed || libraryOpen || !result?.images.some(image => image.asset_id === completion.asset_id)) && <button type="button" disabled={uploading || placing || saving !== null} onClick={() => { setCollapsed(false); void reopen(completion.asset_id); }} aria-label="Open generated image in library">View generated image</button>}
       {!collapsed && !libraryOpen && <>
         <button type="button" disabled={pending || placing || saving !== null || !configured || !libraryReady || !model || !prompt.trim()} onClick={submit} aria-label={pending ? 'Generating your image…' : result ? 'Generate another image' : 'Generate image'} title={result ? 'Generate another image' : 'Generate image'}>{pending ? 'Generating…' : result ? 'Regenerate' : 'Generate'}</button>
         {result?.images.map((image, index) => <span className="media-image-wizard__image-actions" key={image.asset_id}>
@@ -287,25 +385,73 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       </>}
       </div>
       <div className="media-image-wizard__window-actions">
-          <button type="button" disabled={placing || saving !== null || !libraryReady} aria-label="Image library" title="Image library" onClick={() => { setCollapsed(false); void openLibrary(); }}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="5" y="3" width="16" height="16" rx="2"/><path d="M3 7v14h14M7 15l4-4 3 3 2-2 3 3"/><circle cx="16" cy="8" r="1"/></svg></button>
           <button type="button" onClick={() => setCollapsed(value => !value)} aria-label={collapsed ? 'Expand image studio' : 'Collapse image studio'} aria-expanded={!collapsed}>{collapsed ? '↗' : '−'}</button>
           <button type="button" onClick={() => { placementAbort.current?.abort(); onClose(); }} disabled={pending || saving !== null} aria-label="Close image studio">×</button>
         </div>
     </header>
-    <div className="media-image-wizard__body" hidden={collapsed}>
+    {!collapsed && <div className="media-image-wizard__tabs" role="tablist" aria-label="Images">
+      {(["library", "generation"] as const).map(view => {
+        const libraryTab = view === "library";
+        const selected = libraryTab === libraryOpen;
+        return <button ref={libraryTab ? libraryButton : undefined} key={view} id={panelId + view} type="button" role="tab" aria-selected={selected}
+          aria-controls={panelId} tabIndex={selected ? 0 : -1} autoFocus={libraryTab && initialView === "library"}
+          disabled={!selected && (placing || saving !== null || uploading || deleting || (libraryTab && !libraryReady))}
+          onClick={() => { if (!selected) libraryTab ? void openLibrary() : showCreate(); }}
+          onKeyDown={event => {
+            if (!["Home", "End", "ArrowLeft", "ArrowRight"].includes(event.key)) return;
+            event.preventDefault();
+            const first = event.key === "Home" || (event.key !== "End" && !libraryTab);
+            const target = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(first ? "button:first-child" : "button:last-child");
+            if (target && !target.disabled) { target.focus(); target.click(); }
+          }}>{libraryTab ? "Image library" : "Generation"}</button>;
+      })}
+    </div>}
+    <div className="media-image-wizard__body" hidden={collapsed} role="tabpanel" id={panelId}
+      aria-labelledby={panelId + (libraryOpen ? "library" : "generation")}>
     {libraryOpen && <section className="media-image-wizard__library" aria-label="Image library"><h3>Your images</h3>
-      {libraryBusy && <p role="status">Loading images…</p>}
-      {library.length === 0 && !libraryBusy && <p>No images yet. Generate your first image to begin.</p>}
-      <div className="media-image-wizard__grid">{library.map(record => <button className="media-image-wizard__card" type="button" key={record.asset_id} disabled={libraryBusy} onClick={() => reopen(record.asset_id)}>
-        <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : 'Not yet on CDN'}</span>
-      </button>)}</div>
-      {library.length > 0 && <button type="button" disabled={libraryBusy} onClick={() => openLibrary(true)}>More images</button>}
+      {worldId && !guest && port.upload && libraryReady && !initialLibraryPending.current && <>
+        {[false, true].map(asMap => {
+          const label = asMap ? "Upload map" : "Upload image";
+          const input = asMap ? mapFile : imageFile;
+          return <span key={label}>
+            <button type="button" disabled={libraryBusy || uploading || pending} onClick={() => input.current?.click()}>{label}</button>{" "}
+            <input ref={input} hidden type="file" aria-label={label} accept="image/png,image/jpeg,image/webp"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file, asMap);
+              }} />
+          </span>;
+        })}
+        <p>PNG, JPEG or WebP up to 10 MB. Uploaded to your private World library.</p>
+      </>}
+      {uploading ? <p role="status">Uploading…</p> : libraryBusy && <p role="status">Loading images…</p>}
+      {visibleImages.length === 0 && !libraryBusy && !uploading && <p>No images yet.</p>}
+      {uploads.length > 0 && !uploading && <p role="status">Latest upload shown first. Select it to preview and place.</p>}
+      <div className="media-image-wizard__grid">{visibleImages.map(record => <div className="media-library-item" key={record.asset_id}>
+        <button className="media-image-wizard__card" type="button" disabled={libraryBusy || uploading} onClick={() => reopen(record.asset_id)}>
+        <LibraryThumbnail record={record} port={port} /><span className="media-image-wizard__card-caption">{record.provenance.authored_prompt ?? record.provenance.prompt ?? 'Image'} · {record.state === 'ready' ? 'Saved' : record.provenance.origin === 'import' ? 'Private' : 'Not yet on CDN'}</span>
+        </button>
+        {worldId && !guest && port.remove && <button type="button" className="media-library-remove"
+          disabled={libraryBusy || uploading || pending || deleting} aria-label="Delete image permanently"
+          title="Delete image permanently" onClick={() => { setDeleteError(""); setTarget(record); }}>×</button>}
+      </div>)}</div>
+      {target && <dialog className="media-library-confirm" aria-label="Delete image permanently" ref={confirmation}
+        onCancel={event => { event.preventDefault(); if (!deleting) setTarget(null); }}>
+        <h3>Delete this image permanently?</h3>
+        <LibraryThumbnail record={target} port={port} />
+        <p>This removes the original and any public copy from storage. You can’t undo this.</p>
+        {deleteError && <p role="alert">{deleteError}</p>}
+        <button type="button" autoFocus disabled={deleting} onClick={() => setTarget(null)}>Cancel</button>{" "}
+        <button type="button" disabled={deleting} onClick={() => void removeImage()}>{deleting ? "Deleting…" : "Delete permanently"}</button>
+      </dialog>}
+      {library.length > 0 && <button type="button" disabled={libraryBusy || uploading} onClick={() => openLibrary(true)}>More images</button>}
       </section>}
     {!libraryReady && models.length > 0 && <p role="status">The media library needs database setup before generation.</p>}
     {error && <p role="alert">{error}</p>}
     {models.length > 0 && !configured && <p role="status">Connect the server’s fal credential to generate images.</p>}
     {!libraryOpen && <fieldset disabled={pending || placing || saving !== null} className="media-image-wizard__creation">
-      <label>What would you like to see?<textarea autoFocus value={prompt} maxLength={16000} rows={3} onChange={e => setPrompt(e.target.value)} placeholder="A weathered fort town at the edge of a vast swamp, warm lanterns reflected in the water…" /></label>
+      <label>What would you like to see?<textarea autoFocus={focusPrompt.current} value={prompt} maxLength={16000} rows={3} onChange={e => setPrompt(e.target.value)} placeholder="A weathered fort town at the edge of a vast swamp, warm lanterns reflected in the water…" /></label>
       <details className="media-image-wizard__details"><summary>Details</summary>
       <div className="media-image-wizard__settings">
       <label>Model<select value={modelId} onChange={e => { setModelId(e.target.value); setFormat('png'); }}>{models.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
@@ -338,7 +484,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         {selectionOnly && requireSaved && result.images.some(image => image.state !== 'ready') && <p>Save the image before choosing it as a portrait.</p>}
       </>}
       </details></fieldset>}
-    {result && <figure className="media-image-wizard__result" hidden={view !== 'preview' || libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && !directPlacement && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || directPlacement || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
+    {result && <figure className="media-image-wizard__result" hidden={libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && !directPlacement && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || directPlacement || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
     </div>
   </section>;
   return selectionOnly ? studio : createPortal(<div className="media-image-wizard-overlay">{studio}</div>, document.body);

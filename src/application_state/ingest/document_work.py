@@ -105,10 +105,8 @@ def pending_document_work(
         return [DocumentRevisionWork(**row) for row in cur.fetchall()]
 
 
-def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
-    """Find the automatic reader job for the current committed source, including finished work."""
-    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
-        assert_connection_at_head(conn)
+def _reader_work(conn, world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""SELECT {_WORK_FIELDS}
                 FROM ingest.document_revision_work work
@@ -120,6 +118,37 @@ def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevi
         )
         row = cur.fetchone()
         return DocumentRevisionWork(**row) if row is not None else None
+
+
+def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    """Find the automatic reader job for the current committed source, including finished work."""
+    with unit_of_work(load_runtime_dsn()) as conn:
+        assert_connection_at_head(conn)
+        return _reader_work(conn, world_id, source_id)
+
+
+def current_markdown_reader_input(world_id: str, source_id: UUID, *, pending: DocumentRevisionWork | None = None):
+    """Match a job to its saved Page without holding a transaction during recovery."""
+    from application_state.content.pages import saved_page_in_transaction
+
+    dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)
+    with unit_of_work(dsn) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        assert_connection_at_head(conn)
+        work = _reader_work(conn, world_id, source_id)
+        if work is None or (pending is not None and (work.completed or work != pending)):
+            return None
+        saved = saved_page_in_transaction(conn, source_id, world_id=world_id)
+        if (saved is None or saved.revision is None
+                or saved.revision.work_revision_id != work.revision_id
+                or saved.revision.content_sha256 != work.content_sha256):
+            return None
+        # Status reads need only the page. Dispatch must see its processing
+        # operation in the same snapshot and release the connection before IO.
+        from .processing_operation import get_operation
+        operation = get_operation(work.work_id, conn) if pending is not None else None
+        return work, saved, operation
 
 
 @contextmanager
@@ -173,3 +202,71 @@ def complete_document_work(
             return False
         apply(conn, DocumentRevisionWork(**matched))
         return True
+
+
+def schedule_verified_page(
+    *, world_id: str, document_id: UUID, expected_revision: int,
+    expected_content_sha256: str, campaign_id: str | None, session: int | None,
+    recap_binding: tuple[str, int] | None,
+    validate_worldbuilding_class: Callable[[str | None], None],
+    profile: str, request_id=None, subject=None, binding=None,
+) -> DocumentRevisionWork:
+    """Commit a pre-authorized, verified target and its work in one transaction."""
+    from application_state.content.pages import lock_saved_page
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        if recap_binding is not None:
+            active = conn.execute(
+                """SELECT native_world_id, binding_version FROM workspace.world_native_binding
+                   WHERE world_id = %s AND status = 'active' FOR SHARE""",
+                (world_id,),
+            ).fetchone()
+            if active is None or active != recap_binding:
+                raise ApplicationStateConflictError("Verified recap World changed")
+        saved = lock_saved_page(conn, document_id, world_id=world_id)
+        if (
+            saved.page.object_revision != expected_revision
+            or saved.revision is None
+            or saved.revision.content_sha256 != expected_content_sha256
+            or saved.metadata.recap_session != session
+            or (session is not None and saved.metadata.recap_campaign_id != campaign_id)
+            or (session is None and saved.page.campaign_id != campaign_id)
+            or (session is not None and saved.page.campaign_id not in {None, world_id, campaign_id})
+        ):
+            raise ApplicationStateConflictError("Saved page or processing target changed")
+        if session is None:
+            validate_worldbuilding_class(saved.metadata.document_class)
+        eligible = conn.execute(
+            """UPDATE content.page_metadata m
+               SET ready_object_revision = %s, ready_context_sha256 = i.target_sha256
+               FROM ingest.document_processing_target i
+               WHERE m.work_object_id = %s AND m.require_processing_intent
+                 AND i.source_id = m.work_object_id AND i.world_id = %s
+                 AND i.revision_id = %s AND i.content_sha256 = %s
+               RETURNING m.work_object_id""",
+            (expected_revision, document_id, world_id, saved.revision.work_revision_id, expected_content_sha256),
+        ).fetchone()
+        if eligible is None:
+            raise ApplicationStateConflictError("Page is unavailable for explicit processing")
+        conn.execute("SELECT ingest.schedule_document_revision(%s)", (document_id,))
+        work = _reader_work(conn, world_id, document_id)
+        if work is None or work.is_recap != (session is not None):
+            raise ApplicationStateConflictError("Could not confirm processing work")
+        from application_state.ingest.processing_operation import reserve
+        reserve(conn, work, expected_revision, session, request_id, subject, binding, profile)
+        return work
+
+
+def requires_processing_intent(world_id: str, document_id: UUID) -> bool:
+    """Enrolment is fixed at allocation and independent of the current revision."""
+    from application_state.unit_of_work import checked_unit_of_work
+
+    with checked_unit_of_work() as conn:
+        return conn.execute(
+            """SELECT EXISTS (SELECT 1 FROM content.page_metadata
+               JOIN content.work_object USING (work_object_id)
+               WHERE world_id = %s AND work_object_id = %s AND require_processing_intent)""",
+            (world_id, document_id),
+        ).fetchone()[0]

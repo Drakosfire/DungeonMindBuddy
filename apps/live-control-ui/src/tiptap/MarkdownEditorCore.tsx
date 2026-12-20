@@ -1,7 +1,7 @@
 import {WorkPlanNode} from "../surface/workPlans/WorkPlanNode";
 import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import type { AnyExtension, Content, Editor, JSONContent } from "@tiptap/core";
+import { Extension, type AnyExtension, type Content, type Editor, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -18,8 +18,26 @@ import { WebSourceLink } from "./extensions/WebSourceLink";
 import { MediaImageNode } from "./extensions/MediaImageNode";
 import { StarterIllustration } from "./extensions/StarterIllustration";
 
+export const blankPage = { type: "doc", content: [{ type: "paragraph" }] };
+
+// Markdown headings cannot contain hard breaks. Use the editor's normal
+// paragraph transition there and keep soft breaks everywhere else.
+const HeadingLineBreak = Extension.create({
+  name: "headingLineBreak",
+  priority: 1100,
+  addKeyboardShortcuts() {
+    const newline = () => {
+      const { $from, $to } = this.editor.state.selection;
+      if (!this.editor.isEditable || !$from.sameParent($to) || $from.parent.type.name !== "heading") return false;
+      return this.editor.commands.enter();
+    };
+    return { "Shift-Enter": newline, "Mod-Enter": newline };
+  },
+});
+
 export const DEFAULT_MARKDOWN_EDITOR_EXTENSIONS: AnyExtension[] = [
   StarterKit,
+  HeadingLineBreak,
   PreparedTableNode,
   WorkPlanNode,
   WebSourceLink,
@@ -50,6 +68,7 @@ export type MarkdownEditorCoreProps = {
   content: Content;
   editable?: boolean;
   editorBlockContextMenu?: boolean;
+  sceneActions?: import("./EditorBlockContextMenu").SceneActions;
   addContextSceneButton?: (position: number) => void;
   openContextImage?: import("./EditorBlockContextMenu").OpenContextImage;
   /** Full override of the default StarterKit/callout/reference extension set. */
@@ -76,6 +95,7 @@ export function MarkdownEditorCore({
   editorBlockContextMenu = false,
   openContextImage,
   addContextSceneButton,
+  sceneActions,
   baseExtensions = DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,
   extensions = NO_EXTRA_EXTENSIONS,
   documentKey = "default",
@@ -150,7 +170,7 @@ export function MarkdownEditorCore({
   const contentView = children ? children(editor) : <EditorContent editor={editor} />;
   return (
     <div className={className} data-testid={dataTestId} data-markdown-editor-status="ready">
-      {editorBlockContextMenu ? <EditorBlockContextMenu key={documentKey} editor={editor} editable={editable} openImage={openContextImage} addSceneButton={addContextSceneButton}>{contentView}</EditorBlockContextMenu> : contentView}
+      {editorBlockContextMenu ? <EditorBlockContextMenu key={documentKey} editor={editor} editable={editable} openImage={openContextImage} sceneActions={sceneActions} addSceneButton={addContextSceneButton}>{contentView}</EditorBlockContextMenu> : contentView}
     </div>
   );
 }

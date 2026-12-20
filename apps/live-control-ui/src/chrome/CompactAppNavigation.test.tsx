@@ -1,8 +1,9 @@
+import {useImageLibraryTarget} from "../media/useToolboxImages";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { WorkspaceToolbox, AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -17,8 +18,7 @@ const managed: SelectedWorldState = { kind: "managed", worldId: "elderwyld", nam
 let selection: SelectedWorldState = managed;
 vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => selection }));
 afterEach(() => { selection = managed; });
-vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath }: { creationPath: string }) => <button data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
-vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
+vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath, switchRef }: { creationPath: string; switchRef: React.RefObject<HTMLButtonElement | null> }) => <button ref={switchRef} data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
 
 describe("compact command-board navigation", () => {
   it("stops and resumes the linked Adventure, carrying the card without separate mode tabs", () => {
@@ -26,7 +26,7 @@ describe("compact command-board navigation", () => {
       id: "adventure-test",
       order: 10,
       surfaceIdentity: { surfaceId: "plan", instanceKey: "test-adventure" },
-      content: <button>Toolbox</button>,
+      content: <WorkspaceToolbox><button>Toolbox</button></WorkspaceToolbox>,
     };
     let forgetRun: NonNullable<ReturnType<typeof useWorkspacePrimaryNavigation>>["forgetRun"];
     function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
@@ -53,7 +53,7 @@ describe("compact command-board navigation", () => {
     expect(toolbar.getByRole("group", { name: "Adventure playback" })).toContainElement(
       toolbar.getByRole("button", { name: "Stop play" }),
     );
-    expect(toolbar.getByRole("button", { name: "Toolbox" })).toBeVisible();
+    expect(within(header.querySelector("nav")!).getByRole("button", { name: "Toolbox" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Stop play" }));
     expect(window.location.pathname + window.location.search).toBe(
       "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
@@ -106,19 +106,35 @@ describe("compact command-board navigation", () => {
       list.mockRestore();
     }
   });
+  it("opens the current editor library or browses without a document", async () => {
+    const open = vi.fn();
+    function Target() {
+      useImageLibraryTarget(true, open);
+      return null;
+    }
+    const view = render(<><CompactAppNavigation activeRoute="plan" /><Target /></>);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    view.rerender(<><CompactAppNavigation activeRoute="combat" /></>);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    const library = await screen.findByRole("region", {name: "Image library"});
+    view.rerender(<><CompactAppNavigation activeRoute="combat" /><Target /></>);
+    fireEvent.click(screen.getByRole("button", {name: "Open Image Library"}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByRole("region", {name: "Image library"})).toBe(library);
+  });
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const selector = screen.getByRole("button", { name: "Switch World: Elderwyld" });
     const library = screen.getByRole("button", { name: "World library" });
-    const graph = screen.getByRole("button", { name: "World graph: Elderwyld · Ready" });
     expect(selector.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(library.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Home", "Build", "Adventure", "Graph", "Ingest", "Combat Tracker",
+      "Home", "Build", "Adventure", "Graph", "Players", "Combat Tracker",
     ]);
     for (const label of ["Build", "Adventure"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
     expect(within(nav).getByRole("link", { name: "Graph" })).not.toHaveClass("app-site-nav__primary");
@@ -138,8 +154,6 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("link", { name: "Build" })).toBeVisible();
     expect(within(screen.getByRole("navigation",{name:"Command board navigation"})).getByRole("button",{name:"World library",exact:true})).toBeVisible();
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "plan");
   });
   it("starts with only the active route label on a phone and restores focus when dismissed", async () => {
     const matchMedia = vi.fn().mockReturnValue({ matches: true });
@@ -180,9 +194,18 @@ describe("compact command-board navigation", () => {
       geometry.mockRestore();
     }
   });
-  it("passes the graph route so the graph control targets its loaded canvas", () => {
+  it("keeps Graph navigation and groups settings under Profile", () => {
     render(<CompactAppNavigation activeRoute="graph" />);
-    expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "graph");
+    expect(screen.getByRole("link", {name: "Graph"})).toBeVisible();
+    const menu = screen.getByLabelText("Profile");
+    fireEvent.click(menu);
+    expect(screen.getByRole("button", {name: "Appearance"})).toBeVisible();
+    const open = vi.fn();
+    screen.getByRole("button", {name: "Switch World: Elderwyld"}).addEventListener("click", open);
+    fireEvent.click(screen.getByRole("button", {name: "Load World"}));
+    expect(open).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", {name: "Switch World: Elderwyld"})).toHaveFocus();
+    expect(menu.closest("details")).not.toHaveAttribute("open");
   });
   it("keeps the requested World in early navigation without granting managed controls", () => {
     selection = { kind: "loading", requestedWorldId: "oak & ash" };
@@ -246,7 +269,8 @@ describe("compact command-board navigation", () => {
     );
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByTestId("app-chrome-header")).toContainElement(nav);
-    expect(within(nav).getAllByRole("button")).toEqual(controls);
+    const open = within(nav).getByRole("button", { name: "Open document" });
+    expect(within(nav).getAllByRole("button").filter(button => button !== open)).toEqual(controls);
     expect(nav).toHaveTextContent("Adventure");
   });
 
@@ -330,4 +354,42 @@ describe('retained tour behavior through a test-only launcher',()=>{
     view.rerender(<GuidedTourProvider worldId="elderwyld"><Probe/><CompactAppNavigation activeRoute="build"/><TestTourLauncher/></GuidedTourProvider>);
     expect(labels[0]).toBe('Open tour');expect(screen.getByRole('button',{name:'Resume tour'})).toBeVisible();
   });
+});
+
+it.each(["index","players","graph"] as const)("opens the shared Rules Lawyer from %s and restores focus", async route => {
+  const host = vi.fn();
+  const view = render(<CompactAppNavigation activeRoute={route} toolboxActionsRef={host}/>);
+  const button = screen.getByRole("button",{name:"Toolbox"});
+  const dialog = document.querySelector<HTMLDialogElement>("dialog.rules-toolbox")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event("close")); };
+  fireEvent.click(button);
+  expect(await within(dialog).findByRole("region",{name:"Rules lookup"})).toBeVisible();
+  fireEvent.click(within(dialog).getByRole("button",{name:"Close Toolbox"}));
+  expect(button).toHaveFocus();
+  fireEvent.click(button);
+  selection = {...managed, worldId:"another"};
+  view.rerender(<CompactAppNavigation activeRoute={route} toolboxActionsRef={host}/>);
+  expect(dialog).not.toBeInTheDocument();
+  view.rerender(<CompactAppNavigation activeRoute="combat" toolboxActionsRef={host}/>);
+  expect(screen.queryByRole("button",{name:"Toolbox"})).toBeNull();
+});
+
+it("asks for a World before fetching hosted Home rules", async () => {
+  const auth = vi.spyOn(await import("../auth/HostedAuthGate"),"useHostedAuthStatus")
+    .mockReturnValue({status:"authenticated",subject:"owner",displayName:null});
+  const catalog = vi.spyOn(await import("../api/liveApi"),"getRulesCatalog");
+  try {
+    selection = {kind:"legacy"};
+    render(<CompactAppNavigation activeRoute="index" toolboxActionsRef={vi.fn()} />);
+    const selector = screen.getByRole("button",{name:/Switch World/});
+    const choose = vi.spyOn(selector,"click");
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.rules-toolbox")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    fireEvent.click(screen.getByRole("button",{name:"Toolbox"}));
+    fireEvent.click(within(dialog).getByRole("button",{name:"Choose World"}));
+    expect(choose).toHaveBeenCalledOnce();
+    expect(catalog).not.toHaveBeenCalled();
+  } finally { auth.mockRestore(); catalog.mockRestore(); }
 });

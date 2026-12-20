@@ -1104,3 +1104,24 @@ def test_plan_recap_deduplication_preserves_source_labels_and_historical_prose()
         "[body2] Undated recap · Same passage as [body1].",
     )
     assert render_plan_evidence(frame, work) == historical
+
+
+def test_world_passage_filters_graph_by_campaign_and_as_of_session(monkeypatch):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_writer as writer
+    from application_state.agent_conversation.native_execution import NativeWorldActionV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+
+    def fact(campaign, session):
+        scope = [Row(axis="dungeonbuddy.scope:campaign", value=campaign)]
+        temporal = Row(kind="domain_ref", schema_term="dungeonbuddy.time:fictional_anchor_v1",
+                       payload={"episode": f"session-{session}"})
+        return (session, Row(assertion=Row(metadata=Row(scope=scope, temporal_scope=temporal))))
+
+    action = NativeWorldActionV1.model_construct(intent=Row(message="As of session 5, where was the guard?"))
+    execution = Row(policy=Row(action=action), events=[NativeRetrievalSelectedV2.model_construct()])
+    facts = (fact("one", 5), fact("one", 6), fact("other", 4))
+    monkeypatch.setattr(writer.assertions, "selected_read_records", lambda _: facts)
+    support = Row(catalog=Row(source=Row(registered_campaign_id="one")))
+    monkeypatch.setattr(writer.bodies, "writer_passage_supports", lambda *_: (support,))
+    assert writer._writer_assertion_reads(execution, passages_only=False) == facts[:1]

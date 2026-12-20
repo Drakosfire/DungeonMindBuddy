@@ -474,8 +474,7 @@ def image_metadata(asset_id: UUID, request: Request, response: Response):
 def image_original(asset_id: UUID, request: Request) -> Response:
     owner = _saved_artwork_owner(request, asset_id)
     try:
-        row = media.get_asset(asset_id, owner)
-        content = media.read_staged_bytes(asset_id, owner)
+        row, content = media.read_original(asset_id, owner)
     except ApplicationStateError as error:
         raise HTTPException(error.status_code, detail='Media asset could not be opened.') from error
     return Response(
@@ -494,10 +493,8 @@ def image_record(asset_id: UUID, request: Request, response: Response):
     owner = _saved_artwork_owner(request, asset_id)
     response.headers['Cache-Control'] = 'no-store'
     try:
-        row = media.get_asset(asset_id, owner)
+        row, content = media.read_original(asset_id, owner)
         record = _public_record(row)
-        # Original preview remains owner-authorized even before CDN Save.
-        content = media.read_staged_bytes(asset_id, owner)
         record['data_url'] = f"data:{row['mime_type']};base64,{base64.b64encode(content).decode('ascii')}"
         if _saved_artwork_owner(request, asset_id) != owner:
             raise HTTPException(403, detail="Image access denied.")
@@ -522,3 +519,30 @@ async def save_image(asset_id: UUID, request: Request, response: Response):
         return _public_record(await media_storage.save_asset(asset_id, owner))
     except ApplicationStateError as error:
         raise HTTPException(error.status_code, detail=str(error)) from error
+
+
+@router.delete("/{asset_id}", status_code=204)
+def delete_image(asset_id: UUID, request: Request) -> Response:
+    from anyio import from_thread
+    from application_state.media_deletion import removal
+
+    if getattr(request.state, "guest_build_world", None) is not None:
+        raise HTTPException(403, detail="Only the World owner can delete images.")
+    owner = _saved_artwork_owner(request, asset_id)
+    condition = request.headers.get("if-match", "")
+    try:
+        if not condition.startswith('"') or not condition.endswith('"'):
+            raise ValueError
+        timestamp, state = condition[1:-1].split("/")
+        created = datetime.fromisoformat(timestamp)
+    except ValueError:
+        raise HTTPException(412, detail="Refresh the library before deleting this image.") from None
+    try:
+        with removal(asset_id, owner, created, state) as row:
+            if _saved_artwork_owner(request, asset_id) != owner:
+                raise HTTPException(403, detail="Image access denied.")
+            if state == "ready":
+                from_thread.run(media_storage.remove_public_copy, row)
+    except ApplicationStateError as error:
+        raise HTTPException(error.status_code, detail=str(error)) from error
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})

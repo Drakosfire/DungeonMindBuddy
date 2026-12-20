@@ -147,6 +147,7 @@ def test_world_plan_http_run_reopens_exact_pin_after_save_and_discard(
     manifest_path = f"{path}/opening"
     initial_manifest = client.get(manifest_path, params={"world_id": world_id})
     assert initial_manifest.status_code == 200, initial_manifest.text
+    assert initial_manifest.json()["source_kind"] == "plan"
     assert (
         initial_manifest.json()["manifest"]["playable_content_sha256"]
         == pinned_revision.content_sha256
@@ -218,6 +219,89 @@ def test_world_v2_create_and_get_return_initial_opening_beat(
     assert reopened.json() == record
     assert reopened.json()["run_revision"] == 1
     assert fetch_play_runtime_state(application_state_dsn, run_id) == before_get
+
+
+def test_world_runbook_checks_scope_before_reading_body_once(
+    application_state_dsn, world_client, monkeypatch,
+):
+    from application_state.content import service
+
+    owner = create_world_container(name="Owner").world_id
+    other = create_world_container(name="Other").world_id
+    runbook = create_world_runbook(title="Session", world_id=owner)
+    plan = create_world_plan(title="Plan", world_id=owner)
+    campaign = service.create_runbook(title="Campaign", campaign_id=owner)
+    reads = []
+    original = service._snapshot_body
+
+    def tracked(conn, obj):
+        reads.append(obj.work_object_id)
+        return original(conn, obj)
+
+    monkeypatch.setattr(service, "_snapshot_body", tracked)
+    for suffix in ("", "/snapshot"):
+        def read(obj, world):
+            return world_client.get(
+                f"/api/live/workspace-documents/world-runbooks/{obj.work_object_id}{suffix}",
+                params={"world_id": world},
+            )
+
+        for obj, world in ((runbook, other), (plan, owner), (campaign, owner)):
+            assert read(obj, world).status_code == 404
+            assert reads == []
+        assert read(runbook, owner).status_code == 200
+        assert reads == [runbook.work_object_id]
+        reads.clear()
+
+
+def test_world_runbook_revision_reads_one_snapshot(application_state_dsn, world_client, monkeypatch):
+    import psycopg
+    from application_state.content import service
+
+    owner = create_world_container(name="Owner").world_id
+    other = create_world_container(name="Other").world_id
+    book, first = _create_world_runbook(owner)
+    ident = str(book.work_object_id)
+    _, latest = commit_runbook(ident, "Second")
+    plan = create_world_plan(title="Wrong kind", world_id=owner)
+    service.autosave_runbook(ident, first.markdown)
+    queries = []
+    execute = psycopg.Cursor.execute
+
+    def track(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "from content." in query.lower():
+            queries.append((cursor.connection, query.lower()))
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", track)
+    for pin in (None, latest, first):
+        suffix = f"/{pin.revision_n}" if pin else ""
+        selectors = {"expected_sha256": pin.content_sha256} if pin else {}
+
+        def read(document, world):
+            queries.clear()
+            return world_client.get(
+                f"/api/live/workspace-documents/world-runbooks/{document}/committed-revision{suffix}",
+                params={"world_id": world, **selectors},
+            )
+
+        for document, world in [(ident, other), (plan.work_object_id, owner)]:
+            assert read(document, world).status_code == 404
+            assert not any("from content.work_revision" in q or "from content.working_copy" in q
+                           for _, q in queries)
+        response = read(ident, owner)
+        assert response.status_code == 200, response.text
+        assert response.json()["markdown"] == (pin or latest).markdown
+        assert response.json()["has_divergent_working_copy"] is True
+        assert len({conn for conn, _ in queries}) == 1
+        assert sum("from content.work_revision" in q for _, q in queries) == (2 if pin is first else 1)
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE content.working_copy SET markdown = 'corrupt' WHERE work_object_id = %s",
+                     (book.work_object_id,))
+    result = read(ident, owner)
+    assert result.status_code == 500
+    assert "working copy content SHA" in result.text
 
 
 def test_world_runbook_v2_crud_tiptap_and_exact_revision(
@@ -747,6 +831,7 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     assert listed.json() == {
         "schema_version": "dmb_world_play_runs_list_v2",
         "records": [created],
+        "ended_run_ids": [],
         "source_titles": {created["playable_artifact_id"]: "Runbook demo-world-a"},
     }
     assert client.get(
@@ -758,23 +843,33 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     from unittest.mock import patch
     from application_state.play import service
 
-    with patch.object(service, "get_world_play_run_aggregate", wraps=service.get_world_play_run_aggregate) as read:
+    from apps.live_control_server.services import play_run_reference_manifest as manifests
+    from apps.live_control_server.services.play_run_registry import PlayRunProgress
+
+    with (
+        patch.object(service.repo, "get_run", wraps=service.repo.get_run) as read,
+        patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse,
+        patch.object(PlayRunProgress, "model_validate", wraps=PlayRunProgress.model_validate) as progress,
+    ):
         manifest = client.get(manifest_url, params={"world_id": "demo-world-a"})
-        read.assert_called_once()
+        assert (read.call_count, parse.call_count, progress.call_count) == (1, 1, 1)
     assert manifest.status_code == 200, manifest.text
     assert manifest.json()["manifest"]["run_id"] == WORLD_RUN_ID
     assert manifest.json()["run"] == created
+    assert manifest.json()["source_kind"] == "runbook"
     assert manifest.json()["manifest"]["playable_revision"] == _revision.revision_n
     assert client.get(manifest_url, params={"world_id": "demo-world-b"}).status_code == 404
     sealed = client.put(manifest_url, params={"world_id": "demo-world-a"})
     assert sealed.status_code == 405
 
-    progressed = client.put(
-        f"{path}/progress",
-        params={"world_id": "demo-world-a"},
-        json={"expected_run_revision": 1, "progress": gate_progress().model_dump(mode="json")},
-    )
+    with patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse:
+        progressed = client.put(
+            f"{path}/progress",
+            params={"world_id": "demo-world-a"},
+            json={"expected_run_revision": 1, "progress": gate_progress().model_dump(mode="json")},
+        )
     assert progressed.status_code == 200, progressed.text
+    assert parse.call_count == 1
     assert progressed.json()["run_revision"] == 2
 
     # Campaign V1 keeps its shape and cannot expose or mutate this World Run.
@@ -804,6 +899,29 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     )
     assert v1_create.status_code == 422
     assert client.get("/api/live/play-runs").json()["records"] == []
+
+
+def test_world_opening_rechecks_saved_progress_and_manifest(application_state_dsn, client):
+    from tests.application_state.play_runtime_helpers import (
+        corrupt_play_run_manifest_document, corrupt_play_run_progress,
+    )
+
+    world = {"world_id": "demo-world-a"}
+    path = f"/api/live/world-play-runs/v2/{WORLD_RUN_ID}"
+    source, revision = _create_world_runbook(world["world_id"])
+    created = client.put(path, params=world, json=_create_body(source, revision))
+    assert created.status_code == 200, created.text
+    opening = f"{path}/opening"
+    initial = client.get(opening, params=world)
+    assert initial.status_code == 200
+    progress = initial.json()["run"]["progress"]
+    corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, {**progress, "current_scene_id": "scene:ghost"})
+    assert client.get(opening, params=world).status_code == 500
+    assert client.get("/api/live/world-play-runs/v2", params={**world, "view": "library"}).status_code == 500
+    corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, progress)
+    assert client.get(opening, params=world).json() == initial.json()
+    corrupt_play_run_manifest_document(application_state_dsn, WORLD_RUN_ID, {"schema_version": "unknown"})
+    assert client.get(opening, params=world).status_code == 500
 
 
 def test_world_v2_active_run_routes_are_world_scoped_and_static(
@@ -1040,16 +1158,21 @@ def test_world_rebase_is_same_owner_newer_only_and_uses_run_revision_cas(
     )
     assert target_work_object.world_id == "demo-world-a"
 
-    rebased = client.put(
-        f"{path}/rebase",
-        params={"world_id": "demo-world-a"},
-        json={
-            "expected_run_revision": created["run_revision"],
-            "target_playable_revision": second_revision.revision_n,
-            "target_playable_content_sha256": second_revision.content_sha256,
-        },
-    )
+    from unittest.mock import patch
+    from apps.live_control_server.services import play_run_reference_manifest as manifests
+
+    with patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse:
+        rebased = client.put(
+            f"{path}/rebase",
+            params={"world_id": "demo-world-a"},
+            json={
+                "expected_run_revision": created["run_revision"],
+                "target_playable_revision": second_revision.revision_n,
+                "target_playable_content_sha256": second_revision.content_sha256,
+            },
+        )
     assert rebased.status_code == 200, rebased.text
+    assert parse.call_count == 2
     rebased_record = rebased.json()
     assert rebased_record["world_id"] == "demo-world-a"
     assert rebased_record["run_revision"] == 2
@@ -1110,6 +1233,8 @@ pytestmark = pytest.mark.usefixtures("application_state_dsn")
 def test_latest_adventure_session_is_active_scoped_and_deterministic(
     application_state_dsn: str, client: TestClient
 ) -> None:
+    from unittest.mock import patch
+    from apps.live_control_server.services import play_run_registry as registry
     import psycopg
 
     world = "demo-world-a"
@@ -1129,17 +1254,125 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         assert response.status_code == 200, response.text
         return [item["run_id"] for item in response.json()["records"]]
 
-    assert runs() == [WORLD_RUN_ID_2]
+    from application_state.play.session_review import ReviewCommand, commit_review
+    from uuid import uuid4
+
+    def review(action, version):
+        commit_review(
+            world_id=world, run_id=WORLD_RUN_ID, command_id=str(uuid4()),
+            request=ReviewCommand(
+                action=action, expected_revision=version, expected_run_revision=1,
+                expected_content_sha256=revision.content_sha256, final_thoughts="Private closing text",
+            ),
+        )
+
+    plan_filter = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}
+    review("end", 0)
+    from application_state.play import repository
+
+    with patch.object(repository, "ended_run_ids", side_effect=AssertionError("unexpected review lookup")):
+        assert client.get(path, params={**plan_filter, "latest_only": True}).status_code == 200
+    resume = {**plan_filter, "view": "resume"}
+    assert client.get(path, params={"world_id": world, "view": "resume"}).status_code == 422
+    assert client.get(path, params={**resume, "latest_only": False}).status_code == 422
+    assert client.get(path, params={**resume, "world_id": "demo-world-b"}).json()["run_id"] is None
+    with patch.object(registry, "_world_record", side_effect=AssertionError("unexpected full record")):
+        assert client.get(path, params=resume).json() == {**plan_filter, "run_id": WORLD_RUN_ID_2}
+    plan_filter["view"] = "chooser"
+    assert client.get(path, params={"world_id": world, "view": "chooser"}).status_code == 422
+    ended = client.get(path, params=plan_filter)
+    assert ended.json()["ended_run_ids"] == [WORLD_RUN_ID]
+    assert "Private closing text" not in ended.text
+    assert client.get(path, params={**plan_filter, "world_id": "demo-world-b"}).json()["ended_run_ids"] == []
+    assert client.get(path, params={**plan_filter, "latest_only": True}).json()["ended_run_ids"] == []
+    review("reopen", 1)
+    assert client.get(path, params=plan_filter).json()["ended_run_ids"] == []
+
+    library = {"world_id": world, "view": "library"}
+    with patch.object(registry, "_world_record", wraps=registry._world_record) as full_record:
+        page = client.get(path, params=library).json()
+        assert page["has_more"] is False
+        rows = page["items"]
+        assert [row["run_id"] for row in rows] == [WORLD_RUN_ID_2, WORLD_RUN_ID]
+        assert full_record.call_count == 0
+        assert runs() == [WORLD_RUN_ID_2]
+        assert full_record.call_count == 1
+    assert client.get(path, params={**library, "latest_only": False}).status_code == 422
     assert runs(world_id="demo-world-b") == []
     assert runs(playable_artifact_id=str(uuid4())) == []
     assert client.get(path, params={"world_id": world, "latest_only": True}).status_code == 422
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         conn.execute("UPDATE play.run SET updated_at=now() WHERE world_id=%s", (world,))
         assert runs() == [WORLD_RUN_ID]
+        assert client.get(path, params=resume).json()["run_id"] == WORLD_RUN_ID
         assert runs(latest_only=False) == [WORLD_RUN_ID_2, WORLD_RUN_ID]
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
         assert runs() == [WORLD_RUN_ID_2]
+        assert client.get(path, params=resume).json()["run_id"] == WORLD_RUN_ID_2
+        assert [row["run_id"] for row in client.get(path, params=library).json()["items"]] == [WORLD_RUN_ID_2]
+        conn.execute("UPDATE play.run SET rebased_from_run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
+        conn.execute("UPDATE play.run SET rebased_from_run_revision=NULL, run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
+        conn.execute("UPDATE play.run SET run_revision=1 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
         assert client.get(path, params={
             "world_id": world, "playable_artifact_id": str(plan.work_object_id), "latest_only": True,
         }).status_code == 500
+
+def test_session_library_pages_survive_ties_and_removed_boundary(application_state_dsn, client, monkeypatch):
+    import psycopg
+    from apps.live_control_server.services import play_run_registry as registry
+    from application_state.play import repository
+
+    world = "demo-world-a"
+    path = "/api/live/world-play-runs/v2"
+    library = {"world_id": world, "view": "library"}
+    plan = create_world_plan(title="Sizzek's Apprentice", world_id=world)
+    plan, revision = commit_plan(
+        str(plan.work_object_id), SOURCE_MARKDOWN, expected_world_id=world, expected_revision=plan.object_revision,
+    )
+    ids = sorted(str(uuid4()) for _ in range(3))
+    for run_id in ids:
+        result = client.put(f"{path}/{run_id}", params={"world_id": world}, json=_create_body(plan, revision))
+        assert result.status_code == 200, result.text
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE play.run SET created_at='2025-01-01 00:00:00.123456+00' WHERE world_id=%s", (world,))
+        conn.execute("UPDATE play.run SET created_at=created_at-interval '1 second' WHERE run_id=%s", (ids[0],))
+        monkeypatch.setattr(registry, "SESSION_PAGE_SIZE", 1)
+        manifests = repository.list_manifests
+        batches = []
+
+        def observe(connection, run_ids):
+            batches.append([str(key) for key in run_ids])
+            return manifests(connection, run_ids)
+
+        monkeypatch.setattr(repository, "list_manifests", observe)
+        params = library
+        for index, expected in enumerate([ids[1], ids[2], ids[0]]):
+            response = client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            page = response.json()
+            assert page["has_more"] is (index < 2)
+            row, = page["items"]
+            assert row["run_id"] == expected
+            params = dict(library, before_created_at=row["created_at"], before_run_id=expected)
+            if index == 0:
+                conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (expected,))
+        assert batches == [ids[1:], [ids[2], ids[0]], [ids[0]]]
+        assert client.get(path, params=params).json() == {"items": [], "has_more": False}
+        for key in ("before_created_at", "before_run_id", "view"):
+            assert client.get(path, params={k:v for k,v in params.items() if k != key}).status_code == 422
+        assert client.get(path, params=dict(params, before_created_at="2025-01-01T00:00:00")).status_code == 422
+
+        from application_state.play.service import guest_example
+
+        batches.clear()
+        assert guest_example(world) is None
+        conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE world_id=%s", (world,))
+        assert guest_example(world) == (plan.work_object_id, plan.object_revision)
+        assert batches == []

@@ -5,6 +5,7 @@ This module performs no directory discovery or source admission.
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import wraps
 from threading import Lock
@@ -73,6 +74,37 @@ def repository(*, verification_cache=None):
         verification_cache=verification_cache,
         source_read_projection=project_current_document_sources,
     )
+
+
+class ConnectionHeadChanged(Exception):
+    """The inspected connection was on a different Graph head."""
+
+
+def withdraw_support(source, *, expected_head, authorize):
+    """Fence the native withdrawal inside its own transaction.
+
+    Check the inspected head after Core takes the authority epoch lock.
+    A concurrent publication either finishes first or waits for this commit.
+    Raising here rolls back both the epoch and the withdrawal.
+    """
+    class WithdrawalDatabase(PostgresDatabase):
+        @contextmanager
+        def transaction(self):
+            with super().transaction() as connection:
+                yield connection
+                if expected_head is not None:
+                    row = connection.execute(
+                        "SELECT head_revision_id FROM dungeonmind.knowledge_heads "
+                        "WHERE space_id = %s FOR SHARE", (source.space_id,),
+                    ).fetchone()
+                    if not row or row["head_revision_id"] != expected_head:
+                        raise ConnectionHeadChanged
+                authorize()
+
+    database = WithdrawalDatabase(config.world_graph_authority_database_url())
+    return PostgresNativeSourceEvidenceRepository(database).withdraw_native_source(
+        space_id=source.space_id, source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id)
 
 
 def descriptors(repo, space_id, revision_id):
@@ -305,13 +337,16 @@ def read_context(
     return read, access, domain, profile
 
 
+def encode_native_record(record):
+    """Encode immutable Core dataclasses without asdict's recursive deep copy."""
+    return to_jsonable_python(
+        record, fallback=lambda value: jsonable_encoder(value, sqlalchemy_safe=False)
+    )
+
+
 def assertion_contract(parsed):
     """Project an admitted immutable record into Core's public wire contract."""
-    # Use the native serializer for parsed dataclasses. Core's immutable
-    # JSON mappings still need FastAPI's generic mapping conversion.
-    payload = to_jsonable_python(
-        parsed, fallback=lambda value: jsonable_encoder(value, sqlalchemy_safe=False)
-    )
+    payload = encode_native_record(parsed)
     # Parsed literal records cache their canonical text; it is not a wire field.
     payload["value"].pop("canonical_json_text", None)
     metadata = payload["metadata"]

@@ -245,13 +245,13 @@ def test_versioned_plan_intent_keeps_historical_ballot_and_records_source_use():
     assert [question.name for question in new_wire.questions] == ["requested_work", "source_use"]
 
     answers = {"requested_work": ChoiceDecisionAnswer(selected="discuss")}
-    old = decode_author_scope_decision(SimpleNamespace(intent_opening=legacy), result(answers=answers))
+    old = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=legacy), result(answers=answers))
     assert "source_use" not in old.model_dump()
     with pytest.raises(ValueError, match="Missing or unexpected"):
-        decode_author_scope_decision(SimpleNamespace(intent_opening=versioned), result(answers=answers))
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=versioned), result(answers=answers))
     for source_use in ("conversation_only", "source_needed", "uncertain"):
         decision = result(answers=answers | {"source_use": ChoiceDecisionAnswer(selected=source_use)})
-        observed = decode_author_scope_decision(SimpleNamespace(intent_opening=versioned), decision)
+        observed = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=versioned), decision)
         assert observed.requested_work == "discuss"
         assert observed.source_use == source_use
 
@@ -261,22 +261,56 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1, decode_author_scope_decision
 
     older = NativePlanIntentInputV1(question="Which context should we use?", source_use_version="v2")
-    current = NativePlanIntentInputV1(question=older.question, source_use_version="v4")
+    previous = NativePlanIntentInputV1(question=older.question, source_use_version="v4")
+    current = NativePlanIntentInputV1(question=older.question, source_use_version="v5")
     assert older.prepare().questions[-1].options == ("conversation_only", "source_needed", "uncertain", "saved_page_only")
     assert current.prepare().questions[-1].options == ("conversation_only", "source_needed", "saved_page_only")
+    selected = current.model_copy(update=dict(source_use_version="v6", selected_text="A bell rings."))
+    assert selected.prepare().questions[-1].options == (*current.prepare().questions[-1].options, "selection_only")
+    restricted = result(answers={"requested_work": ChoiceDecisionAnswer(selected="write_current_page"),
+                                 "source_use": ChoiceDecisionAnswer(selected="selection_only")})
+    resolved = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=selected), restricted)
+    assert resolved.selection_only and resolved.source_use == "conversation_only"
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), restricted)
     scopes = current.prepare().questions[-1].option_descriptions
-    assert "including questions about its saved page" in scopes["conversation_only"]
+    previous_work, previous_scope = previous.prepare().questions
+    work, source = current.prepare().questions
+    assert "including questions about its saved page" in previous_scope.option_descriptions["conversation_only"]
+    assert "avoid lookup" in scopes["conversation_only"]
+    assert "continuity" in scopes["source_needed"]
+    assert "Never assume" in source.question
+    assert "summarizing another page" in work.option_descriptions["discuss"]
+    assert "Draft, revise" in previous_work.option_descriptions["write_current_page"]
+    assert work.options == previous_work.options
+    assert source.options == previous_scope.options
+    assert current.prepare().state == previous.prepare().state
     assert "different saved authored page" in scopes["saved_page_only"]
     for work, scope in (("discuss", "source_needed"), ("discuss", "saved_page_only"), ("clarify", "conversation_only")):
         answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work),
                                  "source_use": ChoiceDecisionAnswer(selected=scope)})
-        resolved = decode_author_scope_decision(SimpleNamespace(intent_opening=current), answer)
+        resolved = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), answer)
         assert (resolved.requested_work, resolved.source_use) == (work, scope)
     uncertain = result(answers={"requested_work": ChoiceDecisionAnswer(selected="discuss"),
                                 "source_use": ChoiceDecisionAnswer(selected="uncertain")})
-    assert decode_author_scope_decision(SimpleNamespace(intent_opening=older), uncertain).source_use == "uncertain"
+    assert decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=older), uncertain).source_use == "uncertain"
     with pytest.raises(ValueError, match="did not offer this source scope"):
-        decode_author_scope_decision(SimpleNamespace(intent_opening=current), uncertain)
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), uncertain)
+
+
+@pytest.mark.parametrize("operation", ["write_current_page", "discuss"])
+@pytest.mark.parametrize("version", ["v5", "v8"])
+def test_plan_evidence_decision_preserves_explicit_operation(operation, version):
+    from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1
+    from application_state.agent_conversation.surface_action_catalog import opening_action_menu
+
+    request = NativePlanIntentInputV1(question="What do we know about the harbor?",
+                                     requested_operation=operation, source_use_version=version).prepare()
+    action, evidence = request.questions
+    assert action.option_descriptions == opening_action_menu("plan", plan_operation=operation)
+    assert request.state["explicit_editor_operation"] == operation
+    assert "check with them" not in action.question
+    assert evidence.name == "source_use"
 
 
 def test_conversation_only_intent_refuses_request_source_grant():
@@ -336,6 +370,26 @@ def test_plan_exact_replacement_survives_unresolved_later_relation():
         observation, [], [], captured_selection_version="v1", **arguments)
     assert missing_anchor["requested_work"] == "clarify"
 
+    from uuid import uuid4
+    linked = PlanAuthoringCaptureV1.model_validate(payload | {"saved_reply": {
+        "action_id": uuid4(), "clarification_id": uuid4(),
+        "selection_anchor": dict(schema_version="dmb_plan_selection_anchor_v1",
+            editor_format="world-plan-tiptap-json-v1", editor_json_sha256=capture.editor_sha256,
+            anchor=1, head=8, section=None, **{"from": 1, "to": 8})}})
+    linked_catalog = catalog.model_copy(update={"original_capture_sha256": linked.sha256,
+        "entries": (option.model_copy(update={"target_capture_sha256": linked.sha256}),)})
+    def decide(*, version="v2", relation="unresolved", anchors=(anchor,), refused=False, intent="page_edit"):
+        return resolve(linked, linked_catalog, "write_current_page", "captured",
+            observation.model_copy(update={"relation":relation}), list(anchors), [], document_title=None,
+            captured_selection_version=version, page_edit_intent=intent, scope_refused=refused)["requested_work"]
+    assert decide() == "write_current_page"
+    assert decide(version="v1") == decide(anchors=()) == decide(refused=True) == "clarify"
+    assert decide(relation="after_paragraph") == decide(intent="unresolved") == "clarify"
+    assert decide(intent="discussion") == "discuss"
+    assert resolve(capture, catalog, "write_current_page", "captured",
+        observation.model_copy(update={"relation":"unresolved"}), [anchor], [],
+        captured_selection_version="v2", **arguments)["requested_work"] == "clarify"
+
 
 def test_named_source_guidance_is_versioned_without_changing_the_offers():
     historical = opening_input()
@@ -348,3 +402,53 @@ def test_named_source_guidance_is_versioned_without_changing_the_offers():
     assert state == old.state
     restored = NativePlanOpeningInputV1.model_validate_json(current.model_dump_json(by_alias=True))
     assert prepare_opening_decision(restored) == new
+
+
+def test_scene_source_scope_binds_to_focus_without_exposing_target_identity():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanIntentInputV1, decode_author_scope_decision, plan_intent_input,
+    )
+
+    focus = SimpleNamespace(kind="scene", id="private-scene-key")
+    action = SimpleNamespace(authoring_capture=None, intent=SimpleNamespace(
+        message="What is visible here?", playable_target=focus))
+    original = plan_intent_input(action, (), source_use_version="v5").prepare()
+    submitted = plan_intent_input(action, (), source_use_version="v7")
+    replay = NativePlanIntentInputV1.model_validate_json(submitted.model_dump_json(by_alias=True))
+    assert replay == plan_intent_input(action, replay.dialogue, source_use_version=replay.source_use_version,
+                                       capabilities=replay.capabilities)
+    current = replay.prepare()
+    parent = SimpleNamespace(revision_objective=None, intent_opening=replay)
+    for scope_name in current.questions[-1].options:
+        reply = result(answers={"requested_work": ChoiceDecisionAnswer(selected="discuss"),
+                                "source_use": ChoiceDecisionAnswer(selected=scope_name)})
+        assert decode_author_scope_decision(parent, reply).source_use == scope_name
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_author_scope_decision(parent, result(answers={
+            "requested_work": ChoiceDecisionAnswer(selected="write_current_page"),
+            "source_use": ChoiceDecisionAnswer(selected="selection_only"),
+        }))
+    assert current.state == original.state
+    assert current.questions[:-1] == original.questions[:-1]
+    scope = current.questions[-1]
+    assert scope.options == original.questions[-1].options
+    assert "current Adventure scene" in scope.question
+    assert "factual details" in scope.option_descriptions["conversation_only"]
+    assert "published adventure" in scope.option_descriptions["source_needed"]
+    assert "private-scene-key" not in str(current)
+    conditional = plan_intent_input(action, (), source_use_version="v8")
+    restored = NativePlanIntentInputV1.model_validate_json(conditional.model_dump_json(by_alias=True))
+    updated = restored.prepare()
+    assert updated.state == current.state
+    assert updated.questions[1:] == current.questions[1:]
+    assert updated.questions[0].options == current.questions[0].options
+    assert "check with them" in updated.questions[0].question
+    assert "advice alone" in updated.questions[0].question
+    assert "check with them" not in current.questions[0].question
+    for kind in ("beat", "choice", "option", None):
+        focus.kind = kind
+        with pytest.raises(ValueError, match="submitted scene"):
+            plan_intent_input(action, (), source_use_version="v7")
+        with pytest.raises(ValueError, match="submitted scene"):
+            plan_intent_input(action, (), source_use_version="v8")

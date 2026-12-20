@@ -390,7 +390,7 @@ class NativeRulesRuntime:
             self.last_reply = None
             return {"resultJson": delivery.prepared.raw_output, "retrievalSession": None}
 
-    def complete(self, turn, reply, *, accept_base=None, accept_mixed=None, work_proof=None, measure=nullcontext):
+    def complete(self, turn, reply, *, accept_base=None, accept_mixed=None, work_proof=None, measure=nullcontext, preview=None):
         if ((accept_base is None)!=(accept_mixed is None)
                 or accept_base is not None and (not callable(accept_base) or not callable(accept_mixed))):
             raise ValueError("Native completion requires both callable domain owners or neither")
@@ -476,6 +476,16 @@ class NativeRulesRuntime:
             with measure("writer_result_acceptance"):
                 if accept_base is not None:
                     return accept_base(result, proof, self.record.revision)
+                from application_state.agent_conversation.revision_output import eligible
+                if shared and eligible(turn.graph_context_execution):
+                    from .revision_selection import revision_authority
+                    return self.adapter.service.complete_revision_turn(result, output_proof=proof,
+                        expected_rules_revision=self.record.revision, work_proof=work_proof,
+                        **revision_authority(self.adapter))
+                # Excerpts carry only selection IDs on the wire. Use the exact
+                # resolved prose, never IDs or draft text awaiting access checks.
+                if shared and not pending and preview is not None and completion is not None:
+                    preview(result.assistant_text)
                 complete = (self.adapter.service.complete_pending_native_base_turn if pending
                     else self.adapter.service.complete_native_base_turn)
                 return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,

@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from contextlib import contextmanager
 
-from application_state.cli import assert_at_head
+from application_state.cli import assert_at_head, assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateIntegrityError,
@@ -214,20 +214,25 @@ def list_private_execution_events(*, binding: Mapping, expected_revision: int) -
 def get_component_bytes(*, run_id: str, kind: ExtractionRunComponentKind | str,
                         content_sha256: str) -> bytes:
     """Open one current exact run binding and verify bytes, with no file fallback."""
-    kind = _output_kind(kind)
-    digest = _output_digest(content_sha256)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
-        conn.execute("SET TRANSACTION READ ONLY")
+    return get_bound_outputs(run_id=run_id, bindings=((kind, content_sha256),))[0]
+
+
+def get_bound_outputs(*, run_id: str, bindings: tuple[tuple[ExtractionRunComponentKind | str, str], ...]) -> tuple[bytes, ...]:
+    """Verify related outputs against one current run in request order."""
+    requested = tuple((_output_kind(kind), _output_digest(digest)) for kind, digest in bindings)
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
         run = repository.get_run(conn, run_id)
         if run is None:
             raise ApplicationStateNotFoundError("extraction run not found")
         _require_output_owner(run)
-        ref = run.components.get(kind.value)
-        if ref is None or normalize_content_digest(ref.sha256) != digest:
-            raise ApplicationStateConflictError("requested output differs from the extraction run binding")
-        return _verified_payload_bytes(conn, run_id=run_id, kind=kind, digest=digest)
+        for kind, digest in requested:
+            ref = run.components.get(kind.value)
+            if ref is None or normalize_content_digest(ref.sha256) != digest:
+                raise ApplicationStateConflictError("requested output differs from the extraction run binding")
+        return tuple(_verified_payload_bytes(conn, run_id=run_id, kind=kind, digest=digest)
+                     for kind, digest in requested)
 
 
 def _output_digest(content_sha256: str) -> str:

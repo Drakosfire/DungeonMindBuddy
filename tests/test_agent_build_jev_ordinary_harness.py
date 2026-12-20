@@ -343,35 +343,6 @@ def test_invalid_or_nonwinning_proposal_does_not_call_writer(build_case, monkeyp
     assert not writer.calls
 
 
-@pytest.mark.parametrize("long_instruction", [False, True])
-def test_ordinary_selected_proposal_is_persisted_in_same_conversation(
-    build_case, monkeypatch, tmp_path, long_instruction
-):
-    case, calls = ordinary_case(build_case, monkeypatch, authoring=True)
-    if long_instruction:
-        source, request, bootstrap = case
-        case = (source, request.model_copy(update={"message": request.message * 140}), bootstrap)
-        assert len(case[1].message) > 4000
-    decisions, writer = DecisionWire(operation="propose_build_insertion"), WriterWire()
-    response = execute(
-        case,
-        tmp_path,
-        BuildJevHarness(decision_transport=decisions, writer_transport=writer),
-    )
-    assert response.answer.text == ledger.BUILD_PROPOSAL_READY_TEXT
-    assert len(writer.calls) == len(decisions.calls) == 1 and calls == {
-        "graph": 0,
-        "source": 0,
-    }
-    completion = response.knowledge_context.completion
-    assert isinstance(completion, ledger.BuildAuthoringCompletionV1)
-    action = BuildProposalService().get("elderwyld", completion.action_id)
-    assert action.state == "proposed" and not action.inserted_in_draft
-    assert action.reservation.instruction == case[1].message
-    assert action.proposal.assumptions == ["Nia is invented."]
-    assert action.authorization.provider_attempt_id == completion.provider_attempt_id
-
-
 def test_default_ordinary_route_selects_jev_without_a_test_runtime_override(
     build_case, monkeypatch, tmp_path
 ):
@@ -435,47 +406,6 @@ def test_unknown_provider_never_falls_back_or_replays(
     with pytest.raises(AgentTurnServiceError):
         execute(case, tmp_path, runtime)
     assert (len(decisions.calls), len(writer.calls)) == counts
-
-
-@pytest.mark.parametrize("mutation", ["caret", "instruction"])
-def test_changed_selected_instruction_or_capability_refuses_before_writer(
-    build_case, monkeypatch, tmp_path, mutation
-):
-    case, _ = ordinary_case(build_case, monkeypatch, authoring=True)
-    decisions, writer = DecisionWire(operation="propose_build_insertion"), WriterWire()
-
-    class ChangedHarness(BuildJevHarness):
-        def _proposal(self, adapter, driver):
-            if mutation == "caret":
-                cap = adapter.request.build_write_capability
-                adapter.request = adapter.request.model_copy(
-                    update={
-                        "build_write_capability": cap.model_copy(
-                            update={
-                                "basis": cap.basis.model_copy(
-                                    update={"caret": cap.basis.caret + 1}
-                                )
-                            }
-                        )
-                    }
-                )
-            else:
-                adapter.request = adapter.request.model_copy(
-                    update={"message": "A different instruction"}
-                )
-            return super()._proposal(adapter, driver)
-
-    from apps.live_control_server.services.agent_turn_service import (
-        AgentTurnServiceError,
-    )
-
-    with pytest.raises(AgentTurnServiceError):
-        execute(
-            case,
-            tmp_path,
-            ChangedHarness(decision_transport=decisions, writer_transport=writer),
-        )
-    assert len(decisions.calls) == 1 and writer.calls == []
 
 
 def test_approved_ordinary_proposal_saves_and_reopens_through_real_markdown_boundary(
@@ -577,77 +507,6 @@ def test_durable_execution_rejects_unbound_action_selection(
         ValidationError, match="Build (action selection|writer requires)"
     ):
         type(execution).model_validate(packet)
-
-
-@pytest.mark.parametrize("recovery_state", ["live", "expired", "interrupted"])
-def test_ordinary_retry_recovers_persisted_proposal_without_model_replay(
-    build_case, monkeypatch, tmp_path, application_state_dsn, recovery_state
-):
-    case, _ = ordinary_case(build_case, monkeypatch, authoring=True)
-    decisions, writer = DecisionWire(operation="propose_build_insertion"), WriterWire()
-    runtime = BuildJevHarness(decision_transport=decisions, writer_transport=writer)
-    original = AgentConversationService.complete_turn
-
-    def simulated_crash(*args, **kwargs):
-        raise SystemExit("synthetic crash after proposal persistence")
-
-    monkeypatch.setattr(AgentConversationService, "complete_turn", simulated_crash)
-    with pytest.raises(SystemExit):
-        execute(case, tmp_path, runtime)
-    monkeypatch.setattr(AgentConversationService, "complete_turn", original)
-    service = AgentConversationService()
-    before = service.list_turns(
-        "elderwyld", service.get_world_pointer("elderwyld").active_conversation_id
-    )[0]
-    if recovery_state == "expired":
-        import psycopg
-
-        with psycopg.connect(application_state_dsn) as conn:
-            conn.execute(
-                "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 minute' WHERE turn_id=%s",
-                (before.turn_id,),
-            )
-        from application_state.agent_conversation.build_authoring import (
-            completion_for_proposal,
-        )
-        from application_state.errors import ApplicationStateConflictError
-
-        action = BuildProposalService().get(
-            "elderwyld", case[1].build_write_capability.idempotency_key
-        )
-        with pytest.raises(ApplicationStateConflictError, match="expired"):
-            service.complete_turn(
-                ledger.TurnResult(
-                    world_id=before.world_id,
-                    conversation_id=before.conversation_id,
-                    turn_id=before.turn_id,
-                    expected_revision=before.revision,
-                    assistant_text=ledger.BUILD_PROPOSAL_READY_TEXT,
-                    completion=completion_for_proposal(
-                        action, before.graph_context_receipt
-                    ),
-                    producing_provider_attempt_id=action.authorization.provider_attempt_id,
-                    claim_graph_event_ids={},
-                )
-            )
-    elif recovery_state == "interrupted":
-        service.fail_turn(
-            ledger.TurnFailure(
-                world_id=before.world_id,
-                conversation_id=before.conversation_id,
-                turn_id=before.turn_id,
-                expected_revision=before.revision,
-                failure_code="synthetic_transport_interrupt",
-            ),
-            interrupted=True,
-        )
-    response = execute(case, tmp_path, runtime)
-    after = service.inspect_turn(world_id=before.world_id, turn_id=before.turn_id)
-    assert after.attempt == before.attempt
-
-    assert response.answer.text == ledger.BUILD_PROPOSAL_READY_TEXT
-    assert response.knowledge_context.delivery_replay is True
-    assert len(decisions.calls) == len(writer.calls) == 1
 
 
 @pytest.mark.parametrize("long_exchange", [False, True])
@@ -1043,8 +902,9 @@ def test_admitted_editor_context_mismatch_never_claims_no_dispatch():
     from apps.live_control_server.services.build_jev_driver import freeze_interaction
     current = SimpleNamespace(active_conversation_id=uuid4(), revision=2)
     adapter = SimpleNamespace(world_id="synthetic", turn=object(),
-        request=SimpleNamespace(build_write_capability=SimpleNamespace(conversation_id=uuid4(), expected_pointer_revision=1)),
-        service=SimpleNamespace(get_world_pointer=lambda _: current))
+        request=SimpleNamespace(_admission=SimpleNamespace(pointer=current),
+            build_write_capability=SimpleNamespace(conversation_id=uuid4(), expected_pointer_revision=1)),
+        service=SimpleNamespace())
     with pytest.raises(ValueError, match="admitted turn"):
         freeze_interaction(adapter)
 

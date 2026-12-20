@@ -30,10 +30,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from urllib.parse import urlparse
 
 import httpx
 
+from pydantic import ValidationError
+from graph_memory.retrieval.models import (
+    WorldGraphRetrievalResult,
+    WorldGraphSourceAnchorReadResult,
+)
 from graph_memory.anchor_quotes import find_anchor_quote_matches
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -52,11 +56,11 @@ ACCEPTANCE_ARTIFACT_ROOT = (
     / ACCEPTANCE_RUN_ID
 )
 SESSION_LEDGER_PATH = ACCEPTANCE_ARTIFACT_ROOT / "session_ledger.json"
-WORLD_ID = "dogfood-current-corpus-acceptance-v1"
+from evals.graph_benchmark import historical_fixture as fixture
+
+WORLD_ID = fixture.WORLD_ID
 CAMPAIGN_ID = "longmont-c1"
-TERMINAL_HEAD = "rev:cce8d24621d65a018d3e2922552f56f2"
-DATABASE_NAME = "dmb_current_corpus_acceptance_v1"
-DATABASE_HOST_PORT = "127.0.0.1:54329"
+TERMINAL_HEAD = fixture.TERMINAL_HEAD
 OUTER_CAMPAIGN_ID = "longmont-c2"
 OUTER_SESSION = 22
 SEED_LIVE_SESSION = PROJECT_ROOT / "evals/c2_live_prep/live/session_22"
@@ -566,83 +570,9 @@ def file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def redacted_database_identity(dsn: str | None) -> dict[str, str]:
-    if not dsn:
-        return {
-            "host_port": DATABASE_HOST_PORT,
-            "database": DATABASE_NAME,
-            "credentials": "redacted",
-        }
-    parsed = urlparse(dsn)
-    host = parsed.hostname or "unknown"
-    port = parsed.port or 5432
-    db = (parsed.path or "/").lstrip("/") or "unknown"
-    return {
-        "host_port": f"{host}:{port}",
-        "database": db,
-        "credentials": "redacted",
-    }
-
-
-def read_world_head_via_psql() -> str:
-    """Read accepted World head without embedding credentials in artifacts."""
-    env = os.environ.copy()
-    # Prefer already-exported PGPASSWORD; otherwise use known local-dev default
-    # for the acceptance container (never written to artifacts).
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    cmd = [
-        "psql",
-        "-h",
-        "127.0.0.1",
-        "-p",
-        "54329",
-        "-U",
-        "dungeonmind",
-        "-d",
-        DATABASE_NAME,
-        "-Atc",
-        f"SELECT head_revision_id FROM dungeonmind.world_graph_heads WHERE world_id = '{WORLD_ID}';",
-    ]
-    out = subprocess.check_output(cmd, env=env, text=True).strip()
-    if not out.startswith("rev:"):
-        raise RuntimeError(f"unexpected world head: {out!r}")
-    return out
-
-
-def verify_revision_is_ancestor(child: str, ancestor: str) -> bool:
-    env = os.environ.copy()
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    sql = f"""
-WITH RECURSIVE walk AS (
-  SELECT revision_id, parent_revision_id, 0 AS depth
-  FROM dungeonmind.graph_revisions
-  WHERE world_id = '{WORLD_ID}' AND revision_id = '{child}'
-  UNION ALL
-  SELECT r.revision_id, r.parent_revision_id, walk.depth + 1
-  FROM dungeonmind.graph_revisions r
-  JOIN walk ON r.revision_id = walk.parent_revision_id
-  WHERE r.world_id = '{WORLD_ID}' AND walk.depth < 200
-)
-SELECT depth FROM walk WHERE revision_id = '{ancestor}';
-"""
-    out = subprocess.check_output(
-        [
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-p",
-            "54329",
-            "-U",
-            "dungeonmind",
-            "-d",
-            DATABASE_NAME,
-            "-Atc",
-            sql,
-        ],
-        env=env,
-        text=True,
-    ).strip()
-    return bool(out)
+def verified_head():
+    with fixture.connection() as conn:
+        return fixture.read_head(conn)
 
 
 def resolve_agent_runtime_identity() -> dict[str, Any]:
@@ -839,23 +769,21 @@ def build_authority_record(
     ledger_row: dict[str, Any],
     run_id: str,
 ) -> dict[str, Any]:
-    dsn = os.environ.get("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", "")
-    head = read_world_head_via_psql()
-    if head != TERMINAL_HEAD:
-        raise RuntimeError(
-            f"acceptance terminal head mismatch: got {head}, expected {TERMINAL_HEAD}"
-        )
-    if not verify_revision_is_ancestor(TERMINAL_HEAD, benchmark_revision):
-        raise RuntimeError(
-            f"{benchmark_revision} is not an ancestor of {TERMINAL_HEAD}"
-        )
+    if benchmark_revision != fixture.SESSION_TEN or ledger_row["receipt_child_revision"] != benchmark_revision:
+        raise ValueError("Longmont requires the accepted Campaign 1 Session 10 revision")
+    options = fixture.connection_options()
+    snapshot = fixture.inspect_fixture(json.loads(SESSION_LEDGER_PATH.read_text())["sessions"])
     return {
         "schema": "dmb_current_corpus_question_gauntlet_authority_v1",
         "run_id": run_id,
         "runtime_git_sha": git_head_sha(),
         "acceptance_run_id": ACCEPTANCE_RUN_ID,
         "acceptance_world_id": WORLD_ID,
-        "acceptance_database": redacted_database_identity(dsn),
+        "acceptance_database": {
+            "host_port": options["host"] + ":" + options["port"],
+            "database": fixture.DATABASE_NAME, "credentials": "redacted",
+        },
+        "historical_snapshot": snapshot,
         "acceptance_terminal_head": TERMINAL_HEAD,
         "benchmark_revision": benchmark_revision,
         "c1s10_ledger_row": {
@@ -894,25 +822,46 @@ def _post_json(
     return response.status_code, body
 
 
+def sealed_snapshot(body: Any, revision: str) -> bool:
+    """Only the resolved snapshot establishes scope. Request echoes cannot."""
+    if not isinstance(body, dict):
+        return False
+    snapshot = body.get("snapshot")
+    if not isinstance(snapshot, dict):
+        return False
+    focus = snapshot.get("focus")
+    return (
+        snapshot.get("worldId") == WORLD_ID
+        and snapshot.get("campaignId") == CAMPAIGN_ID
+        and snapshot.get("scopeMode") == "campaign"
+        and snapshot.get("admissibility") == "gm"
+        and isinstance(focus, dict) and focus.get("kind") == "none"
+        and focus.get("campaignId") is None and focus.get("sessionId") is None
+        and snapshot.get("revisionId") == revision
+        and snapshot.get("headRevisionId") == TERMINAL_HEAD
+        and snapshot.get("isHead") is False
+        and extract_revision_ids(body) == {revision}
+    )
+
+
 def flatten_retrieval_text(result: dict[str, Any]) -> str:
-    chunks: list[str] = []
-
-    def walk(obj: Any, depth: int = 0) -> None:
-        if depth > 8:
-            return
-        if isinstance(obj, dict):
-            for key, value in obj.items():
-                if key in {"diagnostics", "trustBoundary", "coverage"}:
+    """Keep graph facts and opened passages. Search terms include evaluator hints."""
+    chunks = []
+    for collection, fields in (
+        ("nodes", ("label", "aliases", "summary", "kind")),
+        ("relationships", ("label", "predicate")),
+        ("attributes", ("label", "predicate", "textValue", "value")),
+    ):
+        for row in result.get(collection, []):
+            for field in fields:
+                if field == "label" and row.get(field) == row.get("nodeId"):
                     continue
-                if isinstance(value, str) and value.strip():
-                    chunks.append(value)
-                else:
-                    walk(value, depth + 1)
-        elif isinstance(obj, list):
-            for item in obj:
-                walk(item, depth + 1)
-
-    walk(result)
+                if row.get(field) is not None:
+                    value = row[field]
+                    if isinstance(value, dict):
+                        chunks.extend(str(v) for v in value.values())
+                    else:
+                        chunks.append(str(value))
     return "\n".join(chunks)
 
 
@@ -999,6 +948,23 @@ def extract_search_seeds(question: GoldQuestion) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def valid_packet(status, body, operation, revision):
+    if status != 200 or not isinstance(body, dict) or "schema" not in body:
+        return False
+    anchor = operation == "source_anchor_read"
+    model = WorldGraphSourceAnchorReadResult if anchor else WorldGraphRetrievalResult
+    try:
+        packet = model.model_validate(body, by_alias=True, by_name=False)
+    except ValidationError:
+        return False
+    if (packet.outcome not in {"enough", "partial", "empty", "truncated"}
+            or any(item.severity == "error" for item in packet.diagnostics)):
+        return False
+    if anchor:
+        return packet.snapshot is None or sealed_snapshot(body, revision)
+    return packet.operation == operation and sealed_snapshot(body, revision)
+
+
 def run_oracle_for_question(
     client: httpx.Client,
     *,
@@ -1015,98 +981,75 @@ def run_oracle_for_question(
     }
     revision_ids_seen: set[str] = set()
 
-    for seed in extract_search_seeds(question):
-        req = build_retrieval_search_request(
-            query_text=seed,
-            benchmark_revision=benchmark_revision,
-        )
-        status, body = _post_json(
-            client, "/api/live/world-graph/retrieval/search", req
-        )
-        operations.append(
-            {
-                "operation": "search",
-                "request": req,
-                "status_code": status,
-                "response": body,
-            }
-        )
-        if isinstance(body, dict):
-            combined_text_parts.append(flatten_retrieval_text(body))
-            ids = collect_ids(body)
-            for k, vals in ids.items():
-                all_ids[k].update(vals)
-            revision_ids_seen |= extract_revision_ids(body)
-
-    seed_nodes = sorted(all_ids["node_ids"])[:8]
-    if seed_nodes:
-        req = build_retrieval_neighborhood_request(
-            seed_node_ids=seed_nodes,
-            benchmark_revision=benchmark_revision,
-            max_depth=2,
-        )
-        status, body = _post_json(
-            client, "/api/live/world-graph/retrieval/neighborhood", req
-        )
-        operations.append(
-            {
-                "operation": "neighborhood",
-                "request": req,
-                "status_code": status,
-                "response": body,
-            }
-        )
-        if isinstance(body, dict):
-            combined_text_parts.append(flatten_retrieval_text(body))
-            ids = collect_ids(body)
-            for k, vals in ids.items():
-                all_ids[k].update(vals)
-            revision_ids_seen |= extract_revision_ids(body)
-
-    for node_id in sorted(all_ids["node_ids"])[:4]:
-        req = build_retrieval_object_request(
-            node_id=node_id,
-            benchmark_revision=benchmark_revision,
-        )
-        status, body = _post_json(
-            client, "/api/live/world-graph/retrieval/object", req
-        )
-        operations.append(
-            {
-                "operation": "object",
-                "request": req,
-                "status_code": status,
-                "response": body,
-            }
-        )
-        if isinstance(body, dict):
-            combined_text_parts.append(flatten_retrieval_text(body))
-            ids = collect_ids(body)
-            for k, vals in ids.items():
-                all_ids[k].update(vals)
-            revision_ids_seen |= extract_revision_ids(body)
-
     opened_anchors: list[dict[str, Any]] = []
-    for anchor_id in sorted(all_ids["source_anchor_ids"])[:4]:
-        req = build_source_anchor_read_request(
-            anchor_id=anchor_id,
-            benchmark_revision=benchmark_revision,
-        )
-        status, body = _post_json(
-            client, "/api/live/world-graph/retrieval/source-anchor/read", req
-        )
-        operations.append(
-            {
-                "operation": "source_anchor_read",
-                "request": req,
-                "status_code": status,
-                "response": body,
-            }
-        )
-        opened_anchors.append({"anchor_id": anchor_id, "status_code": status})
-        if isinstance(body, dict):
+
+    anchors = {}
+
+    def read(operation, path, req):
+        status, body = _post_json(client, "/api/live/world-graph/retrieval/" + path, req)
+        operations.append({
+            "operation": operation, "request": req, "status_code": status, "response": body,
+        })
+        revision_ids_seen.update(extract_revision_ids(body))
+        if not valid_packet(status, body, operation, benchmark_revision):
+            return False
+        if operation == "source_anchor_read":
+            # The native read returns no snapshot. Bind the response to the
+            # exact evidence and artifact from a previously validated packet.
+            anchor_id = req["anchorId"]
+            if body.get("anchorId") != anchor_id or revision_ids_seen != {benchmark_revision}:
+                return False
+            if body["outcome"] == "empty":
+                return True
+            if (body.get("evidenceRefId"), body.get("sourceArtifactId")) != anchors[anchor_id]:
+                return False
+            opened_anchors.append({"anchor_id": anchor_id, "status_code": status})
+            if not isinstance(body.get("content"), str):
+                return False
+            combined_text_parts.append(body["content"])
+        else:
+            if body["outcome"] == "empty":
+                return True
+            for anchor in body.get("sourceAnchors", []):
+                key = anchor.get("anchorId")
+                identity = (anchor.get("evidenceRefId"), anchor.get("sourceArtifactId"))
+                if (not key or not all(identity) or anchor.get("revisionId") != benchmark_revision
+                        or anchors.setdefault(key, identity) != identity):
+                    return False
+            for key, values in collect_ids(body).items():
+                all_ids[key].update(values)
             combined_text_parts.append(flatten_retrieval_text(body))
-            revision_ids_seen |= extract_revision_ids(body)
+        return True
+
+    def collect():
+        for seed in extract_search_seeds(question):
+            if not read("search", "search", build_retrieval_search_request(
+                query_text=seed, benchmark_revision=benchmark_revision,
+            )):
+                return False
+        seed_nodes = sorted(all_ids["node_ids"])[:8]
+        if seed_nodes and not read("neighborhood", "neighborhood", build_retrieval_neighborhood_request(
+            seed_node_ids=seed_nodes, benchmark_revision=benchmark_revision, max_depth=2,
+        )):
+            return False
+        for node_id in sorted(all_ids["node_ids"])[:4]:
+            if not read("object", "object", build_retrieval_object_request(
+                node_id=node_id, benchmark_revision=benchmark_revision,
+            )):
+                return False
+        for anchor_id in sorted(anchors)[:4]:
+            if not read("source_anchor_read", "source-anchor/read", build_source_anchor_read_request(
+                anchor_id=anchor_id, benchmark_revision=benchmark_revision,
+            )):
+                return False
+        return True
+
+    if not collect():
+        return {
+            "question_id": question.qid, "benchmark_revision": benchmark_revision,
+            "operations": operations, "revision_ids_seen": sorted(revision_ids_seen),
+            "oracle_answerable": False, "stop_reason": "invalid_retrieval_response",
+        }
 
     combined = "\n".join(combined_text_parts)
     coverage = grade_answer(
@@ -1131,16 +1074,6 @@ def run_oracle_for_question(
             "inspect admitted payload/candidates for those propositions."
         )
 
-    # headRevisionId may appear alongside pinned revisionId — allow terminal
-    # head only as lineage metadata, never as an unexpected third revision.
-    leakage = sorted(
-        r
-        for r in revision_ids_seen
-        if isinstance(r, str)
-        and r.startswith("rev:")
-        and r not in {benchmark_revision, TERMINAL_HEAD}
-    )
-
     return {
         "question_id": question.qid,
         "question_text": question.question,
@@ -1158,7 +1091,7 @@ def run_oracle_for_question(
             "match_ratio": coverage["match_ratio"],
         },
         "revision_ids_seen": sorted(revision_ids_seen),
-        "unexpected_revision_ids": leakage,
+        "unexpected_revision_ids": [],
         "oracle_synthesis_notes": (
             "Oracle used production search→neighborhood→object→source-anchor-read "
             "only; concept coverage scored against must-include without corpus Markdown fallback."
@@ -1364,24 +1297,13 @@ def run_readiness(
     search_status, search_body = _post_json(
         client, "/api/live/world-graph/retrieval/search", search_req
     )
-    snapshot = {}
-    if isinstance(search_body, dict):
-        snapshot = search_body.get("snapshot") or search_body.get("context") or {}
-        if not snapshot and isinstance(search_body.get("result"), dict):
-            snapshot = search_body["result"].get("snapshot") or {}
-
-    revision_ok = False
+    snapshot = search_body.get("snapshot") if isinstance(search_body, dict) else None
     revision_ids = extract_revision_ids(search_body)
-    if benchmark_revision in revision_ids:
-        revision_ok = True
-    for key in ("revisionId", "revision_id"):
-        if isinstance(snapshot, dict) and snapshot.get(key) == benchmark_revision:
-            revision_ok = True
-
-    harness_ready = search_status == 200 and revision_ok
+    revision_ok = sealed_snapshot(search_body, benchmark_revision)
+    harness_ready = valid_packet(search_status, search_body, "search", benchmark_revision)
     agent_status: int | None = None
     agent_body: Any = None
-    agent_skipped = skip_agent
+    agent_skipped = skip_agent or not harness_ready
     smoke: dict[str, Any] = {
         "ok": False,
         "skipped": agent_skipped,
@@ -1395,7 +1317,7 @@ def run_readiness(
         "provider_unavailable": False,
         "error": None,
     }
-    if not skip_agent:
+    if harness_ready and not skip_agent:
         smoke_req = build_agent_live_query_request(
             question_text="Who is Torbin in Campaign 1?",
             benchmark_revision=benchmark_revision,
@@ -1868,8 +1790,6 @@ PUBLISHED_OBJECT_ID = "node:location:mireward"
 SEARCH_TEXT = "Mireward"
 C2S22_REVISION = "rev:24268294e868b30034e247aa9e23087b"
 
-_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9:_-]+$")
-
 LoadabilityStatus = str
 
 STATUS_AUTHORITY_ABSENT = "authority_absent"
@@ -1891,12 +1811,6 @@ _STATUS_PRIORITY = (
     STATUS_AUTHORITY_ABSENT,
     STATUS_EXCERPT_READY,
 )
-
-
-def _require_safe_id(value: str, *, what: str) -> str:
-    if not _SAFE_ID_RE.match(value):
-        raise ValueError(f"refusing to interpolate unsafe {what}: {value!r}")
-    return value
 
 
 def build_loadability_search_request(
@@ -2216,50 +2130,18 @@ def lookup_payload_objects(
     object_ids: Sequence[str],
     label_needle: str,
 ) -> list[dict[str, str]]:
-    revision = _require_safe_id(revision_id, what="revision_id")
-    world_id = _require_safe_id(WORLD_ID, what="world_id")
-    safe_ids = [_require_safe_id(item, what="object_id") for item in object_ids]
-    if not safe_ids:
+    if not object_ids:
         return []
-    ids_sql = ", ".join(f"'{item}'" for item in safe_ids)
-    needle = label_needle.replace("'", "''")
-    sql = f"""
-SELECT obj->>'object_id', coalesce(obj->>'kind',''), coalesce(obj->>'label','')
-FROM dungeonmind.graph_revisions r,
-LATERAL jsonb_array_elements(r.graph_payload->'objects') obj
-WHERE r.world_id = '{world_id}'
-  AND r.revision_id = '{revision}'
-  AND (
-    obj->>'object_id' IN ({ids_sql})
-    OR obj->>'label' ILIKE '%{needle}%'
-  );
-"""
-    env = os.environ.copy()
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    out = subprocess.check_output(
-        [
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-p",
-            "54329",
-            "-U",
-            "dungeonmind",
-            "-d",
-            DATABASE_NAME,
-            "-Atc",
-            sql,
-        ],
-        env=env,
-        text=True,
-    ).strip()
-    rows: list[dict[str, str]] = []
-    if not out:
-        return rows
-    for line in out.splitlines():
-        object_id, kind, label = (line.split("|") + ["", ""])[:3]
-        rows.append({"object_id": object_id, "kind": kind, "label": label})
-    return rows
+    with fixture.connection() as conn:
+        fixture.read_head(conn)
+        rows = conn.execute("""
+            SELECT obj->>'object_id', coalesce(obj->>'kind',''), coalesce(obj->>'label','')
+            FROM dungeonmind.graph_revisions r,
+            LATERAL jsonb_array_elements(r.graph_payload->'objects') obj
+            WHERE r.world_id = %s AND r.revision_id = %s
+            AND (obj->>'object_id' = ANY(%s) OR obj->>'label' ILIKE %s)
+        """, (WORLD_ID, revision_id, list(object_ids), f"%{label_needle}%")).fetchall()
+    return [{"object_id": key, "kind": kind, "label": label} for key, kind, label in rows]
 
 
 def summarize_retrieval(status_code: int, body: Any) -> dict[str, Any]:
@@ -2700,7 +2582,7 @@ def main(argv: list[str] | None = None) -> int:
         }, indent=2))
         return 0 if dogfood["dogfood_ready"] else 3
 
-    head_before = read_world_head_via_psql()
+    head_before = verified_head()
     questions = load_gold_questions()
     if args.questions:
         wanted = {q.strip().upper() for q in args.questions.split(",") if q.strip()}
@@ -2724,7 +2606,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(readiness, indent=2))
             return 2
         if args.readiness_only:
-            return 0
+            return 0 if args.skip_agent or readiness["dogfood_agent_ok"] else 2
 
         print("=== loadability C2S22 loc:mireward ===")
         loadability = run_loadability_probe(client)
@@ -2767,6 +2649,9 @@ def main(argv: list[str] | None = None) -> int:
                     benchmark_revision=benchmark_revision,
                 )
                 write_json(qdir / "oracle.json", oracle)
+                if oracle.get("stop_reason"):
+                    print(f"STOP {question.qid}: {oracle['stop_reason']}", file=sys.stderr)
+                    return 2
                 print(f"=== {question.qid} agent ===")
                 agent_request, agent_response = run_agent_for_question(
                     client,
@@ -2800,7 +2685,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"agent={grade['agent_grade']} fail={grade.get('primary_failure')}"
                 )
 
-    head_after = read_world_head_via_psql()
+    head_after = verified_head()
     failure_counts = {k: 0 for k in "ABCDEF"}
     unresolved_owning_boundary = 0
     observed_runtimes: list[dict[str, Any]] = []

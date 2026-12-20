@@ -1,6 +1,5 @@
-import {cleanup, render, screen} from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import {afterEach, expect, it, vi} from 'vitest';
+import {cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {afterEach, expect, it} from 'vitest';
 import {stepCombatTurn} from './combatTurn';
 import {CombatRosterTable} from './CombatRosterTable';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
@@ -13,32 +12,23 @@ function draft(): CombatEncounterDraft {
     entities:[actor('a'),actor('b'),actor('c'),actor('d',true)], provenance:[],
     groups:[{group_key:'patrol',label:'Patrol',statblock_path:null,member_ids:['a','c','d'],collapsed:true}]};
 }
-const row = (entity: CombatEntity, hidden: boolean) => <tr key={entity.id} hidden={hidden}><td colSpan={8}>{entity.name}</td></tr>;
+const row = (entity: CombatEntity) => <tr key={entity.id}><td colSpan={9}>{entity.name}</td></tr>;
 
-it('preserves order across noncontiguous groups and keeps the current actor visible', () => {
-  render(<CombatRosterTable draft={draft()} disabled={false} onToggleGroup={vi.fn()} renderRow={row}/>);
-  expect(screen.getByRole('row',{name:'a'})).toBeInTheDocument();
-  expect(screen.getByRole('row',{name:'b'})).toBeInTheDocument();
-  expect(screen.queryByRole('row',{name:'c'})).toBeNull();
-  expect(screen.getByRole('row',{name:'d'})).toBeInTheDocument();
-  expect(screen.getByRole('button',{name:/current actor/})).toBeDisabled();
+it.each([true, false])('shows one row per actor regardless of saved group state (collapsed=%s)', collapsed => {
+  const initial = draft();
+  initial.groups[0].collapsed = collapsed;
+  const before = structuredClone(initial);
+  render(<CombatRosterTable draft={initial} renderRow={row}/>);
+  expect(screen.getAllByRole('row').slice(1).map(item => item.textContent)).toEqual(['a','b','c','d']);
+  expect(screen.queryByRole('button')).toBeNull();
   expect(screen.getByText('3 in action · 1 defeated')).toBeInTheDocument();
-});
-
-it('requests persisted collapse changes without moving or rewriting actors', async () => {
-  const onToggleGroup = vi.fn(), initial = draft();
-  const view = render(<CombatRosterTable draft={initial} disabled={false} onToggleGroup={onToggleGroup} renderRow={row}/>);
-  await userEvent.click(screen.getByRole('button',{name:'▸ Patrol · 1'}));
-  expect(onToggleGroup).toHaveBeenCalledWith('patrol');
-  expect(initial.entities.map(entity=>entity.id)).toEqual(['a','b','c','d']);
-  view.rerender(<CombatRosterTable draft={{...initial, groups:initial.groups.map(group=>({...group,collapsed:false}))}} disabled={false} onToggleGroup={onToggleGroup} renderRow={row}/>);
-  expect(screen.getAllByRole('row').map(item=>item.textContent).filter(text=>['a','b','c','d'].includes(text??''))).toEqual(['a','b','c','d']);
+  expect(initial).toEqual(before);
 });
 
 it('keeps waiting reinforcements visible but skips them until they enter', () => {
   const initial = draft();
   initial.entities = [actor('a'), {...actor('b'), waiting_to_enter:true}, actor('c')];
-  render(<CombatRosterTable draft={initial} disabled={false} onToggleGroup={vi.fn()} renderRow={row}/>);
+  render(<CombatRosterTable draft={initial} renderRow={row}/>);
   expect(screen.getByRole('row',{name:'b'})).toBeVisible();
   expect(screen.getByText('2 in action · 0 defeated · 1 waiting')).toBeInTheDocument();
   const next = stepCombatTurn(initial, 'next');
@@ -46,4 +36,18 @@ it('keeps waiting reinforcements visible but skips them until they enter', () =>
   expect(stepCombatTurn(next, 'next').round).toBe(2);
   const joined = {...next, entities:[actor('a'), actor('b'), actor('c')]};
   expect(stepCombatTurn(joined, 'previous').active_turn_entity_id).toBe('b');
+});
+
+it('remembers visibility only for the chosen encounter', () => {
+  const board = (key:string) => <CombatRosterTable key={key} visibilityKey={key} draft={draft()}
+    renderRow={(actor, hidden) => <tr key={actor.id} hidden={hidden}><td>{actor.name}</td></tr>}/>;
+  const view = render(board('encounter-a'));
+  expect(screen.queryByRole('row',{name:'d'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
+  expect(screen.getByRole('row',{name:'d'})).toBeVisible();
+  view.rerender(board('encounter-b'));
+  expect(screen.queryByRole('row',{name:'d'})).toBeNull();
+  view.rerender(board('encounter-a'));
+  expect(screen.getByRole('row',{name:'d'})).toBeVisible();
+  localStorage.removeItem('encounter-a');
 });

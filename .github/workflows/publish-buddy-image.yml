@@ -3,6 +3,23 @@ name: Publish Buddy release image
 on:
   workflow_dispatch:
     inputs:
+      activate:
+        description: Activate this approved compatible image after publication
+        type: boolean
+        default: false
+      rollback_revision:
+        description: Currently serving full SHA for activation
+        type: string
+      rollback_id:
+        description: Currently serving image config digest for activation
+        type: string
+      release_mode:
+        description: Approved staging mode for activation
+        type: string
+        default: default
+      document_digest:
+        description: Approved guest document template SHA-256 when required
+        type: string
       revision:
         description: Full SHA of a reviewed main or configured serving-branch merge
         required: true
@@ -60,12 +77,15 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: buddy-release-image-publication
-  cancel-in-progress: false
-
 jobs:
   publish:
+    concurrency:
+      group: buddy-release-image-publication
+      cancel-in-progress: false
+      queue: max
+    outputs:
+      registry_digest: ${{ steps.receipt.outputs.registry_digest }}
+      candidate_id: ${{ steps.receipt.outputs.candidate_id }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     environment: buddy-image-release
@@ -85,7 +105,58 @@ jobs:
             echo "Configure and protect the buddy-image-release environment before enabling image publication." >&2
             exit 1
           fi
+      - name: Validate compatible activation pins
+        if: inputs.activate
+        env:
+          REVISION: ${{ inputs.revision }}
+          PARENT: ${{ inputs.serving_parent }}
+          ROLLBACK: ${{ inputs.rollback_revision }}
+          IMAGE: ${{ inputs.rollback_id }}
+          MODE: ${{ inputs.release_mode }}
+          DOCUMENT: ${{ inputs.document_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ROLLBACK" =~ ^[0-9a-f]{40}$ && "$ROLLBACK" != "$REVISION" ]]
+          if [[ "$MODE" == *-serving ]]; then
+            [[ "$PARENT" == "$ROLLBACK" ]]
+          else
+            [[ -z "$PARENT" ]]
+          fi
+          [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ && "$MODE" =~ ^[a-z-]+$ ]]
+          if [[ "$MODE" == *-documents-serving ]]; then
+            [[ "$DOCUMENT" =~ ^[0-9a-f]{64}$ ]]
+          else
+            [[ -z "$DOCUMENT" ]]
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          fetch-depth: 32
+          persist-credentials: false
+      - name: Check release history coverage
+        id: history
+        env:
+          REVISION: ${{ inputs.revision }}
+          SERVING_PARENT: ${{ inputs.serving_parent }}
+          SERVING_PR: ${{ inputs.serving_pr }}
+        shell: python
+        run: |
+          import os
+          import subprocess
+
+          commits = subprocess.check_output(
+              ["git", "rev-list", "--first-parent", "HEAD"], text=True
+          ).splitlines()
+          revision = os.environ["REVISION"]
+          parent = os.environ["SERVING_PARENT"]
+          covered = not os.environ["SERVING_PR"] and revision in commits and (
+              not parent or parent in commits[commits.index(revision) + 1:]
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("full=false" if covered else "full=true", file=output)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.history.outputs.full != 'false'
         with:
           ref: refs/heads/main
           fetch-depth: 0
@@ -143,8 +214,31 @@ jobs:
           git checkout --detach "$REVISION"
           test "$(git rev-parse HEAD)" = "$REVISION"
           test -z "$(git status --porcelain)"
-      - name: Build and check the release image
+      - name: Identify compiled UI inputs
+        id: ui
+        if: inputs.serving_pr == ''
         env:
+          FLAGS: ${{ toJSON(inputs) }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          key=$({
+            git rev-parse HEAD:apps/live-control-ui HEAD:Dockerfile.production HEAD:.dockerignore
+            jq -cS 'with_entries(select(.key | startswith("hosted_guest_")))' <<< "$FLAGS"
+          } | sha256sum)
+          echo "key=buddy-ui-amd64-v1-${key%% *}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        id: restored
+        if: steps.ui.outputs.key != ''
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-ui
+          key: ${{ steps.ui.outputs.key }}
+      - name: Build and check the release image
+        id: build
+        env:
+          UI_HIT: ${{ steps.restored.outputs.cache-hit }}
+          UI_KEY: ${{ steps.ui.outputs.key }}
           REVISION: ${{ inputs.revision }}
           GUEST_GRAPH: ${{ inputs.hosted_guest_graph && '1' || '0' }}
           GUEST_BUILD: ${{ inputs.hosted_guest_build && '1' || '0' }}
@@ -178,7 +272,18 @@ jobs:
             [[ "$SERVING_PARENT" =~ ^[0-9a-f]{40}$ ]]
             parent_label=(--label "org.dungeonmindbuddy.serving-parent=$SERVING_PARENT")
           fi
-          docker buildx build --platform linux/amd64 --target api --file Dockerfile.production \
+          # Public inputs must not inherit runner registry credentials.
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          cache="$RUNNER_TEMP/buddy-ui"
+          dist=build/apps/live-control-ui/dist
+          context=()
+          if [[ "$UI_HIT" == true && -s "$cache/$dist/index.html" ]] &&
+             (cd "$cache" && find "$dist" -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s manifest -); then
+            context=(--build-context "ui-build=$cache")
+          fi
+          docker buildx build "${context[@]}" --platform linux/amd64 --target api --file Dockerfile.production \
             --build-arg VITE_HOSTED_GUEST_GRAPH="$GUEST_GRAPH" \
             --build-arg VITE_HOSTED_GUEST_BUILD="$GUEST_BUILD" \
             --build-arg VITE_HOSTED_GUEST_PLAN="$GUEST_PLAN" \
@@ -197,7 +302,36 @@ jobs:
             test "$(docker image inspect --format '{{index .Config.Labels "org.dungeonmindbuddy.serving-parent"}}' "$image")" = "$SERVING_PARENT"
           fi
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.dungeonmindbuddy.guest-build"}}' "$image")" = "$REVISION $guest_config"
+          if [[ -n "$UI_KEY" && "$UI_HIT" != true ]]; then
+            echo "image=$image" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Extract compiled UI from the checked image
+        if: steps.build.outputs.image != ''
+        id: extract
+        continue-on-error: true
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          container=$(docker create "$IMAGE")
+          trap 'docker rm "$container" >/dev/null' EXIT
+          if [[ -d "$RUNNER_TEMP/buddy-ui" ]]; then mv "$RUNNER_TEMP/buddy-ui" "$RUNNER_TEMP/partial-ui"; fi
+          mkdir -p "$RUNNER_TEMP/buddy-ui"
+          cd "$RUNNER_TEMP/buddy-ui"
+          dist=build/apps/live-control-ui/dist
+          mkdir -p "$dist"
+          docker cp "$container:/app/apps/live-control-ui/dist/." "$dist/"
+          test -s "$dist/index.html"
+          find "$dist" -type f -print0 | sort -z | xargs -0 sha256sum > manifest
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        if: steps.extract.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/buddy-ui
+          key: ${{ steps.ui.outputs.key }}
       - name: Publish and record the immutable registry reference
+        id: receipt
         env:
           REVISION: ${{ inputs.revision }}
           REGISTRY_TOKEN: ${{ github.token }}
@@ -232,8 +366,30 @@ jobs:
           docker image push "$repository:$tag" | tee "$DOCKER_CONFIG/push.log"
           digest=$(awk '$2 == "digest:" {print $3}' "$DOCKER_CONFIG/push.log")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect "$repository@$digest" >/dev/null
+          candidate=$(docker buildx imagetools inspect --raw "$repository@$digest" |
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["config"]["digest"])')
+          [[ "$candidate" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$candidate" == "$(docker image inspect --format '{{.Id}}' "$repository:$tag")" ]]
+          printf 'registry_digest=%s\ncandidate_id=%s\n' "$digest" "$candidate" >> "$GITHUB_OUTPUT"
           {
             printf 'Buddy release source: `%s` (guest Graph: `%s`, guest Build: `%s`)\n\n' "$REVISION" "$GUEST_GRAPH" "$GUEST_BUILD"
+            printf 'Candidate image ID: `%s`\n\n' "$candidate"
             printf 'Stage by immutable image reference: `%s@%s`\n' "$repository" "$digest"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  activate:
+    needs: publish
+    if: inputs.activate && needs.publish.result == 'success'
+    permissions: {}
+    uses: ./.github/workflows/deploy-buddy.yml
+    secrets:
+      BUDDY_DEPLOY_KEY: ${{ secrets.BUDDY_DEPLOY_KEY }}
+    with:
+      revision: ${{ inputs.revision }}
+      registry_digest: ${{ needs.publish.outputs.registry_digest }}
+      candidate_id: ${{ needs.publish.outputs.candidate_id }}
+      rollback_revision: ${{ inputs.rollback_revision }}
+      rollback_id: ${{ inputs.rollback_id }}
+      release_mode: ${{ inputs.release_mode }}
+      document_digest: ${{ inputs.document_digest }}
+      forward_only: false

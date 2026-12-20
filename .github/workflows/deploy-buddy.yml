@@ -2,6 +2,35 @@ name: Deploy Buddy (image only)
 run-name: Deploy Buddy ${{ inputs.revision }}
 
 on:
+  workflow_call:
+    secrets:
+      BUDDY_DEPLOY_KEY:
+        required: true
+    inputs:
+      revision:
+        type: string
+        required: true
+      registry_digest:
+        type: string
+        required: true
+      candidate_id:
+        type: string
+        required: true
+      rollback_revision:
+        type: string
+        required: true
+      rollback_id:
+        type: string
+        required: true
+      release_mode:
+        type: string
+        required: true
+      document_digest:
+        type: string
+        default: ''
+      forward_only:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       revision:
@@ -97,12 +126,27 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
           unset DEPLOY_KEY
-          ssh -nT -F /dev/null -i "$ssh_dir/key" \
+          echo "Buddy SSH start run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT utc=$(date -u +%FT%TZ)"
+          started=$SECONDS
+          LC_ALL=C ssh -nT -E "$ssh_dir/client.log" -F /dev/null -i "$ssh_dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
             -o UserKnownHostsFile="$ssh_dir/known_hosts" \
-            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            "buddy-deploy@$DEPLOY_HOST" "$request" | tee "$ssh_dir/result"
+            -o ConnectionAttempts=2 -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "buddy-deploy@$DEPLOY_HOST" "$request" | tee "$ssh_dir/result" || {
+            rc=$?
+            phase=outcome-unknown
+            if [[ "$rc" == 255 ]] && grep -Eq '^ssh: connect to host .* port 22: Connection timed out' "$ssh_dir/client.log"; then
+              phase=connect-timeout
+            elif grep -Fq "Host key verification failed" "$ssh_dir/client.log"; then
+              phase=host-key-rejected
+            elif grep -Fq "Permission denied (publickey" "$ssh_dir/client.log"; then
+              phase=authentication-rejected
+            fi
+            echo "::error::Buddy SSH phase=$phase exit=$rc elapsed=$((SECONDS-started))s. Check live revision and receipts before retry."
+            exit "$rc"
+          }
+          echo "Buddy SSH completed elapsed=$((SECONDS-started))s"
           if [[ -n "$CANDIDATE_ID" ]]; then
             grep -Fxq "BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST" "$ssh_dir/result"
             grep -Fxq "BUDDY_LIVE $REVISION $CANDIDATE_ID" "$ssh_dir/result"
@@ -115,6 +159,11 @@ jobs:
         run: |
           set -euo pipefail
           public=https://buddy.dungeonmind.net
-          curl --connect-timeout 5 --max-time 15 -fsS "$public/health/ready" >/dev/null
-          status=$(curl --connect-timeout 5 --max-time 15 -sS -o /dev/null -w '%{http_code}' "$public/api/auth/current-user")
-          [[ "$status" == 401 ]]
+          check_public() {
+            local status rc=0
+            status=$(curl --connect-timeout 5 --max-time 15 -sS -o /dev/null -w '%{http_code}' "$public$1") || rc=$?
+            echo "Buddy public path=$1 HTTP=$status curl=$rc run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT utc=$(date -u +%FT%TZ)"
+            [[ "$rc" == 0 && "$status" == "$2" ]]
+          }
+          check_public /health/ready 200
+          check_public /api/auth/current-user 401

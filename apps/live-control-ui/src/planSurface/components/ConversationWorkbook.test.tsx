@@ -9,6 +9,15 @@ function mount(onAdd=vi.fn(),extra={}) {render(<ConversationWorkbook {...binding
 beforeEach(()=>{vi.clearAllMocks();window.sessionStorage.clear()})
 afterEach(()=>vi.restoreAllMocks())
 describe('author conversation workbook',()=>{
+ it('keeps answers without claiming success if the active question changed',()=>{
+  const add=mount(vi.fn().mockReturnValue(false),{collaboration:{kind:'questions',questions:[{text:'Which shop?'}]}})
+  const answer=screen.getByLabelText('Answer 1')
+  fireEvent.change(answer,{target:{value:'The bakery'}})
+  fireEvent.click(screen.getByRole('button',{name:'Add to message'}))
+  expect(add).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/Added to your message/)).toBeNull()
+  expect(answer).toHaveValue('The bakery')
+ })
  it('edits/selects steps and adds only reviewed steps without sending',()=>{
   const add=mount();fireEvent.click(screen.getByRole('button',{name:'Review plan'}))
   fireEvent.change(screen.getByLabelText('Step 1'),{target:{value:'Read the latest saved Edge table.'}})
@@ -64,33 +73,22 @@ it('automatically presents typed questions without Markdown guessing and retains
  expect(add).toHaveBeenCalledWith(expect.stringContaining('My answer: Yes, an unplayed possibility.'));
 });
 
-it('offers typed choices and sends only the selected answer to composer review',()=>{
+it('sends a typed option or custom answer only through its bound question',()=>{
  const collaboration={kind:'questions' as const,questions:[{
   text:'Which should I verify?',options:['The name','The location'],
  }]};
+ const onReply=vi.fn();
  const add=mount(vi.fn(),{collaboration});
+ expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
+ cleanup();mount(add,{collaboration,onReply});
  expect(screen.queryByLabelText('Include question 1')).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'The location'}));
- expect(screen.getByRole('button',{name:'The location'})).toHaveAttribute('aria-pressed','true');
- expect(add).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
- fireEvent.click(screen.getByRole('button',{name:'The name'}));
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(add).toHaveBeenCalledTimes(1);
- expect(add).toHaveBeenCalledWith(expect.stringContaining('Question: Which should I verify?\nMy answer: The location'));
-});
-
-it('allows a custom answer and disables choices when their scope is unavailable',()=>{
- const collaboration={kind:'questions' as const,questions:[{
-  text:'Which should I verify?',options:['The name','The location'],
- }]};
- const add=mount(vi.fn(),{collaboration,choiceDisabled:true});
- expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
- cleanup();mount(add,{collaboration});
+ expect(onReply).toHaveBeenCalledExactlyOnceWith({option_index:1});
+ onReply.mockClear();
  fireEvent.change(screen.getByLabelText('Your answer'),{target:{value:'Check both against the recap.'}});
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(add).toHaveBeenCalledWith(expect.stringContaining('My answer: Check both against the recap.'));
+ fireEvent.click(screen.getByRole('button',{name:'Send answer'}));
+ expect(onReply).toHaveBeenCalledExactlyOnceWith({answers:['Check both against the recap.']});
+ expect(add).not.toHaveBeenCalled();
 });
 it('uses both typed plan rows and actions without parsing the acknowledgment',()=>{
  mount(vi.fn(),{source:'Sounds fun. Here is the plan.',collaboration:{kind:'plan',steps:[{text:'Read the existing table.',kind:'discuss'},{text:'Prepare page prose.',kind:'prepare_insertion'}]}});
@@ -118,3 +116,39 @@ it('saves both typed actions and the author’s deferred choice without executio
  expect(saveWorkPlan).toHaveBeenCalledWith({...binding,source},0,[expect.objectContaining({text:'Read names.',kind:'discuss',selected:true}),expect.objectContaining({text:'Prepare prose.',kind:'prepare_insertion',selected:false})],objective);
  expect(continueWorkPlan).not.toHaveBeenCalled();expect(onContinue).not.toHaveBeenCalled();expect(onAdd).not.toHaveBeenCalled();
 });
+
+it('keeps inspection separate from selecting, answering or cancelling the exact Graph question',()=>{
+  const send=vi.fn()
+  const choices=['Ferry','Flock'].map(detail=>({name:'Shepherd',detail,kind:'person',key:detail,view:{path:'/graph',parameter:'node',id:'ent:'+detail}}))
+  const question={question_turn:'pending',choices,surfaces:['plan','build','index'],mode:'choose',
+    prompt:'Which Shepherd do you mean?',preview:'Watch → reports to → …',consequence:'Choose a match to save this connection.'}
+  mount(vi.fn(),{askUser:{question,world:'my world',send}})
+  expect(screen.getByRole('group',{name:'Which Shepherd do you mean?'})).toHaveTextContent('Watch → reports to → …')
+  const field=screen.getByLabelText('Your answer')
+  fireEvent.change(field,{target:{value:'  A third person  '}})
+  const view=screen.getByRole('link',{name:/View Shepherd .* Ferry/})
+  expect(view).toHaveAttribute('href','/graph?world=my+world&node=ent%3AFerry')
+  expect(view).toHaveAttribute('target','_blank')
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button',{name:/Flock/}))
+  expect(send).toHaveBeenLastCalledWith('Shepherd · person · Flock',{action:'select',key:'Flock',question_turn:'pending'})
+  fireEvent.click(screen.getByRole('button',{name:'Send answer'}))
+  expect(send).toHaveBeenLastCalledWith('A third person',{action:'text',question_turn:'pending'})
+  fireEvent.click(screen.getByRole('button',{name:'Cancel request'}))
+  expect(send).toHaveBeenLastCalledWith('Cancel request',{action:'cancel',question_turn:'pending'})
+})
+
+it('asks for a new hint after rejecting all choices or finding no verified matches',()=>{
+  const send=vi.fn()
+  const question={question_turn:'new',choices:[],surfaces:['plan','build','index'],mode:'search',
+    prompt:'Who leads the Watch?',preview:'… → leads → Watch',consequence:'',no_match:true}
+  mount(vi.fn(),{askUser:{question,world:'world',send}})
+  expect(screen.getByText(/couldn’t verify a new match/)).toBeInTheDocument()
+  expect(screen.queryByText('None of these')).toBeNull()
+  const search=screen.getByRole('button',{name:'Search again'})
+  expect(search).toBeDisabled()
+  fireEvent.change(screen.getByLabelText('Search hint'),{target:{value:'Westbridge'}})
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(search)
+  expect(send).toHaveBeenCalledWith('Westbridge',{action:'search',question_turn:'new'})
+})

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from application_state.content.pages import read_selected_page_body_in_transaction
 from application_state.unit_of_work import unit_of_work
+from application_state.world_catalog.purge import WorldRemovalPending, lock_world_publication, world_publication_guard
 from apps.live_control_server import config
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentSnapshot,
@@ -131,6 +132,11 @@ def _digest(value: bytes) -> str:
 def _stable_id(prefix: str, *parts: str) -> str:
     payload = "\0".join(parts).encode("utf-8")
     return f"{prefix}:{hashlib.sha256(payload).hexdigest()}"
+
+
+def workspace_admission_id(binding, world_id, document_id, revision, digest):
+    return _stable_id("dmb-world-source", binding.native_world_id, str(binding.binding_version),
+                      world_id, str(document_id), str(revision), digest)
 
 
 def _descriptors(repository, space_id, revision_id):
@@ -254,15 +260,8 @@ def _load_exact_snapshot(
             status_code=exc.status_code,
         ) from exc
     world_binding = _source_world_binding(root, record.world_id)
-    admission_id = _stable_id(
-        "dmb-world-source",
-        world_binding.native_world_id,
-        str(world_binding.binding_version),
-        record.world_id,
-        record.document_id,
-        str(snapshot.loaded_revision),
-        actual_digest,
-    )
+    admission_id = workspace_admission_id(world_binding, record.world_id, record.document_id,
+                                          snapshot.loaded_revision, actual_digest)
     return snapshot, body_bytes, actual_digest, admission_id, world_binding
 
 
@@ -436,16 +435,38 @@ def get_native_world_source_status(
 
 
 def retain_pdf_in_bound_world(world_id, binding, command, raw):
+    if command.space_id != binding.native_world_id:
+        raise NativeWorldSourceAdmissionError("native_graph_binding_changed", "PDF belongs to another Graph.")
+    try:
+        with world_publication_guard(world_id, binding.native_world_id):
+            return _retain_bound_pdf(world_id, binding, command, raw)
+    except WorldRemovalPending as exc:
+        raise NativeWorldSourceAdmissionError(
+            "world_removal_pending", "World removal prevents PDF upload.",
+        ) from exc
+
+
+def _retain_bound_pdf(world_id, binding, command, raw):
     repository = _repository()
     _require_source_binding(None, world_id, binding)
-    _ensure_native_source_space(repository, world_id, binding.native_world_id)
+
+    def before_genesis(world):
+        # Retention validates every PDF before writing. Only first use can
+        # also write an empty space before retention gets to check the bytes.
+        from dungeonmind.application.vnext.native_source_admission import validate_native_pdf_body
+
+        validate_native_pdf_body(raw)
+        _require_source_binding(None, world, binding)
+
+    _ensure_native_source_space(repository, world_id, binding.native_world_id, authorize_world=before_genesis)
     _require_source_binding(None, world_id, binding)
     revision = repository.retain_native_pdf_source(command, raw)
     _require_source_binding(None, world_id, binding)
     return revision
 
 
-def _ensure_native_source_space(repository, world_id, native_world_id, *, authorize_world=None):
+def _ensure_native_source_space(repository, world_id, native_world_id, *, authorize_world=None,
+                                genesis_guard=None):
     try:
         existing_head = repository.get_head(native_world_id)
     except Exception as exc:
@@ -457,17 +478,18 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
             field="managed World created_at",
         )
         initialization_id = _stable_id("dmb-world-genesis", native_world_id)
-        if authorize_world is not None:
-            authorize_world(world_id)
-        try:
-            initialize_empty_knowledge_space(
-                repository=repository, space_id=native_world_id,
-                initialization_id=initialization_id, created_at=created_at,
-                domain_contract=domain, semantic_profile=profile,
-                graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
-            )
-        except Exception as exc:
-            raise _authority_failure(exc, default_code="native_genesis_failed") from exc
+        with genesis_guard if genesis_guard is not None else nullcontext():
+            if authorize_world is not None:
+                authorize_world(world_id)
+            try:
+                initialize_empty_knowledge_space(
+                    repository=repository, space_id=native_world_id,
+                    initialization_id=initialization_id, created_at=created_at,
+                    domain_contract=domain, semantic_profile=profile,
+                    graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+                )
+            except Exception as exc:
+                raise _authority_failure(exc, default_code="native_genesis_failed") from exc
 
 
 
@@ -498,6 +520,12 @@ def saved_source_write_fence(root, snapshot, binding, authorize_write):
     record = snapshot.record
     document = UUID(record.document_id)
     with unit_of_work() as conn:
+        try:
+            lock_world_publication(conn, record.world_id, binding.native_world_id)
+        except WorldRemovalPending as exc:
+            raise NativeWorldSourceAdmissionError(
+                "world_removal_pending", "World removal prevents source publication.",
+            ) from exc
         # Match the reconciliation worker's lock order.
         conn.execute(
             "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
@@ -566,7 +594,21 @@ def admit_native_world_source(
 
     _require_source_binding(root, world_id, sealed_world_binding)
     config.managed_world_data_root(root)
-    _ensure_native_source_space(repository, world_id, native_world_id, authorize_world=authorize_world)
+
+    def before_genesis(world):
+        _require_source_binding(root, world, sealed_world_binding)
+        if authorize_world is not None:
+            authorize_world(world)
+
+    try:
+        _ensure_native_source_space(
+            repository, world_id, native_world_id, authorize_world=before_genesis,
+            genesis_guard=world_publication_guard(world_id, native_world_id),
+        )
+    except WorldRemovalPending as exc:
+        raise NativeWorldSourceAdmissionError(
+            "world_removal_pending", "World removal prevents source publication.",
+        ) from exc
 
     expected_origin = _origin(snapshot)
     for attempt in range(MAX_ADMISSION_ATTEMPTS):
@@ -640,7 +682,7 @@ def admit_native_world_source(
             for failure in (exc, exc.__cause__):
                 if (
                     isinstance(failure, NativeWorldSourceAdmissionError)
-                    and failure.code == "source_revision_changed"
+                    and failure.code in {"source_revision_changed", "world_removal_pending"}
                 ):
                     raise failure from None
             try:

@@ -72,3 +72,9 @@
 .build-import-dialog .build-document-picker__toolbar { align-items: center; justify-content: space-between; }
 .build-import-dialog .build-document-picker__toolbar h2 { margin: 0; font-size: 1rem; }
 .build-import-dialog .build-document-create__actions { justify-content: flex-end; }
+
+.build-document-picker__results li:has(.build-source-history) {flex-wrap:wrap}
+.build-source-history {flex-basis:100%; min-width:0; padding-inline-start:1rem}
+.build-source-history summary {cursor:pointer; color:var(--ui-text-secondary); padding:.35rem}
+.build-source-history > div {display:flex;align-items:center}
+.build-source-history button.workspace-trash-delete {width:auto}

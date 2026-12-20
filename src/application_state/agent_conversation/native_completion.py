@@ -13,7 +13,9 @@ from pydantic import Field, model_validator
 
 from . import types as t
 from .build_draft_answer import DraftDiscussionV1, normalize_native_segment
+from .revision_objective import adventure_revision_discussion
 from .relationship_review import RelationshipCollaborationV3
+from .revision_offer import RevisionOffer, run_discussion
 from .lore_page_review import ProposedLorePage
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
@@ -26,6 +28,7 @@ from .surface_evidence_answer import (native_fact_segment, status_for,
     authored_block_index, authored_selected_segment, validate_authored_shape)
 
 from .build_saved_statblock import SavedStatblockPdfPin
+from .world_session_answers import SessionClaim, claim_projector, validate_claims as check_sessions
 
 
 class StatblockPdfClaim(Strict):
@@ -38,15 +41,15 @@ class StatblockPdfClaim(Strict):
 
 NativeSegment = Annotated[
     t.SourcePassageClaimV1 | t.NativeAssertionClaimV1 | t.SurfaceAuthoredExcerptV1 | t.SessionSummaryV1
-    | t.DraftReferenceClaimV1 | t.RelatedPageClaim | t.SavedSourceClaimV1 | DraftDiscussionV1
-    | t.PlanWorldGraphProposalSegmentV1 | t.SurfaceLimitationV1 | StatblockPdfClaim,
+    | t.DraftReferenceClaimV1 | t.RelatedPageClaim | t.SavedSourceClaimV1 | DraftDiscussionV1 | RevisionOffer
+    | t.PlanWorldGraphProposalSegmentV1 | t.SurfaceLimitationV1 | StatblockPdfClaim | SessionClaim,
     Field(discriminator='kind'),
 ]
 
 
 class SurfaceNativeCompletionV1(Strict):
     schema_: Literal['dmb_surface_native_completion_v1'] = Field(default='dmb_surface_native_completion_v1', alias='schema')
-    surface_id: Literal['build', 'plan', 'play']
+    surface_id: Literal["build", "plan", "play", "workspace"]
     context_receipt_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
     producing_provider_attempt_id: UUID
     answer_basis: Literal['mixed_evidence'] = 'mixed_evidence'
@@ -59,9 +62,18 @@ class SurfaceNativeCompletionV1(Strict):
     native_clause_citations: list[t.NativeStatementClauseCitationV1] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
     native_assertion_citations: list[t.NativeAssertionCitation] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
 
+    @property
+    def revision_offer(self):
+        return next((s for s in self.answer_segments if isinstance(s, RevisionOffer)), None)
+
     @model_validator(mode='after')
     def supported_shape(self):
         validate_authored_shape(self.answer_segments)
+        offer = self.revision_offer
+        if offer is not None:
+            if (self.collaboration is not None
+                    or any(s.kind != "limitation" for s in self.answer_segments[self.answer_segments.index(offer)+1:])):
+                raise ValueError("Expected one final revision offer")
         if self.contextual_choice_requests is not None:
             from .collaboration import ProposedQuestions
 
@@ -71,9 +83,6 @@ class SurfaceNativeCompletionV1(Strict):
                     or any(not request.strip() or len(request) > 2000 for request in self.contextual_choice_requests)):
                 raise ValueError("Contextual choice requests require their exact Build question options")
         build=[s for s in self.answer_segments if isinstance(s,(t.DraftReferenceClaimV1,t.SavedSourceClaimV1,StatblockPdfClaim))]
-        related = any(isinstance(s,t.RelatedPageClaim) for s in self.answer_segments)
-        if related and self.surface_id not in {'build','plan'}:
-            raise ValueError('Saved authored claims require their actual authoring surface')
         if isinstance(self.collaboration, ProposedLorePage) and any(
             segment.kind not in {"source_passage_claim", "limitation"}
             and not (segment.kind == "proposal" and segment.label == "invented_idea")
@@ -84,8 +93,6 @@ class SurfaceNativeCompletionV1(Strict):
         if self.collaboration is not None and self.surface_id != 'build' and not (
                 self.surface_id=='plan' and isinstance(self.collaboration,ProposedConnectedPage)):
             raise ValueError('This surface does not own the proposed collaboration')
-        if self.surface_id == 'play' and any(isinstance(s, DraftDiscussionV1) for s in self.answer_segments):
-            raise ValueError("Play requires its own answer segments")
         if build and self.surface_id != 'build':
             raise ValueError('Build work discussion and saved claims require their actual surface owner')
         saved={i:s for i,s in enumerate(self.answer_segments) if isinstance(s,t.SavedSourceClaimV1)}
@@ -163,14 +170,36 @@ def _pending_graph_identity(receipt, execution):
 
 
 def _validate_citations(completion, receipt, execution, auth, evidence):
+    if (execution.policy.action.surface_id == "play"
+            and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)
+            and any(s.kind not in ("discussion", "limitation", "revision_offer") for s in completion.answer_segments)):
+        raise ValueError("Play requires its own answer segments")
+    if completion.revision_offer is not None:
+        action = execution.policy.action
+        if ((action.surface_id == "play" and not run_discussion(execution))
+                or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
+                or completion.revision_offer.author_quote not in action.intent.message):
+            raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
         if completion.collaboration is not None or any(not isinstance(segment, (
-                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, DraftDiscussionV1,
-                t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
+                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, t.RelatedPageClaim, DraftDiscussionV1, RevisionOffer,
+                t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1, SessionClaim,
         )) for segment in completion.answer_segments):
-            raise ValueError("World discussion cannot contain work claims or authoring")
-    elif completion.surface_id == "plan" and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments):
-        raise ValueError("Saved Plan needs its own discussion format")
+            raise ValueError("World discussion cannot contain unregistered claims or authoring")
+    elif (completion.surface_id in {"plan", "play"} and any(
+            isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)
+          and not adventure_revision_discussion(execution)):
+        digest = getattr(execution.policy.action, "prior_graph_save_sha256", None)
+        from .native_plan_opening import anchored_discussion
+        if auth.plan_dialogue:
+            from .native_plan_opening import opening_dialogue_sha256
+            from .revision_offer import plan_dialogue_allowed
+            history = getattr(receipt.assembled_input, "dialogue_sha256", None)
+            if not plan_dialogue_allowed(execution, has_history=bool(history and history != opening_dialogue_sha256([]))):
+                raise ValueError("Plan dialogue lacks admitted history")
+        elif (not digest or not anchored_discussion(execution) or len(completion.answer_segments) != 1
+                or digest != t.canonical_sha256(completion.answer_segments[0].text)):
+            raise ValueError("Adventure discussion needs its verified opening")
     # Evidence is freshly reconstructed by this module's entry point, never an
     # arbitrary caller-supplied list or a second persisted inclusion manifest.
     pending_identity = None
@@ -186,6 +215,7 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
         producer=auth.provider_attempt_id,envelope_sha256=auth.envelope_sha256,before_sequence=auth.sequence)
     from .build_related_pages import validate_claims as validate_related_claims
     validate_related_claims(completion,execution)
+    check_sessions(completion, execution)
     selected={read.event_id:read for read in evidence.saved_sections}
     for citation in completion.saved_source_citations:
         segment=completion.answer_segments[citation.segment_index]
@@ -444,6 +474,17 @@ def _apply_statblock_rule_edits(base, proposal):
     return definition
 
 
+def _offer_excerpts(evidence):
+    """Require a literal match in both the wire view and the exact citable bytes."""
+    from .native_corpus import PriorBodyWriterSupport
+
+    presented = {row["excerpt_handle"]: row["text"]
+                 for row in evidence.frame["native_body_evidence"]["excerpts"]}
+    for item in evidence.body_excerpts:
+        original = item.support.passage if isinstance(item, PriorBodyWriterSupport) else item.passage()[1]
+        yield item.handle, presented[item.handle], original
+
+
 def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     """Normalize the actual parsed partition after its producer/input proof.
 
@@ -451,6 +492,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     uses this same algorithm without manufacturing a second provider response.
     """
     from .plan_contextual_targets import is_question
+    if getattr(evidence, "revision_input", None) is not None:
+        from .revision_output import completion_for
+        return completion_for(candidate, receipt, execution, authorization, evidence.revision_input)
     if is_question(execution):
         from .plan_contextual_questions import decode_question
         text = decode_question(candidate, execution)
@@ -505,16 +549,49 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     blocks,selectors=authored_block_index(evidence.authored,str(evidence.idempotency_key),local=evidence.authored_local)
     selected_blocks=set()
     pending_identity = None
+    offer = None
+    session_claim = None
     for row in rows:
+        if row == {"kind": "prior_graph_save"}:
+            from .native_plan_opening import graph_save_readback
+            text = graph_save_readback(execution, evidence.output_work_frame)
+            if (not text or len(rows) != 1 or review or candidate["limitations"] or candidate["requested_detail_gaps"]):
+                raise ValueError("Prior Graph result requires one verified historical reply")
+            segments.append(DraftDiscussionV1(kind="discussion", text=text))
+            continue
         if (not isinstance(row,dict) or row.get('kind') not in {'authored_excerpt', 'statblock_pdf_claim'}
                 and (not isinstance(row.get('text'),str) or not row['text'].strip())):
             raise ValueError('Native completion contains an invalid segment')
-        if execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
+        if offer is not None:
+            raise ValueError("A revision offer must end the visible answer")
+        if row.get("kind") == "revision_offer":
+            if not evidence.revision_offers:
+                raise ValueError("This writer cannot propose a source revision")
+            offer = RevisionOffer.model_validate(row)
+            cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
+            quote = offer.bind(instruction=execution.policy.action.intent.message,
+                dialogue=evidence.output_work_frame.get("dialogue_reference", evidence.offer_dialogue),
+                supported=(text for i, s in enumerate(segments)
+                           if i in cited or isinstance(s, t.RelatedPageClaim)
+                           for text in (s.account_texts(offer) if isinstance(s, t.RelatedPageClaim) else (s.text,))),
+                excerpts=_offer_excerpts(evidence))
+            if quote is not None:
+                segment, body, _, _ = native_fact_segment(quote, policy=candidate["schema"],
+                    receipt=receipt, auth=authorization, support=evidence, index=len(segments))
+                segments.append(segment)
+                body_cites.extend(body)
+            segments.append(offer)
+        elif row.get("kind") == "session_record_claim":
+            if session_claim is None:
+                session_claim = claim_projector(execution)
+            segments.append(session_claim(row))
+        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world"
+                or authorization.plan_dialogue or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':
-                from .build_related_pages import plan_read_enabled
-                if (row.get('kind') != 'related_page_claim' or not plan_read_enabled(execution)):
+                from .build_related_pages import discussion_page_read_enabled
+                if (row.get('kind') != 'related_page_claim' or not discussion_page_read_enabled(execution)):
                     raise ValueError('Build work output cannot borrow another surface')
                 row = dict(row)
                 from .native_plan_work_view import resolve_related_read_alias
@@ -523,8 +600,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)
             segment,citation=normalize_native_segment(row,draft_record=evidence.draft_record,
-                saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments),
-                locate_related_passages=execution.policy.action.surface_id == 'plan')
+                projected_pages=execution.policy.action.surface_id == 'world',
+                saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments))
             segments.append(segment)
             if citation is not None:
                 saved_cites.append(citation)
@@ -595,19 +672,37 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         and (collaboration is not None or any(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,t.SavedSourceClaimV1,DraftDiscussionV1)) for s in segments))
         and all(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,t.SavedSourceClaimV1,DraftDiscussionV1,t.PlanWorldGraphProposalSegmentV1))
             for s in segments))
+    local_authored = local_authored or (execution.policy.action.surface_id == "world"
+        and any(isinstance(s, (t.RelatedPageClaim, SessionClaim)) for s in segments)
+        and all(isinstance(s, (t.RelatedPageClaim, SessionClaim, DraftDiscussionV1, t.PlanWorldGraphProposalSegmentV1))
+                for s in segments))
     local_authored = local_authored or (execution.policy.action.surface_id=='play'
         and any(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1)) for s in segments)
         and all(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1,t.PlanWorldGraphProposalSegmentV1)) for s in segments))
     has_cited_answer = bool(body_cites or statement_cites or assertion_cites or saved_cites
+                            or (action.surface_id == "world" and any(isinstance(s, (t.RelatedPageClaim, SessionClaim)) for s in segments))
                             or any(isinstance(s, StatblockPdfClaim) for s in segments))
+    from .revision_objective import resolved_title
+    title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None
+        and action.surface_id in {"build", "world", "plan"}
+        and all(isinstance(s, DraftDiscussionV1) for s in segments) and resolved_title(execution))
+    # Coverage describes evidence claims. Preserve explicit limitations and
+    # gaps, but do not add a search diagnostic to an ordinary World reply.
+    discussion_only = (action.surface_id == "world" and bool(segments)
+        and all(isinstance(segment, DraftDiscussionV1) for segment in segments))
     limitations = project_surface_limitations(candidate['limitations'], candidate['requested_detail_gaps'],
         user_question=execution.policy.action.intent.message, derive_missing=True,
-        host_partial=evidence.frame['input_status'] == 'partial' and not local_authored,
+        host_partial=evidence.frame['input_status'] == 'partial' and not (local_authored or discussion_only),
         empty_answer=not segments and collaboration is None, strict_gap_array=True,
-        allow_generic_gap=has_cited_answer)
+        allow_generic_gap=has_cited_answer, resolved_title=title_reply,
+        allow_repeated_gap=(
+            action.surface_id == "plan" and collaboration is None
+            and len(segments) == 1 and isinstance(segments[0], t.SurfaceAuthoredExcerptV1)
+        ))
     # A selected question phrase does not establish an absence of evidence.
     segments.extend(limit for limit in limitations
-        if not has_cited_answer or limit.question_phrase is None)
+        if (not has_cited_answer or limit.question_phrase is None)
+        and not (evidence.frame['input_status'] == 'not_requested' and limit.code == 'partial_retrieval'))
     completion = SurfaceNativeCompletionV1(surface_id=execution.policy.action.intent.surface_id,
         context_receipt_sha256=receipt.context_receipt_sha256,producing_provider_attempt_id=authorization.provider_attempt_id,
         answer_context_status=status_for(segments) if segments else 'discussion',answer_segments=segments,collaboration=collaboration,saved_source_citations=saved_cites,
@@ -738,6 +833,15 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
     from .native_writer import _model_frame_from_validated_prefix, read_evidence_records
     from .surface_evidence_answer import validate_authored_owners
 
+    final = execution.events[-1] if execution.events else None
+    if getattr(final, "revision_replay", None) is not None:
+        from .revision_replay import completion_for, validate_binding
+        opening = validate_binding(execution, final)
+        if (bindings or producer != opening.controller_attempt_id
+                or final.completion_sha256 != t.canonical_sha256(completion)
+                or completion != completion_for(receipt, execution, opening)):
+            raise ValueError("Recalled completion differs from the saved operation")
+        return
     if type(completion) is t.BuildGraphReferenceCompletionV1:
         _join_build_graph_reference_completion(completion, receipt, execution, producer, bindings)
         return
@@ -765,17 +869,18 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
         raise ValueError('Retained native completion differs from its actual producing owner')
     if isinstance(completion,SurfaceNativeCompletionV1):
         completion = SurfaceNativeCompletionV1.model_validate_json(completion.model_dump_json(by_alias=True))
-    auths=[e for e in execution.events if type(e) in NATIVE_WRITER_TYPES]
-    if len(auths)!=1 or auths[0].provider_attempt_id != producer:
+    from .revision_output import producing_writer
+    auth = producing_writer(execution)
+    if auth is None or auth.provider_attempt_id != producer:
         raise ValueError('Retained native completion requires its unique writer')
-    auth=auths[0]
     responses=[e for e in execution.events if isinstance(e,t.ProviderOutcomeEventV1)
         and e.provider_attempt_id==producer and e.outcome=='response_received']
     if (len(responses)!=1 or any(not isinstance(e,t.CompletionBindingEventV1) for e in execution.events if e.sequence>responses[0].sequence)):
         raise ValueError('Retained native completion lacks its final acknowledged output')
     if isinstance(completion,(t.BuildAuthoringCompletionV1,t.BuildImagePreparationCompletionV1)):
         return
-    prefix = execution.model_copy(update={'events': execution.events[:auth.sequence]})
+    from .revision_output import evidence_prefix
+    prefix = evidence_prefix(execution)
     from .native_context import BuildPendingContextReceiptV1
     if type(receipt) is BuildPendingContextReceiptV1:
         from .build_source_free import validate_pending_execution_binding

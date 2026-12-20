@@ -94,13 +94,17 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
             if not saved_page_only:
                 source_decision, = (e for e in execution.events
                     if type(e) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1))
+            from .session_evidence import capture_plan_sessions
+            sessions = capture_plan_sessions(adapter) if scope.source_use == "source_needed" else ()
             event = PlanPageCatalogObservedV1(
+                sessions=sessions,
                 event_id=uuid4(), sequence=len(execution.events), source_decision_event_id=source_decision.event_id,
                 pages=tuple(PagePointer.model_validate(row) for row in discover(adapter.request)),
             )
             adapter.turn = _require_fresh_execution_append(
                 adapter.fence.append('record_plan_page_catalog', 'event', event))
-    adapter.turn = adapter.fence.finish_shared_opening()
+    if scope.requested_work != 'discuss':
+        adapter.turn = adapter.fence.finish_shared_opening()
     return None
 
 
@@ -220,36 +224,52 @@ def conclude_final_batch(adapter, selection_event_id, *, scheduler_stop=None):
     adapter.turn = _require_fresh_execution_append(result)
     return True
 
-async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_key=None):
-    """Share one client while dispatch gates remain bound to the current ballot."""
-    from .plan_jev_dispatch import decision_client
+class RetrievalRounds:
+    """Bind one decision client to the ballot currently authorized by the host."""
 
-    current = advance(None)
-    if current is None:
-        return
-    trace = getattr(adapter, "trace", None)
-    measure = getattr(trace, "phase_before_first_jev", nullcontext)
-    measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
+    def __init__(self, advance, dispatch, *, adapter, transport, api_key, calls=None):
+        from .plan_jev_dispatch import decision_client
 
-    async def authorize(prepared):
-        with measure("native_first_jev_authorization"):
-            return current.authorize(prepared) if current is not None else False
+        self._advance = advance
+        self._dispatch = dispatch
+        self.current = advance(None)
+        self.client = None
+        trace = getattr(adapter, "trace", None)
+        self.measure = getattr(trace, "measure_retrieval_interval", nullcontext)
+        if self.current is None:
+            return
+        measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
-    async def record(event):
-        with (measure("native_first_jev_sending_acknowledgement")
-              if event.outcome == "sending" else nullcontext()):
-            return current.record(event) if current is not None else False
+        async def authorize(prepared):
+            with measure("native_first_jev_authorization"):
+                return self.current.authorize(prepared) if self.current is not None else False
 
-    async def select_context(prepared):
-        return await current.select_context(prepared)
+        async def record(event):
+            with (measure("native_first_jev_sending_acknowledgement")
+                  if event.outcome == "sending" else nullcontext()):
+                return self.current.record(event) if self.current is not None else False
 
-    client = decision_client(authorize=authorize, record=record, select_context=select_context,
-        transport=transport, api_key=api_key, trace=trace)
-    try:
-        while current is not None:
-            await dispatch(current, client)
-            previous, current = current, None
-            current = advance(previous)
-    finally:
-        with measure_interval("retrieval_client_close"):
-            await client.aclose()
+        async def select_context(prepared):
+            return await self.current.select_context(prepared)
+
+        from .conversation_opening import Opening
+        # A retained answer may travel to a workspace with no new actions.
+        parent = self.current.parent
+        opening = (Opening(adapter, calls, self.current.claim_opening)
+                   if getattr(parent, "capabilities", ()) or getattr(parent, "world_opening_version", None) else None)
+        self.pending_answer = bool(opening and opening.pending())
+        self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
+            transport=transport, api_key=api_key, trace=trace)
+
+    async def decide(self):
+        await self._dispatch(self.current, self.client)
+
+    def apply(self):
+        previous, self.current = self.current, None
+        self.current = self._advance(previous)
+
+    async def close(self):
+        if self.client is not None:
+            client, self.client = self.client, None
+            with self.measure("retrieval_client_close"):
+                await client.aclose()

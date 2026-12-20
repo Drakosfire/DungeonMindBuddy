@@ -502,8 +502,15 @@ def test_snapshot_draft_without_file_returns_empty_markdown(root: Path) -> None:
 
 
 def test_snapshot_api_returns_committed_markdown(
-    client: TestClient, root: Path
+    client: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from unittest.mock import Mock
+    from fastapi import HTTPException
+    from apps.live_control_server.routes import workspace_documents
+    from apps.live_control_server.services import conversation_warmup
+
+    schedule = Mock()
+    monkeypatch.setattr(conversation_warmup, "schedule", schedule)
     created = create_page_fixture(
         root,
         title="WB with file",
@@ -528,6 +535,14 @@ def test_snapshot_api_returns_committed_markdown(
     assert payload["file_exists"] is False
     assert payload["loaded_revision"] == payload["record"]["revision"]
     assert payload["content_sha256"]
+    schedule.assert_called_once()
+    schedule.reset_mock()
+    path = f"/api/live/workspace-documents/{created.document_id}/snapshot"
+    for view in ("passage", "committed"):
+        assert client.get(path, params={"view": view}).status_code == 200
+    monkeypatch.setattr(workspace_documents, "_require_document_read", Mock(side_effect=HTTPException(403)))
+    assert client.get(path).status_code == 403
+    schedule.assert_not_called()
 
 
 
@@ -576,6 +591,27 @@ def test_commit_receipt_matches_snapshot_fingerprint(root: Path) -> None:
     assert receipt.normalized_content_sha256 == snapshot.content_sha256
     assert receipt.file_fingerprint == snapshot.file_fingerprint
     assert receipt.committed_record.document_id == snapshot.record.document_id
+
+
+def test_campaign_target_checks_both_kinds_without_listing_documents(root: Path, monkeypatch) -> None:
+    from application_state.content import repository, service
+
+    target = "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Prep/Session 28 Prep.md"
+    service.create_world_plan(world_id="separate", title="World Plan", target_relpath=target)
+
+    def reject_listing(*args, **kwargs):
+        pytest.fail("Checking a target path should not list campaign documents")
+
+    monkeypatch.setattr(repository, "list_work_objects", reject_listing)
+    owner = create_workspace_document(
+        root, title="First", campaign_id="first", kind="runbook", target_relpath=target,
+    )
+    with pytest.raises(WorkspaceDocumentRegistryError) as conflict:
+        create_workspace_document(
+            root, title="Second", campaign_id="second", kind="plan", target_relpath=target,
+        )
+    assert conflict.value.status_code == 409
+    assert owner.document_id in str(conflict.value)
 
 
 def test_create_rejects_duplicate_non_null_target_relpath(root: Path) -> None:
@@ -969,3 +1005,59 @@ def test_world_plan_page_emits_cursor_from_last_returned_record(monkeypatch):
     with pytest.raises(HTTPException) as error:
         routes.get_world_plan_inventory_page("world-one", before_updated_at=stamp)
     assert error.value.status_code == 422
+
+
+def test_build_authored_enrollment_and_rollback(client, root, monkeypatch):
+    from application_state.content import pages
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.world_catalog.service import create_world
+
+    world = create_world(name="Garden").record.world_id
+    path = "/api/live/workspace-documents"
+    data = dict(kind="worldbuilding_source", source_domain="worldbuilding", world_id=world,
+                campaign_id=world, title="Notes", authority_state="draft", visibility_state="internal",
+                require_processing_intent=True, first_save_id=str(uuid.uuid4()))
+    monkeypatch.delenv("DMB_BUILD_AUTOSAVE", raising=False)
+    assert client.post(path, json=data).status_code == 403
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    assert client.post(path, json=dict(data, document_class="lore")).status_code == 422
+    response = client.post(path, json=data)
+    assert response.status_code == 200, response.text
+    record = response.json()
+    assert record["require_processing_intent"] and record["document_class"] is None
+    doc = record["document_id"]
+    assert client.post(path, json=data).json()["document_id"] == doc
+    monkeypatch.delenv("DMB_BUILD_AUTOSAVE")
+    page_path = f"{path}/{doc}"
+    for n in range(20):
+        snap = client.get(page_path + "/snapshot").json()
+        assert snap["record"]["require_processing_intent"] and snap["loaded_revision"] == n + 1
+        pages.commit_page(doc, f"Notes {n}.\n", world_id=world, expected_revision=n+1,
+                          expected_working_copy_revision=snap.get("working_copy_revision"))
+    saved = client.get(page_path + "/snapshot").json()
+    assert saved["working_copy_revision"] == 20 and saved["committed_markdown"] == "Notes 19.\n"
+    assert client.patch(page_path, json=dict(title="No revision")).status_code == 422
+    assert client.patch(page_path, json=dict(title="Stale", expected_revision=1)).status_code == 409
+    recap = pages.update_page(doc, world_id=world, expected_revision=21, recap_campaign_id="winter", recap_session=31)
+    assert recap.metadata.document_class == "recap"
+    classified = client.patch(page_path, json=dict(document_class="lore", expected_revision=22)).json()
+    assert classified["document_class"] == "lore" and classified["recap_session"] is None
+    assert classified["recap_campaign_id"] is None and classified["revision"] == 23
+    assert not pending_document_work()
+
+
+def test_build_enrollment_rejects_guest_and_requires_hosted_owner(monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    from apps.live_control_server.routes import workspace_documents as route
+
+    monkeypatch.setenv("DMB_BUILD_AUTOSAVE", "1")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
+    body = route.CreateWorkspaceDocumentRequest(title="Notes", world_id="garden",
+        kind="worldbuilding_source", require_processing_intent=True)
+    for guest in ("garden", None):
+        request = Request({"type": "http"})
+        request.state.guest_build_world = guest
+        with pytest.raises(HTTPException) as denied:
+            route.post_workspace_document(body, request)
+        assert denied.value.status_code == 403

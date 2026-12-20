@@ -25,6 +25,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serial
 
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
+from .dialogue_projection import DialogueProposal
+from .revision_objective import CompletedRevision, NoChange, RevisionResponse
+from .revision_destination import Destination
+from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
+from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
 from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPageRead, RelatedPageClaim, RelatedPageInclusion
@@ -640,6 +645,12 @@ class PlanAskContextBasis(StrictModel):
 
 
 class TurnProvenance(StrictModel):
+    capability_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def owner_reply(self):
+        return bool(self.capability_reply or self.direct_graph_write)
+
     direct_graph_write: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str
@@ -900,9 +911,59 @@ from .authored_graph_references import AuthoredReferencesV2
 from .play_authored_sources import PlayAuthoredSourceContextV1
 
 
+class WorkingText(StrictModel):
+    """Untrusted excerpt supplied for one discussion. No source or edit authority."""
+    requested_change: Literal["title", "opening", "replace_selection", "append", "section", "branch"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    title: str = Field(max_length=512)
+    text: str = Field(max_length=8000)
+    selection: str = Field(max_length=4000)
+    truncated: bool = Field(strict=True)
+
+    def validate_scope(self, state: str):
+        if self.requested_change == "replace_selection" and not self.selection.strip():
+            raise ValueError("A replacement requires selected text")
+        if state != "new_unsaved" and not (
+            state == "none" and self.requested_change in {"replace_selection", "append", "section", "branch"}
+        ):
+            raise ValueError("An excerpt with no primary work requires a local prose operation")
+
+
+WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
+
+
+class DiscussionOriginWorkV1(StrictModel):
+    """Caller-supplied saved identity. No evidence, permission or editing authority."""
+
+    scene_saved: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    work: SubmittedPrimaryWorkIntentV1
+    playable_target: SubmittedPlanPlayableTargetV1 | None = None
+    play_target: SubmittedPlayTargetV1 | None = None
+
+    def validate_origin(self, surface: str):
+        if {"build": "build", "plan": "plan", "play": "run"}.get(surface) != self.work.kind:
+            raise ValueError("Saved origin belongs to another surface")
+        if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
+                or b"\x00" in self.work.object_id.encode("utf-8")):
+            raise ValueError("Expected a saved origin identity")
+        if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
+            raise ValueError("Saved scene requires a specific Adventure card")
+        if self.playable_target is not None and self.work.kind != "plan":
+            raise ValueError("Playable focus requires an Adventure")
+        if self.work.kind == "plan" and self.work.expected_content_sha256 is None:
+            raise ValueError("Adventure origin requires its saved revision and digest")
+        if self.work.kind == "run":
+            if self.work.play_content_basis is None or self.play_target is None:
+                raise ValueError("Run origin requires its edition and focus")
+        elif self.play_target is not None:
+            raise ValueError("Run focus requires a Run")
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
+    working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
-    surface_id: Literal["build", "plan"]
+    surface_id: WorldDiscussionOrigin
     client_work_state: Literal["none", "new_unsaved"]
     primary_work: None = None
     playable_target: None = None
@@ -913,6 +974,12 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.origin_work is not None:
+            self.origin_work.validate_origin(self.surface_id)
+        if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):
+            raise ValueError("This World discussion origin cannot carry a draft")
+        if self.working_text is not None:
+            self.working_text.validate_scope(self.client_work_state)
         graph = self.graph_request
         if (graph.mode != "world" or graph.campaign_id is not None or graph.revision_pin is not None
                 or graph.focus is None or graph.focus.kind != "none"):
@@ -1091,7 +1158,17 @@ class RetryTurnReference(StrictModel):
 class BuildClarificationChoiceV1(StrictModel):
     turn_id: UUID
     pointer_revision: int = Field(strict=True, ge=1)
-    option_index: int = Field(strict=True, ge=0, lt=5)
+    option_index: int | None = Field(default=None, strict=True, ge=0, lt=5, exclude_if=lambda v: v is None)
+    answers: tuple[str | None, ...] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def single_reply(self):
+        if (self.answers is None) == (self.option_index is None):
+            raise ValueError("Choose one option or provide written answers")
+        if self.answers is not None and (not any(self.answers)
+                or any(a is not None and not a.strip() for a in self.answers)):
+            raise ValueError("A skipped answer must be null and at least one answer is required")
+        return self
 
 
 class BuildGraphIntentV1(SubmittedTurnIntentV1):
@@ -2596,7 +2673,7 @@ class NativeBodyExcerptCitationV1(StrictModel):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1",
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5", "native_full_document_v1",
                              "native_published_recap_passage_v1"]
     source_name: str = Field(min_length=1)
     section_title: str = Field(min_length=1)
@@ -2629,7 +2706,17 @@ class RetainedConversationTurnV1(StrictModel):
     user_text: str
     assistant_text: str | None
     base_approved: bool = Field(strict=True)
+    # Historical admissions bind the original flattened presentation to the writer proof.
     proposal_context: tuple[str, ...] = ()
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    proposed_work: DialogueProposal | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def one_proposal(self):
+        if self.proposed_work is not None and (self.proposal_context or self.assistant_text is None):
+            raise ValueError("Proposed work requires one completed assistant presentation")
+        return self
 
 
 class RetainedContextOccurrenceV1(StrictModel):
@@ -4033,6 +4120,9 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
+    revision_no_change: NoChange | Literal["echoed_offer"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["completion_binding"]
     provider_attempt_id: UUID
     completion_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -4977,12 +5067,16 @@ class BuildJevActionSelectionV1(GraphExecutionEventBaseV1):
 
 
 class BuildOpeningIntentSelectedV1(GraphExecutionEventBaseV1):
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["build_opening_intent_selected_v1"]
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     controller_attempt_id: UUID
     controller_envelope_sha256: Digest
     controller_response_sha256: Digest
     requested_work: str = Field(min_length=1, max_length=64)
-    discussion_scope: Literal["anchored", "source_lookup", "other_source_lookup", "unresolved"] | None = Field(
+    discussion_scope: Literal["anchored", "source_lookup", "other_source_lookup", "current_page_only", "unresolved"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
 
@@ -5156,8 +5250,10 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
                         and reviewed_action.operation == "propose_build_insertion"
                         and reviewed_action.sequence < event.sequence):
                     raise ValueError("first provider authorization must be controller")
-                if writer_attempt is not None:
-                    raise ValueError("only one writer authorization is permitted")
+                if writer_attempt is not None or getattr(event, "prior_empty_wording", None) is not None:
+                    from .revision_output import producing_writer
+                    if producing_writer(execution) != event or writer_attempt is None:
+                        raise ValueError("only one writer authorization is permitted")
                 writer_attempt = event.provider_attempt_id
             else:
                 raise ValueError("provider identity is outside the frozen controller/writer roles")
@@ -5176,6 +5272,11 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
             if (writer_attempt is not None or latest_attempt != event.provider_attempt_id
                     or latest_outcome != "response_received" or event.claim_graph_event_ids):
                 raise ValueError("Build placement completion must bind its acknowledged controller without a writer")
+        elif type(event) is CompletionBindingEventV1 and event.revision_replay:
+            from .revision_replay import validate_binding
+            if writer_attempt or latest_attempt != event.provider_attempt_id or latest_outcome != "response_received":
+                raise ValueError("Saved passage must bind its acknowledged decision without a writer")
+            validate_binding(execution, event)
         elif isinstance(event, CompletionBindingEventV1):
             if writer_attempt is None or event.provider_attempt_id != writer_attempt:
                 raise ValueError("completion must bind the authorized writer attempt")
@@ -6715,11 +6816,34 @@ def world_turn_key(world_id: str, client_turn_id: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world_id}:{client_turn_id}")
 
 
+class QuestionAnswer(StrictModel):
+    question_turn: UUID
+    action: Literal["select", "cancel", "text", "reject", "search", "apply"]
+    key: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def check_selection(self):
+        if (self.action == "select") != (self.key is not None):
+            raise ValueError("Only a selected choice carries a choice key")
+        return self
+
+
 class ConversationBaseline(StrictModel):
     """Host-only pointer observed when a user submitted a World turn."""
 
     expected_active_conversation_id: UUID | None
     expected_pointer_revision: int = Field(strict=True, ge=0)
+
+    observed_reply_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    question_answer: QuestionAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def check_first_send(self):
+        if self.question_answer and self.observed_reply_id is None:
+            raise ValueError("An answer requires a visible question")
+        if self.expected_active_conversation_id is None and self.observed_reply_id is not None:
+            raise ValueError("A first send cannot answer an existing reply")
+        return self
 
     def first_send_command(self, world_id: str, client_turn_id: str) -> ConversationCommand:
         return ConversationCommand(
@@ -7234,11 +7358,32 @@ def validate_turn_graph_fields(
 
 
 class ConversationGraphWriteReceipt(StrictModel):
+    change: VerifiedChange | None = Field(default=None, exclude_if=lambda value: value is None)
+    # A standalone Add has no assertion. Require the key to distinguish a
+    # deliberate node-only receipt from a truncated relationship receipt.
     node_id: str = Field(min_length=1)
-    assertion_id: str = Field(min_length=1)
+    assertion_id: str | None = Field(min_length=1)
+    additional_assertion_id: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def distinct_edges(self):
+        if self.change and (not self.assertion_id or self.additional_assertion_id or self.change.before is not None):
+            raise ValueError("A connection addition requires one new assertion")
+        if self.additional_assertion_id and self.assertion_id in (None, self.additional_assertion_id):
+            raise ValueError("A second edge requires a distinct first edge")
+        return self
 
 
 class Turn(StrictModel):
+    @property
+    def effect_root(self) -> UUID:
+        return self.provenance.graph_write_root_turn_id or self.turn_id
+
+    @property
+    def verified_change(self):
+        from .surface_action_catalog import verified_change
+        return verified_change(self)
+
     turn_id: UUID
     conversation_id: UUID
     world_id: str
@@ -7248,6 +7393,8 @@ class Turn(StrictModel):
     status: TurnStatus
     user_text: str
     assistant_text: str | None
+    prepared_roster: PreparedRoster | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
     provenance: TurnProvenance
@@ -7338,6 +7485,22 @@ class Turn(StrictModel):
 
     @model_validator(mode="after")
     def validate_claim_expiry(self) -> "Turn":
+        from .revision_commit import receipt as revision_receipt
+        revision_receipt(self)
+        if self.prepared_roster is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.prepared_roster.turn_id != self.turn_id or self.saved_passage is not None
+            or self.graph_write_receipt is not None or self.graph_context_execution is not None
+            or self.completion is not None
+        ):
+            raise ValueError("Prepared roster requires its completed owner turn")
+        if self.saved_passage is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.saved_passage.turn_id != self.turn_id or self.saved_passage.change is None
+            or self.graph_write_receipt is not None
+            or self.graph_context_execution is not None or self.completion is not None
+        ):
+            raise ValueError("Saved change requires its completed owner turn")
         validate_turn_lifecycle_fields(
             world_id=self.world_id,
             provenance=self.provenance,
@@ -7365,7 +7528,7 @@ class Turn(StrictModel):
             _join_turn_lifecycle(self)
             _join_context_binding(self.graph_context_receipt, self.graph_context_execution)
             _join_turn_fields(self.graph_context_receipt, self.graph_context_execution,
-                              self.completion, self.assistant_text)
+                              self.completion, self.assistant_text, provenance=self.provenance)
         if isinstance(self.graph_context_execution, PlayWorldGraphExecutionV1):
             from .authored_graph_references import validate_native_capture_identity
             validate_native_capture_identity(self.graph_context_execution,

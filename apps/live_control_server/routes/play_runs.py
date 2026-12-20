@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from uuid import UUID
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -32,6 +33,9 @@ from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
     PlayRunsListResponse,
     ReplacePlayRunProgressRequest,
+    SessionPage,
+    GuestExample,
+    ResumeSession,
     WorldPlayRunRecord,
     WorldPlayRunsListResponse,
     create_or_replay_play_run,
@@ -190,25 +194,46 @@ def get_play_run_route(
     return _record_response(record)
 
 
-@router.get("/world-play-runs/v2", response_model=WorldPlayRunsListResponse)
+@router.get("/world-play-runs/v2")
 def get_world_play_runs_v2(
     world_id: Annotated[str, Query(min_length=1)],
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-) -> dict[str, Any]:
+    view: Literal["library", "guest-example", "chooser", "resume"] | None = None,
+    before_created_at: datetime | None = None,
+    before_run_id: UUID | None = None,
+) -> WorldPlayRunsListResponse | SessionPage | GuestExample | ResumeSession:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
+    if view == "guest-example" and (request is None or getattr(request.state, "guest_build_world", None) != world_id):
+        raise HTTPException(status_code=403, detail="Guest World required")
+    before = None
+    keys = {"world_id", "view"}
+    if before_created_at is not None or before_run_id is not None:
+        if view != "library" or before_created_at is None or before_created_at.tzinfo is None or before_run_id is None:
+            raise HTTPException(status_code=422, detail="Expected a complete session library cursor")
+        before = (before_created_at, before_run_id)
+        keys.update({"before_created_at", "before_run_id"})
+    if view in {"chooser", "resume"}:
+        keys.add("playable_artifact_id")
+        if view == "chooser" and "latest_only" in request.query_params:
+            keys.add("latest_only")
+    if view and sorted(key for key, _ in request.query_params.multi_items()) != sorted(keys):
+        raise HTTPException(status_code=422, detail="Expected one World for the session view")
     try:
-        response = list_world_play_runs(
+        result = list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
+            view=view, before=before,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return response.model_dump(mode="json")
+    if view:
+        require_hosted_plan_world_context(request, world_id)
+    return result
 
 
 @router.get(
@@ -217,7 +242,7 @@ def get_world_play_runs_v2(
 def get_world_play_active_run_v2(
     world_id: Annotated[str, Query(min_length=1)],
     request: Request = None,
-) -> dict[str, Any]:
+) -> WorldPlayActiveRunState:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
@@ -226,7 +251,7 @@ def get_world_play_active_run_v2(
     except PlayActiveRunError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     require_hosted_plan_world_context(request, world_id)
-    return state.model_dump(mode="json")
+    return state
 
 
 @router.put(
@@ -236,7 +261,7 @@ def put_world_play_active_run_v2(
     body: SetPlayActiveRunRequest,
     request: Request,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayActiveRunState:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -252,7 +277,7 @@ def put_world_play_active_run_v2(
     except PlayActiveRunError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return state.model_dump(mode="json")
+    return state
 
 
 from application_state.play.session_encounter_types import WorldSessionCreateRequest, WorldSessionSourceRequest
@@ -346,7 +371,7 @@ def get_world_play_run_v2(
     run_id: str,
     world_id: Annotated[str, Query(min_length=1)],
     request: Request = None,
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
@@ -354,7 +379,7 @@ def get_world_play_run_v2(
         record = get_world_play_run(world_id=world_id, run_id=run_id)
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.put(
@@ -365,7 +390,7 @@ def put_world_play_run_progress_v2(
     request: Request,
     body: ReplacePlayRunProgressRequest,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -385,7 +410,7 @@ def put_world_play_run_progress_v2(
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.put(
@@ -396,7 +421,7 @@ def put_world_play_run_rebase_v2(
     body: RebasePlayRunRequest,
     request: Request,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -416,7 +441,7 @@ def put_world_play_run_rebase_v2(
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.get(

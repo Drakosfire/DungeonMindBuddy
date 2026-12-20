@@ -166,8 +166,12 @@ def test_incomplete_output_requires_missing_details():
         })
 
 
-@pytest.mark.parametrize("unresolved", ["movement", "proficiency_bonus"])
-def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved):
+@pytest.mark.parametrize(("unresolved", "interrupt"), [
+    ("movement", None), ("proficiency_bonus", None),
+    ("movement", "render"), ("movement", "ocr"), ("movement", "model"),
+    ("movement", "revoke"),
+])
+def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved, interrupt):
     from pathlib import Path
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
@@ -203,11 +207,28 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
         calls.append(("open", locator["page"]))
         return b"verified PDF", Region(locator)
 
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", open_region)
-    monkeypatch.setattr(agent, "_render_build_pdf_region", lambda pdf, region, **kwargs: b"verified crop")
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    binding = current = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: current)
+    monkeypatch.setattr(agent, "_read_build_pdf", lambda *a, **kw: (*open_region(*a, **kw), None, binding))
+
+    def render(*args, **kwargs):
+        nonlocal current
+        if interrupt == "render":
+            current = object()
+        return b"verified crop"
+
+    monkeypatch.setattr(agent, "_render_build_pdf_region", render)
 
     def read_crop(crop):
+        nonlocal current
         calls.append(("ocr", crop))
+        if len(calls) == 4:
+            if interrupt == "ocr":
+                current = object()
+            if interrupt == "revoke":
+                request.headers.clear()
         return {"text": f"OCR for region {len(calls)}"}
 
     monkeypatch.setattr(agent, "read_crop_png", read_crop)
@@ -219,6 +240,9 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
         definition["challenge"]["proficiency_bonus"] = None
 
     async def extract(transcriptions, instruction):
+        nonlocal current
+        if interrupt == "model":
+            current = object()
         calls.append(("extract", transcriptions, instruction))
         return extraction.StatblockExtractionOutput(
             status="complete", definition=extraction.PdfStatblockDraftDefinition.model_validate(
@@ -257,6 +281,15 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert unauthorized.value.status_code == 401
     assert calls == []
 
+    if interrupt:
+        request = Request("Bearer fixture")
+        with pytest.raises(HTTPException) as stopped:
+            agent.post_extract_pdf_statblock_review("world-a", UUID(review_id), payload, request)
+        assert stopped.value.status_code == (401 if interrupt == "revoke" else 409)
+        assert len(calls) == {"render": 1, "ocr": 4, "revoke": 4, "model": 5}[interrupt]
+        assert not saved
+        return
+
     response = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )
@@ -279,7 +312,17 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert len([call for call in calls if call[0] == "extract"]) == 1
 
 
-def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
+def _stub_pdf_region(monkeypatch, region):
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+    from apps.live_control_server.routes import agent
+
+    binding = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(agent, "_read_build_pdf", lambda *args, **kwargs: (b"PDF", region, None, binding))
+
+
+@pytest.mark.parametrize("rebind", [False, True])
+def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch, rebind):
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
     from apps.live_control_server.routes import agent
@@ -299,11 +342,14 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
 
     locator = {"source_revision_id": "srev:one", "content_sha256": "a" * 64,
                "page": 1, "left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0}
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", lambda *args, **kwargs: (b"PDF", Region()))
+    _stub_pdf_region(monkeypatch, Region())
     monkeypatch.setattr(agent, "_render_build_pdf_region", lambda *args, **kwargs: b"PNG")
     monkeypatch.setattr(agent, "read_crop_png", lambda crop: {"text": "partial transcription"})
 
     async def incomplete(transcriptions, instruction):
+        if rebind:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+            monkeypatch.setattr(sources, "_source_world_binding", lambda *_: object())
         return extraction.StatblockExtractionOutput(
             status="incomplete", definition=None, missing_details=["Hit Points", "ability scores"],
         )
@@ -321,6 +367,11 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
         agent.post_extract_pdf_statblock_review(
             "world-a", review_id, {"regions": [locator], "instruction": ""}, Request(),
         )
+    if rebind:
+        assert response.value.status_code == 409
+        assert "Hit Points" not in str(response.value.detail)
+        assert writes == []
+        return
     assert response.value.status_code == 422
     assert response.value.detail == {
         "code": "pdf_statblock_extraction_incomplete", "missing_details": ["Hit Points", "ability scores"],
@@ -328,7 +379,7 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
     assert writes == []
 
 
-@pytest.mark.parametrize("failure", ["invalid_region", "ocr", "model"])
+@pytest.mark.parametrize("failure", ["invalid_region", "ocr", "invalid_png", "model"])
 def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
@@ -345,7 +396,7 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
             calls.append("region")
             raise HTTPException(status_code=403, detail={"code": "pdf_source_not_authorized"})
 
-        monkeypatch.setattr(agent, "_authorized_build_pdf_region", reject_region)
+        monkeypatch.setattr(agent, "_read_build_pdf", reject_region)
     else:
         class Region:
             page = 1
@@ -353,14 +404,23 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
             def model_dump(self, *, mode):
                 return {"schema_version": "dm_native_pdf_region_v1", **locator}
 
-        monkeypatch.setattr(agent, "_authorized_build_pdf_region", lambda *args, **kwargs: (b"PDF", Region()))
+        _stub_pdf_region(monkeypatch, Region())
         monkeypatch.setattr(agent, "_render_build_pdf_region", lambda *args, **kwargs: b"PNG")
-        if failure == "ocr":
-            def reject_ocr(crop):
-                calls.append("ocr")
-                raise HTTPException(status_code=503, detail={"code": "pdf_statblock_ocr_unavailable"})
+        if failure in ("ocr", "invalid_png"):
+            from io import BytesIO
+            from PIL import Image
 
-            monkeypatch.setattr(agent, "read_crop_png", reject_ocr)
+            png = BytesIO()
+            Image.new("RGB", (8, 8)).save(png, format="PNG")
+            monkeypatch.setenv("BUDDY_OCR_REMOTE_URL", "")
+            monkeypatch.delenv("BUDDY_OCR_REMOTE_TOKEN", raising=False)
+
+            def render(*args, **kwargs):
+                calls.append("render")
+                return png.getvalue() if failure == "ocr" else b"invalid"
+
+            monkeypatch.setattr(agent, "_render_build_pdf_region", render)
+            monkeypatch.setattr(extraction, "extract_statblock", lambda *_: pytest.fail("unexpected generation"))
         else:
             monkeypatch.setattr(agent, "read_crop_png", lambda crop: {"text": "Ironhide Brute"})
 
@@ -385,9 +445,11 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
     else:
         pytest.fail("expected the route to reject the failed PDF statblock request")
 
-    assert status_code == (403 if failure == "invalid_region" else 503)
+    assert status_code == {"invalid_region": 403, "invalid_png": 422}.get(failure, 503)
     assert writes == []
-    assert calls == ({"invalid_region": ["region"], "ocr": ["ocr"], "model": ["model"]}[failure])
+    assert calls == {"invalid_region": ["region"], "model": ["model"]}.get(failure, ["render"])
+    if failure == "ocr":
+        assert detail == {"code": "pdf_statblock_ocr_unavailable"}
     if failure == "model":
         assert detail == {"code": "pdf_statblock_generation_provider_error"}
 
@@ -410,20 +472,24 @@ def test_validate_pdf_region_uses_open_authority_without_returning_pdf(monkeypat
     from fastapi import HTTPException
     from apps.live_control_server.routes import agent
 
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    binding = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda _, world: binding)
     request = object()
     locator = {"revision": "exact"}
     seen = []
 
     def authorize(world, body, incoming, **kwargs):
-        assert incoming is request
+        assert incoming is request and kwargs["hosted_read"]
         seen.append((world, body))
         if world != "allowed":
             raise HTTPException(status_code=403)
         if body != locator:
             raise HTTPException(status_code=404)
-        return b"%PDF-verified fixture", object()
+        return b"%PDF-verified fixture", object(), None, binding
 
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", authorize)
+    monkeypatch.setattr(agent, "_read_build_pdf", authorize)
     monkeypatch.setattr("apps.live_control_server.services.hosted_native_graph_access.require_build_pdf_access", lambda *_: None)
     validated = agent.post_validate_build_pdf_region("allowed", locator, request)
     reopened = agent.post_open_build_pdf_source("allowed", locator, request)
@@ -447,15 +513,15 @@ def test_request_page_renderer_reuses_only_exact_pdf_page(monkeypatch):
     from apps.live_control_server.services import build_pdf_region_render as renderer
 
     encoded = BytesIO()
-    Image.new("RGB", (10, 10), "white").save(encoded, format="PNG")
+    Image.new("RGB", (10, 10), "white").save(encoded, format="PPM")
     calls = []
 
-    def rasterize(pdf, page):
+    def rasterize(pdf, page, *, reader):
         calls.append((pdf, page))
         return encoded.getvalue()
 
     monkeypatch.setattr(renderer, "_render_page", rasterize)
-    cached = renderer.request_page_renderer()
+    cached = renderer.request_pdf_tools()[0]
     first = SimpleNamespace(page=1, left=0, top=0, right=0.5, bottom=0.5)
     second = SimpleNamespace(page=1, left=0, top=0, right=0.7, bottom=0.7)
     for region in (first, second):
@@ -464,5 +530,48 @@ def test_request_page_renderer_reuses_only_exact_pdf_page(monkeypatch):
         )
     renderer.render_region(b"pdf-b", first, render_page=cached)
     renderer.render_region(b"pdf-b", SimpleNamespace(**{**vars(first), "page": 2}), render_page=cached)
-    renderer.render_region(b"pdf-b", first, render_page=renderer.request_page_renderer())
+    renderer.render_region(b"pdf-b", first, render_page=renderer.request_pdf_tools()[0])
     assert calls == [(b"pdf-a", 1), (b"pdf-b", 1), (b"pdf-b", 2), (b"pdf-b", 1)]
+
+
+def test_extraction_shares_only_the_last_exact_reader_across_render_and_text(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from pypdf import PdfWriter
+
+    from apps.live_control_server.services import build_pdf_region_render as renderer
+
+    def document(width):
+        writer = PdfWriter()
+        writer.add_blank_page(width, 100)
+        writer.add_blank_page(width, 200)
+        out = BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    a, b = document(100), document(125)
+    opened = []
+    original = renderer.PdfReader
+
+    def count(stream):
+        opened.append(stream.getvalue())
+        return original(stream)
+
+    def convert(args, **kwargs):
+        if args[0] == "pdftotext":
+            assert args[args.index("-H") + 1] == "200"
+            assert args[args.index("-W") + 1] == "100"
+        return SimpleNamespace(stdout=b"result")
+
+    monkeypatch.setattr(renderer, "PdfReader", count)
+    monkeypatch.setattr(renderer, "run", convert)
+    render, text = renderer.request_pdf_tools()
+    assert render(a, 1) == render(a, 2) == b"result"
+    region = SimpleNamespace(page=2, left=0, top=0, right=1, bottom=1)
+    assert text(memoryview(a).tobytes(), region) == "result"
+    assert opened == [a]
+    render(b, 1)
+    text(a, region)
+    renderer.request_pdf_tools()[1](a, region)
+    assert opened == [a, b, a, a]

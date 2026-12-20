@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import fcntl
 import os
+import stat
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Callable, Iterator, Literal
+
+from psycopg import Connection
 
 from apps.live_control_server.models.statblock_mechanics_acceptance import (
     AcceptedMechanicsRefV1,
@@ -120,11 +123,17 @@ def _resolved_store(root: Path) -> Path:
         raise _storage_unavailable() from None
 
 
-def _draft_file(store_root: Path, cleaned: str) -> Path:
+def _draft_file(store_root: Path, cleaned: str, *, reading: bool = False) -> Path:
     # Canonical UUIDs are single path components. Resolve only actual links.
     path = store_root / f"{cleaned}.json"
     try:
-        if path.is_symlink():
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        mode = 0  # A new draft has no file yet.
+    except OSError:
+        raise _storage_unavailable() from None
+    try:
+        if stat.S_ISLNK(mode):
             path = path.resolve()
     except OSError:
         raise _storage_unavailable() from None
@@ -133,6 +142,8 @@ def _draft_file(store_root: Path, cleaned: str) -> Path:
             "corrupt threat draft index",
             status_code=500,
         )
+    if reading and not (path.is_file() if stat.S_ISLNK(mode) else stat.S_ISREG(mode)):
+        raise ThreatDraftStoreError("threat draft not found", status_code=404)
     return path
 
 
@@ -171,8 +182,11 @@ def _save_index(root: Path, index: ThreatDraftIndexV1) -> None:
 def _require_committed_draft_id(root: Path, draft_id: str) -> str:
     """Index membership is the commit authority for durable reads/updates."""
     cleaned = _validated_draft_id(draft_id)
-    index = _load_index(root)
-    if cleaned not in index.draft_ids:
+    return _require_index_member(cleaned, _load_index(root).draft_ids)
+
+
+def _require_index_member(cleaned: str, committed: list[str] | set[str]) -> str:
+    if cleaned not in committed:
         raise ThreatDraftStoreError("threat draft not found", status_code=404)
     return cleaned
 
@@ -184,10 +198,8 @@ def _load_draft_unlocked(root: Path, draft_id: str) -> ThreatDraft:
 
 def _read_draft_file(store_root: Path, draft_id: str) -> ThreatDraft:
     cleaned = _validated_draft_id(draft_id)
-    path = _draft_file(store_root, cleaned)
     try:
-        if not path.is_file():
-            raise ThreatDraftStoreError("threat draft not found", status_code=404)
+        path = _draft_file(store_root, cleaned, reading=True)
         payload = load_json(path)
     except ThreatDraftStoreError:
         raise
@@ -230,22 +242,27 @@ def _purge_fences(root: Path) -> dict[str, str]:
     return rows
 
 
-def _require_writable_draft(root: Path, draft: ThreatDraft) -> None:
+@contextmanager
+def _draft_write(root: Path, draft: ThreatDraft) -> Iterator[Connection | None]:
     ref = draft.accepted_mechanics_ref
     fences = _purge_fences(root)
     if draft.draft_id in fences or (ref is not None and ref.statblock_id in fences.values()):
         raise ThreatDraftStoreError("This statblock is being deleted or has been deleted", status_code=409)
-    if (not isinstance(draft, ThreatDraftV2) and ref is None) or not os.getenv(APPLICATION_STATE_DSN_ENV):
+    if not os.getenv(APPLICATION_STATE_DSN_ENV):
+        yield
         return
-    try:
-        purge.assert_draft_writable(
-            draft_id=uuid.UUID(draft.draft_id),
-            statblock_id=ref.statblock_id if ref is not None else None,
-        )
-    except ApplicationStateConflictError as exc:
-        raise ThreatDraftStoreError(str(exc), status_code=409) from exc
-    except ApplicationStateError as exc:
-        raise ThreatDraftStoreError("Statblock deletion state unavailable", status_code=503) from exc
+    with ExitStack() as stack:
+        try:
+            conn = stack.enter_context(purge.draft_write(
+                world_id=draft.world_id,
+                draft_id=uuid.UUID(draft.draft_id),
+                statblock_id=ref.statblock_id if ref is not None else None,
+            ))
+        except ApplicationStateConflictError as exc:
+            raise ThreatDraftStoreError(str(exc), status_code=409) from exc
+        except ApplicationStateError as exc:
+            raise ThreatDraftStoreError("Statblock deletion state unavailable", status_code=503) from exc
+        yield conn
 
 
 def _save_draft_unlocked(root: Path, draft: ThreatDraft, *, as_draft_id: str) -> None:
@@ -256,8 +273,12 @@ def _save_draft_unlocked(root: Path, draft: ThreatDraft, *, as_draft_id: str) ->
             "threat draft identity mismatch",
             status_code=500,
         )
-    _require_writable_draft(root, draft)
-    path = _draft_path(root, cleaned)
+    with _draft_write(root, draft):
+        _write_draft_file(root, draft)
+
+
+def _write_draft_file(root: Path, draft: ThreatDraft) -> None:
+    path = _draft_path(root, draft.draft_id)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         write_json(path, draft.model_dump(mode="json", by_alias=True))
@@ -321,29 +342,30 @@ def create_threat_draft(
                 raise ThreatDraftStoreError("Draft creation identity belongs to another scope", status_code=409)
             if existing.creation_intent_sha256 != draft.creation_intent_sha256:
                 raise ThreatDraftStoreError("Draft creation intent changed", status_code=409)
-            _require_writable_draft(root, existing)
-            if draft.draft_id not in index.draft_ids:
-                index.draft_ids.append(draft.draft_id)
-                _save_index(root, index)
+            with _draft_write(root, existing):
+                if draft.draft_id not in index.draft_ids:
+                    index.draft_ids.append(draft.draft_id)
+                    _save_index(root, index)
             return existing
         if draft.draft_id in index.draft_ids:
             raise ThreatDraftStoreError(
                 "draft_id collision",
                 status_code=500,
             )
-        draft_written = False
-        try:
-            _save_draft_unlocked(root, draft, as_draft_id=draft.draft_id)
-            draft_written = True
-            index.draft_ids.append(draft.draft_id)
-            _save_index(root, index)
-        except ThreatDraftStoreError:
-            if draft_written:
-                try:
-                    _remove_draft_file(root, draft.draft_id)
-                except ThreatDraftStoreError:
-                    pass
-            raise
+        with _draft_write(root, draft):
+            draft_written = False
+            try:
+                _write_draft_file(root, draft)
+                draft_written = True
+                index.draft_ids.append(draft.draft_id)
+                _save_index(root, index)
+            except ThreatDraftStoreError:
+                if draft_written:
+                    try:
+                        _remove_draft_file(root, draft.draft_id)
+                    except ThreatDraftStoreError:
+                        pass
+                raise
     return draft
 
 
@@ -362,8 +384,20 @@ def locked_threat_draft(root: Path, draft_id: str) -> Iterator[ThreatDraft]:
 def locked_threat_drafts(root: Path, draft_ids: list[str]) -> Iterator[dict[str, ThreatDraft]]:
     """One store lock for a batch CAS recheck. No nested lock or external IO."""
     with _store_lock(root):
-        yield {draft_id: _load_draft_unlocked(root, _require_committed_draft_id(root, draft_id))
-               for draft_id in draft_ids}
+        drafts: dict[str, ThreatDraft] = {}
+        committed = None
+        store_root = None
+        for key in draft_ids:
+            cleaned = _validated_draft_id(key)
+            if committed is None:
+                ids = _load_index(root).draft_ids
+                committed = set(ids) if len(draft_ids) > 1 else ids
+            _require_index_member(cleaned, committed)
+            if key not in drafts:
+                if store_root is None:
+                    store_root = _resolved_store(root)
+                drafts[key] = _read_draft_file(store_root, cleaned)
+        yield drafts
 
 
 def get_threat_draft(root: Path, draft_id: str) -> ThreatDraft:
@@ -381,9 +415,13 @@ def find_threat_draft_for_candidate(
         return None
     with _store_lock(root):
         index = _load_index(root)
+        try:
+            store_root = _resolved_store(root)
+        except ThreatDraftStoreError:
+            return None  # Candidate source metadata is best effort.
         for draft_id in index.draft_ids:
             try:
-                draft = _load_draft_unlocked(root, draft_id)
+                draft = _read_draft_file(store_root, draft_id)
             except ThreatDraftStoreError:
                 continue
             for ref in draft.candidate_refs:
@@ -392,23 +430,13 @@ def find_threat_draft_for_candidate(
     return None
 
 
-def read_committed_draft_version(root: Path, draft_id: str) -> int:
-    """Read a committed draft's version under the ThreatDraft store lock.
-
-    Callers that already hold the acceptance journal lock may nest this call
-    (lock order: acceptance journal → ThreatDraft store). Do not call this
-    while holding the generation reconciliation lock.
-    """
+def saved_mechanics_refs(root: Path, *, world_id: str) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
+    """Detach only saved identities before taking any acceptance journal lock."""
     with _store_lock(root):
-        committed_id = _require_committed_draft_id(root, draft_id)
-        return _load_draft_unlocked(root, committed_id).version
-
-
-def saved_mechanics_draft_ids(root: Path, *, world_id: str) -> tuple[str, ...]:
-    with _store_lock(root):
-        drafts = (_load_draft_unlocked(root, key) for key in _load_index(root).draft_ids)
+        store_root = _resolved_store(root)
+        drafts = (_read_draft_file(store_root, key) for key in _load_index(root).draft_ids)
         return tuple(
-            draft.draft_id for draft in drafts
+            (draft.draft_id, draft.accepted_mechanics_ref) for draft in drafts
             if isinstance(draft, ThreatDraftV2)
             and draft.world_id == world_id
             and draft.workflow_state == "mechanics_saved"
@@ -432,16 +460,20 @@ def locked_statblock_purge_owner(
 ) -> Iterator[Callable[[], None]]:
     """Pin ownership and let the caller fence filesystem writes before claiming in App."""
     with _store_lock(root):
-        target = _load_draft_unlocked(root, _require_committed_draft_id(root, draft_id))
+        cleaned = _validated_draft_id(draft_id)
+        ids = _load_index(root).draft_ids
+        _require_index_member(cleaned, ids)
+        store_root = _resolved_store(root)
+        target = _read_draft_file(store_root, cleaned)
         ref = target.accepted_mechanics_ref
         if target.world_id != world_id or ref is None or ref.statblock_id != statblock_id:
             raise ThreatDraftStoreError("Saved statblock unavailable", status_code=404)
         if target.version != expected_version:
             raise ThreatDraftStoreError("Saved statblock changed", status_code=409)
-        for key in _load_index(root).draft_ids:
+        for key in ids:
             if key == target.draft_id:
                 continue
-            other = _load_draft_unlocked(root, key).accepted_mechanics_ref
+            other = _read_draft_file(store_root, key).accepted_mechanics_ref
             if other is not None and other.statblock_id == statblock_id:
                 raise ThreatDraftStoreError(
                     "Saved mechanics are claimed by another draft", status_code=409,
@@ -531,8 +563,9 @@ def archive_saved_threat_draft(
         if authorize_world is not None:
             authorize_world(draft.world_id)
         if draft_id not in index.archived_draft_ids:
-            index.archived_draft_ids.append(draft_id)
-            _save_index(root, index)
+            with _draft_write(root, draft):
+                index.archived_draft_ids.append(draft_id)
+                _save_index(root, index)
 
 
 def list_threat_drafts(
@@ -551,10 +584,31 @@ def list_threat_drafts(
     if offset < 0:
         raise ThreatDraftStoreError("offset must be >= 0", status_code=422)
 
+    summaries = _draft_summaries(root, world_id=world_id, campaign_id=campaign_id)
+    page = []
+    for row in summaries[offset : offset + limit]:
+        model = ThreatDraftSummaryV2 if row["campaign_id"] is None else ThreatDraftSummaryV1
+        page.append(model(**row))
+    return page, len(summaries)
+
+
+def world_picker_drafts(root: Path, world_id: str) -> list[dict]:
+    """Return only picker fields from a single locked inventory scan."""
+    if not world_id or not world_id.strip():
+        raise ThreatDraftStoreError("World required", status_code=422)
+    rows = _draft_summaries(root, world_id=world_id, picker=True)
+    for row in rows:
+        del row["updated_at"]
+    return rows
+
+
+def _draft_summaries(
+    root: Path, *, world_id: str | None, campaign_id: str | None = None, picker: bool = False,
+) -> list[dict]:
     with _store_lock(root):
         index = _load_index(root)
         store_root = _resolved_store(root)
-        summaries: list[ThreatDraftSummary] = []
+        summaries: list[dict] = []
         archived = set(index.archived_draft_ids)
         for draft_id in index.draft_ids:
             if draft_id in archived:
@@ -572,27 +626,19 @@ def list_threat_drafts(
                 continue
             if world_id and draft.world_id != world_id:
                 continue
-            summary_model = (
-                ThreatDraftSummaryV2 if isinstance(draft, ThreatDraftV2)
-                else ThreatDraftSummaryV1
-            )
-            summaries.append(
-                summary_model(
-                    draft_id=draft.draft_id,
-                    version=draft.version,
-                    world_id=draft.world_id,
-                    campaign_id=draft.campaign_id,
-                    name=draft.name,
-                    threat_kind=draft.threat_kind,
-                    workflow_state=draft.workflow_state,
-                    saved_revision_id=(draft.accepted_mechanics_ref.revision_id if draft.accepted_mechanics_ref else None),
-                    updated_at=draft.updated_at,
-                )
-            )
-        summaries.sort(key=lambda item: (item.updated_at, item.draft_id), reverse=True)
-        total = len(summaries)
-        page = summaries[offset : offset + limit]
-        return page, total
+            row = {
+                "draft_id": draft.draft_id,
+                "version": draft.version,
+                "world_id": draft.world_id,
+                "name": draft.name,
+                "saved_revision_id": draft.accepted_mechanics_ref.revision_id if draft.accepted_mechanics_ref else None,
+                "updated_at": draft.updated_at,
+            }
+            if not picker:
+                row.update(campaign_id=draft.campaign_id, threat_kind=draft.threat_kind, workflow_state=draft.workflow_state)
+            summaries.append(row)
+    summaries.sort(key=lambda item: (item["updated_at"], item["draft_id"]), reverse=True)
+    return summaries
 
 
 def update_threat_draft(

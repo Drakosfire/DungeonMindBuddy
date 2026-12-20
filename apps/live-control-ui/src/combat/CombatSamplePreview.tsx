@@ -43,8 +43,9 @@ export function CombatSamplePreview({disabled, onClose, onKeep}: {
       <button type="button" disabled={disabled} onClick={() => setDraft(current => stepCombatTurn(current, 'previous'))}>Back</button>
       <button type="button" disabled={disabled} onClick={() => setDraft(current => stepCombatTurn(current, 'next'))}>Next turn</button>
     </div>
-    <CombatRosterTable draft={draft} disabled onToggleGroup={() => undefined} renderRow={(entity, hidden) =>
-      <tr key={entity.id} hidden={hidden}>
+    <CombatRosterTable draft={draft} renderRow={entity =>
+      <tr key={entity.id}>
+        <td />
         <td>{entity.init}</td>
         <th scope="row">{entity.name}{draft.active_turn_entity_id === entity.id && ' · Now'}</th>
         <td>{entity.ac}</td><td>{entity.hp} / {entity.max_hp}</td><td>—</td>

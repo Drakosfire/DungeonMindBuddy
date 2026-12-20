@@ -106,6 +106,12 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     return frozenset(kept) if matched else None
 
 
+_PLACEMENT = re.compile(
+    r"\b(?:(?:(?:insert|add|put|place)\s+)?(?:before|after)\s+(?:the\s+)?"
+    r"(?:paragraph|heading|bullet|table)|fill the page)\b", re.I,
+)
+
+
 def opening_session_end(question):
     """Recognize a bounded request for the opening sessions of a campaign."""
     match = re.search(
@@ -114,10 +120,12 @@ def opening_session_end(question):
     )
     if match is None:
         return None
+    # A placement reply can specify a side without changing the session range.
+    temporal_text = _PLACEMENT.sub(" ", question)
     if re.search(
         r"\b(?:later|afterward|afterwards|beyond|onward|except|excluding|"
         r"compare|contrast|instead|without|not|never|before|after|all sessions|now|today|current|recent|latest)\b",
-        question, re.I,
+        temporal_text, re.I,
     ):
         return None
     number = match[1].casefold()
@@ -235,10 +243,37 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
     return window
 
 
+def _written_names(question):
+    # Keep the first word position when a placement instruction leads the request.
+    words = re.findall(r"\b[^\W\d_]+\b", _PLACEMENT.sub(" placement ", question))
+    return {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
+
+
+def opening_named_passages(question, matches, hits, addresses, displays):
+    """Prefer the first mention of each name in each requested early recap."""
+    end = opening_session_end(question)
+    if end is None:
+        return set()
+    names = _written_names(question)
+    preferred = preferred_source_pairs(question, displays)
+    first = {}
+    for match in matches:
+        pin = match.pin
+        ref = pin.evidence_ref_id
+        pair = addresses[ref]
+        session = verified_recap_session(displays.get(pair, {}))
+        if session is None or session > end or (preferred is not None and pair not in preferred):
+            continue
+        for name in names.intersection(hits[ref]):
+            key = pair, name
+            if key not in first or pin.start_byte < first[key].start_byte:
+                first[key] = pin
+    return {pin.evidence_ref_id for pin in first.values()}
+
+
 def rare_named_section_handles(question, hits):
     """Preserve a bounded set of exact mentions of an explicit written name."""
-    words = re.findall(r"\b[^\W\d_]+\b", question)
-    names = {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
+    names = _written_names(question)
     sections = {
         name: {handle for handle, matched in hits.items() if name in matched}
         for name in names
@@ -333,35 +368,3 @@ def chronological_passage_handles(question, hits, addresses, displays) -> tuple[
             strongest = max(score for score, _ in passages)
             included.update(handle for score, handle in passages if score == strongest)
     return included, False
-
-
-def preceding_recap_passage_handles(question, anchors, hits, addresses, displays):
-    """Offer nearby matching recap sections for questions spanning several days."""
-    if not re.search(
-        r"\b(?:over|across|during)\s+(?:the\s+)?"
-        r"(?:several|multiple|two|three|four|five|six|seven|[2-9]|[1-9]\d+)\s+days\b",
-        question, re.I,
-    ):
-        return set()
-    positions = {}
-    for handle in hits:
-        display = displays.get(addresses.get(handle), {})
-        if (display.get("kind") != "recap" or display.get("status") != "available"
-                or display.get("origin_matches_current_metadata") is not True):
-            continue
-        campaign = display.get("campaign_id")
-        session = re.fullmatch(r"session-(\d+)", display.get("session_id") or "")
-        if campaign and session:
-            positions[handle] = (campaign, int(session[1]))
-    selected = {positions[handle] for handle in anchors if handle in positions}
-    wanted = {(campaign, session - offset) for campaign, session in selected for offset in (1, 2)}
-    best = {}
-    for handle, position in positions.items():
-        if position not in wanted or position in selected:
-            continue
-        score = len(hits[handle])
-        if position not in best or score > best[position][0]:
-            best[position] = (score, {handle})
-        elif score == best[position][0]:
-            best[position][1].add(handle)
-    return {next(iter(handles)) for _, handles in best.values() if len(handles) == 1}

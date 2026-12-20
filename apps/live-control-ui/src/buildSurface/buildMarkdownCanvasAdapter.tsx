@@ -26,6 +26,9 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
   const hideFooterSave = args?.hideFooterSave === true;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dialogId = useId();
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const discardButton = useRef<HTMLButtonElement>(null);
   const recoveryDialogRef = useRef<HTMLDialogElement>(null);
   const [recoveryReview, setRecoveryReview] = useState<WorkspaceDraftRecoveryReview | null>(null);
   const restoreDialogRef = useRef<HTMLDialogElement>(null);
@@ -78,6 +81,15 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
     const dialog = dialogRef.current;
     if (pendingMatches && dialog && !dialog.open) dialog.showModal();
   }, [pendingMatches]);
+  function cancelDraftDialog(dialog: HTMLDialogElement | null, button: HTMLButtonElement | null, clear: (value: null) => void) {
+    // Close before React removes the modal so its opener is no longer inert.
+    dialog?.close?.();
+    clear(null);
+    button?.focus();
+  }
+  const cancelReview = () => cancelDraftDialog(recoveryDialogRef.current, reviewButton.current, setRecoveryReview);
+  const cancelRestore = () => cancelDraftDialog(restoreDialogRef.current, restoreButton.current, setRestoreReview);
+  const cancelDiscard = () => cancelDraftDialog(dialogRef.current, discardButton.current, setPendingDiscard);
   const canDiscard = ["ready_clean", "ready_dirty", "save_error", "committed"].includes(session.phase)
     && session.activeCommand == null && !recoveryBusy;
 
@@ -96,11 +108,11 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
     saveErrorTestId: "build-save-error",
     tools: (session.dirty || session.exportedMarkdownAuthoritative || session.draftRecoveryAvailable) && !args?.hideDraftTools ? (
       <>
-        {session.exportedMarkdownAuthoritative ? <button type="button" disabled={!canDiscard} onClick={reviewRecovery}>Review protected draft</button> : null}
-        {session.draftRecoveryAvailable ? <button type="button" disabled={!canDiscard} onClick={restoreRecovery}>Restore protected draft</button> : null}
+        {session.exportedMarkdownAuthoritative ? <button type="button" disabled={!canDiscard} ref={reviewButton} onClick={reviewRecovery}>Review protected draft</button> : null}
+        {session.draftRecoveryAvailable ? <button type="button" disabled={!canDiscard} ref={restoreButton} onClick={restoreRecovery}>Restore protected draft</button> : null}
         {recoveryError && !recoveryReview && !restoreReview ? <span role="alert">{recoveryError}</span> : null}
         {recoveryReview ? <dialog ref={recoveryDialogRef} aria-labelledby={`${dialogId}-recovery-title`}
-          onCancel={event => {if(recoveryBusy)event.preventDefault();else setRecoveryReview(null);}} style={{ maxWidth: "min(46rem, calc(100vw - 2rem))", maxHeight: "80vh", overflow: "auto" }}>
+          onCancel={event => { event.preventDefault(); if (!recoveryBusy) cancelReview(); }} style={{ maxWidth: "min(46rem, calc(100vw - 2rem))", maxHeight: "80vh", overflow: "auto" }}>
           <h2 id={`${dialogId}-recovery-title`}>Review protected draft</h2>
           <p>A previous editing problem protected a copy in this browser. Choose the page you want to keep; neither choice saves over the server yet.</p>
           <p>Both versions will first be kept in verified recovery history. You can review and restore a copy later.</p>
@@ -111,12 +123,12 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
           <div style={{ position: "sticky", bottom: 0, background: "var(--surface, #171d28)", padding: ".75rem 0", display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
             <button type="button" disabled={!canDiscard || !(recoveryReview.canKeepCurrent || recoveryReview.canNormalizeCurrent)} onClick={() => confirmRecovery(recoveryReview.canNormalizeCurrent ? "normalize" : "current")}>{recoveryReview.canNormalizeCurrent ? "Keep content, tidy spacing and resume saving" : "Keep current page and resume saving"}</button>
             <button type="button" disabled={!canDiscard || recoveryReview.canUsePreserved === false} onClick={() => confirmRecovery("source")}>Use preserved version</button>
-            <button type="button" autoFocus disabled={recoveryBusy} onClick={() => setRecoveryReview(null)}>Cancel review</button>
+            <button type="button" autoFocus disabled={recoveryBusy} onClick={cancelReview}>Cancel review</button>
           </div>
           {recoveryError ? <p role="alert">{recoveryError}</p> : null}
         </dialog> : null}
         {restoreReview ? <dialog ref={restoreDialogRef} aria-labelledby={`${dialogId}-restore-title`}
-          onCancel={event=>{if(recoveryBusy)event.preventDefault();else setRestoreReview(null);}} style={{maxWidth:"min(46rem, calc(100vw - 2rem))",maxHeight:"80vh",overflow:"auto"}}>
+          onCancel={event => { event.preventDefault(); if (!recoveryBusy) cancelRestore(); }} style={{maxWidth:"min(46rem, calc(100vw - 2rem))",maxHeight:"80vh",overflow:"auto"}}>
           <h2 id={`${dialogId}-restore-title`}>Review retained drafts</h2>
           <p>Choose a working copy to restore against the current saved revision. Your current copy will also be retained. Saving is a separate action; protected copies remain protected.</p>
           <label>Retained copy <select value={restoreCopy} disabled={recoveryBusy} onChange={event=>setRestoreCopy(event.target.value)}>
@@ -127,11 +139,11 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
             {copy.state.exported_markdown_authoritative && <details><summary>Protected Markdown</summary><pre style={{whiteSpace:"pre-wrap"}}>{copy.state.exported_markdown}</pre></details>}
           </section>)}
           <button type="button" disabled={!canDiscard || !restoreCopy} onClick={()=>void restoreSelected()}>Restore selected working copy</button>
-          <button type="button" disabled={recoveryBusy} onClick={()=>setRestoreReview(null)}>Cancel restore</button>
+          <button type="button" disabled={recoveryBusy} onClick={cancelRestore}>Cancel restore</button>
           {recoveryBusy && <p role="status">Verifying recovery copies…</p>}
           {recoveryError && <p role="alert">{recoveryError}</p>}
         </dialog> : null}
-        {session.dirty ? <button className="build-discard-draft" type="button" disabled={!canDiscard} onClick={() => {
+        {session.dirty ? <button ref={discardButton} className="build-discard-draft" type="button" disabled={!canDiscard} onClick={() => {
           if (canDiscard) setPendingDiscard({ documentId: session.documentId, documentKey: session.documentKey });
         }}>
           Discard draft
@@ -139,13 +151,13 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
         {pendingMatches ? (
           <dialog ref={dialogRef} role="alertdialog" aria-modal="true"
             aria-labelledby={`${dialogId}-title`} aria-describedby={`${dialogId}-description`}
-            onCancel={() => setPendingDiscard(null)}
+            onCancel={event => { event.preventDefault(); cancelDiscard(); }}
             style={{ maxWidth: "min(28rem, calc(100vw - 2rem))", padding: "1.25rem", borderRadius: 8,
               background: "var(--surface, #171d28)", color: "var(--fg, #e8eaef)", border: "1px solid var(--border, #2a3142)" }}>
             <h2 id={`${dialogId}-title`}>Discard local draft?</h2>
             <p id={`${dialogId}-description`}>Unsaved edits in this browser will be removed. The saved source will not change.</p>
             <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", flexWrap: "wrap" }}>
-              <button type="button" autoFocus onClick={() => setPendingDiscard(null)}>Keep editing</button>
+              <button type="button" autoFocus onClick={cancelDiscard}>Keep editing</button>
               <button type="button" disabled={!canDiscard} onClick={() => {
                 if (!canDiscard || !pendingMatches) return;
                 setPendingDiscard(null);

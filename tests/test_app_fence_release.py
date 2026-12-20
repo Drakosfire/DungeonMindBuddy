@@ -396,17 +396,22 @@ def test_workflow_uses_same_queue_and_pinned_receipts():
     job = workflow['jobs']['deploy']
     assert job['environment'] == 'buddy-production' and job['if'] == "github.ref == 'refs/heads/main'"
     run = job['steps'][1]['run']
+    for script in (ordinary['jobs']['deploy']['steps'][0]['run'], run):
+        assert script.count('ssh -') == 1
+        assert '-o ConnectionAttempts=2 -o ConnectTimeout=15' in script
+        assert '-o StrictHostKeyChecking=yes' in script
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
     assert 'persist-credentials' in job['steps'][0]['with']
     assert 'app-fence-releases' in run and '< "$ssh_dir/release.json"' in run
     assert 'ssh -n' not in run
     assert 'secrets[format(' in job['steps'][1]['env']['RELEASE_DATA']
     assert 'unset RELEASE_DATA' in run
-    assert '${{ inputs.' not in run and 'StrictHostKeyChecking=yes' in run
+    assert '${{ inputs.' not in run
     assert 'BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST' in run
     assert 'BUDDY_LIVE $REVISION $CANDIDATE_ID' in run
     assert 'BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID' in run
     assert 'Buddy is live, but image retention did not complete' in run
-    assert 'status" == 401' in job['steps'][2]['run']
+    assert 'check_public /api/auth/current-user 401' in job['steps'][2]['run']
 
 
 def test_ordinary_image_dispatch_keeps_existing_protocol(tmp_path):
@@ -1040,3 +1045,138 @@ def test_apply_does_not_drain_after_preflight_failure(tmp_path, monkeypatch, fai
     with pytest.raises((RuntimeError, AssertionError), match=expected):
         operator.apply()
     assert calls == ["preflight"]
+
+
+@pytest.mark.parametrize('lane', ['deploy-buddy', 'deploy-buddy-app-fence'])
+def test_workflow_transport_diagnostics(tmp_path, lane):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / f'.github/workflows/{lane}.yml').read_text())
+    deploy, public = workflow['jobs']['deploy']['steps'][-2:]
+    script = deploy['run']
+    transport = script[script.index('echo "Buddy SSH start'):script.index('echo "Buddy SSH completed')]
+    (tmp_path / 'release.json').write_text('{}')
+    env = dict(os.environ, GITHUB_RUN_ID='42', GITHUB_RUN_ATTEMPT='3', ssh_dir=str(tmp_path),
+               DEPLOY_HOST='fixture', request='test')
+    for message, phase in [
+        ('ssh: connect to host private port 22: Connection timed out', 'connect-timeout'),
+        ('Host key verification failed.', 'host-key-rejected'),
+        ('Permission denied (publickey).', 'authentication-rejected'),
+        ('Connection to private closed by remote host', 'outcome-unknown'),
+    ]:
+        stub = """set -euo pipefail
+ssh() {
+    [[ "$2" == -E ]] || return 1
+    echo "$MESSAGE" > "$3"
+    echo called >> "$ssh_dir/calls"
+    return 255
+}
+"""
+        result = subprocess.run(['bash', '-c', stub + transport], env=dict(env, MESSAGE=message),
+                                text=True, capture_output=True, timeout=5)
+        assert result.returncode == 255 and f'phase={phase} ' in result.stdout
+        assert 'private' not in result.stdout + result.stderr
+        assert (tmp_path / 'calls').read_text() == 'called\n'
+        (tmp_path / 'calls').unlink()
+
+    for ready, auth, expected in [('200', '401', 0), ('502', '401', 1), ('200', '502', 1),
+                                  ('000', '401', 1), ('302', '401', 1)]:
+        stub = """curl() {
+    if [[ "${!#}" == */health/ready ]]; then
+        echo "$READY"
+        [[ "$READY" != 000 ]] || return 28
+    else
+        echo "$AUTH"
+    fi
+}
+"""
+        result = subprocess.run(['bash', '-c', stub + public['run']], env=dict(env, READY=ready, AUTH=auth),
+                                text=True, capture_output=True, timeout=5)
+        assert result.returncode == expected
+        assert f'path=/health/ready HTTP={ready}' in result.stdout
+        assert ('path=/api/auth/current-user' in result.stdout) == (ready == '200')
+        assert 'run=42 attempt=3 utc=' in result.stdout
+        if ready == '000':
+            assert 'curl=28' in result.stdout
+
+
+def test_routine_activation_reuses_locked_deploy_and_requires_operator_pins():
+    import yaml
+
+    def workflow(name):
+        path = ROOT / f'.github/workflows/{name}.yml'
+        return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+    publish = workflow('publish-buddy-image')
+    deploy = workflow('deploy-buddy')
+    assert publish['on']['workflow_dispatch']['inputs']['activate']['default'] == 'false'
+    activation = publish['jobs']['activate']
+    assert activation['needs'] == 'publish'
+    assert activation['if'] == "inputs.activate && needs.publish.result == 'success'"
+    assert activation['uses'] == './.github/workflows/deploy-buddy.yml'
+    assert activation['permissions'] == {}
+    key = '${{ secrets.BUDDY_DEPLOY_KEY }}'
+    assert activation['secrets'] == {'BUDDY_DEPLOY_KEY': key}
+    assert deploy['on']['workflow_call']['secrets'] == {'BUDDY_DEPLOY_KEY': {'required': 'true'}}
+    assert deploy['jobs']['deploy']['steps'][0]['env']['DEPLOY_KEY'] == key
+    assert 'BUDDY_DEPLOY_KEY' not in str(publish['jobs']['publish'])
+    assert deploy['jobs']['deploy']['environment'] == 'buddy-production'
+    assert deploy['concurrency']['group'] == 'buddy-production-deploy'
+    assert activation['with'].keys() == deploy['on']['workflow_call']['inputs'].keys()
+    assert activation['with']['forward_only'] == 'false'
+    for key in ('candidate_id', 'registry_digest'):
+        assert activation['with'][key] == '${{ needs.publish.outputs.' + key + ' }}'
+        assert publish['jobs']['publish']['outputs'][key] == '${{ steps.receipt.outputs.' + key + ' }}'
+    for key in ('revision', 'rollback_revision', 'rollback_id', 'release_mode', 'document_digest'):
+        assert activation['with'][key] == '${{ inputs.' + key + ' }}'
+
+    steps = publish['jobs']['publish']['steps']
+    check = next(step for step in steps if step.get('name') == 'Validate compatible activation pins')
+    assert check['if'] == 'inputs.activate'
+    env = dict(REVISION=REV, PARENT=OLD, ROLLBACK=OLD, IMAGE=OLD_IMAGE,
+               MODE='guest-build-proposals-documents-serving', DOCUMENT='5' * 64)
+    for change, valid in [
+        ({}, True), ({'ROLLBACK': REV}, False), ({'PARENT': REC}, False),
+        ({'IMAGE': ''}, False), ({'DOCUMENT': ''}, False), ({'MODE': 'default'}, False),
+        ({'MODE': 'default', 'DOCUMENT': '', 'PARENT': ''}, True),
+        ({'MODE': 'guest-build', 'DOCUMENT': ''}, False),
+        ({'MODE': 'guest-graph-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': '', 'PARENT': ''}, False),
+        ({'MODE': 'guest-build-serving', 'DOCUMENT': ''}, True),
+    ]:
+        result = subprocess.run(['bash', '-c', check['run']], env=env | change, timeout=5)
+        assert (result.returncode == 0) == valid
+
+
+@pytest.mark.parametrize('manifest', [IMAGE, OLD_IMAGE, 'invalid'])
+def test_publish_receipt_matches_the_local_image(tmp_path, manifest):
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / '.github/workflows/publish-buddy-image.yml').read_text())
+    steps = workflow['jobs']['publish']['steps']
+    script = next(step['run'] for step in steps if step.get('id') == 'receipt')
+    stub = """
+docker() {
+    case "$1 $2" in
+        "login ghcr.io") cat >/dev/null ;;
+        "image push") echo "tag: digest: $DIGEST size: 100" ;;
+        "buildx imagetools")
+            [[ "$4" == --raw && "$5" == "ghcr.io/drakosfire/dungeonmindbuddy@$DIGEST" ]] || return 1
+            printf '{"config":{"digest":"%s"}}' "$MANIFEST" ;;
+        "image inspect") echo "$LOCAL_IMAGE" ;;
+        *) return 1 ;;
+    esac
+}
+"""
+    output = tmp_path / 'output'
+    env = dict(os.environ, GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(tmp_path / 'summary'),
+               GITHUB_ACTOR='fixture', GITHUB_REPOSITORY='Drakosfire/DungeonMindBuddy',
+               DIGEST=REGISTRY, LOCAL_IMAGE=IMAGE, MANIFEST=manifest, REVISION=REV,
+               REGISTRY_TOKEN='fixture')
+    env.update({key: '0' for key in steps[-1]['env'] if key.startswith('GUEST_')})
+    result = subprocess.run(['bash', '-c', stub + script], env=env, timeout=5)
+    assert (result.returncode == 0) == (manifest == IMAGE)
+    if manifest == IMAGE:
+        assert output.read_text().splitlines() == [f'registry_digest={REGISTRY}', f'candidate_id={IMAGE}']
+    else:
+        assert not output.exists()

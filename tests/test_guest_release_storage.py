@@ -527,3 +527,138 @@ def test_author_edits_do_not_change_staged_or_published_excerpt(application_stat
         expected_revision=updated.page.object_revision,
         expected_working_copy_revision=committed_page(str(page.page.work_object_id), world_id=world).working_copy_revision)
     assert guest_release.public_manifest(public_id) == (release_id, manifest)
+
+
+def test_purge_counts_retained_guest_copies_without_disclosing_other_worlds(application_state_dsn):
+    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding, world_library_impacts
+
+    world = create_world(name="Release inventory", owner_subject="owner").record.world_id
+    graph = _bind(application_state_dsn, world)
+    keys = dict(world_id=world, actor_subject="owner")
+    generation = guest_release.owner_generation(world_id=world, subject="owner")
+    assets = sorted((uuid4(), "image/png", b"copy") for _ in range(2))
+    manifest = {"assets": [
+        {"id": str(key), "mime_type": mime, "sha256": hashlib.sha256(data).hexdigest()}
+        for key, mime, data in assets
+    ]}
+    release, digest = guest_release.stage(
+        world_id=world, subject="owner", expected_owner_generation=generation,
+        manifest=manifest, assets=assets, **graph,
+    )
+    _promote(world_id=world, subject="owner", release_id=release, digest=digest, expected_version=0)
+    guest_release.stage(
+        world_id=world, subject="owner", expected_owner_generation=generation,
+        manifest={"assets": []}, assets=[], **graph,
+    )
+
+    def counts():
+        assert world_library_impacts(actor_subject="owner", world_ids=[world]) == {}
+        with pytest.raises(GuestReleaseConflict) as caught, locked_purge_binding(**keys):
+            pytest.fail("retained publication admitted")
+        error = caught.value
+        return error.releases, error.revoked, error.assets, error.receipts, error.pointers
+
+    assert counts() == (2, 0, 2, 1, 1)
+    guest_release.revoke(world_id=world, subject="owner", release_id=release)
+    assert counts() == (2, 1, 2, 1, 1)
+    with pytest.raises(ApplicationStateNotFoundError), locked_purge_binding(world_id=world, actor_subject="other"):
+        pytest.fail("non-owner saw inventory")
+
+    other = create_world(name="Separate World", owner_subject="other").record.world_id
+    _bind(application_state_dsn, other)
+    with locked_purge_binding(world_id=other, actor_subject="other"):
+        pass
+
+    def denied_without_counts():
+        assert world_library_impacts(actor_subject="other", world_ids=[other]) == {}
+        with pytest.raises(ApplicationStateConflictError, match="shared") as denied, locked_purge_binding(
+            world_id=other, actor_subject="other"
+        ):
+            pytest.fail("foreign native publication admitted")
+        assert not isinstance(denied.value, GuestReleaseConflict)
+
+    alias = "native-" + other + " "
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.guest_release SET native_world_id=%s WHERE release_id=%s",
+                     (alias, release))
+    denied_without_counts()
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.guest_release SET native_world_id=%s WHERE release_id=%s",
+                     (graph["native_world_id"], release))
+        conn.execute("UPDATE workspace.guest_release_publication_receipt SET native_world_id=%s WHERE release_id=%s",
+                     (alias, release))
+    denied_without_counts()
+
+
+def test_purge_rejects_even_a_detached_guest_pointer(application_state_dsn):
+    from application_state.world_catalog.purge import GuestReleaseConflict, locked_purge_binding, world_library_impacts
+
+    world = create_world(name="Detached pointer", owner_subject="owner").record.world_id
+    _bind(application_state_dsn, world)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("INSERT INTO workspace.guest_release_pointer(world_id, public_id) VALUES (%s,%s)",
+                     (world, uuid4()))
+    with pytest.raises(GuestReleaseConflict) as caught, locked_purge_binding(world_id=world, actor_subject="owner"):
+        pytest.fail("protected pointer ignored")
+    assert caught.value.pointers == 1
+    assert world_library_impacts(actor_subject="owner", world_ids=[world]) == {}
+    assert caught.value.releases == caught.value.assets == caught.value.receipts == 0
+
+
+@pytest.mark.parametrize("match", ["world", "space", "both"])
+def test_guest_stage_rechecks_purge_after_world_lock(application_state_dsn, monkeypatch, match):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_purge_journal import _insert
+
+    world = create_world(name="Late guest copy", owner_subject="owner").record.world_id
+    graph = _bind(application_state_dsn, world)
+    keys = dict(world_id=world, subject="owner")
+    args = dict(**keys, **graph, expected_owner_generation=guest_release.owner_generation(**keys),
+                manifest={"assets": []}, assets=[])
+    entered = Event()
+    owner = guest_release._owner
+
+    def observed(*a):
+        entered.set()
+        return owner(*a)
+
+    monkeypatch.setattr(guest_release, "_owner", observed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, binding):
+            _insert(conn, "previous" if match == "space" else world,
+                    "old-space" if match == "world" else binding.space_id, target_kind="pdf_revision")
+            waiting = pool.submit(guest_release.stage, **args)
+            assert entered.wait(5)
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.1)
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            waiting.result(timeout=5)
+
+    assert guest_release.list_candidates(**keys) == []
+    with locked_purge_binding(actor_subject="owner", world_id=world):
+        pass
+
+
+@pytest.mark.parametrize("target", ["pdf_revision", "world"])
+def test_guest_stage_requires_cleanup_and_respects_world_retirement(application_state_dsn, target):
+    from tests.application_state.test_purge_journal import _insert
+
+    world = create_world(name="Recover guest preparation", owner_subject="owner").record.world_id
+    graph = _bind(application_state_dsn, world)
+    args = dict(world_id=world, subject="owner", **graph, assets=[], manifest={"assets": []},
+                expected_owner_generation=guest_release.owner_generation(world_id=world, subject="owner"))
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, world, graph["native_world_id"], target_kind=target)
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64) WHERE world_id=%s",
+                     (world,))
+        conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            WHERE world_id=%s""", (world,))
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            guest_release.stage(**args)
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE world_id=%s", (world,))
+    if target == "world":
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            guest_release.stage(**args)
+    else:
+        assert guest_release.stage(**args)[0]

@@ -1,3 +1,5 @@
+import {createPortal} from "react-dom";
+import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
 import type {RunEncounterScope} from './runEncountersApi';
@@ -15,13 +17,14 @@ import {ManualCombatRosterTable} from './ManualCombatRosterTable';
 
 const copy=<T,>(value:T):T=>JSON.parse(JSON.stringify(value)) as T;
 
-type Props={externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
+type Props={onOpenError?:(message:string)=>void;toolbar?:HTMLDivElement|null;externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEncounterScope;onSaved:(record:ManualCombatRecord)=>void;onBlocked:(blocked:boolean)=>void};
 
 /** One recovery/Save owner; parent hosts retain committed records only. */
-export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
+export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
   const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
   const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
   const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
+  const [background,setBackground]=useState(false);
   const [ready,setReady]=useState(false),[saving,setSaving]=useState(false);
   const [recovery,setRecovery]=useState<CombatRecovery<ManualCombatRecord>|null>(null);
   const [error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null);
@@ -41,7 +44,10 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
       if(!alive.current||lifetime.current!==epoch)return;
       setRecovery(result.recovery);setReady(true);
       if(result.committedMatch)setMessage('The submitted Save is committed. Later edits remain available to recover.');
-    }).catch(caught=>{if(alive.current&&lifetime.current===epoch)setError(String(caught));});
+    }).catch(caught=>{if(alive.current&&lifetime.current===epoch) {
+        if (onOpenError) onOpenError(String(caught));
+        else setError(String(caught));
+      }});
     return ()=>{alive.current=false;lifetime.current++;session.close();};
   },[]);
   useLayoutEffect(()=>{
@@ -75,19 +81,19 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
       if(!validManualDraft(state.current.base,next))throw new Error('Enter valid values for the pinned profile before applying this change.');
       if(combatDraftEqual(state.current.draft,next))return true;
       session.write(state.current.base,next,state.current.pending);
-      state.current.draft=next;setDraft(next);setError(null);return true;
+      state.current.draft=next;setMessage(null);setDraft(next);setError(null);return true;
     } catch(caught){setError(String(caught));return false;}
   }
   function actorChange(actor:ManualCombatActor) {
     const assigned=assignManualSide(state.current.draft,actor.id,actor.side_id);
     return update({...assigned,entities:assigned.entities.map(item=>item.id===actor.id?actor:item)});
   }
-  async function save() {
+  async function save(automatic = false) {
     if(blocked||saving)return;
     const submitted=state.current.pending??{expected_revision:state.current.base.revision,draft:copy(state.current.draft)};
     try {
       session.write(state.current.base,state.current.draft,submitted);state.current.pending=submitted;
-      setSaving(true);setError(null);
+      setBackground(automatic);setSaving(true);setError(null);
       const result=await saveManualCombatEncounter(base.world_id,base.encounter_id,submitted.expected_revision,submitted.draft,scope);
       if(!alive.current)return;
       if(result.revision!==submitted.expected_revision+1||!combatDraftEqual(result.draft,submitted.draft)
@@ -96,10 +102,12 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
       if(combatDraftEqual(later,submitted.draft))session.clear();
       else session.write(result,later);
       state.current={base:result,draft:later,pending:null};setBase(result);setDraft(later);onSaved(result);
-      setMessage('Encounter saved.');
+      if (!automatic) setMessage(null);
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
-    finally{if(alive.current)setSaving(false);}
+    finally{if(alive.current){setBackground(false);setSaving(false);}}
   }
+  useCombatAutosave(draft, dirty && !blocked && !saving && !state.current.pending && !error, () => save(true));
+
   function recover() {
     if(!recovery)return;
     state.current={base:recovery.base,draft:copy(recovery.draft),pending:recovery.pending};
@@ -139,14 +147,22 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
-  return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
+  const quiet = !state.current.pending || saving;
+  const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}</span>;
+  const actions = (
     <div className="combat-roster-save-rail">
-      <span>{base.ruleset.name} · revision {base.revision}</span>
-      <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving?'Saving…':state.current.pending?'Retry Save':'Save'}</button>
+      <span className="combat-manual-system" title={base.ruleset.name}>
+        {base.ruleset.name}{!toolbar && " · revision " + base.revision}
+      </span>
+      <button disabled={blocked||saving||!dirty&&!state.current.pending} onClick={()=>void save()}>{saving&&!background?'Saving…':state.current.pending&&!saving?'Retry Save':'Save'}</button>
       <button disabled={blocked||saving||!dirty||!!state.current.pending} onClick={revert}>Revert</button>
       <button disabled={saving||externallyDisabled} onClick={()=>void reload()}>Reload committed encounter</button>
-      <span role="status">{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}{message?` · ${message}`:''}</span>
+      {toolbar ? <span role="status" className={quiet ? "sr-only" : undefined} aria-live={quiet ? "off" : "polite"}>{state.current.pending ? saving ? "Saving…" : "Unconfirmed" : dirty ? "Unsaved" : "Saved"}</span> : status}
     </div>
+  );
+  return <section ref={workspace} tabIndex={-1} className="manual-combat" aria-label="Manual combat encounter">
+    {toolbar ? createPortal(actions, toolbar) : actions}
+    {message && <p role="status">{message}</p>}
     {error&&<p role="alert" className="module-error">{error}</p>}
     {recovery&&<aside aria-label="Retained Combat draft"><p>Local edits are available. Recover or discard them before editing.</p><button onClick={recover}>Recover local edits</button><button onClick={discard}>Discard retained draft</button></aside>}
     <label>Encounter title<ManualCombatValueInput label="Encounter title" kind="name" value={draft.title} maxLength={160} disabled={disabled} onValue={value=>update({...draft,title:String(value)})}/></label>

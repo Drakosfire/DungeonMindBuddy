@@ -37,6 +37,7 @@ export interface CapturedPlayableBodyRange {
 }
 
 export class PlayableBodyTargetError extends Error {}
+export class EmptyPlayableBodyError extends PlayableBodyTargetError {}
 
 type RootEntry = { node: JSONContent; position: number; nodeSize: number };
 type HeadingIdentity = { kind: PlayableElementKind; id: string; version: PlayableElementVersion };
@@ -251,7 +252,7 @@ function resolveHeadingTarget(
 
   const bodyContent = rootContent.slice(headingIndex + 1, bodyEndIndex);
   if (!bodyContent.length) {
-    throw new PlayableBodyTargetError("This card has no editable body before its next Playable boundary.");
+    throw new EmptyPlayableBodyError("This card has no editable body before its next Playable boundary.");
   }
   const from = roots[headingIndex]!.position + roots[headingIndex]!.nodeSize;
   const to = bodyEndIndex < roots.length
@@ -351,7 +352,7 @@ export async function resolvePlayableBodyTarget(
     }
     const item = root.content?.[match.itemIndex];
     const bodyContent = item?.content ?? [];
-    if (!bodyContent.length) throw new PlayableBodyTargetError("This Option has no editable body content.");
+    if (!bodyContent.length) throw new EmptyPlayableBodyError("This Option has no editable body content.");
     if (bodyContent.filter((node) => node.type === "paragraph").length > 1) {
       throw new PlayableBodyTargetError("This Option has multiple paragraphs and is unavailable for edit proposals.");
     }

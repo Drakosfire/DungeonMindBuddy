@@ -6,6 +6,7 @@ import json
 import os
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -56,11 +57,19 @@ def _verified_receipt(response: httpx.Response, row: dict, account: str) -> dict
         raise ApplicationStateIntegrityError('Image CDN returned no verifiable asset.')
     if result.get('id') != expected_id or result.get('meta') != _metadata(row) or result.get('requireSignedURLs') is not False:
         raise ApplicationStateIntegrityError('Image CDN identity or provenance did not match this asset.')
+    return _public_receipt(row, account, result.get('variants', []))
+
+
+def _public_receipt(row: dict, account: str, variants: list) -> dict:
+    expected_id = _object_id(row)
     delivery = None
-    for url in result.get('variants', []):
+    for url in variants:
         if not isinstance(url, str):
             continue
-        parsed = urlsplit(url)
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            continue
         parts = parsed.path.strip('/').split('/')
         if parsed.scheme == 'https' and parsed.netloc == 'imagedelivery.net' and not parsed.query and not parsed.fragment and len(parts) == 3 and parts[1] == expected_id and parts[2] == 'public':
             delivery = url
@@ -81,11 +90,18 @@ async def save_asset(
         if authorize_write is not None:
             authorize_write()
         return row
+    transport = nullcontext(client) if client is not None else httpx.AsyncClient(timeout=60, follow_redirects=False)
+    async with transport as active:
+        return await _save_pending(row, owner, active, dsn=dsn, authorize_write=authorize_write)
+
+
+async def _save_pending(
+    row: dict, owner: str, client: httpx.AsyncClient, *,
+    dsn: str | None, authorize_write: Callable[[], None] | None,
+) -> dict:
+    asset_id = row['asset_id']
     account, token = _configuration()
     content = media.read_staged_bytes(asset_id, owner, dsn=dsn)
-    if client is None:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as owned:
-            return await save_asset(asset_id, owner, dsn=dsn, client=owned, authorize_write=authorize_write)
     if authorize_write is not None:
         authorize_write()
     started = row['state'] == 'staged'
@@ -133,3 +149,31 @@ async def save_asset(
     if authorize_write is not None:
         authorize_write()
     return saved
+
+
+async def remove_public_copy(row: dict, *, client: httpx.AsyncClient | None = None) -> None:
+    """Only remove the provider object proven by this asset's original receipt."""
+    account, token = _configuration()
+    receipt = row["receipt"]
+    # Even a missing-object response needs an exact stored identity.
+    if not isinstance(receipt, dict) or receipt != _public_receipt(row, account, [receipt.get("delivery_url")]):
+        raise ApplicationStateIntegrityError("The public image receipt does not match this asset.")
+    url = f"https://api.cloudflare.com/client/v4/accounts/{account}/images/v1/{_object_id(row)}"
+    headers = {"Authorization": "Bearer " + token}
+    transport = nullcontext(client) if client else httpx.AsyncClient(timeout=15, follow_redirects=False)
+    try:
+        async with transport as active:
+            found = await active.get(url, headers=headers)
+            if found.status_code == 404 and any(
+                error.get("code") == 5404 for error in found.json().get("errors", [])
+            ):
+                return  # A prior attempt removed this exact object before local cleanup.
+            if _verified_receipt(found, row, account) != receipt:
+                raise ApplicationStateIntegrityError("The public image no longer matches its receipt.")
+            removed = await active.delete(url, headers=headers)
+            removed.raise_for_status()
+            if removed.json().get("success") is True:
+                return
+    except (httpx.HTTPError, ValueError, TypeError, AttributeError):
+        pass
+    raise MediaStorageUnavailable("Could not confirm public deletion. The private original is still available.")

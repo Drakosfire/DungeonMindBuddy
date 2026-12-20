@@ -1,11 +1,12 @@
 """Current private map-source authority and durable publication packets."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 from uuid import UUID
 
+from psycopg import Connection
 from psycopg.types.json import Jsonb
 
 from application_state.graph_depictions import GraphDepictionTarget, visual_region_id
@@ -75,6 +76,9 @@ def read_map_publication(work: MapRegionWork):
 
 def save_map_publication(work: MapRegionWork, state: str, parent: str, packet=None) -> None:
     with unit_of_work() as conn:
+        from application_state.media_deletion import guard_asset
+
+        guard_asset(conn, work.asset_id)
         conn.execute(
             """
             INSERT INTO media.map_publication(world_id, native_world_id, binding_version, entity_id, asset_id,
@@ -122,6 +126,19 @@ def lock_map_publication(work: MapRegionWork):
             "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
             ("map-publication:" + work.origin_id,),
         ).fetchone()
+        # Keep this lock across the whole native publication, including
+        # the gap between the native response and its APP receipt.
+        if granted:
+            granted, = conn.execute(
+                "SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s,0))",
+                ("buddy-world:" + work.target.world_id,),
+            ).fetchone()
+        if granted:
+            granted = conn.execute(
+                """SELECT 1 FROM workspace.purge_operation
+                   WHERE world_id=%s AND request->>'target_kind'='world'""",
+                (work.target.world_id,),
+            ).fetchone() is None
         yield granted
 
 
@@ -140,8 +157,9 @@ def preserve_map_depiction(work: MapRegionWork):
         yield
 
 
-def map_evidence_links(target: GraphDepictionTarget) -> dict[str, str]:
-    with unit_of_work() as conn:
+def map_evidence_links(target: GraphDepictionTarget, *, connection: Connection | None = None) -> dict[str, str]:
+    scope = unit_of_work() if connection is None else nullcontext(connection)
+    with scope as conn:
         return dict(conn.execute(
             """
             SELECT p.packet ->> 'evidence_ref_id', p.region_id

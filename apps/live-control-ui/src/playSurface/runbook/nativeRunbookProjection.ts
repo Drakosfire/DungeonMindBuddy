@@ -15,7 +15,7 @@ import type {
   WorldOwnedRunbookCommittedRevisionV2,
 } from "../../api/types";
 import {
-  hasBlockingMarkdownImportDiagnostics,
+  hasImportWarnings,
   markdownToTiptapDoc,
 } from "../../tiptap/markdown/markdownToTiptap";
 import { isTableCaptionAt } from "../../tiptap/markdown/tableCaption";
@@ -776,11 +776,11 @@ export function preflightV2Authority(input: {
   const manifestFailure = bindingMismatch(run, manifest);
   if (manifestFailure) return failed("integrity_failure", manifestFailure);
 
-  if (hasBlockingMarkdownImportDiagnostics(committed.markdown)) {
+  const imported = markdownToTiptapDoc(committed.markdown);
+  if (hasImportWarnings(imported)) {
     return failed("integrity_failure", "bound Runbook Markdown failed P1 admission");
   }
 
-  const imported = markdownToTiptapDoc(committed.markdown);
   const indexed = indexPlayableStructureV2(imported.doc);
   if (indexed.status === "blocked") {
     return failed("integrity_failure", "bound Runbook failed v2 Playable structure indexing");
@@ -860,8 +860,8 @@ function admitNativeRunbookV2(input: {
 
 /** Project Play-owned text without constructing a fictitious committed WorkRevision. */
 export function projectEffectiveV2Content(original: NativeRunbookReadyV2, content: PlayRunContent): NativeRunbookReadyV2 | null {
-  if (hasBlockingMarkdownImportDiagnostics(content.markdown)) return null;
   const imported = markdownToTiptapDoc(content.markdown);
+  if (hasImportWarnings(imported)) return null;
   const indexed = indexPlayableStructureV2(imported.doc);
   if (indexed.status !== "ready" || compareV2Membership(indexed.index, original.manifest)
     || JSON.stringify(indexed.index) !== JSON.stringify(original.structure)) return null;
@@ -887,21 +887,29 @@ export function overlayRuntimeOnV2(
     const scene = admission.structure.scenes.find((entry) => entry.sceneId === currentSceneId);
     if (scene == null || scene.beatId !== currentBeatId) return null;
   }
+  const updated = { ...admission, run, currentBeatId, currentSceneId };
+  const previous = admission.run.progress.selections;
+  const selections = run.progress.selections;
+  const keys = Object.keys(selections);
+  if (keys.length === Object.keys(previous).length && keys.every(key => previous[key] === selections[key])) {
+    return updated;
+  }
+
   const relevanceByTargetId = deriveAuthoredRelevance(
     admission.manifest.edges,
-    run.progress.selections,
+    selections,
     v2RelevanceTargetIds(admission.manifest),
   );
   return {
-    ...admission,
-    run,
-    beats: projectV2Beats(
-      admission.structure,
-      slicePlayableBodies(admission.importedDoc),
-      relevanceByTargetId,
-    ),
-    currentBeatId,
-    currentSceneId,
+    ...updated,
+    beats: admission.beats.map(beat => ({
+      ...beat,
+      relevance: relevanceByTargetId[beat.id] ?? "default",
+      scenes: beat.scenes.map(scene => ({
+        ...scene,
+        relevance: relevanceByTargetId[scene.id] ?? "default",
+      })),
+    })),
     relevanceByTargetId,
   };
 }
@@ -946,11 +954,11 @@ export function admitNativeRunbook(input: {
     return failed("integrity_failure", "sealed reference manifest is malformed");
   }
 
-  if (hasBlockingMarkdownImportDiagnostics(committed.markdown)) {
+  const imported = markdownToTiptapDoc(committed.markdown);
+  if (hasImportWarnings(imported)) {
     return failed("integrity_failure", "bound Runbook Markdown failed P1 admission");
   }
 
-  const imported = markdownToTiptapDoc(committed.markdown);
   const indexed = indexPlayableStructure(imported.doc);
   if (indexed.status === "blocked") {
     return failed("integrity_failure", "bound Runbook failed P1 Playable structure indexing");

@@ -27,7 +27,7 @@ def setup(monkeypatch):
     client = SimpleNamespace(generate_image=AsyncMock(return_value=SimpleNamespace(images=[GeneratedImage(content=b'\x89PNG\r\n\x1a\n', media_type='image/png')], observation=SimpleNamespace(model_dump=lambda **kwargs: {'provider': 'fal', 'latency_ms': 10}))), aclose=AsyncMock())
     monkeypatch.setattr(media_images, '_image_client', lambda: client)
     monkeypatch.setattr(media_images, 'assert_at_head', lambda: None)
-    monkeypatch.setattr(media_images.media, 'stage_image', lambda content, owner, provenance: {'asset_id': 'd3796b5d-d783-4195-b2cf-646debf276db', 'mime_type': 'image/png', 'state': 'staged'})
+    monkeypatch.setattr(media_images.media, 'stage_image', lambda content, owner, provenance, *, read_visual_evidence: {'asset_id': 'd3796b5d-d783-4195-b2cf-646debf276db', 'mime_type': 'image/png', 'state': 'staged'})
     app = FastAPI()
     app.include_router(media_images.router)
     return app, client
@@ -116,7 +116,7 @@ async def test_library_setup_prevents_paid_generation(setup, monkeypatch):
 
 async def test_generation_stages_private_provenance_before_return(setup, monkeypatch):
     seen = []
-    def stage(content, owner, provenance):
+    def stage(content, owner, provenance, *, read_visual_evidence):
         seen.append((content, owner, provenance))
         return {'asset_id': 'd3796b5d-d783-4195-b2cf-646debf276db', 'mime_type': 'image/png', 'state': 'staged'}
     monkeypatch.setattr(media_images.media, 'stage_image', stage)
@@ -141,8 +141,7 @@ async def test_owned_library_save_and_reopen_have_no_generation(setup, monkeypat
         owners.append(owner)
         assert asset_id == aid
         return row
-    monkeypatch.setattr(media_images.media, 'get_asset', get)
-    monkeypatch.setattr(media_images.media, 'read_staged_bytes', lambda *args: b'original')
+    monkeypatch.setattr(media_images.media, 'read_original', lambda *args: (get(*args), b'original'))
     monkeypatch.setattr(media_images.media, 'list_assets', lambda owner, **kwargs: owners.append(owner) or [row])
     save = AsyncMock(return_value=row)
     monkeypatch.setattr(media_images.media_storage, 'save_asset', save)
@@ -186,6 +185,7 @@ async def test_image_metadata_does_not_read_original_bytes(setup, monkeypatch):
         raise AssertionError("Metadata must not load original bytes")
 
     monkeypatch.setattr(media_images.media, "read_staged_bytes", no_bytes)
+    monkeypatch.setattr(media_images.media, "read_original", no_bytes)
     app, _ = setup
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 1234)),
@@ -268,7 +268,7 @@ async def test_capabilities_curate_exact_four_without_catalog_call(setup):
 
 async def test_map_purpose_has_exact_effective_prompt_and_preserves_authored_provenance(setup, monkeypatch):
     seen=[]
-    def stage(content, owner, provenance):
+    def stage(content, owner, provenance, *, read_visual_evidence):
         seen.append(provenance)
         return {'asset_id':'d3796b5d-d783-4195-b2cf-646debf276db','mime_type':'image/png','state':'staged'}
     monkeypatch.setattr(media_images.media,'stage_image',stage)
@@ -313,7 +313,7 @@ async def test_prepared_generation_passes_real_storage_json_admission(setup, mon
     with pytest.raises(ApplicationStateValidationError, match='JSON-safe'):
         real_stage(content.getvalue(), 'synthetic-owner', {'settings': {'preparation_id': preparation_id}})
 
-    def stage(content, owner, provenance):
+    def stage(content, owner, provenance, *, read_visual_evidence):
         with pytest.raises(ReachedDatabase):
             real_stage(content, owner, provenance)
         seen.append(provenance)
@@ -342,7 +342,7 @@ def contextual(setup, monkeypatch):
     monkeypatch.setattr(media_images.media, 'read_staged_bytes', lambda *_: content)
     setup[1].edit_image = AsyncMock(return_value=setup[1].generate_image.return_value)
     staged = []
-    def stage(data, owner, provenance):
+    def stage(data, owner, provenance, *, read_visual_evidence):
         staged.append((data, owner, provenance))
         return {'asset_id': CHILD, 'state': 'staged'}
     monkeypatch.setattr(media_images.media, 'stage_image', stage)
@@ -495,17 +495,12 @@ async def test_original_image_returns_owner_authorized_binary(setup, monkeypatch
     digest = sha256(content).hexdigest()
     seen = []
 
-    def metadata(asset_id, owner):
+    def read_original(asset_id, owner):
         assert asset_id == asset and owner
         seen.append(owner)
-        return {"mime_type": "image/png", "content_sha256": digest}
+        return {"mime_type": "image/png", "content_sha256": digest}, content
 
-    def read_original(asset_id, owner):
-        assert asset_id == asset and owner == seen[-1]
-        return content
-
-    monkeypatch.setattr(media_images.media, "get_asset", metadata)
-    monkeypatch.setattr(media_images.media, "read_staged_bytes", read_original)
+    monkeypatch.setattr(media_images.media, "read_original", read_original)
     app, _ = setup
     path = f"/api/live/media/images/{asset}/original"
     async with httpx.AsyncClient(
@@ -524,7 +519,41 @@ async def test_original_image_returns_owner_authorized_binary(setup, monkeypatch
 
         def refuse(*_):
             raise ApplicationStateNotFoundError("Private source")
-        monkeypatch.setattr(media_images.media, "get_asset", refuse)
+        monkeypatch.setattr(media_images.media, "read_original", refuse)
         response = await http.get(path, headers=headers)
         assert response.status_code == 404
         assert "Private source" not in response.text
+
+
+@pytest.mark.parametrize("outcome", ["removed", "wrong-object", "refused"])
+async def test_delete_verifies_public_image_before_removal(monkeypatch, outcome):
+    from uuid import uuid4
+    from apps.live_control_server.services import media_storage as storage
+    from application_state.errors import ApplicationStateIntegrityError
+
+    account = "a" * 32
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account)
+    monkeypatch.setenv("CLOUDFLARE_IMAGES_API_TOKEN", "synthetic")
+    row = dict(asset_id=uuid4(), owner_id="owner", content_sha256="a", provenance_sha256="b")
+    identifier = storage._object_id(row)
+    body = {"success": True, "result": {"id": identifier, "meta": storage._metadata(row),
+            "requireSignedURLs": False, "variants": [f"https://imagedelivery.net/test/{identifier}/public"]}}
+    row["receipt"] = storage._verified_receipt(httpx.Response(200, json=body, request=httpx.Request("GET", "https://test")), row, account)
+    methods = []
+
+    def provider(request):
+        methods.append(request.method)
+        assert request.url.path.endswith("/" + identifier)
+        if request.method == "GET":
+            if outcome == "wrong-object":
+                body["result"]["id"] = "different"
+            return httpx.Response(200, json=body)
+        return httpx.Response(200, json={"success": outcome == "removed"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+        if outcome == "removed":
+            await storage.remove_public_copy(row, client=client)
+        else:
+            with pytest.raises(ApplicationStateIntegrityError if outcome == "wrong-object" else storage.MediaStorageUnavailable):
+                await storage.remove_public_copy(row, client=client)
+    assert methods == (["GET"] if outcome == "wrong-object" else ["GET", "DELETE"])

@@ -4,6 +4,7 @@ from copy import deepcopy
 from threading import Event
 from uuid import uuid4
 import pytest
+from application_state.pdf_statblock_review import LockedPdfInventory
 from tests.test_combat_scene_templates import scene_case,create,read
 from application_state.combat_encounters import scene_templates as service
 from application_state.combat_encounters.scene_template_types import CreateSceneTemplateRequest
@@ -312,12 +313,12 @@ def test_deleted_statblock_is_removed_from_scene_history_under_original_pin(scen
     from application_state.errors import ApplicationStateIntegrityError
 
     with unit_of_work() as conn:
-        assert locked_pdf_encounters(conn, world_id=world_id) == []
+        assert locked_pdf_encounters(LockedPdfInventory(conn, world_id)) == []
     with pytest.raises(ApplicationStateIntegrityError, match="identity/digest"), unit_of_work() as conn:
         conn.execute("""UPDATE combat.scene_template_version SET redacted_digest=%s
                         WHERE encounter_id=%s AND revision=%s""",
                      ("sha256:" + "0" * 64, pin.encounter_id, pin.revision))
-        locked_pdf_encounters(conn, world_id=world_id)
+        locked_pdf_encounters(LockedPdfInventory(conn, world_id))
 
 
 def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_case, tmp_path, monkeypatch):
@@ -349,7 +350,7 @@ def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_ca
                                           draft=body, updated_at=datetime.now(UTC))
 
     with service.unit_of_work() as conn:
-        assert repo.locked_pdf_encounters(conn, world_id=world) == []
+        assert repo.locked_pdf_encounters(LockedPdfInventory(conn, world)) == []
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             replace(1, draft)
     saved = replace(1, draft)
@@ -364,7 +365,7 @@ def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_ca
         initialization_policy=preview["initialization_policy"], preview_digest=preview["preview_digest"],
     )
     with service.unit_of_work() as conn:
-        assert repo.locked_pdf_encounters(conn, world_id=world) == [(str(key), 2)]
+        assert repo.locked_pdf_encounters(LockedPdfInventory(conn, world)) == [(str(key), 2)]
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             sessions.materialize_encounter(**scope, request=request)
     fight = sessions.materialize_encounter(**scope, request=request)["encounter"]
@@ -381,9 +382,9 @@ def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_ca
     ) as (_, _, counts):
         assert counts == PdfReferences("one", 0, 0, 0, 2)
     with service.unit_of_work() as conn:
-        assert repo.locked_pdf_encounters(conn, world_id="other") == []
-        assert repo.locked_pdf_encounters(conn, world_id=world, source_revision_id="two") == []
-        assert repo.locked_pdf_encounters(conn, world_id=world, source_revision_id="one") == sorted([
+        assert repo.locked_pdf_encounters(LockedPdfInventory(conn, "other")) == []
+        assert repo.locked_pdf_encounters(LockedPdfInventory(conn, world, "two")) == []
+        assert repo.locked_pdf_encounters(LockedPdfInventory(conn, world, "one")) == sorted([
             (str(key), 2), (str(fight.encounter_id), 1),
         ])
         _insert(conn, world=world, target_kind="pdf_revision", target_id="one")

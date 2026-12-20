@@ -1,8 +1,8 @@
 # Design Agent / Project Sources Export
 
 **Status:** ACTIVE EXPORT MIRROR — non-authoritative convenience copies
-**Canonical content rechecked at:** `3836a2c74e7e5bf67e86d060e8b14cffe63bab3a`, with the bounded Campaign roadmap/caller retirement in this change
-**Repository refresh:** 2026-11-19. The README and DEMO roadmap exports were refreshed, the manifest links were repaired, the Campaign roadmap and its two dated sequencing callers were retired as current dispatch authority, and all 22 mapped exports were checked. This is not a full design/corpus audit; user-managed Project Sources were not changed.
+**Canonical base** `77042831c8b` plus the cockpit reference correction here.
+**Repository export refresh** 2026-12-13 — Rechecked all mapped copies. User-managed Project Sources remain unchanged.
 **Canonical source-set index:** [`Docs/Design/INDEX-design-agent-source-set.md`](../../Design/INDEX-design-agent-source-set.md)
 
 This directory is the clean pickup point for refreshing ChatGPT immediate /

@@ -13,7 +13,9 @@ from dungeonmind.application.vnext import (
     open_admitted_native_text,
     open_native_text_source_access_context,
 )
+from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from application_state.unit_of_work import unit_of_work
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import _repository
 from fastapi.encoders import jsonable_encoder
 from apps.live_control_server.services.native_pdf_evidence import pdf_region_text_evidence_id, render_admitted_pdf_evidence
@@ -39,15 +41,25 @@ class InspectionUnavailable(ValueError):
 
 
 def _pinned(
-    scope, principal, *, parsed_cache=None, verification_cache=None,
+    scope, principal, *, parsed_cache=None, reuse_revision=False,
     reuse_graph_proof=False, mark=None, measure=None,
 ):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
-    if reuse_graph_proof or isinstance(scope, ObjectIndexRequest):
-        verification_cache = native.source_verification_caches.for_scope(
-            space, scope.revision_id if isinstance(scope, InspectionPin) else None,
+    if isinstance(scope, InspectionPin):
+        if (scope.native_world_id, scope.binding_version) != (
+            space,
+            bound["binding_version"],
+        ):
+            raise InspectionUnavailable("native_inspection_binding_changed")
+    verification_cache = None
+    if reuse_revision:
+        parsed_cache = _shared_parsed_cache
+    if reuse_revision or reuse_graph_proof:
+        verification_cache = (
+            native.source_verification_caches.for_pin(scope) if isinstance(scope, InspectionPin)
+            else native.source_verification_caches.for_scope(space, None)
         )
     if verification_cache is None:
         repo = native.read_repository()
@@ -57,11 +69,6 @@ def _pinned(
             **({"measure": measure} if measure is not None else {}),
         )
     if isinstance(scope, InspectionPin):
-        if (scope.native_world_id, scope.binding_version) != (
-            space,
-            bound["binding_version"],
-        ):
-            raise InspectionUnavailable("native_inspection_binding_changed")
         revision = scope.revision_id
     elif reuse_graph_proof:
         revision = None
@@ -72,18 +79,24 @@ def _pinned(
         revision = head.head_revision_id
     if mark:
         mark("graph_binding" if revision is None else "graph_head")
-    read, access, _, profile = native.read_context(
-        repo,
-        space,
-        revision,
-        scope.campaign_id,
-        principal.role,
-        scope_mode=scope.scope_mode,
-        parsed_cache=parsed_cache,
-        prefer_verified_source_rows=verification_cache is not None,
-        **({"overview_facts": True} if reuse_graph_proof else {}),
-        **({"measure": measure} if measure is not None else {}),
-    )
+    try:
+        read, access, _, profile = native.read_context(
+            repo,
+            space,
+            revision,
+            scope.campaign_id,
+            principal.role,
+            scope_mode=scope.scope_mode,
+            parsed_cache=parsed_cache,
+            prefer_verified_source_rows=verification_cache is not None,
+            **({"overview_facts": True} if reuse_graph_proof else {}),
+            **({"measure": measure} if measure is not None else {}),
+        )
+    except KnowledgeReadContextIntegrityError as exc:
+        # The combined read also fails for corrupt revisions. Only translate an absent head.
+        if isinstance(scope, ObjectIndexRequest) and repo.get_head(space) is None:
+            raise InspectionUnavailable("native_inspection_head_unavailable") from exc
+        raise
     if mark:
         mark("core_context")
     pin = InspectionPin(
@@ -151,26 +164,54 @@ def catalog(scope, principal):
     )
 
 
+# One worker-local overview, never a reader, request or response. Snapshot the
+# slot under the lock, then verify provenance outside it on this request's view.
+_overview_lock = Lock()
+_last_overview = None
+
+
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None, conditional=None,
 ):
+    global _last_overview
+    # Object lists need the same admitted facts as the canvas, without detail lookup indexes.
+    reuse_graph_proof = reuse_graph_proof or isinstance(scope, ObjectIndexRequest)
     bound, read, _, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
-    if conditional is not None:
+    share = reuse_graph_proof and principal.auth_method != "hosted_guest"
+    if share or conditional is not None:
         basis = (
             pin.model_dump(mode="json"), read.parsed.graph_payload_sha256,
             read.request.model_dump(mode="json"), read.parsed.domain_contract_ref,
             read.parsed.semantic_profile_ref,
         )
-        if conditional.matches(basis, read.source_reader):
+        if conditional is not None and conditional.matches(basis, read.source_reader):
             if mark:
                 mark("verified_projection_reuse")
             return bound, pin, None, None, profile
+    if share:
+        key = (principal.subject, principal.auth_method, principal.role, basis)
+        with _overview_lock:
+            previous = _last_overview
+        # A failed projection proof already established that we need a new listing.
+        if (previous is not None and previous[0] == key
+                and (conditional is None or not conditional.provenance_checked)
+                and read.source_reader.matches_graph_proof(previous[1])):
+            _, proof, listing, assertions = previous
+            if conditional is not None:
+                conditional.capture(basis, proof)
+            if mark:
+                mark("verified_listing_reuse")
+            return bound, pin, listing, assertions, profile
+
     listing, assertions = EntityReadService().list_entities_with_assertions(read)
+    if share and read.source_reader.proof is not None:
+        with _overview_lock:
+            _last_overview = (key, read.source_reader.proof, listing, assertions)
     if conditional is not None:
         conditional.capture(basis, read.source_reader.proof)
     if mark:
@@ -267,15 +308,60 @@ def read_assertion(pin: InspectionPin, principal, assertion_id: str):
     return _response(bound, checked_pin, assertion=_wire_assertion(result.assertion))
 
 
+def _current_entity_context(pin, selection, principal):
+    from apps.live_control_server.services.tagged_document_context import tagged_document_candidates
+
+    related_context = {}
+    documents = None
+    with unit_of_work() as conn:
+        if selection.include_tagged_documents:
+            documents = tagged_document_candidates(conn, pin.managed_world_id, selection.entity_id)
+        if selection.include_depictions:
+            from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
+            from application_state.map_publication import map_evidence_links
+            from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
+
+            target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
+            owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
+            depictions = list_graph_depictions(target, media_owner=owner, connection=conn)
+            related_context["depictions"] = jsonable_encoder(depictions)
+            if depictions:
+                regions = {region["region_id"] for depiction in depictions for region in depiction.visual_regions or []}
+                related_context["map_evidence_regions"] = {
+                    evidence: region for evidence, region in map_evidence_links(target, connection=conn).items() if region in regions
+                } if regions else {}
+    if documents is not None:
+        related_context["tagged_documents"] = list(documents)
+    return related_context
+
+
 def inspect(
     request, principal, *, include_source_span=False, source_classification=None,
-    _parsed_cache=None, _verification_cache=None,
+    _reuse_revision=False,
 ):
-    bound, read, access, pin, _ = _pinned(
-        request.scope, principal, parsed_cache=_parsed_cache,
-        verification_cache=_verification_cache,
-    )
     selection = request.selection
+    if selection.kind == "chronology":
+        bound, pin, listing, admitted, _ = presentation_records(
+            request.scope, principal, reuse_graph_proof=True,
+        )
+        event_ids = {
+            row.subject_entity_id for row in admitted
+            if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
+            and row.value.term in {"dnd5e:event", "dungeonbuddy:event"}
+        }
+        # Core always supplies a temporal scope, including unknown and timeless.
+        # Preserve all admitted Event claims, including order without a timestamp.
+        assertions = [_wire_assertion(row) for row in admitted if row.subject_entity_id in event_ids]
+        return _response(
+            bound, pin, schema="dmb_native_graph_chronology_v1",
+            assertions=assertions,
+            completeness=jsonable_encoder(listing.completeness),
+        )
+    # Reuse only exact revision work. Source visibility and admission stay request-scoped.
+    bound, read, access, pin, _ = _pinned(
+        request.scope, principal,
+        reuse_revision=_reuse_revision or selection.kind == "entity",
+    )
     if selection.kind == "neighborhood":
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
@@ -299,59 +385,25 @@ def inspect(
             nodes_truncated=bounded.nodes_truncated,
             relationships_truncated=bounded.relationships_truncated,
         )
-    if selection.kind == "chronology":
-        listing, admitted = EntityReadService().list_entities_with_assertions(read)
-        event_ids = set()
-        for parsed in admitted:
-            if parsed.predicate != "dnd5e:classification":
-                continue
-            value = native.assertion_contract(parsed).value
-            if value.kind == "term_ref" and value.term in {"dnd5e:event", "dungeonbuddy:event"}:
-                event_ids.add(parsed.subject_entity_id)
-        assertions = []
-        for parsed in admitted:
-            if parsed.subject_entity_id not in event_ids:
-                continue
-            assertion = native.assertion_contract(parsed)
-            if parsed.predicate == "dungeonbuddy.custom:on_timeline" or assertion.metadata.temporal_scope is not None:
-                assertions.append(assertion.model_dump(mode="json"))
-        return _response(
-            bound, pin, schema="dmb_native_graph_chronology_v1",
-            assertions=assertions,
-            completeness=jsonable_encoder(listing.completeness),
-        )
     if selection.kind == "entity":
         result = EntityReadService().get_complete_entity(read, selection.entity_id)
         # Catalog membership requires an admitted subject or incoming relationship.
-        if not result.assertions:
+        identity = result.identity
+        if (
+            not result.assertions or not result.found or result.entity is None
+            or (identity.space_id, identity.revision_id, identity.entity_id)
+            != (pin.native_world_id, pin.revision_id, selection.entity_id)
+            or result.entity.entity_id != selection.entity_id
+        ):
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
-        if (selection.include_tagged_documents or selection.include_depictions) and result.found and principal.auth_method != "hosted_guest":
+        if (selection.include_tagged_documents or selection.include_depictions) and principal.auth_method != "hosted_guest":
             # Historical Graph evidence remains inspectable. Current documents
             # only belong on the current Graph, where this object is admitted.
             head = native.read_repository().get_head(pin.native_world_id)
             if head is not None and head.head_revision_id == pin.revision_id:
-                if selection.include_tagged_documents:
-                    from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
-
-                    related_context["tagged_documents"] = read_tagged_document_context(
-                        pin.managed_world_id, selection.entity_id,
-                    )
-                if selection.include_depictions:
-                    from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
-                    from application_state.map_publication import map_evidence_links
-                    from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
-
-                    target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
-                    owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
-                    depictions = list_graph_depictions(target, media_owner=owner)
-                    related_context["depictions"] = jsonable_encoder(depictions)
-                    if depictions:
-                        regions = {region["region_id"] for depiction in depictions for region in depiction.visual_regions or []}
-                        related_context["map_evidence_regions"] = {
-                            evidence: region for evidence, region in map_evidence_links(target).items() if region in regions
-                        }
-        entity = jsonable_encoder(result, sqlalchemy_safe=False)
+                related_context = _current_entity_context(pin, selection, principal)
+        entity = native.encode_native_record(result)
         for assertion in entity["assertions"]:
             assertion["metadata"].pop("evidence_groups", None)
         return _response(
@@ -589,14 +641,11 @@ def open_neighborhood_anchor(request, principal, *, include_receipt=False, autho
         scope_mode=request.scope_mode,
         campaign_id=request.campaign_id if request.scope_mode == "campaign" else None,
     )
-    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
-
     try:
         packet = inspect(InspectionRead(
             scope=pin,
             selection={"kind": "source", "assertion_id": assertion_id, "evidence_ref_id": evidence_ref_id},
-        ), principal, include_source_span=include_receipt, _parsed_cache=_shared_parsed_cache,
-            _verification_cache=native.source_verification_caches.for_pin(pin))
+        ), principal, include_source_span=include_receipt, _reuse_revision=True)
     except KnowledgeReadContextIntegrityError:
         if native.read_repository().get_revision(pin.native_world_id, pin.revision_id) is None:
             return empty
@@ -694,8 +743,7 @@ def shared_exact_object(request, principal):
 def shared_neighborhood(request, principal, *, object_id=None):
     bound, head, pin = _shared_retrieval_pin(request, principal)
     _, read, _, _, _ = _pinned(
-        pin, principal, parsed_cache=_shared_parsed_cache,
-        verification_cache=native.source_verification_caches.for_pin(pin),
+        pin, principal, reuse_revision=True,
     )
     return _shared_retrieval_projection(request, bound, head, pin, read, object_id=object_id)
 

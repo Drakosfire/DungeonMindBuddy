@@ -7,9 +7,11 @@ import pytest
 from alembic import command
 from sqlalchemy.exc import ProgrammingError
 
-from application_state.cli import alembic_config
+from application_state.cli import _current_and_head, alembic_config, upgrade_to_head
+from tests.application_state.database_fixture import empty_app_state
 
-pytest_plugins = ["tests.application_state.conftest"]
+CAMPAIGN_ONLY = "20260929_0008"
+WORLD_OWNERSHIP = "20260930_0009"
 
 
 def _insert_run(
@@ -37,11 +39,18 @@ def _insert_run(
 
 
 def test_upgrade_preserves_unbound_campaign_rows_and_downgrade_is_guarded(
-    application_state_dsn: str,
+    application_state_dsn: str, application_state_database,
 ) -> None:
-    command.downgrade(alembic_config(), "20260929_0008")
+    with empty_app_state(application_state_database) as dsn:
+        assert dsn == application_state_dsn
+        _exercise_world_ownership(dsn)
+
+
+def _exercise_world_ownership(dsn: str) -> None:
+    config = alembic_config()
+    command.upgrade(config, CAMPAIGN_ONLY)
     legacy_run_id = str(uuid4())
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+    with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute(
             """
             INSERT INTO play.run (
@@ -60,17 +69,22 @@ def test_upgrade_preserves_unbound_campaign_rows_and_downgrade_is_guarded(
             ),
         )
 
-    command.upgrade(alembic_config(), "head")
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+    command.upgrade(config, WORLD_OWNERSHIP)
+    with psycopg.connect(dsn, autocommit=True) as conn:
         legacy = conn.execute(
             "SELECT campaign_id, world_id FROM play.run WHERE run_id = %s",
             (legacy_run_id,),
         ).fetchone()
     assert legacy == ("demo-world-a", None)
 
+    for campaign, world in ((None, None), ("campaign", "world"), (" ", None), (None, " ")):
+        with pytest.raises(psycopg.errors.CheckViolation) as invalid:
+            _insert_run(dsn, run_id=str(uuid4()), campaign_id=campaign, world_id=world)
+        assert invalid.value.diag.constraint_name == "play_run_exactly_one_owner_check"
+
     world_run_id = str(uuid4())
     _insert_run(
-        application_state_dsn,
+        dsn,
         run_id=world_run_id,
         campaign_id=None,
         world_id="demo-world-a",
@@ -79,9 +93,10 @@ def test_upgrade_preserves_unbound_campaign_rows_and_downgrade_is_guarded(
         ProgrammingError,
         match="cannot downgrade while World-owned Play Runs exist",
     ):
-        command.downgrade(alembic_config(), "20260929_0008")
+        command.downgrade(config, CAMPAIGN_ONLY)
+    assert _current_and_head(dsn)[0] == WORLD_OWNERSHIP
 
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+    with psycopg.connect(dsn, autocommit=True) as conn:
         assert conn.execute(
             """
             SELECT campaign_id, world_id FROM play.run WHERE run_id = %s
@@ -90,8 +105,8 @@ def test_upgrade_preserves_unbound_campaign_rows_and_downgrade_is_guarded(
         ).fetchone() == (None, "demo-world-a")
         conn.execute("DELETE FROM play.run WHERE run_id = %s", (world_run_id,))
 
-    command.downgrade(alembic_config(), "20260929_0008")
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+    command.downgrade(config, CAMPAIGN_ONLY)
+    with psycopg.connect(dsn, autocommit=True) as conn:
         legacy_after_downgrade = conn.execute(
             "SELECT campaign_id FROM play.run WHERE run_id = %s",
             (legacy_run_id,),
@@ -105,4 +120,15 @@ def test_upgrade_preserves_unbound_campaign_rows_and_downgrade_is_guarded(
         ).fetchone()[0]
     assert legacy_after_downgrade == ("demo-world-a",)
     assert world_column == 0
-    command.upgrade(alembic_config(), "head")
+    command.upgrade(config, WORLD_OWNERSHIP)
+    _insert_run(dsn, run_id=world_run_id, campaign_id=None, world_id="demo-world-a")
+    upgrade_to_head(dsn=dsn)
+    with psycopg.connect(dsn) as conn:
+        owners = conn.execute(
+            "SELECT run_id::text, campaign_id, world_id FROM play.run WHERE run_id IN (%s, %s)",
+            (legacy_run_id, world_run_id),
+        ).fetchall()
+    assert set(owners) == {
+        (legacy_run_id, "demo-world-a", None),
+        (world_run_id, None, "demo-world-a"),
+    }

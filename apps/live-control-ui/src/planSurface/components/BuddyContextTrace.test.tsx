@@ -23,6 +23,48 @@ const emptyResult: BuddyTraceGraphResult = {outcome:'denied', graph_revision:'re
   total_counts:{nodes:0, relationships:0, claims:0, evidence_refs:0}, omission_codes:[]}
 
 describe('Buddy context trace', () => {
+  it('does not invent a Graph connection for other registered actions', () => {
+    const saved = trace([{kind: 'pi_action', tool: 'example_action', stage: 'recovered',
+      operation_id: 'original', sequence: 0, elapsed_ms: 4}])
+    render(<BuddyContextTrace ownerActive={false} trace={saved} />)
+    expect(screen.getAllByText('Buddy verified the earlier save').length).toBeGreaterThan(0)
+    expect(buddyTraceText(saved)).not.toContain('Graph')
+  })
+
+  it('describes the bound connection without inventing a new Jev decision', () => {
+    const bound = trace([{ kind: 'pi_action', tool: 'graph_connect', stage: 'selected',
+      operation_id: 'original', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={bound} />)
+    expect(screen.getAllByText('Buddy resolved the directed connection').length).toBeGreaterThan(0)
+    expect(buddyTraceText(bound)).not.toContain('Jev chose')
+  })
+
+  it('reports both records of an atomic save', () => {
+    const saved = trace([{ kind: 'pi_action', tool: 'graph_create_and_connect', stage: 'committed',
+      operation_id: 'original', node_id: 'new-node', assertion_id: 'edge', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={saved} />)
+    expect(screen.getAllByText('Graph saved the object and connection together').length).toBeGreaterThan(0)
+    expect(buddyTraceText(saved)).toContain('graph_create_and_connect · original · new-node · edge')
+  })
+
+  it('reports a standalone save without claiming a connection', () => {
+    const added = trace([{ kind: 'pi_action', tool: 'graph_add', stage: 'committed',
+      operation_id: 'original', node_id: 'new-node', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={added} />)
+    expect(screen.getAllByText('Graph saved the object').length).toBeGreaterThan(0)
+    expect(buddyTraceText(added)).toContain('graph_add · original · new-node')
+    expect(buddyTraceText(added)).not.toContain('connection')
+  })
+
+  it('shows receipt recovery without implying a second invocation', () => {
+    const recovered = trace([{ kind: 'pi_action', tool: 'graph_connect', stage: 'recovered',
+      operation_id: 'original', assertion_id: 'edge', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={recovered} />)
+    expect(screen.getAllByText('Graph verified the earlier save').length).toBeGreaterThan(0)
+    expect(buddyTraceText(recovered)).toContain('graph_connect · original · edge')
+    expect(buddyTraceText(recovered)).not.toContain('Pi requested the connection')
+  })
+
   it('distinguishes writer evidence from other captured excerpts in reply Details', () => {
     const writer = passage('Excerpt sent to the writer.')
     const retrieved = { ...passage('Another excerpt.'), sequence: 1, source_name: 'Other recap' }

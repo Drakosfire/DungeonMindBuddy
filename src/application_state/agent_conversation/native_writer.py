@@ -58,7 +58,7 @@ def body_handle(read):
 
 def _writer_assertion_reads(execution, *, passages_only):
     records = assertions.selected_read_records(execution)
-    if not passages_only or not records:
+    if not records or not (passages_only or _discussion_passages(execution)):
         return records
     campaigns = {support.catalog.source.registered_campaign_id
                  for support in bodies.writer_passage_supports(execution, body_handle)}
@@ -111,14 +111,24 @@ def recoverable_writer_handoff(turn):
     if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1):
         return False
     events = execution.events
+    from .revision_selection import RevisionBallot, RevisionSelection
+    if any(type(e) is RevisionBallot for e in events) and not any(type(e) is RevisionSelection for e in events):
+        # A search finish predates the comparison. Never resume an uncertain dispatch as a writer.
+        return False
     writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
     if writers:
         # SDK entry is acknowledged before I/O. Any suffix after the admitted
         # authorization falls outside this unstarted writer recovery.
-        if len(writers) != 1 or events[-1] != writers[0]:
+        from .revision_output import evidence_prefix, producing_writer
+        if events[-1] != writers[-1]:
             return False
-        events = events[:-1]
-        execution = execution.model_copy(update={'events': events})
+        try:
+            if producing_writer(execution) != events[-1]:
+                return False
+        except ValueError:
+            return False
+        execution = evidence_prefix(execution)
+        events = execution.events
         turn = turn.model_copy(update={'graph_context_execution': execution})
     selections = native_selection_types()
     finished = any(type(event) is NativeReadBatchConcludedV1
@@ -142,6 +152,23 @@ def recoverable_writer_handoff(turn):
                     for event in events))
 
 
+def _build_input_status(execution, source, query):
+    """Distinguish work on supplied material from an incomplete source search."""
+    from .build_intentional_response import uses_anchored_page
+
+    if (isinstance(query, statements.NativePlanQueryUnavailableV1)
+            or bodies.body_input_partial(execution) or statements.input_partial_records(query, execution)
+            or assertions.input_partial_records(query, execution)):
+        return "partial"
+    if source is not None:
+        return "complete"
+    work = [e for e in execution.events if type(e) is t.BuildRequestedWorkResolutionV1]
+    if len(work) == 1 and (uses_anchored_page(work[0])
+                           or work[0].requested_work in {"clarify_request", "clarify_creation"}):
+        return "not_requested"
+    return "partial"
+
+
 def _build_request_model_frame(execution, *, schema, passages_only):
     from .build_source_free import pending_passage_forwarding
     from .native_execution import NativeBuildSourceSettledV1
@@ -160,14 +187,11 @@ def _build_request_model_frame(execution, *, schema, passages_only):
         body_frame['source_authority_status'] = 'not_prepared'
     body_frame['excerpts'].extend(bodies.model_body_frame_rows(
         authority, (), body_handle, passage_supports=native_supports(execution))['excerpts'])
-    partial = (source is None or isinstance(query, statements.NativePlanQueryUnavailableV1)
-        or bodies.body_input_partial(execution) or statements.input_partial_records(query, execution)
-        or assertions.input_partial_records(query, execution))
     statement_frame = statements.model_frame_records(query, execution)
     if source is None:
         statement_frame['status'] = 'not_prepared'
     return dict(schema=schema, answer_policy=assertions.POLICY,
-        input_status='partial' if partial else 'complete',
+        input_status=_build_input_status(execution, source, query),
         user_question=execution.policy.action.intent.message, native_body_evidence=body_frame,
         native_statements=statement_frame,
         native_assertions=assertions.model_frame_records(query, execution,
@@ -184,6 +208,11 @@ def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
 
 def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, passages_only=False):
     return _model_frame_and_body_supports(receipt, execution, schema=schema, passages_only=passages_only)[0]
+
+
+def _discussion_passages(execution):
+    from .native_corpus import uses_passage_selection
+    return execution.policy.action.surface_id == "world" and uses_passage_selection(execution)
 
 
 def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passages_only=False):
@@ -218,12 +247,14 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
     body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
-        passages_only=passages_only)
-    body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
-    from .retained_conversation import native_supports
-    body_frame["excerpts"].extend(bodies.model_body_frame_rows(
-        source_authority, (), body_handle,
-        passage_supports=native_supports(execution))["excerpts"])
+        passages_only=passages_only or _discussion_passages(execution))
+    from .native_plan_work_view import selection_only
+    if not selection_only(execution):
+        body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
+        from .retained_conversation import native_supports
+        body_frame["excerpts"].extend(bodies.model_body_frame_rows(
+            source_authority, (), body_handle,
+            passage_supports=native_supports(execution))["excerpts"])
     statement_frame = statements.model_frame_records(query, execution)
     from .native_context import NativePlayWorldPendingV1
 
@@ -265,6 +296,9 @@ class NativeWriterEvidence:
     native_assertions: tuple
     authored_local: bool = False
     build_local: bool = False
+    revision_input: dict | None = None
+    revision_offers: bool = False
+    offer_dialogue: tuple = ()
     variant_format: bool = False
     variant_edits: bool = False
     variant_visible_reply: bool = False
@@ -297,11 +331,54 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         raise ValueError('Native work projection requires the prefix before its writer')
     if action.surface_id == "world":
         from .jev_retrieval_contract import RetrievalDialogue
-        if (not isinstance(work_proof, dict) or set(work_proof) != {"dialogue"}
+        from .native_execution import SavedDiscussionExcerpt, requested_draft_origin, requested_saved_origin
+        origin = requested_draft_origin(execution)
+        saved = requested_saved_origin(execution)
+        keys = {"dialogue", "discussion_draft"} if origin else {"dialogue"}
+        if saved:
+            keys.add("discussion_saved")
+        if (not isinstance(work_proof, dict) or set(work_proof) != keys
                 or not isinstance(work_proof["dialogue"], (tuple, list))):
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
-        return dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if action.intent.working_text is not None:
+            frame["current_draft"] = action.intent.working_text.model_dump()
+        if saved:
+            if saved != provenance.surface_id or not action.intent.origin_work or origin or action.intent.working_text:
+                raise ValueError("Unexpected saved discussion origin")
+            excerpt = work_proof["discussion_saved"]
+            if excerpt == "unavailable":
+                frame["saved_work"] = {"status": "unavailable"}
+            elif isinstance(excerpt, SavedDiscussionExcerpt):
+                excerpt.require_target(action.intent)
+                frame["saved_work"] = dict(kind=excerpt.target.work.kind, title=excerpt.title,
+                                           text=excerpt.text, truncated=excerpt.truncated)
+            else:
+                raise ValueError("Saved discussion requires a verified excerpt")
+        if origin:
+            if origin != provenance.surface_id or action.intent.working_text is not None:
+                raise ValueError("Unexpected discussion draft origin")
+            draft = work_proof["discussion_draft"]
+            if draft == "unavailable":
+                frame["current_draft"] = {"status": "unavailable"}
+            elif isinstance(draft, t.WorkingText) and draft.requested_change is None:
+                frame["current_draft"] = draft.model_dump()
+            else:
+                raise ValueError("Discussion draft must be read-only")
+        from .build_related_pages import ROLE, records
+        from .world_session_answers import selected_records, writer_records
+        if selected_records(execution):
+            frame["completed_sessions"] = writer_records(execution)
+        reads = records(execution)
+        if reads:
+            from .model_markdown import project_retained_source_markdown
+            frame["related_authored_pages"] = {"role": ROLE, "pages": [
+                {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
+                 "markdown": project_retained_source_markdown(read.markdown)}
+                for i, read in enumerate(reads)
+            ]}
+        return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_draft_context import context_record, validate_native_record
@@ -317,11 +394,11 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         validate_turn_arguments(execution,user_text=action.intent.message,turn_id=turn_id,attempt=attempt)
         frame = _native_work_frame_from_validated_execution(execution, receipt.work_context.source_basis)
         if 'saved_page_markdown' in work_proof:
-            from .build_intentional_response import is_anchored_discussion, selected_action
+            from .build_intentional_response import uses_anchored_page, selected_action
 
             saved_markdown = work_proof['saved_page_markdown']
             if (action.intent.build_draft_context_sha256 is not None
-                    or not is_anchored_discussion(selected_action(execution))
+                    or not uses_anchored_page(selected_action(execution))
                     or not isinstance(saved_markdown, str)
                     or sha256(saved_markdown.encode()).hexdigest() != receipt.work_context.source_basis.content_sha256):
                 raise ValueError('Anchored Build text differs from its exact saved page')
@@ -414,6 +491,18 @@ def authoring_input(native_context, capability, instruction, operation):
         surface_work=build_work_view(model_work_frame(receipt,execution,**work),execution))
 
 
+def _require_selection_messages(messages, *, writing):
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING
+    if (not isinstance(messages, list) or len(messages) != (3 if writing else 1)
+            or any(not isinstance(row, dict) or set(row) != {"role", "content"}
+                   or row["role"] != "user" or not isinstance(row["content"], str)
+                   or row["content"].startswith(PLAN_EVIDENCE_HEADING) == writing
+                   for row in messages)):
+        raise ValueError("Selection-only writing excludes conversation history")
+    if writing and not all(isinstance(strict_json(row["content"]), dict) for row in messages):
+        raise ValueError("Selection-only writing requires three JSON frames")
+
+
 def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None):
     """One actual producer packet, selected by the stored operation."""
     from .native_execution import NativeBuildActionV1
@@ -435,7 +524,19 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                     for row in messages):
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
-            if not isinstance(work, dict) or set(work) != {"requested_work", "dialogue_reference"}:
+            keys = {"requested_work", "dialogue_reference"}
+            from .native_execution import requested_draft_origin, requested_saved_origin
+            from .build_related_pages import records
+            if records(execution):
+                keys.add("related_authored_pages")
+            from .world_session_answers import selected_records
+            if selected_records(execution):
+                keys.add("completed_sessions")
+            if requested_saved_origin(execution):
+                keys.add("saved_work")
+            if execution.policy.action.intent.working_text is not None or requested_draft_origin(execution):
+                keys.add("current_draft")
+            if not isinstance(work, dict) or set(work) != keys:
                 raise ValueError("World discussion requires its exact conversation frame")
         elif work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame
@@ -501,9 +602,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     """Verify the packet using the same pair checked at the execution boundary."""
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
-    writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
+    from .revision_output import producing_writer
     if (type(authorization) not in NATIVE_WRITER_TYPES
-            or writers != [authorization] or execution.events[authorization.sequence] != authorization):
+            or producing_writer(execution) != authorization or execution.events[authorization.sequence] != authorization):
         raise ValueError("Native writer proof differs from its unique stored authorization")
     prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
     # Fresh locked admission already proved this prefix on the preceding Turn.
@@ -511,16 +612,40 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     # consumers verify their reconstructed prefix at this boundary.
     if admitted_prefix is None or prefix != admitted_prefix:
         receipt, prefix = _validate_writer_binding(receipt, prefix)
+    from .revision_output import evidence_prefix
     expected_work = _model_work_frame_from_validated_prefix(
-        receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
+        receipt,evidence_prefix(prefix),provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
+    if prefix.policy.action.surface_id == "world" and authorization.discussion_draft != work_proof.get("discussion_draft"):
+        raise ValueError("Writer authorization lost the requested discussion draft")
+    if prefix.policy.action.surface_id == "world" and authorization.discussion_saved != work_proof.get("discussion_saved"):
+        raise ValueError("Writer authorization lost the requested saved excerpt")
     from .build_proposal_input import proposal_packet_text
-    from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, semantic_frame
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, plan_frame_for_prose
     body = strict_json(raw)
     from .retained_conversation import validate_dialogue_request
-    validate_dialogue_request(prefix, body)
+    from .revision_output import FORMAT, verify_messages
+    if body.get("text", {}).get("format", {}).get("name") == FORMAT:
+        from .native_execution import NativeBuildWriterAuthorizedV2, NativeBuildActionV1
+        packet = verify_messages(execution, body)
+        if isinstance(prefix.policy.action, NativeBuildActionV1) and (
+                type(authorization) is not NativeBuildWriterAuthorizedV2
+                or authorization.work_frame_sha256 != t.canonical_sha256(expected_work)):
+            raise ValueError("Revision lost the Build work commitment")
+        _verify_request(execution, prefix, authorization, raw, body, packet, packet)
+        return NativeWriterEvidence(frame=packet, work_frame=expected_work, output_work_frame=packet,
+            authored=(), idempotency_key=idempotency_key, saved_sections=(), related_pages=(),
+            draft_record=None, body_excerpts=(), native_statements=(), native_assertions=(),
+            revision_input=packet)
+    from .native_plan_work_view import selection_only
+    limited = selection_only(prefix)
     messages = body.get('input')
+    if limited:
+        writing = expected_work["requested_work"] == "write_current_page"
+        _require_selection_messages(messages, writing=writing)
+    else:
+        validate_dialogue_request(prefix, body)
     prose_host = prose_frame = prose_work = None
     if type(prefix.policy.action) in (NativePlanActionV2, NativePlanActionV3) and isinstance(messages, list):
         prose = [message.get('content') for message in messages
@@ -528,7 +653,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                  and message['content'].startswith(PLAN_EVIDENCE_HEADING)]
         if prose:
             prose_host, body_supports = _model_frame_and_body_supports(receipt, prefix, passages_only=True)
-            prose_frame = semantic_frame(prose_host)
+            prose_frame = plan_frame_for_prose(prose_host, prose[0])
             from .native_plan_work_view import compact_editor_prose, semantic_frame as plan_work_view
             prose_work = plan_work_view(expected_work, prefix)
             if authorization.compact_plan_editor_prose:
@@ -584,11 +709,17 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .native_plan_work_view import is_semantic_frame as semantic_work, semantic_frame as plan_work_view
     from .native_play_work import is_semantic_frame as semantic_play, semantic_frame as play_work_view
     play_local = semantic_play(work_frame)
+    if limited and not semantic_work(work_frame):
+        raise ValueError("Selection-only writing requires projected Plan work")
     authored_local = semantic_work(work_frame) or play_local
     from .native_build_work_view import is_semantic_frame as semantic_build, semantic_frame as build_work_view
     from .native_build_work_view import VARIANT_CARRIED_CONDITION_FORMAT, VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_WRITER_FORMAT, VARIANT_PASSAGE_FORMATS, VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT
     build_local = semantic_build(work_frame)
+    from .revision_offer import FORMAT as OFFER_FORMAT, verified_plan_dialogue
     format_name = body.get("text", {}).get("format", {}).get("name")
+    plan_dialogue = verified_plan_dialogue(format_name, expected_work, prefix)
+    if plan_dialogue != bool(authorization.plan_dialogue):
+        raise ValueError("Plan dialogue format differs from the admitted writer")
     variant_passage_review = format_name in VARIANT_PASSAGE_FORMATS
     variant_edits = format_name in {VARIANT_EDITS_FORMAT, VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS}
     variant_format = variant_edits or format_name == VARIANT_WRITER_FORMAT
@@ -609,6 +740,87 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         )
         if t.canonical_sha256(work_frame) != t.canonical_sha256(retained_work):
             raise ValueError('Native writer changed or omitted its exact surface work')
+    _verify_request(execution, prefix, authorization, raw, body, frame, expected)
+    from .build_related_pages import records as related_records
+    related_pages = tuple(related_records(prefix))
+    authored,saved_sections,draft_record = (),(),None
+    from .native_context import PlanWorkContextV1,BuildWorkContextV1
+    if isinstance(receipt.work_context,PlanWorkContextV1):
+        from .surface_evidence_answer import producing_plan_authored_records
+        from .build_related_pages import plan_session_references
+        authored=producing_plan_authored_records(receipt.work_context.plan_basis,
+            plan_session_references(prefix, provenance),expected_work,idempotency_key)
+        if limited:
+            authored = ()
+    elif play_local:
+        from .native_play_work import producing_authored_records
+        authored=producing_authored_records(receipt.work_context,provenance,expected_work,idempotency_key)
+    elif isinstance(receipt.work_context,BuildWorkContextV1):
+        from .build_primary_context import records
+        from .build_draft_context import context_record
+        saved_sections=records(prefix,receipt.work_context.source_basis)
+        from .build_related_pages import records as related_records
+        related_pages=tuple(related_records(prefix))
+        if prefix.policy.action.intent.build_draft_context_sha256 is not None:
+            draft_record=context_record(prefix).record
+    offer_dialogue = ()
+    if format_name == OFFER_FORMAT and build_local:
+        from .retained_conversation import admission
+        # Retained context was checked in full by validate_dialogue_request. For
+        # a recent opening, only assistant text pinned by that opening can bind.
+        retained = admission(prefix)
+        pins = {pin.answer_sha256 for pin in getattr(receipt.assembled_input, "included_history", ())}
+        answers = (strict_json(row["content"])["conversation"] for row in messages if row["role"] == "assistant")
+        offer_dialogue = tuple({"role": "assistant", "content": text} for text in answers
+                               if retained is not None or sha256(text.encode()).hexdigest() in pins)
+    return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
+        authored=authored,idempotency_key=idempotency_key,
+        revision_offers=plan_dialogue or format_name == OFFER_FORMAT, offer_dialogue=offer_dialogue,
+        authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,
+        variant_visible_reply=format_name in {VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
+        variant_witnesses=format_name in {VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
+        variant_carried_condition=format_name in {VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
+        variant_passage_review=variant_passage_review,
+        variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
+        variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
+        saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
+        **_read_evidence_records(prefix,expected,body_supports,passages_only=prose_frame is not None))
+
+
+def read_evidence_records(prefix, frame, *, passages_only=False):
+    """Project the exact included read records through their native owners."""
+    from .build_source_free import pending_passage_forwarding
+
+    catalogs = bodies.acquired_body_catalogs(prefix)
+    body_passages_only = passages_only or _discussion_passages(prefix) or pending_passage_forwarding(prefix, catalogs=catalogs) == 'passages_only'
+    if body_passages_only:
+        supports = bodies.writer_passage_supports(prefix, body_handle, catalogs=catalogs)
+    else:
+        supports = tuple(bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
+                         for read in bodies.selected_body_reads(prefix))
+    return _read_evidence_records(prefix, frame, supports, passages_only=passages_only)
+
+
+def _read_evidence_records(prefix, frame, supports, *, passages_only):
+    from dataclasses import replace
+
+    from .native_plan_work_view import selection_only
+    if not selection_only(prefix):
+        supports += bodies.prior_body_writer_supports(prefix)
+        from .retained_conversation import native_supports
+        supports += native_supports(prefix)
+    statement_reads = statements.selected_read_records(prefix)
+    assertion_reads = _writer_assertion_reads(prefix, passages_only=passages_only)
+    return dict(body_excerpts=tuple(replace(support, handle=row['excerpt_handle']) for row, support in
+            zip(frame['native_body_evidence']['excerpts'], supports, strict=True)),
+        native_statements=tuple((row['statement_handle'], event, read) for row, (event, read)
+            in zip(frame['native_statements']['statements'], statement_reads, strict=True)),
+        native_assertions=tuple((row['assertion_handle'], event, read) for row, (event, read)
+            in zip(frame['native_assertions']['assertions'] if frame['native_assertions'] else (),
+                assertion_reads, strict=True)))
+
+
+def _verify_request(execution, prefix, authorization, raw, body, frame, expected):
     from .native_execution import NativeWriterEstimatedBudgetV1
     if isinstance(execution.policy.writer_context_budget, NativeWriterEstimatedBudgetV1):
         # Trusted host estimation has the same boundary as controller accounting.
@@ -628,64 +840,3 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
             or t.canonical_sha256(expected) != authorization.frame_sha256):
         raise ValueError("Native writer evidence differs from its actual producing SDK request")
     validate_output_request(body,authorization.output_token_reserve)
-    from .build_related_pages import records as related_records
-    related_pages = tuple(related_records(prefix))
-    authored,saved_sections,draft_record = (),(),None
-    from .native_context import PlanWorkContextV1,BuildWorkContextV1
-    if isinstance(receipt.work_context,PlanWorkContextV1):
-        from .surface_evidence_answer import producing_plan_authored_records
-        authored=producing_plan_authored_records(receipt.work_context.plan_basis,
-            provenance.supporting_work,expected_work,idempotency_key)
-    elif play_local:
-        from .native_play_work import producing_authored_records
-        authored=producing_authored_records(receipt.work_context,provenance,expected_work,idempotency_key)
-    elif isinstance(receipt.work_context,BuildWorkContextV1):
-        from .build_primary_context import records
-        from .build_draft_context import context_record
-        saved_sections=records(prefix,receipt.work_context.source_basis)
-        from .build_related_pages import records as related_records
-        related_pages=tuple(related_records(prefix))
-        if prefix.policy.action.intent.build_draft_context_sha256 is not None:
-            draft_record=context_record(prefix).record
-    return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
-        authored=authored,idempotency_key=idempotency_key,
-        authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,
-        variant_visible_reply=format_name in {VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
-        variant_witnesses=format_name in {VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
-        variant_carried_condition=format_name in {VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
-        variant_passage_review=variant_passage_review,
-        variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
-        variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
-        saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
-        **_read_evidence_records(prefix,expected,body_supports,passages_only=prose_frame is not None))
-
-
-def read_evidence_records(prefix, frame, *, passages_only=False):
-    """Project the exact included read records through their native owners."""
-    from .build_source_free import pending_passage_forwarding
-
-    catalogs = bodies.acquired_body_catalogs(prefix)
-    body_passages_only = passages_only or pending_passage_forwarding(prefix, catalogs=catalogs) == 'passages_only'
-    if body_passages_only:
-        supports = bodies.writer_passage_supports(prefix, body_handle, catalogs=catalogs)
-    else:
-        supports = tuple(bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
-                         for read in bodies.selected_body_reads(prefix))
-    return _read_evidence_records(prefix, frame, supports, passages_only=passages_only)
-
-
-def _read_evidence_records(prefix, frame, supports, *, passages_only):
-    from dataclasses import replace
-
-    supports += bodies.prior_body_writer_supports(prefix)
-    from .retained_conversation import native_supports
-    supports += native_supports(prefix)
-    statement_reads = statements.selected_read_records(prefix)
-    assertion_reads = _writer_assertion_reads(prefix, passages_only=passages_only)
-    return dict(body_excerpts=tuple(replace(support, handle=row['excerpt_handle']) for row, support in
-            zip(frame['native_body_evidence']['excerpts'], supports, strict=True)),
-        native_statements=tuple((row['statement_handle'], event, read) for row, (event, read)
-            in zip(frame['native_statements']['statements'], statement_reads, strict=True)),
-        native_assertions=tuple((row['assertion_handle'], event, read) for row, (event, read)
-            in zip(frame['native_assertions']['assertions'] if frame['native_assertions'] else (),
-                assertion_reads, strict=True)))

@@ -524,3 +524,20 @@ def test_build_opening_clarifies_a_valid_tied_work_vote(selected, weights, expec
             verify_build_intent_opening(wire, response, menu_digest=menu)
     else:
         assert verify_build_intent_opening(wire, response, menu_digest=menu) == expected
+
+
+def test_short_reference_can_bind_an_empty_answer_only_with_its_actual_question():
+    def capture(options):
+        return _build_capture(original_message="The second", history=[{
+            "turn_id": str(UUID(int=4)), "user": "Check the source", "assistant": "",
+            "collaboration": {"kind": "questions", "questions": [{"text": "Which one?", "options": options}]},
+        }])
+    original = capture(["Notes", "Played"])
+    result = original.bind_result(json.dumps({
+        "route": "return_to_jev", "request": "Check the played record.", "basis": [2],
+    }))
+    assert original.dialogue[1].text == ""
+    assert original.provider_messages()[1]["proposed_work"]["questions"][0]["options"] == ["Notes", "Played"]
+    result.require_input(original)
+    with pytest.raises(ValueError, match="changed"):
+        result.require_input(capture(["Played", "Notes"]))

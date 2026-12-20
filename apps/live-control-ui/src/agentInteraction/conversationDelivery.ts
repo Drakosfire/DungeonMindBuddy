@@ -1,0 +1,189 @@
+import {guestBuildActive} from "../guestWorld/guestBuildSession";
+import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
+import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
+import {postSavedDiscussion} from "../api/worldTurnApi";
+import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {readSavedCitationPreview} from "../api/savedCitationPreview";
+import {isConversationLifecycle} from "../api/types";
+import {LiveApiError} from "../api/liveTransport";
+import {QuestionUnavailable} from "./conversationController";
+import type {Delivery, SavedReply, Submit} from "./conversationController";
+
+const record = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+const uuid = (v: unknown): v is string => typeof v === "string"
+  && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
+  return {
+    schema:"dmb_agent_turn_request_v1", turn_id:message.key, client_thread_id:message.key,
+    surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
+    owner_scope:{kind:"world", world_id:world},
+    ...(message.origin.saved && {origin_work:message.origin.saved}),
+    primary_work:null, client_work_state:"none", message:message.text,
+    graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
+      focus:{kind:"none", campaign_id:null, session_id:null}},
+    graph_selection:null, conversation_baseline:baseline,
+  };
+}
+
+// The server verifies the scoped idempotency digest against the retained client
+// identity. Match that original identity, never transcript position or wording.
+export type DiscussionLookup = Pick<Delivery, "account" | "world" | "baseline"> & {
+  message: Pick<Delivery["message"], "key" | "origin"> & {text?: string};
+};
+
+export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): SavedReply {
+  const {message, world, baseline} = delivery;
+  const expected = baseline.expected_active_conversation_id;
+  if (!record(saved) || saved.schema !== "dmb_saved_turn_v1" || saved.world_id !== world
+      || saved.client_turn_id !== message.key || saved.client_thread_id !== message.key
+      || !uuid(saved.turn_id) || !uuid(saved.idempotency_key) || !uuid(saved.conversation_id)
+      || (expected !== null && saved.conversation_id !== expected)
+      || !positive(saved.sequence) || !positive(saved.revision)
+      || !isConversationLifecycle(saved.status) || typeof saved.user_text !== "string" || !saved.user_text.trim()
+      || (message.text !== undefined && saved.user_text !== message.text)
+      || !record(saved.trace_ref) || saved.trace_ref.turn_id !== saved.turn_id
+      || !Array.isArray(saved.attachments) || !saved.attachments.every(record)
+      || !record(saved.provenance) || saved.provenance.world_id !== world
+      || saved.provenance.surface_id !== message.origin.surface
+      || saved.provenance.surface_instance_id !== message.origin.instance
+      || saved.provenance.surface_resolution !== "resolved"
+      || !record(saved.provenance.primary_work) || saved.provenance.primary_work.resolution !== "absent"
+      || !(saved.assistant_text === null || typeof saved.assistant_text === "string")
+      || (saved.status === "completed" && !saved.assistant_text?.trim()))
+    throw new Error("Saved discussion identity or content mismatch.");
+  const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
+  const graph = saved.graph_write_receipt;
+  const passage = saved.saved_passage;
+  const roster = saved.prepared_roster;
+  if (roster !== undefined && !isPreparedRoster(roster,saved))
+    throw new Error("Invalid saved combat preparation.");
+  if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
+    throw new Error("Unexpected operation identity.");
+  if (graph !== undefined && (saved.status !== "completed" || direct !== true || passage !== undefined
+      || !isConversationGraphWriteReceipt(graph,saved.provenance)))
+    throw new Error("Invalid saved Graph receipt.");
+  if (passage !== undefined && (saved.status !== "completed" || direct != null || !isSavedPassage(passage,saved)))
+    throw new Error("Invalid saved passage.");
+  const {user_question:question,previous_question:previous} = saved;
+  if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
+      || !validQuestion(question,saved.turn_id)))
+    throw new Error("Invalid saved question.");
+  if (baseline.question_answer && (graph || question || passage || roster) && previous === undefined)
+    throw new Error("Missing question transition.");
+  if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
+      || !uuid(previous) || previous === saved.turn_id
+      || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
+    throw new Error("Invalid question transition.");
+  return {
+    ...(saved.status === "completed" && saved.citation_preview != null && {
+      citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
+    }),
+    ...(question && {user_question:question}),
+    ...(previous && {previous_question:previous}),
+    ...(graph && {graph_write_receipt:graph}),
+    ...(passage && {saved_passage:passage}),
+    ...(roster && {prepared_roster:roster}),
+    world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
+    sequence:saved.sequence, revision:saved.revision, status:saved.status,
+    origin:message.origin, text:saved.user_text, answer:saved.status === "completed" ? saved.assistant_text : null,
+    // Opaque for display specialists. No attachment grants execution authority.
+    attachments:saved.attachments,
+  };
+}
+
+// A typed pointer conflict still needs an exact lookup. A prior delivery
+// with this key may already have a durable result.
+export class ConversationChanged extends Error {}
+
+export type ScopeCheck = (account: string, world: string) => boolean;
+
+function check(delivery: DiscussionLookup, current: ScopeCheck, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (guestBuildActive() || !current(delivery.account, delivery.world)) throw new Error("Conversation scope retired.");
+}
+
+/** The only recovery operation here is an exact GET. An unseen result cannot authorize a POST. */
+export async function readDiscussion(delivery: DiscussionLookup, current: ScopeCheck, signal: AbortSignal) {
+  check(delivery, current, signal);
+  const result = await getWorldTurnOutcome(delivery.world, delivery.message.key,
+    delivery.baseline.expected_active_conversation_id, {signal});
+  check(delivery, current, signal);
+  if (record(result) && result.status === "unseen" && Object.keys(result).length===1) return null;
+  if (!record(result) || result.status !== "found") throw new Error("Invalid discussion outcome.");
+  return decodeDiscussion(delivery, result.saved_turn);
+}
+
+async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, signal:AbortSignal, verify:()=>void) {
+  const {message:{origin,key}, world, draftReader:reader} = delivery;
+  if (!reader || event.client_turn_id !== key || event.world_id !== world
+      || event.surface_id !== origin.surface || event.instance_id !== origin.instance
+      || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
+  verify();
+  let draft = null;
+  try {
+    const value = reader.current(origin) ? reader.read() : null;
+    if (value && reader.current(origin) && !("requested_change" in value)) {
+      const {title, text, selection, truncated} = value;
+      if (typeof title === "string" && typeof text === "string" && typeof selection === "string"
+          && typeof truncated === "boolean" && title.length <= 1024 && text.length <= 16000
+          && selection.length <= 8000 && [...title].length <= 512 && [...text].length <= 8000
+          && [...selection].length <= 4000) draft = {title,text,selection,truncated};
+    }
+  } catch { /* A retired or unavailable editor contributes no private text. */ }
+  verify();
+  const body = JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+    attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,draft});
+  await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+    {method:"POST",signal,body}, async () => undefined, () => {
+      verify();
+      if (draft && !reader.current(origin)) throw new Error("Draft scope retired.");
+    });
+}
+
+/** Signed-in World discussion. The guest path never requests saved-turn access. */
+export function discussionTransport(current: ScopeCheck, stream = true): Submit {
+  return async (delivery, signal, preview) => {
+    const request = requestFor(delivery);
+    const verify = () => check(delivery, current, signal);
+    verify();
+    let text = "";
+    const onDraft = stream && delivery.draftReader ? (event:Record<string,unknown>,open:()=>boolean) => {
+      void replyToDraft(delivery,event,signal,() => {
+        if (!open()) throw new Error("Draft read expired.");
+        verify();
+      }).catch(() => { /* The writer continues on its own deadline. */ });
+    } : undefined;
+    try {
+      const result = await postSavedDiscussion(request, signal, verify, stream ? event => {
+        if (event.kind !== "text") return;
+        verify();
+        text += event.text;
+        preview(text);
+      } : undefined,onDraft);
+      verify();
+      if (!record(result) || !matchesTerminalReply(request, result)
+          || !record(result.conversation) || !record(result.answer))
+        throw new Error("Unexpected discussion response.");
+      const saved = decodeDiscussion(delivery, result.saved_turn);
+      if (saved.conversation !== result.conversation.conversation_id
+          || saved.status !== "completed" || saved.answer !== result.answer.text)
+        throw new Error("The response differs from the saved answer.");
+      return saved;
+    } catch (error) {
+      verify();
+      // Only an explicit admission refusal rules out dispatch. Lost replies still use exact recovery.
+      if (delivery.baseline.question_answer && error instanceof LiveApiError) {
+        if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
+        if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");
+      }
+      if (!text && error instanceof LiveApiError && error.status===409 && error.code==="conversation_changed")
+        throw new ConversationChanged();
+      const found = await readDiscussion(delivery, current, signal);
+      if (!found) throw error;
+      return found;
+    }
+  };
+}

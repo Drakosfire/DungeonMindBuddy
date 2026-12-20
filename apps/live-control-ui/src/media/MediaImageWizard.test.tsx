@@ -1,3 +1,4 @@
+import {requestImageLibrary} from './useToolboxImages';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MediaImageWizard, type ImageGenerationPort } from './MediaImageWizard';
@@ -57,8 +58,11 @@ describe('MediaImageWizard', () => {
     selectedWorld.worldId = 'elderwyld';
     render(<MediaImageWizard onClose={() => {}} initialView="library" port={api} />);
     expect(screen.getByRole('region', { name: 'Image library' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Back to studio' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Image library' })).toHaveFocus();
     await waitFor(() => expect(api.list).toHaveBeenCalledExactlyOnceWith('', 'elderwyld'));
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Image library' }), { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Generation', selected: true })).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'Generation' })).toBeVisible();
     expect(api.generate).not.toHaveBeenCalled();
   });
   it('submits only explicit Generate with model-supported controls', async () => {
@@ -70,6 +74,11 @@ describe('MediaImageWizard', () => {
     fireEvent.change(screen.getByLabelText('Quality'), { target: { value: 'low' } });
     fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
     await screen.findByRole('link', { name: 'Download image' });
+    const preview = screen.getByRole('figure');
+    fireEvent.click(screen.getByRole('tab', {name: 'Image library'}));
+    expect(preview).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', {name: 'Generation'}));
+    expect(preview).toBeVisible();
     expect(api.generate).toHaveBeenCalledTimes(1);expect(tourImage.generated).toHaveBeenCalledExactlyOnceWith(['asset-1'],'flux-2-pro',null);
     expect(api.generate).toHaveBeenCalledWith(expect.objectContaining({ options: { quality: 'low', background: 'auto', output_format: 'png' } }));
   });
@@ -98,7 +107,7 @@ describe('MediaImageWizard', () => {
     const record = { asset_id: 'asset-1', state: 'ready', mime_type: 'image/png', data_url: 'data:image/png;base64,original', delivery_url: 'https://imagedelivery.net/test/asset-1/public', created_at: '2026-10-16T00:00:00Z', provenance: { prompt: 'Saved swamp', model: 'flux-2-pro', settings: { width: 1536, height: 1024, options: { seed: 42, output_format: 'png' } } } };
     vi.mocked(api.list).mockResolvedValue({ items: [record] });
     vi.mocked(api.get).mockResolvedValue(record);
-    fireEvent.click(screen.getByRole('button', { name: 'Image library' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Image library' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Saved swamp · Saved' }));
     await screen.findByAltText('Saved swamp');
     expect(api.generate).toHaveBeenCalledTimes(1);
@@ -224,8 +233,8 @@ describe('MediaImageWizard', () => {
     expect(screen.getByRole('textbox', { name: /What would you like/ })).toBeInTheDocument();
     expect(screen.getByLabelText('Model')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Generate image' }));
-    expect(screen.getByRole('button', { name: 'Image library' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Image library' }));
+    expect(screen.getByRole('tab', { name: 'Image library' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Image library' }));
     const card = await screen.findByRole('button', { name: 'Earlier image · Saved' });
     expect(card.querySelector('img')).toHaveAttribute('src', old.delivery_url);
     fireEvent.click(card);
@@ -246,7 +255,7 @@ describe('MediaImageWizard', () => {
     vi.mocked(api.list).mockResolvedValue({ items: [{ asset_id: 'private', state: 'staged', mime_type: 'image/png', created_at: '', provenance: { prompt: 'Private map' } }] });
     vi.mocked(api.get).mockResolvedValue({ asset_id: 'private', state: 'staged', mime_type: 'image/png', data_url: 'data:image/png;base64,private', created_at: '', provenance: { prompt: 'Private map' } });
     await settings(api);
-    fireEvent.click(screen.getByRole('button', { name: 'Image library' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Image library' }));
     const card = await screen.findByRole('button', { name: 'Private map · Not yet on CDN' });
     await waitFor(() => expect(card.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,private'));
     expect(api.generate).not.toHaveBeenCalled();
@@ -354,7 +363,7 @@ it('chooses a ready library portrait without generating or uploading again and r
  vi.mocked(api.list).mockResolvedValue({items:[record]});vi.mocked(api.get).mockResolvedValue(record);
  render(<MediaImageWizard selectionOnly requireSaved chooseLabel="Use as portrait" port={api} onClose={()=>{}} onChoose={choose}/>);
  await screen.findByRole('option',{name:'FLUX 2 Pro'});
- fireEvent.click(screen.getByRole('button',{name:'Image library'}));fireEvent.click(await screen.findByRole('button',{name:'Saved ooze · Saved'}));
+ fireEvent.click(screen.getByRole('tab',{name:'Image library'}));fireEvent.click(await screen.findByRole('button',{name:'Saved ooze · Saved'}));
  fireEvent.click(await screen.findByRole('button',{name:'Use as portrait'}));
  expect(await screen.findByRole('alert')).toHaveTextContent('Recovery storage unavailable');
  expect(screen.getByRole('img',{name:'Saved ooze'})).toBeInTheDocument();
@@ -392,8 +401,8 @@ it('escapes a clipping conversation host and keeps technical copy collapsed', as
   expect(studio.parentElement).toHaveClass('media-image-wizard-overlay');
   expect(screen.getByText('Details',{exact:true}).closest('details')).not.toHaveAttribute('open');
   expect(screen.getByText(/Generation is billed/).closest('details')).toBe(screen.getByText('Details',{exact:true}).closest('details'));
-  expect(screen.getByRole('button',{name:'Image library'})).toHaveAttribute('title','Image library');
-  expect(screen.getByRole('button',{name:'Image library'}).querySelector('svg')).not.toBeNull();
+  expect(screen.getByRole('tab',{name:'Image library'})).toHaveAttribute('aria-selected','false');
+  expect(screen.getByRole('tab',{name:'Generation'})).toHaveAttribute('aria-selected','true');
   mounted.unmount();expect(document.querySelector('.media-image-wizard-overlay')).toBeNull();
  } finally {host.remove();}
 });
@@ -411,7 +420,7 @@ it('clears private saved artwork and its generation settings on a World switch',
   vi.mocked(api.get).mockResolvedValue(saved);
   const { rerender } = render(<MediaImageWizard onClose={() => {}} port={api} />);
   await screen.findByRole('option', { name: 'FLUX 2 Pro' });
-  fireEvent.click(screen.getByRole('button', { name: 'Image library' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Image library' }));
   const card = await screen.findByRole('button', { name: 'Private map · Saved' });
   expect(card.querySelector('img')).toHaveAttribute('src', saved.delivery_url);
   fireEvent.click(card);
@@ -424,4 +433,134 @@ it('clears private saved artwork and its generation settings on a World switch',
   expect(screen.getByRole('textbox', { name: /What would you like/ })).toHaveValue('');
   expect(screen.getByLabelText('Image purpose')).toHaveValue('illustration');
   await waitFor(() => expect(api.capabilities).toHaveBeenCalledWith('second'));
+});
+
+it.each(["image", "map"])("uploads a private %s and offers placement without generation", async kind => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const record = { asset_id: "uploaded", state: "staged", mime_type: "image/png", provenance: { origin: "import" } };
+  api.upload = vi.fn().mockResolvedValue(record);
+  // A delayed index refresh must not block the newly acknowledged asset.
+  vi.mocked(api.list).mockResolvedValueOnce({items: []}).mockImplementation(() => new Promise(() => {}));
+  vi.mocked(api.get).mockResolvedValue({ ...record, created_at: "", data_url: "data:image/png;base64,AAAA" });
+  vi.mocked(api.capabilities).mockResolvedValue({ configured: false, library_ready: true, storage_configured: false, models: [] });
+  const choose = vi.fn();
+  render(<MediaImageWizard initialView="library" onClose={() => {}} onChoose={choose} port={api} />);
+  const label = "Upload " + kind;
+  await waitFor(() => expect(screen.getByRole("button", {name: label})).toBeEnabled());
+  const file = new File(["bytes"], "map.png", {type: "image/png"});
+  fireEvent.change(screen.getByLabelText(label), {target: {files: [file]}});
+  const uploaded = await screen.findByRole("button", {name: "Image · Private"});
+  await waitFor(() => expect(uploaded).toBeEnabled());
+  expect(api.list).toHaveBeenCalledTimes(2);
+  fireEvent.click(uploaded);
+  fireEvent.click(await screen.findByRole("button", {name: "Place on page"}));
+  expect(api.upload).toHaveBeenCalledWith("test-world", file, kind === "map", expect.any(AbortSignal));
+  expect(choose.mock.calls[0][0].asset_id).toBe("uploaded");
+  expect(api.generate).not.toHaveBeenCalled();
+  expect(api.save).not.toHaveBeenCalled();
+});
+
+it("keeps the library usable after an upload fails", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  api.upload = vi.fn().mockRejectedValue(new Error("Choose a smaller image."));
+  render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+  await waitFor(() => expect(screen.getByRole("button", {name: "Upload map"})).toBeEnabled());
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  expect(await screen.findByRole("alert")).toHaveTextContent("Choose a smaller image.");
+  expect(screen.getByRole("button", {name: "Upload map"})).toBeEnabled();
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it("hides private uploads from guests", async () => {
+  const guest = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(true);
+  try {
+    selectedWorld.worldId = "guest";
+    const api = createPort();
+    api.upload = vi.fn();
+    render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+    await screen.findByText("No images yet.");
+    expect(screen.queryByRole("button", {name: /Upload/})).toBeNull();
+  } finally { guest.mockRestore(); }
+});
+
+it("protects pending uploads from older previews and cancels them on World switch", async () => {
+  selectedWorld.worldId = "first";
+  const api = createPort();
+  let finish!: () => void;
+  let signal!: AbortSignal;
+  api.upload = (_world, _file, _map, request) => new Promise(resolve => {
+    signal = request;
+    finish = () => resolve({asset_id: "old", state: "staged", mime_type: "image/png", created_at: "", provenance: {}});
+  });
+  const studio = () => <MediaImageWizard onClose={() => {}} port={api} />;
+  const {rerender} = render(studio());
+  fireEvent.change(screen.getByRole("textbox", {name: /What would you like/}), {target: {value: "Edge"}});
+  const generate = screen.getByRole("button", {name: "Generate image"});
+  await waitFor(() => expect(generate).toBeEnabled());
+  fireEvent.click(generate);
+  await screen.findByRole("link", {name: "Download image"});
+  fireEvent.click(screen.getByRole("tab", {name: "Image library"}));
+  await screen.findByText("No images yet.");
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  expect(screen.getByRole("button", {name: "Open generated image in library"})).toBeDisabled();
+  selectedWorld.worldId = "second";
+  rerender(studio());
+  expect(signal.aborted).toBe(true);
+  await act(async () => finish());
+  expect(api.get).not.toHaveBeenCalled();
+});
+
+it("pins an older duplicate once without changing the next library cursor", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const row = (id: string) => ({asset_id: id, created_at: id, state: "ready", mime_type: "image/png",
+    delivery_url: "/image/" + id, provenance: {prompt: id}});
+  vi.mocked(api.list).mockResolvedValue({items: [row("newest"), row("older")]});
+  api.upload = vi.fn().mockResolvedValue(row("older"));
+  render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+  await screen.findByText("newest · Saved");
+  fireEvent.change(screen.getByLabelText("Upload map"), {target: {files: [new File([], "map.png")]}});
+  await screen.findByText(/Latest upload/);
+  expect(screen.getAllByText(/· Saved/).map(e => e.textContent)).toEqual(["older · Saved", "newest · Saved"]);
+  fireEvent.click(screen.getByText("More images"));
+  expect(api.list).toHaveBeenLastCalledWith("?before_time=older&before_id=older", "test-world");
+});
+
+it("requires confirmation, keeps failed images, and removes the thumbnail only after success", async () => {
+  const api = createPort();
+  selectedWorld.worldId = "test-world";
+  const item = {asset_id: "asset", state: "ready", created_at: "now", delivery_url: "/saved", mime_type: "image/png", provenance: {prompt: "Bridge"}};
+  vi.mocked(api.list).mockResolvedValue({items: [item]});
+  const remove = vi.fn().mockRejectedValueOnce(new Error("Still in use")).mockResolvedValueOnce(undefined);
+  api.remove = remove;
+  const original = HTMLDialogElement.prototype.showModal;
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  try {
+    render(<MediaImageWizard initialView="library" onClose={() => {}} port={api} />);
+    const cross = await screen.findByRole("button", {name: "Delete image permanently"});
+    fireEvent.click(cross);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(cross);
+    fireEvent.click(screen.getByText("Delete permanently"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Still in use");
+    expect(screen.getByText("Bridge · Saved")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Delete permanently"));
+    await screen.findByText("No images yet.");
+    expect(remove).toHaveBeenCalledWith(item);
+    expect(screen.queryByText("Bridge · Saved")).toBeNull();
+  } finally { HTMLDialogElement.prototype.showModal = original; }
+});
+
+it('resumes a collapsed generator in the library without losing its prompt', async () => {
+  const port = createPort();
+  render(<MediaImageWizard port={port} initialPrompt="Keep this draft" onClose={vi.fn()} />);
+  await waitFor(() => expect(screen.getByRole('tab', {name: 'Image library'})).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', {name: 'Collapse image studio'}));
+  act(() => { expect(requestImageLibrary()).toBe(false); });
+  expect(screen.getByRole('tab', {name: 'Image library', selected: true})).toHaveFocus();
+  fireEvent.click(screen.getByRole('tab', {name: 'Generation'}));
+  expect(screen.getByDisplayValue('Keep this draft')).toBeVisible();
 });

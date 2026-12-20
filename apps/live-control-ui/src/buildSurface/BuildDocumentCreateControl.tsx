@@ -1,6 +1,6 @@
 import { startLocalBuildDraft } from "./buildDocumentNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { BuildPdfPreview } from "./BuildPdfPreview";
+import { BuildPdfPreview } from "./deferredPdf";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BUILD_STUDIO_ACTION, type BuildStarterDraft, type BuildStudioAction } from "./buildStudioActions";
@@ -48,6 +48,7 @@ export interface BuildDocumentImportSubmitPayload extends BuildDocumentCreateSub
 
 export interface BuildDocumentCreateControlProps {
   openDocumentControl?: ReactNode;
+  loadDestinationOptions?: () => void;
   destinationOptions: readonly BuildSourceDestinationOption[];
   suggestedDestinationValue: string | null;
   creating?: boolean;
@@ -104,6 +105,7 @@ function parseExistingDestination(
 
 export function BuildDocumentCreateControl({
   openDocumentControl,
+  loadDestinationOptions,
   destinationOptions,
   suggestedDestinationValue,
   creating = false,
@@ -138,6 +140,7 @@ export function BuildDocumentCreateControl({
       if (typeof action === "object" && action.kind === "save-draft") {
         const { draft, worldId } = action;
         const draftTitle = draft.title.trim() || "Untitled page";
+        setChoosing(false);
         setStarterDraft(draft);
         setTitle(draftTitle);
         if (worldId) {
@@ -152,10 +155,14 @@ export function BuildDocumentCreateControl({
     return () => window.removeEventListener(BUILD_STUDIO_ACTION, open);
   }, [disabled, creating, onSubmit]);
   const [importOpen, setImportOpen] = useState(false);
+  useEffect(() => {
+    if (createOpen || importOpen) loadDestinationOptions?.();
+  }, [createOpen, importOpen, loadDestinationOptions]);
   const importDialog = useRef<HTMLDialogElement>(null);
-  const importOpener = useRef<HTMLElement | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const importOpener = useRef<HTMLButtonElement | null>(null);
   function openImport() {
-    importOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setChoosing(false);
     setImportOpen(true);
   }
   useLayoutEffect(() => {
@@ -203,10 +210,10 @@ export function BuildDocumentCreateControl({
   }, [destinationOptions, suggestedDestinationValue]);
 
   useEffect(() => {
-    if (createError || activationError) {
+    if (!starterDraft?.allocation && (createError || activationError)) {
       setCreateOpen(true);
     }
-  }, [createError, activationError]);
+  }, [createError, activationError, starterDraft?.allocation]);
 
   useEffect(() => {
     if (importError) {
@@ -541,29 +548,26 @@ export function BuildDocumentCreateControl({
 
   return (
     <div className="build-document-create build-document-create--context" data-testid="build-document-create">
-      {openDocumentControl}
       <SurfaceContextPopover
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        title="Save page to a World"
-        align="end"
-        placement="below"
-        className="surface-context-popover--wide"
-        trigger={
-          <SurfaceNavbarIconButton icon="new" label="New page" showLabel
-            data-testid="build-document-create-open"
-            onClick={() => {
-              setCreateOpen(false);
-              startLocalBuildDraft();
-            }}
-            disabled={disabled || creating}
-          />
-        }
+        open={createOpen || choosing}
+        onOpenChange={open => { if (!open) { setCreateOpen(false); setChoosing(false); } }}
+        title={createOpen ? "Save page to a World" : "New page"}
+        className={createOpen ? "surface-context-popover--wide" : "build-command-menu"}
+        trigger={<SurfaceNavbarIconButton icon="new" label="New page" showLabel
+          ref={importOpener} aria-haspopup="dialog" aria-expanded={choosing || createOpen}
+          data-testid="build-document-create-open"
+          onClick={() => createOpen ? setCreateOpen(false) : setChoosing(!choosing)}
+          disabled={disabled || creating} />}
       >
-        {createForm}
+        {createOpen ? createForm : <>
+          <SurfaceNavbarIconButton icon="new" label="Blank page" showLabel
+            disabled={disabled || creating}
+            onClick={() => { setChoosing(false); startLocalBuildDraft(); }} />
+          <SurfaceNavbarIconButton icon="import" label="Import a document" showLabel aria-haspopup="dialog"
+            data-testid="build-document-import-open" onClick={openImport} disabled={disabled || creating} />
+        </>}
       </SurfaceContextPopover>
-      <SurfaceNavbarIconButton icon="import" label="Import source" showLabel visibleLabel="Import" aria-haspopup="dialog"
-        data-testid="build-document-import-open" onClick={openImport} disabled={disabled || creating} />
+      {openDocumentControl}
       {importOpen && <dialog ref={importDialog} className="build-document-picker build-import-dialog"
         aria-label="Import source" data-native-escape-owner
         onCancel={event => {

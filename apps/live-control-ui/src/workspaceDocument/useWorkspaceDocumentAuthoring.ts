@@ -18,8 +18,8 @@ import type {
   WorkspaceDocumentSnapshot,
 } from "../api/types";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
-import { hasBlockingMarkdownImportDiagnostics, markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
-import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
+import { hasBlockingMarkdownImportDiagnostics, hasImportWarnings, markdownToTiptapDoc, type MarkdownImportResult } from "../tiptap/markdown/markdownToTiptap";
+import { markdownDraftIssues, semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
 import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import {
   buildInitialWorkspaceDocumentLocalState,
@@ -113,13 +113,8 @@ export interface WorkspaceDocumentAuthoringValue {
   markDirty: () => void;
   saveMarkdown: () => Promise<void>;
   flushLocalDraft: () => Promise<void>;
-  /**
-   * Rebase TipTap from sealed `exported_markdown` and clear the authority bit
-   * when the current parser can import that source without blocking diagnostics.
-   * Required before Save while `exported_markdown_authoritative` is true.
-   */
-  reimportFromAuthoritativeMarkdown: () => void;
   reloadFromSnapshot: () => Promise<void>;
+  refreshSavedPassage: (worldId: string, stillCurrent: () => boolean) => Promise<void>;
   discardLocalDraft: () => Promise<void>;
   /**
    * Adopt a successful metadata-only server mutation (e.g. title PATCH) without
@@ -249,7 +244,13 @@ export function useWorkspaceDocumentAuthoring(
   const editorMutationGenerationRef = useRef(0);
   const localDirtyRef = useRef(false);
   const snapshotRef = useRef<WorkspaceDocumentSnapshot | null>(null);
-  const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean } | null>(null);
+  const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean; rootCount?: number } | null>(null);
+  const sourceBlocksSave = useCallback((markdown: string) => {
+    if (sourceDiagnostics.current?.markdown !== markdown) {
+      sourceDiagnostics.current = { markdown, blocking: hasBlockingMarkdownImportDiagnostics(markdown) };
+    }
+    return sourceDiagnostics.current.blocking;
+  }, []);
   const localStateRef = useRef<WorkspaceDocumentLocalState | null>(null);
   const requireDirtyToSave = args.requireDirtyToSave !== false;
   const emptyMarkdownFallback = args.emptyMarkdownFallback;
@@ -397,12 +398,9 @@ export function useWorkspaceDocumentAuthoring(
     let projectionError: unknown;
     try { if (composing) projected = projectPresentation(tiptapJson, current.exported_markdown, current.page_presentation_pending ? markdownToTiptapDoc(current.exported_markdown).doc : current.tiptap_json as JSONContent, current.page_presentation, retainedPlainBase); }
     catch (error) { projectionError = error; }
-    const serializationUnsafe = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson)).length > 0;
+    const serializationUnsafe = markdownDraftIssues(flattenPresentation(tiptapJson)).length > 0;
     const projectionPending = Boolean(projectionError) && !serializationUnsafe;
-    if (snap && sourceDiagnostics.current?.markdown !== snap.markdown) {
-      sourceDiagnostics.current = { markdown: snap.markdown, blocking: hasBlockingMarkdownImportDiagnostics(snap.markdown) };
-    }
-    const sourceHasBlockingImport = snap != null && sourceDiagnostics.current?.blocking === true;
+    const sourceHasBlockingImport = snap != null && sourceBlocksSave(snap.markdown);
     // When editor JSON is outside the supported Markdown grammar, or the loaded
     // source already has blocking import diagnostics, preserve authoritative
     // snapshot markdown instead of a lossy TipTap serialization. Do not call the
@@ -411,7 +409,7 @@ export function useWorkspaceDocumentAuthoring(
     const exportedMarkdown = preservingAuthoritativeExport || projectionPending
       ? (sourceHasBlockingImport && snap ? snap.markdown : current.exported_markdown)
       : (!projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source" && snap
-          ? preserveRootImageInsertion(snap.markdown, tiptapJson) : null)
+          ? preserveRootImageInsertion(snap.markdown, tiptapJson, sourceDiagnostics.current) : null)
         ?? projected?.markdown
         ?? preserveLeadingYamlFrontmatter(
         snap?.markdown ?? current.exported_markdown,
@@ -455,7 +453,7 @@ export function useWorkspaceDocumentAuthoring(
     } else if (wasDirty) {
       dispatch({ type: "OPEN_READY", dirty: false });
     }
-  }, [dispatch, storage,queueLocalState,args.kind,args.surface,args.supportsPagePresentation,useProtectedLayoutStorage,pageComposerEnabled,buildPage]);
+  }, [sourceBlocksSave, dispatch, storage,queueLocalState,args.kind,args.surface,args.supportsPagePresentation,useProtectedLayoutStorage,pageComposerEnabled,buildPage]);
 
   const handleSetEditor = useCallback((nextEditor: Editor | null) => {
     setEditor(nextEditor);
@@ -470,56 +468,6 @@ export function useWorkspaceDocumentAuthoring(
     editorMutationGenerationRef.current += 1;
     persistEditorState(json, requiresManualSave(_nextEditor));
   }, [persistEditorState]);
-
-  const reimportFromAuthoritativeMarkdown = useCallback(() => {
-    const current = localStateRef.current;
-    if (!current?.exported_markdown_authoritative) return;
-    if (current.page_presentation != null) {
-      dispatch({type:"SAVE_FAILED",message:"Use protected source recovery to restore this page together with its layout."});
-      return;
-    }
-    if (hasBlockingMarkdownImportDiagnostics(current.exported_markdown)) {
-      dispatch({
-        type: "SAVE_FAILED",
-        message:
-          "Sealed source Markdown is still not safely representable by the rich editor. "
-          + "Discard the local draft, or wait until that syntax is supported, before saving.",
-      });
-      return;
-    }
-    const imported = markdownToTiptapDoc(current.exported_markdown);
-    const snap = snapshotRef.current;
-    const editableBody = tiptapJsonToSemanticMarkdown(imported.doc);
-    const exportedMarkdown = preserveLeadingYamlFrontmatter(current.exported_markdown, editableBody);
-    const matchesSnapshot = snap != null
-      && exportedMarkdown === snap.markdown
-      && current.base_revision === snap.loaded_revision
-      && current.base_content_sha256 === snap.content_sha256;
-    const now = new Date().toISOString();
-    const next: WorkspaceDocumentLocalState = {
-      ...current,
-      tiptap_json: imported.doc,
-      exported_markdown: exportedMarkdown,
-      exported_markdown_authoritative: false,
-      dirty: !matchesSnapshot,
-      updated_at: now,
-      last_local_save_at: now,
-    };
-    const generation=editorMutationGenerationRef.current;
-    const original={...current,tiptap_json:editor?.getJSON()??current.tiptap_json};
-    void draftWriter.run(()=>{
-      if(requestedDocument.current!==args.documentId || localStateRef.current!==current || generation!==editorMutationGenerationRef.current)
-        throw new Error("The page changed before reimport. Review it again.");
-      appendDraftRecoveryCopies(storage,args.documentId,[{label:"Before source reimport",state:original},{label:"Reimported working draft",state:next}]);
-      writeVerifiedLocalState(storage,next);
-      localDirtyRef.current = next.dirty;
-      localStateRef.current = next;
-      if(!recoveryMounted.current)return;
-      setLocalState(next);
-      setDocumentKey(`${current.document_id}:${current.base_revision}:${next.dirty ? "dirty" : "clean"}:reimport`);
-      dispatch({ type: "OPEN_READY", dirty: next.dirty });
-    },{refusedSnapshot:original}).catch(()=>{});
-  }, [args.documentId,dispatch,storage,draftWriter,editor]);
 
   const conflictFence = useCallback(() => {
     const current = localStateRef.current;
@@ -588,19 +536,18 @@ export function useWorkspaceDocumentAuthoring(
       assertPersistedDraft(storage, current)]);
   }, [args.documentId, editor, machine.phase, storage]);
 
-  const currentPageRecovery = useCallback((allowSpacerNormalization = false) => {
-    const current = localStateRef.current;
+  const currentPageRecovery = useCallback((source: string, preserved: MarkdownImportResult, allowSpacerNormalization: boolean) => {
     const snap = snapshotRef.current;
-    if (!current || !snap || !editor?.schema) throw new Error("The current page is still loading.");
-    if (hasBlockingMarkdownImportDiagnostics(current.exported_markdown) || hasBlockingMarkdownImportDiagnostics(snap.markdown)) {
+    if (!snap || !editor?.schema) throw new Error("The current page is still loading.");
+    if (hasImportWarnings(preserved) || (source !== snap.markdown && hasBlockingMarkdownImportDiagnostics(snap.markdown))) {
       throw new Error("The preserved source still contains unsupported Markdown. Keep both copies until it can be preserved safely.");
     }
     const doc = editor.getJSON();
     const issues = semanticMarkdownSerializationDiagnostics(doc);
     if (issues.length) throw new Error(issues[0].message);
-    const markdown = preserveLeadingYamlFrontmatter(current.exported_markdown, tiptapJsonToSemanticMarkdown(doc));
-    const imported = markdownToTiptapDoc(markdown);
-    if (imported.diagnostics.some(issue => issue.level === "warning")) throw new Error("The current page cannot yet be reloaded without changes.");
+    const markdown = preserveLeadingYamlFrontmatter(source, tiptapJsonToSemanticMarkdown(doc));
+    const imported = markdown === source ? preserved : markdownToTiptapDoc(markdown);
+    if (hasImportWarnings(imported)) throw new Error("The current page cannot yet be reloaded without changes.");
     const normalized = editor.schema.nodeFromJSON(imported.doc).toJSON();
     const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
       : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)])) : value;
@@ -622,12 +569,13 @@ export function useWorkspaceDocumentAuthoring(
     const current = localStateRef.current;
     if (!current?.exported_markdown_authoritative) throw new Error("This draft does not require source recovery.");
     const fence = recoveryFence();
+    const preserved = markdownToTiptapDoc(current.exported_markdown);
     let currentPageIssue: string | null = null;
     let removedSpacers = 0;
-    try { removedSpacers = currentPageRecovery(true).removedSpacers; } catch (reason) { currentPageIssue = reason instanceof Error ? reason.message : "The current page cannot be safely saved yet."; }
+    try { removedSpacers = currentPageRecovery(current.exported_markdown, preserved, true).removedSpacers; } catch (reason) { currentPageIssue = reason instanceof Error ? reason.message : "The current page cannot be safely saved yet."; }
     return { documentId: args.documentId, fence, canKeepCurrent: currentPageIssue == null && removedSpacers === 0, currentPageIssue,
       canNormalizeCurrent: currentPageIssue == null && removedSpacers > 0, removedSpacers,
-      canUsePreserved: !hasBlockingMarkdownImportDiagnostics(current.exported_markdown),
+      canUsePreserved: !hasImportWarnings(preserved),
       preservedMarkdown: current.exported_markdown,
       editorText: editor?.getText?.() ?? "Preview unavailable. Your full editor data will be preserved." };
   }, [args.documentId, editor, recoveryFence, currentPageRecovery,draftWriter]);
@@ -637,12 +585,12 @@ export function useWorkspaceDocumentAuthoring(
       throw new Error("The draft changed after review. Review it again before replacing it.");
     }
     const current = localStateRef.current!;
-    if (!current.exported_markdown_authoritative || hasBlockingMarkdownImportDiagnostics(current.exported_markdown)) {
+    const imported = current.exported_markdown_authoritative ? markdownToTiptapDoc(current.exported_markdown) : null;
+    if (!imported || hasImportWarnings(imported)) {
       throw new Error("The preserved Markdown still cannot be safely imported. Both versions remain unchanged.");
     }
-    const imported = markdownToTiptapDoc(current.exported_markdown);
     if (semanticMarkdownSerializationDiagnostics(imported.doc).length) throw new Error("The preserved source is still unsupported.");
-    const kept = mode === "source" ? null : currentPageRecovery(mode === "normalize");
+    const kept = mode === "source" ? null : currentPageRecovery(current.exported_markdown, imported, mode === "normalize");
     let normalizedDoc = kept?.doc ?? (editor?.schema ? editor.schema.nodeFromJSON(imported.doc).toJSON() : imported.doc);
     let markdown = kept?.markdown ?? preserveLeadingYamlFrontmatter(current.exported_markdown, tiptapJsonToSemanticMarkdown(normalizedDoc));
     // Source recovery is explicit: restore the last valid source AND its layout,
@@ -739,7 +687,7 @@ export function useWorkspaceDocumentAuthoring(
       });
       return;
     }
-    if (hasBlockingMarkdownImportDiagnostics(snapshot.markdown)) {
+    if (sourceBlocksSave(snapshot.markdown)) {
       dispatch({
         type: "SAVE_FAILED",
         message: "This source contains Markdown the rich editor cannot round-trip safely. Save is blocked until that syntax is supported.",
@@ -750,11 +698,12 @@ export function useWorkspaceDocumentAuthoring(
     const retainedPlainBase = snapshot.layout_writer_profile !== undefined
       || (snapshot.page_presentation != null && (args.supportsPagePresentation || snapshot.page_presentation.items.every(item => item.kind === "block")));
     const tiptapJson = editor.getJSON();
-    const serializationDiagnostics = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson));
+    const flat = flattenPresentation(tiptapJson);
+    const serializationDiagnostics = markdownDraftIssues(flat);
     if (serializationDiagnostics.length > 0) {
       dispatch({
         type: "SAVE_FAILED",
-        message: `This edit cannot be represented safely as Markdown. ${serializationDiagnostics[0].message}`,
+        message: `This edit cannot be represented safely as Markdown. ${serializationDiagnostics[0]}`,
       });
       return;
     }
@@ -769,11 +718,11 @@ export function useWorkspaceDocumentAuthoring(
       dispatch({type: "SAVE_FAILED", message: error instanceof Error ? error.message : "Layout cannot be saved safely. Your draft was kept."});
       return;
     }
-    const editableBody = tiptapJsonToSemanticMarkdown(flattenPresentation(tiptapJson));
+    const editableBody = tiptapJsonToSemanticMarkdown(flat);
     // A null layout can still have a canonicalized projection. Keep the exact
     // saved bytes for an image-only insertion before using that plain projection.
     const exactImageMarkdown = !projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source"
-      ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null;
+      ? preserveRootImageInsertion(snapshot.markdown, tiptapJson, sourceDiagnostics.current) : null;
     const markdown = exactImageMarkdown ?? projected?.markdown
       ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
     const profile = snapshot.layout_writer_profile ?? (buildPage && (localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
@@ -904,6 +853,16 @@ export function useWorkspaceDocumentAuthoring(
           dispatch({ type: "VERIFICATION_MISMATCH", reason: verification.reason });
           return;
         }
+        if (snapshot.record.require_processing_intent) {
+          if (refreshed.record.world_id !== snapshot.record.world_id || !refreshed.record.require_processing_intent ||
+              refreshed.record.revision !== refreshed.loaded_revision || refreshed.record.content_status !== "committed" ||
+              refreshed.content_sha256 !== refreshed.committed_content_sha256) {
+            dispatch({type:"VERIFICATION_MISMATCH",reason:"The saved page changed. Review both copies."});
+            return;
+          }
+          snapshotRef.current = refreshed;
+          setSnapshot(refreshed);
+        }
         dispatch({ type: "VERIFICATION_SUCCEEDED", dirty: localDirtyRef.current });
         expectedRevisionRef.current = receiptForThisSave.committed_revision;
       } catch (verifyError) {
@@ -923,16 +882,76 @@ export function useWorkspaceDocumentAuthoring(
       }
     } catch (saveError) {
       if (saveGeneration !== saveGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
+      if (snapshot.record.require_processing_intent) {
+        // Compare against a new authorized snapshot after conflicts and lost
+        // replies. Only re-open after the exact current draft reached storage.
+        try {
+          const fresh = await readSnapshot(args.documentId);
+          if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
+          if (fresh.record.world_id === snapshot.record.world_id && fresh.record.document_id === args.documentId &&
+              fresh.loaded_revision !== expectedRevision && fresh.record.require_processing_intent) {
+            await draftWriter.drain();
+            if (saveGeneration !== saveGenerationRef.current || requestedDocument.current !== args.documentId || !recoveryMounted.current) return;
+            await openFromSnapshot();
+            return;
+          }
+        } catch { /* Keep the editor intact until the user can reconnect. */ }
+      }
       dispatch({
         type: "SAVE_FAILED",
-        message: saveError instanceof Error ? saveError.message : "Markdown save failed.",
+        message: snapshot.record.require_processing_intent
+          ? "Couldn’t confirm the save. Check your connection or sign in again. Your edits are still here."
+          : saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
+  }, [openFromSnapshot, sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
   }, [editor,openFromSnapshot]);
+
+  // Unlike an explicit reload, keep the editor usable until a newer committed
+  // snapshot has been verified. Never discard an intervening edit or save.
+  const refreshGeneration = useRef(0);
+  const refreshSavedPassage = useCallback(async (worldId: string, stillCurrent: () => boolean) => {
+    const before = snapshotRef.current;
+    const local = localStateRef.current;
+    const generation = editorMutationGenerationRef.current;
+    const opening = openGenerationRef.current;
+    const saving = saveGenerationRef.current;
+    const refresh = ++refreshGeneration.current;
+    const current = () => refreshGeneration.current === refresh && recoveryMounted.current
+      && requestedDocument.current === args.documentId && phaseRef.current === "ready_clean" && !localDirtyRef.current && !local?.dirty
+      && snapshotRef.current === before && localStateRef.current === local
+      && editorMutationGenerationRef.current === generation && openGenerationRef.current === opening
+      && saveGenerationRef.current === saving && stillCurrent();
+    if (!before || !local || before.record.world_id !== worldId || !current()) return;
+    try {
+      const next = await readSnapshot(args.documentId);
+      if (!current() || next.record.document_id !== args.documentId || next.record.world_id !== worldId
+        || next.loaded_revision <= before.loaded_revision || next.record.content_status !== "committed"
+        || next.committed_content_sha256 !== next.content_sha256 || next.committed_markdown !== next.markdown) return;
+      const opened = openWorkspaceDocumentAuthoringState({
+        documentId: args.documentId, snapshot: next, stored: local,
+        surface: args.surface, kind: args.kind, emptyMarkdownFallback,
+      });
+      if (!opened.localState || opened.localState.dirty || opened.status === "conflict" || opened.status === "reject") return;
+      await draftWriter.write(opened.localState, current);
+      if (!current()) return;
+      expectedRevisionRef.current = next.loaded_revision;
+      snapshotRef.current = next;
+      localStateRef.current = opened.localState;
+      setSnapshot(next);
+      setLocalState(opened.localState);
+      setReconciliation(opened.reconciliation);
+      setLastCommitReceipt(null);
+      setDocumentKey(`${args.documentId}:${next.loaded_revision}:clean`);
+      dispatch({type:"OPEN_READY",dirty:false});
+    } catch {
+      // The conversation still owns the saved link. Draft storage errors are
+      // surfaced by the coordinator. Never retry the write or clear the editor.
+    }
+  }, [args.documentId, args.kind, args.surface, readSnapshot, draftWriter, emptyMarkdownFallback, dispatch]);
 
   const reloadFromSnapshot = useCallback(async () => {
     dispatch({ type: "RELOAD_STARTED" });
@@ -1053,6 +1072,13 @@ export function useWorkspaceDocumentAuthoring(
     return snapshot.record;
   }, [localState, phase, snapshot]);
 
+  const layoutSource = localState?.exported_markdown;
+  const pageComposerDisabledReason = useMemo(() => {
+    if (layoutSource === undefined) return "Load a page first.";
+    if (!pageComposerEnabled) return "Layout editing is unavailable here.";
+    return composerDisabledReason(layoutSource);
+  }, [layoutSource, pageComposerEnabled]);
+
   const saveDisabledReason = persistenceStatus.pending ? "The latest local draft is still saving."
     : persistenceStatus.error ? persistenceStatus.error
     : phase === "conflict" ? "The browser draft and saved version differ. Review conflicting copies before saving."
@@ -1086,7 +1112,7 @@ export function useWorkspaceDocumentAuthoring(
     dirty,
     exportedMarkdownAuthoritative: Boolean(localState?.exported_markdown_authoritative),
     pageComposerEnabled,
-    pageComposerDisabledReason: localState ? composerDisabledReason(localState.exported_markdown) : "Load a page first.",
+    pageComposerDisabledReason,
     localAdmission,
     statusLabel:persistenceStatus.pending?"Saving local copy…":persistenceStatus.error?"Local copy needs attention":statusLabel,
     saveDisabled: !editor
@@ -1105,8 +1131,8 @@ export function useWorkspaceDocumentAuthoring(
     markDirty,
     saveMarkdown,
     flushLocalDraft: () => draftWriter.drain(),
-    reimportFromAuthoritativeMarkdown,
     reloadFromSnapshot,
+    refreshSavedPassage,
     discardLocalDraft,
     adoptMetadataUpdate,
   };

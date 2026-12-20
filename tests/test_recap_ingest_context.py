@@ -179,6 +179,16 @@ def test_native_campaign_membership_uses_bound_core_world_without_http(applicati
             ("world:elderwyld", "longmont-c2", "world:elsewhere", "longmont-c1"),
         )
     try:
+        token, campaigns = context_service.list_recap_campaigns("elderwyld")
+        assert campaigns == ["longmont-c2"]
+        assert token == context_service.recap_binding_token(_Binding())
+        with monkeypatch.context() as patch:
+            changed = _Binding()
+            changed.binding_version += 1
+            reads = iter((_Binding(), changed))
+            patch.setattr(context_service, "resolve_managed_world_binding", lambda _: next(reads))
+            with pytest.raises(context_service.RecapIngestContextError, match="binding changed"):
+                context_service.list_recap_campaigns("elderwyld")
         result = context_service.resolve_verified_recap_campaign(
             managed_world_id="elderwyld", campaign_id="longmont-c2",
         )
@@ -188,6 +198,13 @@ def test_native_campaign_membership_uses_bound_core_world_without_http(applicati
                 managed_world_id="elderwyld", campaign_id="longmont-c1",
             )
         assert foreign.value.status_code == 404
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("DELETE FROM dungeonmind.campaigns WHERE world_id = %s", ("world:elderwyld",))
+        assert context_service.list_recap_campaigns("elderwyld") == (token, [])
+        with pytest.raises(context_service.RecapIngestContextError, match="absent"):
+            context_service.resolve_verified_recap_campaign(
+                managed_world_id="elderwyld", campaign_id="longmont-c2",
+            )
     finally:
         with psycopg.connect(application_state_dsn) as conn:
             conn.execute("DROP TABLE dungeonmind.campaigns")

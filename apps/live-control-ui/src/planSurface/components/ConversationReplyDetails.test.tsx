@@ -4,19 +4,21 @@ import {expect,it,vi} from 'vitest';
 import userEvent from '@testing-library/user-event';
 import {ConversationReplyDetails, TraceEvidence, TraceDiagnostics} from './ConversationReplyDetails';
 
-it('keeps one disclosure open through delayed hydration and does not repeat a read',async()=>{
+it.each([undefined, 'Review new page'])('keeps one disclosure open through delayed hydration with review %s',async reviewLabel=>{
   let finish!:()=>void;
   const load=vi.fn(()=>new Promise<void>(resolve=>{finish=resolve;}));
   function Harness(){const[open,setOpen]=useState(false),[loaded,setLoaded]=useState(false);return <>
     <p>Saved reply</p><button>Review suggestion on page</button>
-    <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen} loaded={loaded}
+    <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen} loaded={loaded} reviewLabel={reviewLabel}
       load={async signal=>{await load();if(!signal.aborted)setLoaded(true);}}>
       {loaded?<p>Verified sources</p>:null}<p>Execution timeline</p>
     </ConversationReplyDetails></>;}
   render(<Harness/>);expect(load).not.toHaveBeenCalled();
+  if (reviewLabel) expect(screen.getByRole('button',{name:reviewLabel})).toBeEnabled();
   fireEvent.click(screen.getByText('Trace'));
   await waitFor(()=>expect(load).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('button',{name:'Review suggestion on page'})).toBeEnabled();
+  if (reviewLabel) expect(screen.queryByRole('button',{name:reviewLabel})).not.toBeInTheDocument();
   expect(screen.getByText('Loading reply details…')).toBeInTheDocument();
   await act(async()=>finish());await screen.findByText('Verified sources');
   expect(screen.getByText('Trace').closest('details')).toHaveAttribute('open');
@@ -46,6 +48,24 @@ it('loads citations directly without opening the advanced disclosure',async()=>{
   await screen.findByRole('button',{name:'Read cited passage'});expect(load).toHaveBeenCalledTimes(1);
   expect(screen.getByText('Trace').closest('details')).not.toHaveAttribute('open');
   expect(screen.getByText('Advanced receipt')).not.toBeVisible();
+});
+
+it('moves a pending citation read inside Trace without a second read', async () => {
+  let finish!: () => void;
+  const load = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  function Harness() {
+    const [open, setOpen] = useState(false);
+    return <ConversationReplyDetails id="reply" open={open} onOpenChange={setOpen}
+      loaded={false} showSources load={load}><p>Receipt</p></ConversationReplyDetails>;
+  }
+  render(<Harness/>);
+  fireEvent.click(screen.getByRole('button', {name: 'Show citations'}));
+  expect(screen.getByRole('status').closest('details')).toBeNull();
+  fireEvent.click(screen.getByText('Trace'));
+  await screen.findByText('Loading reply details…');
+  expect(screen.getByRole('status').closest('details')).toHaveAttribute('open');
+  await act(async () => finish());
+  expect(load).toHaveBeenCalledTimes(1);
 });
 
 it('retires an old inspection error when the owner supplies verified details',async()=>{
@@ -141,4 +161,28 @@ it('folds the trace with the keyboard while retaining the active tab and mounted
   expect(section).toHaveAttribute('open');
   expect(screen.getByText('Exact captured text')).toBeVisible();
   expect(load).not.toHaveBeenCalled();
+});
+
+it.each(['still', 'scrolled', 'closed', 'offscreen', 'narrower', 'shorter'])('keeps the trace reader position when %s', state => {
+  const view = (open: boolean, loaded: boolean) => <div className="conversation-dock__messages">
+    <ConversationReplyDetails id="position" open={open} onOpenChange={() => {}} loaded={loaded}
+      load={() => new Promise<void>(() => {})}><p>Details</p></ConversationReplyDetails>
+  </div>;
+  const {container, rerender} = render(view(false, false));
+  const reader = container.firstElementChild as HTMLElement;
+  const strip = container.querySelector<HTMLElement>('[role=tablist]')!;
+  const y = state === 'offscreen' ? 620 : 300;
+  const bounds = vi.spyOn(reader, 'getBoundingClientRect');
+  bounds.mockReturnValue({top: 100, bottom: 600, width: 420, height: 500} as DOMRect);
+  const rect = vi.spyOn(strip, 'getBoundingClientRect');
+  rect.mockReturnValue({top: y, bottom: y + 40, height: 40} as DOMRect);
+  reader.scrollTop = 200;
+  rerender(view(true, false));
+  if (state === 'narrower') bounds.mockReturnValue({top: 100, bottom: 600, width: 320, height: 500} as DOMRect);
+  if (state === 'shorter') bounds.mockReturnValue({top: 100, bottom: 250, width: 420, height: 150} as DOMRect);
+  if (state === 'scrolled') reader.scrollTop = 150;
+  if (state === 'closed') rerender(view(false, false));
+  rect.mockReturnValue({top: y + 47, bottom: y + 87, height: 40} as DOMRect);
+  rerender(view(state !== 'closed', true));
+  expect(reader.scrollTop).toBe(state === 'still' ? 247 : state === 'scrolled' ? 150 : 200);
 });

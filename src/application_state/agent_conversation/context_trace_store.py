@@ -167,7 +167,7 @@ def append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized):
     validate_prompt_authorization(prompt, turn.graph_context_execution.model_dump(mode="json", by_alias=True),
                                   trace.execution_start_sequence)
     updated = TurnContextTraceV1.model_validate({
-        **trace.model_dump(mode="python"),
+        **trace.model_dump(mode="python", exclude={"observations"}),
         "observations": [*trace.observations, prompt, authorized],
     })
     _save_trace(conn, updated)
@@ -233,7 +233,7 @@ def append_source_passages_locked(
     ]
     try:
         updated = TurnContextTraceV1.model_validate({
-            **trace.model_dump(mode="python"),
+            **trace.model_dump(mode="python", exclude={"observations"}),
             "observations": [*trace.observations, *additions],
         })
     except ValueError as exc:
@@ -250,6 +250,7 @@ def close_context_trace_locked(
     attempt: int,
     status: str,
     closed_at: datetime,
+    terminal_row: dict | None = None,
 ) -> None:
     row = _trace_row(conn, turn_id, attempt)
     if row is None:
@@ -261,12 +262,17 @@ def close_context_trace_locked(
         if trace.closed_at == closed_at and trace.terminal_status == status:
             return
         raise ApplicationStateConflictError("context trace is already closed")
-    execution_row = conn.execute(
-        "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
-        "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
-        (world_id, turn_id),
-    ).fetchone()
-    execution = execution_row[0] if execution_row is not None else None
+    if terminal_row is not None:
+        # Terminal writes exclude or settle checkpoints before closing the trace.
+        execution = terminal_row["graph_context_execution"]
+    else:
+        # Reclaim closes the old attempt while its checkpoint may still be active.
+        execution_row = conn.execute(
+            "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
+            "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
+            (world_id, turn_id),
+        ).fetchone()
+        execution = execution_row[0] if execution_row is not None else None
     observations = [
         item for item in trace.observations if isinstance(item, TraceSourcePassage)
     ]
@@ -374,19 +380,6 @@ class TurnContextTraceStore:
     def _unit_of_work(self, dsn):
         return self._transaction(dsn) if self._transaction is not None else unit_of_work(dsn)
 
-    def begin(
-        self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
-        expected_revision: int, attempt: int, trace_id: UUID, started_at: datetime,
-    ) -> TurnContextTraceV1:
-        from application_state.agent_conversation.service import _ready_dsn
-
-        with self._unit_of_work(_ready_dsn()) as conn:
-            return begin_context_trace_locked(
-                conn, world_id=world_id, conversation_id=conversation_id, turn_id=turn_id,
-                expected_revision=expected_revision, attempt=attempt, trace_id=trace_id,
-                started_at=started_at,
-            )
-
     def append(
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
         expected_revision: int, attempt: int, trace_id: UUID,
@@ -484,7 +477,7 @@ class TurnContextTraceStore:
             try:
                 with storage_phase("context_trace_append_validation"):
                     updated = TurnContextTraceV1.model_validate({
-                        **trace.model_dump(mode="python"),
+                        **trace.model_dump(mode="python", exclude={"observations"}),
                         "observations": [*trace.observations, *additions],
                     })
                 _save_trace(conn, updated)
@@ -586,7 +579,9 @@ class TurnContextTraceStore:
             with storage_phase("context_trace_execution_read"):
                 turn = conn.execute(
                     "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution), "
-                    "conversation_id, graph_context_receipt FROM agent.turn WHERE world_id=%s AND turn_id=%s",
+                    "conversation_id, graph_context_receipt, "
+                    "(SELECT opening FROM agent.capability_claim g WHERE g.turn_id=agent.turn.turn_id) "
+                    "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
                     (world_id, turn_id),
                 ).fetchone()
             if turn is None:
@@ -600,45 +595,50 @@ class TurnContextTraceStore:
         with storage_phase("context_trace_decode"):
             traces = [_load_trace(row[0]) for row in rows]
         with storage_phase("context_trace_replay_projection"):
+            active, conversation, active_receipt, opening = turn
             for index, (trace, row) in enumerate(zip(traces, rows, strict=True)):
+                # A receipt-only recovery owns a new attempt, never the original prompt.
+                transferred = opening is not None and opening["attempt"] == trace.attempt
+                execution = opening["execution"] if transferred else active
+                receipt = opening["receipt"] if transferred else active_receipt
                 if trace.attempt != row[1]:
                     raise ApplicationStateValidationError("stored trace attempt differs from its row")
-                if trace.world_id != world_id or trace.turn_id != turn_id or trace.conversation_id != turn[1]:
+                if trace.world_id != world_id or trace.turn_id != turn_id or trace.conversation_id != conversation:
                     raise ApplicationStateValidationError("stored trace binding differs from its turn")
                 for observation in trace.observations:
                     if isinstance(observation, TraceAuthoredGraphReferenceV1):
-                        validate_authored_reference_observation(observation, turn[0], trace)
+                        validate_authored_reference_observation(observation, execution, trace)
                     if isinstance(observation, TracePromptReference):
-                        validate_prompt_authorization(observation, turn[0], trace.execution_start_sequence)
-                next_start = traces[index + 1].execution_start_sequence if index + 1 < len(traces) else None
+                        validate_prompt_authorization(observation, execution, trace.execution_start_sequence)
+                next_start = traces[index + 1].execution_start_sequence if not transferred and index + 1 < len(traces) else None
                 native_steps = native_assertion_steps(
-                    turn[0], turn[2], start=trace.execution_start_sequence, stop=next_start,
+                    execution, receipt, start=trace.execution_start_sequence, stop=next_start,
                 )
                 exclusion_steps = replay_exclusion_steps(
-                    turn[0], start=trace.execution_start_sequence, stop=next_start,
+                    execution, start=trace.execution_start_sequence, stop=next_start,
                 )
                 source_progress = native_source_read_progress(
-                    turn[0], start=trace.execution_start_sequence, stop=next_start,
+                    execution, start=trace.execution_start_sequence, stop=next_start,
                 )
                 graph_order = None
                 if native_steps or exclusion_steps or source_progress:
-                    sequences = {event["event_id"]: event["sequence"] for event in turn[0].get("events", [])}
+                    sequences = {event["event_id"]: event["sequence"] for event in execution.get("events", [])}
                     graph_order = {
                         event.sequence: sequences[str(event.execution_event_id)]
                         for event in trace.observations if isinstance(event, TraceGraphTool)
                         and str(event.execution_event_id) in sequences
                     }
                 traces[index] = trace.model_copy(update={
-                    "writer_evidence_sequences": _writer_evidence_sequences(trace, turn[0], next_start),
-                    "decision_actions": trace_decision_actions(turn[0], start=trace.execution_start_sequence, stop=next_start) or None,
-                    "effective_retrieval_selections": effective_retrieval_selections(turn[0], start=trace.execution_start_sequence, stop=next_start) or None,
+                    "writer_evidence_sequences": _writer_evidence_sequences(trace, execution, next_start),
+                    "decision_actions": trace_decision_actions(execution, start=trace.execution_start_sequence, stop=next_start) or None,
+                    "effective_retrieval_selections": effective_retrieval_selections(execution, start=trace.execution_start_sequence, stop=next_start) or None,
                     "native_assertion_steps": native_steps or None,
                     "native_graph_read_progress": native_graph_read_progress(
-                        turn[0], start=trace.execution_start_sequence, stop=next_start,
+                        execution, start=trace.execution_start_sequence, stop=next_start,
                     ) or None,
                     "native_source_read_progress": source_progress or None,
-                    "native_discovery_replay": native_discovery_replay(turn[2], turn[0], stop=next_start) if trace.attempt == 1 else None,
-                    "retrieval_intent": replay_retrieval_intent(turn[0], start=trace.execution_start_sequence, stop=next_start),
+                    "native_discovery_replay": native_discovery_replay(receipt, execution, stop=next_start) if trace.attempt == 1 else None,
+                    "retrieval_intent": replay_retrieval_intent(execution, start=trace.execution_start_sequence, stop=next_start),
                     "retrieval_exclusion_steps": exclusion_steps or None,
                     "graph_replay_order": graph_order,
                 })
@@ -752,19 +752,19 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
                 or source_trace.turn_id != turn_id or source_trace.attempt != attempt
                 or source_trace.trace_id != trace_id):
             return False
+        # A repeated exact identity is ambiguous, even if both rows agree.
+        passages: dict[tuple[UUID, str, str], TraceSourcePassage | None] = {}
+        for item in source_trace.observations:
+            if isinstance(item, TraceSourcePassage):
+                identity = (item.source_read_event_id, item.source_read_id, item.content_sha256)
+                passages[identity] = None if identity in passages else item
         for index, ref in references:
-            passages = [
-                item for item in source_trace.observations
-                if isinstance(item, TraceSourcePassage)
-                and item.source_read_event_id == ref.source_read_event_id
-                and item.source_read_id == ref.source_read_id
-                and item.content_sha256 == ref.content_sha256
-            ]
-            if len(passages) != 1:
+            passage = passages.get((ref.source_read_event_id, ref.source_read_id, ref.content_sha256))
+            if passage is None:
                 return False
             route = snapshot.materials[index].route
             if index in unmatched_routes and all(
-                getattr(route, key) in (None, getattr(passages[0], key))
+                getattr(route, key) in (None, getattr(passage, key))
                 for key in ("world_id", "graph_revision", "anchor_id", "evidence_ref_id",
                             "source_artifact_id", "source_revision_id", "content_sha256")
             ):

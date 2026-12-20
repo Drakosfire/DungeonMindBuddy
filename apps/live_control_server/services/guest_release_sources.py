@@ -11,7 +11,6 @@ import re
 from uuid import uuid4
 
 from application_state.content import pages, repository
-from application_state.unit_of_work import unit_of_work
 
 _DOMAIN = re.compile(r"(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\b|$)")
 
@@ -34,8 +33,7 @@ def selected_page_excerpt(*, world_id: str, document_id: str, revision_n: int,
         raise GuestReleaseSourceError("Invalid source selection")
     # Snapshot eligibility and the requested immutable revision together. This
     # does not yet implement withdrawal invalidation for staged candidates.
-    with unit_of_work(pages._dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with pages.page_read_snapshot() as conn:
         state = pages._state(conn, document_id, world_id)
         if state.page.status != "active" or state.metadata.visibility_state not in {"internal", "player_safe"}:
             raise GuestReleaseSourceError("Source is unavailable")

@@ -1,6 +1,7 @@
+import { ConversationReplyDetails } from './ConversationReplyDetails'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BuddyTurnInspection, useBuddyTurnInspection } from './BuddyTurnInspection'
+import { BuddyTurnInspection, TraceVisible, useBuddyTurnInspection } from './BuddyTurnInspection'
 import type { WorldAgentTurnContextTraceResponse } from '../../api/buddyContextTraceTypes'
 import { startReadWave } from '../../api/inFlightReads'
 import { setNativeGraphAccessToken } from '../../api/liveApi'
@@ -78,7 +79,9 @@ describe('one captured observation for an inspected turn', () => {
 
   it('keeps one poller between closed attempts until the owning turn ends', async () => {
     vi.useFakeTimers()
-    const load = vi.fn().mockResolvedValueOnce(response('closed-first')).mockResolvedValue(response('next-attempt'))
+    const serialize = vi.fn(() => response('next-attempt'))
+    const next = { ...response('next-attempt'), toJSON: serialize }
+    const load = vi.fn().mockResolvedValueOnce(response('closed-first')).mockResolvedValue(next)
     const view=render(<BuddyTurnInspection {...binding} lifecycle="running" load={load}><Probe name="Debug" enabled /><Probe name="Prompt" enabled /></BuddyTurnInspection>)
     await act(async () => {})
     expect(load).toHaveBeenCalledTimes(1)
@@ -90,6 +93,13 @@ describe('one captured observation for an inspected turn', () => {
     await act(async () => {})
     await act(async () => vi.advanceTimersByTimeAsync(10000))
     expect(load).toHaveBeenCalledTimes(4)
+    expect(serialize).not.toHaveBeenCalled()
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled={false} /></BuddyTurnInspection>)
+    expect(serialize).toHaveBeenCalledTimes(1)
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled /></BuddyTurnInspection>)
+    expect(screen.getByText('Debug: next-attempt')).toBeInTheDocument()
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled={false} /></BuddyTurnInspection>)
+    expect(serialize).toHaveBeenCalledTimes(1)
   })
 
   it.each(['empty', 'unclosed', 'incomplete'] as const)('does not poll a terminal %s capture and reacquires after close', async mode => {
@@ -159,7 +169,7 @@ describe('one captured observation for an inspected turn', () => {
   it('releases oversized closed snapshots while preserving active display and truthful refresh failure', async () => {
     const large = response('large')
     large.attempts[0].observations = [{ kind: 'context_snapshot', sequence: 0, elapsed_ms: 0, stage: 'before',
-      materials: [{ item_id: 'large', state: 'model_context', role: 'user', text: 'x'.repeat(270000) }] }]
+      materials: [{ item_id: 'large', state: 'model_context', role: 'user', text: '界'.repeat(90000) }] }]
     const load = vi.fn().mockResolvedValueOnce(large).mockResolvedValueOnce(response('reopened'))
       .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response('retried'))
     const view = render(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled /></BuddyTurnInspection>)
@@ -220,3 +230,118 @@ it('retains recorded activity during delayed phase reads and reads the terminal 
   await act(async () => vi.advanceTimersByTimeAsync(10000));
   expect(load).toHaveBeenCalledTimes(3);
 });
+
+it('retires offscreen trace data immediately but defers replacement until visible', async () => {
+  let intersect!: (visible: boolean) => void
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: (entries: {isIntersecting: boolean}[]) => void) {
+      intersect = visible => callback([{isIntersecting: visible}])
+    }
+    observe() {}
+    disconnect() {}
+  })
+  try {
+    const load = vi.fn().mockResolvedValueOnce(response('old')).mockResolvedValue(response('fresh'))
+    render(<BuddyTurnInspection {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open onOpenChange={() => {}} loaded load={async () => {}}>
+        <Probe name="Debug" enabled />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>)
+    act(() => intersect(true))
+    await screen.findByText('Debug: old')
+    act(() => intersect(false))
+    await act(async () => { startReadWave() })
+    await act(async () => { startReadWave() })
+    expect(screen.getByText('Debug: loading')).toBeInTheDocument()
+    expect(load).toHaveBeenCalledTimes(1)
+    act(() => intersect(true))
+    await screen.findByText('Debug: fresh')
+    expect(load).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('polls offscreen while running and defers invalidated terminal reads', async () => {
+  vi.useFakeTimers()
+  const load = vi.fn().mockResolvedValue(response())
+  const view = (lifecycle: 'running' | 'completed', visible: boolean) =>
+    <BuddyTurnInspection {...binding} lifecycle={lifecycle} load={load}>
+      <TraceVisible.Provider value={visible}><Probe name="Debug" enabled /></TraceVisible.Provider>
+    </BuddyTurnInspection>
+  const reader = render(view('running', false))
+  await act(async () => {})
+  await act(async () => vi.advanceTimersByTimeAsync(2000))
+  expect(load).toHaveBeenCalledTimes(2)
+  reader.rerender(view('completed', false))
+  await act(async () => {})
+  const count = load.mock.calls.length
+  await act(async () => { startReadWave() })
+  await act(async () => vi.advanceTimersByTimeAsync(4000))
+  expect(load).toHaveBeenCalledTimes(count)
+  reader.rerender(view('completed', true))
+  await act(async () => {})
+  expect(load).toHaveBeenCalledTimes(count + 1)
+})
+
+it.each(['none', 'click', 'arrow'])('coalesces reads during Send unless the reader selects a tab (%s)', async interact => {
+  const load = vi.fn().mockResolvedValueOnce(response('old')).mockResolvedValue(response('fresh'))
+  const view = (sending: boolean) =>
+    <BuddyTurnInspection {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open sending={sending} onOpenChange={() => {}} loaded load={async () => {}}>
+        <Probe name="Debug" enabled />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>
+  const reader = render(view(false))
+  await screen.findByText('Debug: old')
+  reader.rerender(view(true))
+  await act(async () => { startReadWave() })
+  await act(async () => { startReadWave() })
+  expect(screen.getByText('Debug: loading')).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(1)
+  const tab = screen.getByRole('tab', {name: 'Evidence'})
+  fireEvent.keyDown(tab, {key: 'Tab'})
+  await act(async () => {})
+  expect(load).toHaveBeenCalledTimes(1)
+  if (interact !== 'none') {
+    if (interact === 'arrow') fireEvent.keyDown(tab, {key: 'ArrowRight'})
+    else fireEvent.click(screen.getByRole('tab', {name: 'Diagnostics'}))
+    await screen.findByText('Debug: fresh')
+  }
+  reader.rerender(view(false))
+  await screen.findByText('Debug: fresh')
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
+it('distinguishes a restored open Diagnostics panel from a new open during Send', async () => {
+  const load = vi.fn().mockResolvedValue(response('fresh'))
+  const remember = vi.fn()
+  const view = (key: string, open: boolean, sending: boolean) =>
+    <BuddyTurnInspection key={key} {...binding} load={load}>
+      <ConversationReplyDetails id="trace" open={open} sending={sending} onOpenChange={(next, tab) => remember(next ? tab : undefined)}
+        initialTab={remember.mock.lastCall?.[0]} onTabChange={remember} loaded load={async () => {}}>
+        <Probe name="Debug" enabled={open} />
+      </ConversationReplyDetails>
+    </BuddyTurnInspection>
+  const reader = render(view('preview', true, false))
+  await screen.findByText('Debug: fresh')
+  fireEvent.keyDown(screen.getByRole('tab', {name: 'Evidence'}), {key: 'End'})
+  const details = screen.getByText('Trace').closest('details')!
+  details.open = false
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBeUndefined()
+  reader.rerender(view('preview', false, false))
+  details.open = true
+  fireEvent(details, new Event('toggle'))
+  expect(remember.mock.lastCall?.[0]).toBe('diagnostics')
+  reader.rerender(view('preview', true, false))
+  reader.rerender(view('saved', true, true))
+  fireEvent(screen.getByText('Trace').closest('details')!, new Event('toggle'))
+  await act(async () => { startReadWave() })
+  expect(screen.getByRole('tab', {name: 'Diagnostics', selected: true})).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(1)
+  reader.rerender(view('saved', false, true))
+  reader.rerender(view('saved', true, true))
+  await screen.findByText('Debug: fresh')
+  expect(load).toHaveBeenCalledTimes(2)
+})

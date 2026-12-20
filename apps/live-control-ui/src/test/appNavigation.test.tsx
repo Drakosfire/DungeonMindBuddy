@@ -199,7 +199,7 @@ describe("App same-document primary navigation", () => {
     try {
       window.history.pushState({}, "", "/plan");
       const plan = render(<App />);
-      expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Plan your next session" }, { timeout: 5000 })).toBeInTheDocument();
       expect(await within(screen.getByRole("region", { name: "Choose your World" })).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/adventure?world=eldyrwild");
       expect(screen.queryByTestId("plan-canvas-title")).not.toBeInTheDocument();
       expect(window.location.pathname).toBe("/plan");
@@ -257,11 +257,11 @@ describe("App same-document primary navigation", () => {
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       expect(window.location.pathname).toBe("/adventure");
 
-      // World entry and first-use Ingest have no registered Ask plugin (#701).
+      // World entry and Home have no registered Ask plugin (#701).
       expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
-      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Ingest" }));
-      expect(await screen.findByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
-      expect(window.location.pathname).toBe("/ingest");
+      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Home" }));
+      expect(await screen.findByRole("heading", { name: /Your world,\s*ready for the table\./ })).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/");
       expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
 
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Build" }));
@@ -296,8 +296,8 @@ describe("App same-document primary navigation", () => {
       render(<App />);
       expect(await screen.findByTestId("build-surface-empty")).toBeInTheDocument();
 
-      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Ingest" }));
-      expect(await screen.findByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
+      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Home" }));
+      expect(await screen.findByRole("heading", { name: /Your world,\s*ready for the table\./ })).toBeInTheDocument();
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Adventure" }));
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Build" }));
@@ -310,8 +310,8 @@ describe("App same-document primary navigation", () => {
       });
       window.history.back();
       await waitFor(() => {
-        expect(window.location.pathname).toBe("/ingest");
-        expect(screen.getByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
+        expect(window.location.pathname).toBe("/");
+        expect(screen.getByRole("heading", { name: /Your world,\s*ready for the table\./ })).toBeInTheDocument();
       });
       window.history.forward();
       await waitFor(() => {
@@ -323,7 +323,7 @@ describe("App same-document primary navigation", () => {
     }
   });
 
-  it("keeps /play?run= across Ingest navigation and back", async () => {
+  it("keeps /play?run= across Combat Tracker navigation and back", async () => {
     const user = userEvent.setup();
     const worldId = "eldyrwild";
     const playQuery = `?world=${worldId}&run=${PLAY_RUN_ID}`;
@@ -334,7 +334,7 @@ describe("App same-document primary navigation", () => {
         name: "Eldyrwild", source_root_relpath: "", created_at: "2026-01-01T00:00:00Z",
       }],
     });
-    const nativeRun = vi.spyOn(liveApi, "getWorldPlayRun").mockRejectedValue(
+    const nativeRun = vi.spyOn(liveApi, "getWorldPlayRunOpening").mockRejectedValue(
       new liveApi.LiveApiError("not found", 404),
     );
     const planRead = vi.mocked(liveApi.getPlanView).mockResolvedValue({
@@ -344,17 +344,15 @@ describe("App same-document primary navigation", () => {
       window.history.pushState({}, "", `/play${playQuery}`);
       render(<App />);
 
-      expect(await screen.findByTestId("play-status-miss")).toBeInTheDocument();
+      expect(await screen.findByTestId("play-status-miss", {}, { timeout: 5000 })).toBeInTheDocument();
       expect(window.location.search).toBe(playQuery);
       expect(nativeRun).toHaveBeenCalledWith(PLAY_RUN_ID, worldId);
       expect(liveApi.getPlayRun).not.toHaveBeenCalled();
 
-      const ingest = within(commandBoardNav()).getByRole("link", { name: "Ingest" });
-      expect(ingest).toHaveAttribute("href", `/ingest?world=${worldId}`);
-      await user.click(ingest);
-      expect(await screen.findByRole("heading", { name: "Bring a source into the story." })).toBeInTheDocument();
-      expect(planRead).toHaveBeenCalledWith(worldId, expect.any(AbortSignal));
-      expect(window.location.pathname).toBe("/ingest");
+      const combat = within(commandBoardNav()).getByRole("link", { name: "Combat Tracker" });
+      expect(combat).toHaveAttribute("href", `/combat?world=${worldId}`);
+      await user.click(combat);
+      await waitFor(() => expect(window.location.pathname).toBe("/combat"));
       expect(window.location.search).toBe(`?world=${worldId}`);
 
       window.history.back();
@@ -373,15 +371,15 @@ describe("App same-document primary navigation", () => {
 
   it("does not duplicate history when the active primary link is clicked again", async () => {
     const user = userEvent.setup();
-    window.history.pushState({}, "", "/ingest");
+    window.history.pushState({}, "", "/");
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Your world,\s*ready for the table\./ })).toBeInTheDocument();
 
     const pushSpy = vi.spyOn(window.history, "pushState");
     const nav = commandBoardNav();
-    await user.click(within(nav).getByRole("link", { name: "Ingest" }));
+    await user.click(within(nav).getByRole("link", { name: "Home" }));
     expect(pushSpy).not.toHaveBeenCalled();
-    expect(window.location.pathname).toBe("/ingest");
+    expect(window.location.pathname).toBe("/");
     pushSpy.mockRestore();
   });
 

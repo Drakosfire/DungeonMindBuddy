@@ -247,6 +247,43 @@
   padding: 0.75rem 0.85rem;
 }
 
+.build-recap-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+  min-width: 0;
+  margin: .75rem 0;
+  padding: .75rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--radius, 10px);
+  overflow-wrap: anywhere;
+}
+
+.build-recap-settings label {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.build-recap-settings :is(select, input) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: .45rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary);
+  background: var(--ui-background-chrome);
+  font: inherit;
+}
+
+.build-recap-settings p {
+  margin: 0;
+  flex-basis: 100%;
+}
+
 .build-source-mode-toggle {
   display: inline-flex;
   gap: 0.25rem;
@@ -805,4 +842,16 @@
   .build-document-context-main { min-height: 0; }
   .build-document-context-rail { overflow: auto; padding-inline: .25rem; }
   .build-document-context-rail .rail-resize-handle { display: block; left: 0; }
+}
+
+.build-command-menu .surface-context-popover__body {
+  display: grid;
+  gap: .3rem;
+}
+.build-command-menu .surface-context-popover__panel { background-color: var(--ui-background-chrome); }
+.app-chrome-header .build-command-menu .surface-context-popover__body button.surface-navbar-icon {
+  order: 0;
+  justify-content: start;
+  width: 100%;
+  min-height: 36px;
 }

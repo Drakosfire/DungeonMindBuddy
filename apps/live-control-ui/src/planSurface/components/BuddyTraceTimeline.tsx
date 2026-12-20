@@ -1,3 +1,4 @@
+import { piActionLabel } from './buddyTraceText'
 import type { ReactNode } from 'react'
 import type { BuddyTraceObservation, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import { nativeGraphReadActivity, nativeRetrievalActivity, nativeSourceReadActivity } from './nativeRetrievalActivity'
@@ -141,6 +142,8 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
       }
     } else if (event === stop) {
       rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: 'Reply stopped', detail: stopText(trace, event), stopped: true })
+    } else if (event.kind === 'pi_action') {
+      rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: piActionLabel(event) })
     } else if (event.kind === 'graph_tool') {
       const counts = event.result.returned_counts
       rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: 'Look up the World Graph',
@@ -161,6 +164,9 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
   }
 
   for (const [key, call] of calls) {
+    const next = trace.observations[call.sequence + 1]
+    if (next?.kind === 'pi_action' && ['selected', 'clarify', 'discuss'].includes(next.stage)
+        && call.provider === 'typesafe' && call.outcome === 'response_received') continue
     const id = call.provider_attempt_id ?? ''
     const answers = decisionAnswers(responses.get(id) ?? '')
     const action = decisions.get(id)

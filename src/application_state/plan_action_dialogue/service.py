@@ -30,6 +30,7 @@ from application_state.plan_action_dialogue.types import (
     decode_consultation,
     public_consultation,
     PlanActionBasis,
+    PlanActionContinuation,
     PlanActionConsultation,
     PlanActionConversationProjectionPage,
     PlanActionConsultationReceipt,
@@ -211,6 +212,32 @@ class PlanActionDialogueService:
             payload["terminal_diagnostic"] = data
             return repo.write_consultation(conn, current, decode_consultation(payload)), True
 
+    def saved_reply_dialogue(self, capture, basis: PlanActionBasis, *, turn=None):
+        """Only a recovering attempt can reuse its own existing action."""
+        from application_state.agent_conversation.repository import get_world_state
+
+        with unit_of_work(self._dsn()) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            pointer = get_world_state(conn, basis.world_id)
+            own = None if turn is None else repo.get_authoring_for_turn(
+                conn, world_id=basis.world_id, turn_id=turn.turn_id, attempt=turn.attempt,
+            )
+            return repo.saved_reply_dialogue(
+                conn, capture, basis, pointer, current_id=own.action_id if own else None,
+            )
+
+    def read_clarification(
+        self, current: PlanActionRecord, predecessor_id: UUID, pointer: WorldPointer,
+    ) -> tuple[PlanActionContinuation, str]:
+        """Load only matching dialogue without locking or reconciling unrelated actions."""
+        if current.selection_anchor is None:
+            raise ApplicationStateConflictError("A clarification requires the saved selection")
+        with unit_of_work(self._dsn()) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return repo.resolve_predecessor(
+                conn, current, predecessor_id, pointer, current.basis.document_id, lock=False,
+            )
+
     def read_prompt_action(self, *, world_id: str, action_id: UUID) -> PlanActionRecord:
         """Historical reads require durable ownership, not a pending dispatch lease."""
         with unit_of_work(self._dsn()) as conn:
@@ -262,8 +289,9 @@ class PlanActionDialogueService:
         )
 
     @staticmethod
-    def _projection(item: PlanActionRecord) -> PlanActionProjection:
+    def _projection(item: PlanActionRecord, *, consumed: bool = False) -> PlanActionProjection:
         return PlanActionProjection(
+            reply_consumed=True if consumed else None,
             action_id=item.action_id,
             action_type=item.action_type,
             status=item.status,
@@ -291,9 +319,10 @@ class PlanActionDialogueService:
                 conn, world_id, conversation_id, limit=limit,
                 before_action_sequence=before_action_sequence,
             )
+            consumed = repo.consumed_questions(conn, world_id, records)
         return PlanActionConversationProjectionPage(
             world_id=world_id, conversation_id=conversation_id,
-            actions=[self._projection(item) for item in records],
+            actions=[self._projection(item, consumed=str(item.action_id) in consumed) for item in records],
             next_before_action_sequence=next_cursor,
         )
 

@@ -411,7 +411,7 @@ def test_build_capture_preserves_page_thread_and_repeated_turns(tmp_path):
                 self.turn = str(uuid4())
                 from apps.live_control_server.services.agent_turn_service import _turn_idempotency_key
 
-                self.turns += ({"turn_id": self.turn, "user_text": json["message"],
+                self.turns += ({"turn_id": self.turn, "sequence": len(self.turns) + 1, "user_text": json["message"],
                                 "idempotency_key": str(_turn_idempotency_key("world", json["turn_id"])),
                                 "lifecycle_status": "completed", "assistant_text": "Reply"},)
                 return self.response({"turn_id": json["turn_id"],
@@ -431,6 +431,10 @@ def test_build_capture_preserves_page_thread_and_repeated_turns(tmp_path):
     w.capture_case(client, "world", request_template, case, tmp_path / "second",
                    build_thread_id="thread", expected_conversation_id=client.conversation)
     _, first, second = [body for _, body in client.posts]
+    assert first["conversation_baseline"] == dict(expected_active_conversation_id=client.conversation,
+                                                  expected_pointer_revision=3, observed_reply_id=None)
+    assert second["conversation_baseline"] == {**first["conversation_baseline"],
+                                               "observed_reply_id": client.turns[0]["turn_id"]}
     assert first["client_thread_id"] == second["client_thread_id"] == "thread"
     assert first["surface"] == second["surface"] == request_template["surface"]
     assert "build_authored_references" in first and "build_authored_references" not in second
@@ -1084,6 +1088,31 @@ def test_context_capture_accepts_only_the_supported_native_policy():
     w.validate_template(template() | {'plan_context_policy': {
         'schema': 'dmb_plan_context_policy_v2', 'policy': 'auto_plan_world',
         'graph_source': 'reviewed_native_graph'}}, 'world', context_only=True)
+
+
+@pytest.mark.parametrize("origin", ["build", "plan"])
+def test_world_capture_is_unbound_and_checks_origin(origin):
+    from evals.buddy_benchmark.context_capture import require_route
+    graph = {"mode": "world", "world_id": "world", "campaign_id": None, "revision_pin": None,
+             "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+    candidate = template() | {"surface": {"surface_id": origin}, "primary_work": None,
+                              "client_work_state": "none", "graph_request": graph}
+    w.validate_template(candidate, "world", context_only=True)
+    w.validate_template(candidate | {"client_work_state": "new_unsaved"}, "world", context_only=True)
+    for delta in ({"client_work_state": "saved_clean"}, {"working_text": {}},
+                  {"graph_request": graph | {"revision_pin": "other"}}, {"plan_context_policy": {}},
+                  {"graph_selection": {}}, {"owner_scope": {"kind": "world", "world_id": "elsewhere"}}):
+        with pytest.raises(ValueError, match="unbound"):
+            w.validate_template(candidate | delta, "world", context_only=True)
+    for options in ({}, {"context_only": True, "build_sequence": True}):
+        with pytest.raises(ValueError, match="unbound"):
+            w.validate_template(candidate, "world", **options)
+    world = SimpleNamespace(surface_id="world", origin_surface_id=origin)
+    require_route(world, origin, True)
+    for work, surface, unbound in ((world, origin, False), (world, "plan" if origin == "build" else "build", True),
+                                   (SimpleNamespace(surface_id=origin), origin, True)):
+        with pytest.raises(ValueError, match="surface"):
+            require_route(work, surface, unbound)
 
 
 def test_build_writer_off_refuses_multi_turn_manifest_before_dispatch(tmp_path, monkeypatch):
@@ -2077,3 +2106,145 @@ def test_first_requested_work_requires_matching_provider_receipt():
         "status": "observed", "requested_work": "clarify_request", "attempt": 1,
         "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
     }
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_context_capture_checks_saved_revision_and_identity(surface):
+    from evals.buddy_benchmark.context_capture import require_requested_work
+
+    basis = SimpleNamespace(world_id="world", document_id="page", registry_revision=7,
+                            object_revision=7, revision_n=3, content_sha256="a" * 64)
+    work = SimpleNamespace(surface_id=surface, source_basis=basis, plan_basis=basis)
+    target = dict(kind=surface, object_id="page", expected_revision=7, expected_content_sha256="a" * 64)
+    if surface == "plan":
+        target["expected_revision_n"] = 3
+    request = template() | {"surface": {"surface_id": surface}, "primary_work": target}
+    require_requested_work(work, request)
+    for key in target:
+        with pytest.raises(ValueError, match="revision"):
+            require_requested_work(work, request | {"primary_work": target | {key: None}})
+
+
+def test_context_capture_scores_only_selected_passage_bytes():
+    from evals.buddy_benchmark.retrieval_oracle import _exact_matches
+
+    source = SimpleNamespace(evidence_ref_id="ref", revision=SimpleNamespace(content_sha256="body"))
+    section = SimpleNamespace(byte_start=5, byte_end=10)
+    support = SimpleNamespace(handle="b", catalog=SimpleNamespace(source=source),
+                              read=SimpleNamespace(event_id="read"),
+                              passage=lambda: (section, "café"))
+    excerpt = {"excerpt_handle": "b", "text": "café"}
+    exact = dict(ref="ref", event="read", start=5, end=10, body_sha256="body",
+                 excerpt_sha256=sha256("café".encode()).hexdigest())
+    for change in ({"start": 0}, {"end": 12}, {"body_sha256": "stale"}, {"event": "another"}):
+        assert _exact_matches("case", excerpt, support, [exact | change, exact]) == [exact]
+    with pytest.raises(ValueError, match="selected read"):
+        _exact_matches("case", excerpt | {"text": "more café"}, support, [exact])
+
+
+def test_world_capture_rejects_saved_plan_browser_replay_before_setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMB_AGENT_GRAPH_LOCAL_PROFILE", raising=False)
+    monkeypatch.setattr(w, "verify_runtime", lambda *_: None)
+    graph = {"mode": "world", "world_id": "world", "campaign_id": None, "revision_pin": None,
+             "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+    manifest = dict(world="world", pins=[{}], runtime={}, cases=[{"id": "first"}],
+                    request_template=template() | dict(primary_work=None, client_work_state="none",
+                                                        graph_request=graph))
+    with pytest.raises(ValueError, match="Browser capture requires"):
+        w._capture(manifest, tmp_path, tmp_path / "output", context_only=True, writer_transport=True,
+                   detailed_trace=True, browser_case="first", cohort_member=False,
+                   build_fixture=False, live_build=False)
+    assert not list(tmp_path.iterdir())
+
+
+def test_context_capture_plan_prose_uses_authorized_prefix(monkeypatch):
+    from evals.buddy_benchmark import retrieval_oracle as oracle
+
+    frame = {"evidence": "selected"}
+    auth = SimpleNamespace(sequence=1, frame_sha256=oracle.canonical_sha256(frame))
+    execution = SimpleNamespace(events=("read", auth, "outcome"),
+                                model_copy=lambda *, update: SimpleNamespace(**update))
+    turn = SimpleNamespace(graph_context_execution=execution, graph_context_receipt="receipt")
+    prose = oracle.PLAN_EVIDENCE_HEADING + "selected"
+    packet = dict(turn=turn, authorization=auth, payload={"input": [{"content": prose}]})
+
+    def project(receipt, prefix, *, passages_only):
+        assert receipt == "receipt" and prefix.events == ("read",) and passages_only
+        return frame
+
+    def records(prefix, evidence, *, passages_only):
+        assert prefix.events == ("read",) and evidence == frame and passages_only
+        return {"body_excerpts": ()}
+
+    monkeypatch.setattr(oracle, "model_frame", project)
+    monkeypatch.setattr(oracle, "semantic_frame", lambda value: value)
+    monkeypatch.setattr(oracle, "read_evidence_records", records)
+    assert oracle._writer_evidence(packet) == (frame, prose, {"body_excerpts": ()})
+    auth.frame_sha256 = "0" * 64
+    with pytest.raises(ValueError, match="authorization"):
+        oracle._writer_evidence(packet)
+
+
+def test_writer_stream_replay_matches_frozen_sdk_request(writer_replay, tmp_path):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+
+    packet = dict(writer_replay.packet, stream=True)
+    replay = w._writer_replay_call
+    with pytest.raises(ValueError, match="stream mode"):
+        asyncio.run(replay(packet))
+    with pytest.raises(ValueError, match="offline wire pin"):
+        asyncio.run(replay(packet, tmp_path, streaming=True))
+    pin = asyncio.run(replay(packet, streaming=True))
+    sent = []
+
+    def send(request):
+        sent.append(request)
+        assert json.loads(request.content) == packet
+        response = _writer_response(request).json()
+        event = dict(type="response.completed", sequence_number=1, response=response)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text=f"event: response.completed\ndata: {json.dumps(event)}\n\n")
+
+    def capture(name, body):
+        target = tmp_path / name
+        target.mkdir()
+        asyncio.run(replay(body, target, streaming=True, expected_wire=pin,
+                           transport=httpx.MockTransport(send)))
+
+    with pytest.raises(GenerationEngineError):
+        capture("changed", dict(packet, instructions="Changed"))
+    assert not sent
+    assert (tmp_path / "changed/failure.json").exists()
+    capture("same", packet)
+    assert len(sent) == 1
+    assert sha256(sent[0].content).hexdigest() == pin["sha256"]
+    result = json.loads((tmp_path / "same/result.json").read_text())
+    assert json.loads(result["raw_text"]) == {"answer": "Supported."}
+    assert result["ordinary_delivery"] == "not_exercised"
+
+
+def test_writer_stream_replay_rejects_partial_text(writer_replay, tmp_path):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+
+    packet = dict(writer_replay.packet, stream=True)
+    replay = w._writer_replay_call
+    pin = asyncio.run(replay(packet, streaming=True))
+    sent = []
+
+    def send(request):
+        sent.append(request)
+        event = dict(type="response.output_text.delta", sequence_number=1, item_id="message-fixture",
+                     output_index=0, content_index=0, delta='{"answer":"Partial."}')
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              text=f"event: response.output_text.delta\ndata: {json.dumps(event)}\n\n")
+
+    with pytest.raises(GenerationEngineError):
+        asyncio.run(replay(packet, tmp_path, streaming=True, expected_wire=pin,
+                           transport=httpx.MockTransport(send)))
+    assert len(sent) == 1
+    assert (tmp_path / "failure.json").exists()
+    assert not (tmp_path / "result.json").exists()

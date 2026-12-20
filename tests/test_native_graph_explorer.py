@@ -197,6 +197,7 @@ class InMemoryExplorerStore:
 
 @pytest.fixture
 def explorer(monkeypatch, request):
+    monkeypatch.setattr(service.native_graph_inspection, "_last_overview", None)
     lane = request.getfixturevalue("recap_lane")
     InMemoryExplorerStore.rows.clear()
     InMemoryExplorerStore.locks.clear()
@@ -250,7 +251,7 @@ def _prepare(x, kind, **extra):
     return response
 
 
-def _seed_objects(x):
+def _seed_objects(x, *, person="Alice", location=None):
     repo = x.lane.repo
     space = x.bound["native_world_id"]
     head = repo.get_head(space).head_revision_id
@@ -271,7 +272,7 @@ def _seed_objects(x):
                 wk.CreateFact(
                     "alice-name",
                     "dnd5e:name",
-                    wk.LiteralFactValue.from_json("Alice"),
+                    wk.LiteralFactValue.from_json(person),
                     metadata,
                 ),
                 wk.CreateFact(
@@ -285,6 +286,8 @@ def _seed_objects(x):
         wk.CreateObject(
             "tower",
             (
+                *((wk.CreateFact("tower-name", "dnd5e:name", wk.LiteralFactValue.from_json(location),
+                                 metadata),) if location else ()),
                 wk.CreateFact(
                     "tower-kind",
                     "dnd5e:classification",
@@ -488,6 +491,12 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer, 
         if edge["predicate"] == "located_in"
     )
     assert edge["source_id"] == ids["alice"] and edge["target_id"] == ids["tower"]
+    assert result.json()["assertion_id"] == edge["id"]
+    replay = explorer.client.post("/api/live/native-graph-explorer/operations/read", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["assertion_id"] == edge["id"]
+    assert "created_node_id" not in replay.json()
+    assert replay.json()["graph"]["graph"]["revision_id"] == result.json()["graph"]["graph"]["revision_id"]
     publication = x.lane.repo.get_prospective_publication(
         x.bound["native_world_id"],
         service._publication_id(request["operation_id"], x.principal.subject, x.bound),
@@ -508,8 +517,61 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer, 
     assert row["predicate"] == "dnd5e:located_in"
 
 
-def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
-    x = explorer
+@pytest.mark.parametrize("change", ["hidden", "reversed", "other_predicate", "different_assertion"])
+def test_connection_receipt_requires_the_same_visible_directed_assertion(explorer, monkeypatch, change):
+    request, _, committed = _publish_custom_connection(explorer)
+    body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
+    assertion_id = committed["assertion_id"]
+    original = service._graph_envelope
+
+    def changed_view(bound, principal, **kwargs):
+        envelope = original(bound, principal, **kwargs)
+        edges = envelope["graph"]["edges"]
+        edge = next(item for item in edges if item["id"] == assertion_id)
+        if change == "hidden":
+            edges.remove(edge)
+        elif change == "reversed":
+            edge["source_id"], edge["target_id"] = edge["target_id"], edge["source_id"]
+        elif change == "other_predicate":
+            edge["predicate"] = "located_in"
+        else:
+            edge["id"] = "other"
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", changed_view)
+    replay = explorer.client.post("/api/live/native-graph-explorer/operations/read", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["status"] == "committed"
+    assert "assertion_id" not in replay.json()
+    assert "created_node_id" not in replay.json()
+
+
+def test_recovered_connection_uses_visible_commit_labels_after_a_head_change(explorer, monkeypatch):
+    from apps.live_control_server.services.conversation_graph_write import committed_reply
+
+    request, ids, committed = _publish_custom_connection(explorer)
+    original = service._graph_envelope
+    seen = []
+
+    def renamed(bound, principal, **kwargs):
+        envelope = original(bound, principal, **kwargs)
+        seen.append(kwargs.get("revision_id"))
+        if not kwargs.get("revision_id"):
+            envelope["graph"]["revision_id"] = "later"
+            next(n for n in envelope["graph"]["nodes"] if n["id"] == ids["alice"])["name"] = "Later name"
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", renamed)
+    response = explorer.client.post("/api/live/native-graph-explorer/operations/read",
+                                    json={"managed_world_id": "managed", "operation_id": request["operation_id"]})
+    assert response.status_code == 200, response.text
+    assert seen == [None, committed["graph"]["graph"]["revision_id"]]
+    original_reply = committed_reply(committed, "graph_connect")
+    assert "Alice" in original_reply.receipt.change.after
+    assert committed_reply(response.json(), "graph_connect") == original_reply
+
+
+def _publish_custom_connection(x):
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]
     request = {
@@ -530,9 +592,15 @@ def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
     committed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert committed.status_code == 200, committed.text
     assert committed.json()["status"] == "committed"
+    return request, ids, committed.json()
+
+
+def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
+    x = explorer
+    request, ids, committed = _publish_custom_connection(x)
     edge = next(
         item
-        for item in committed.json()["graph"]["graph"]["edges"]
+        for item in committed["graph"]["graph"]["edges"]
         if item["source_id"] == ids["alice"] and item["target_id"] == ids["tower"]
     )
     assert edge["predicate"] == "works_at"
@@ -1150,8 +1218,26 @@ def test_presentation_keeps_distinct_raw_values_and_identity_without_accounting_
     assert service._project_graph(bound, scope, listing, assertions, dungeonbuddy_dnd5e_semantic_profile()) == graph
 
 
+def test_presentation_counts_each_agreeing_assertion_and_breaks_name_ties_by_id():
+    bound, scope, listing, assertions = _presentation_records()
+    rows = [row for row in assertions if row.predicate == "dnd5e:name" and row.value.value == "Mira"]
+    rows.extend(
+        SimpleNamespace(assertion_id=f"class-{i}", subject_entity_id="one",
+                        predicate="dnd5e:classification", value=SimpleNamespace(kind="term_ref", term="dnd5e:npc"))
+        for i in range(2)
+    )
+    graph = service._project_graph(bound, scope, listing, rows, dungeonbuddy_dnd5e_semantic_profile())
+    assert [node["id"] for node in graph["nodes"]] == ["one", "two"]
+    assert graph["nodes"][0]["presentation"] == {
+        "recorded_names": ["Mira"], "classification_terms": ["dnd5e:npc"],
+    }
+    assert graph["completeness"]["listed_assertions"] == 5
+    assert graph["completeness"]["omitted_assertions"] == 0
+
+
 def test_presentation_is_included_in_existing_payload_limit(monkeypatch):
     bound, scope, listing, assertions = _presentation_records()
+    assertions[0].value.value = 'Café 🧙 "北"\\\n' + "".join(map(chr, range(32)))
     profile = dungeonbuddy_dnd5e_semantic_profile()
     graph = service._project_graph(bound, scope, listing, assertions, profile)
     size = len(service.canonical_json(graph).encode("utf-8"))
@@ -1243,7 +1329,7 @@ def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer,
         "projection_binding", "projection", "response_guard", "route_total",
         "core_db_connect", "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
     ]
-    assert warm_metrics.keys() == cold_metrics.keys() - {"core_materialize"}
+    assert warm_metrics.keys() == (cold_metrics.keys() - {"core_materialize", "entity_listing"}) | {"verified_listing_reuse"}
     assert cold_metrics["core_db_connect"] == warm_metrics["core_db_connect"] == "3.00"
     assert measures == [True, True, False]
     assert all(float(duration) >= 0 for duration in cold_metrics.values())
@@ -1272,7 +1358,7 @@ def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
     assert response.status_code == 200, response.text
 
 
-def test_compact_graph_retains_exact_projection(explorer):
+def test_compact_graph_retains_exact_projection(explorer, monkeypatch):
     ids = _seed_objects(explorer)
     prepared = _prepare(
         explorer, "connect", source_id=ids["alice"], target_id=ids["tower"],
@@ -1310,6 +1396,14 @@ def test_compact_graph_retains_exact_projection(explorer):
     expanded["schema"] = "dmb_native_graph_explorer_v1"
     assert expanded == full.json()
     assert len(compact.content) < len(full.content)
+    full_size = len(service.canonical_json(indexed["graph"]).encode("utf-8"))
+    monkeypatch.setattr(service, "MAX_GRAPH_RESPONSE_BYTES", full_size - 1)
+    limited = explorer.client.post(
+        "/api/live/native-graph-explorer/graph",
+        json={"managed_world_id": "managed", "compact": True},
+    )
+    assert limited.status_code == 413
+    assert limited.json()["detail"]["code"] == "native_graph_response_limit"
 
 
 def test_graph_return_can_recheck_provenance_without_listing_entities(explorer):
@@ -1453,6 +1547,54 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     revision = first.json()["graph"]["revision_id"]
     assert loaded == [(x.bound["native_world_id"], revision)] * 2
     assert _snapshot(repo) == before
+
+
+def test_graph_and_object_indexes_share_one_parse_with_fresh_head_reads(explorer, monkeypatch):
+    from apps.live_control_server.models.native_graph_inspection import ObjectIndexRequest
+
+    _seed_objects(explorer)
+    repo = explorer.lane.repo
+    space = explorer.bound["native_world_id"]
+    revision = repo.get_head(space).head_revision_id
+    stored = repo.get_revision(space, revision)
+    inspection = service.native_graph_inspection
+    monkeypatch.setattr(inspection, "_shared_overview_cache", inspection.NativeGraphOverviewCache())
+    combined = Mock(return_value=(stored, None))
+    monkeypatch.setattr(repo, "get_head_revision_for_native_read", combined, raising=False)
+    monkeypatch.setattr(repo, "get_head", lambda *_: pytest.fail("read head separately"))
+    monkeypatch.setattr(repo, "get_revision", lambda *_: pytest.fail("read revision separately"))
+    list_entities = Mock(wraps=inspection.EntityReadService().list_entities_with_assertions)
+    monkeypatch.setattr(inspection.EntityReadService, "list_entities_with_assertions", list_entities)
+    parsed = []
+    original = service.native.read_context
+
+    def capture(*args, **kwargs):
+        result = original(*args, **kwargs)
+        parsed.append(result[0].parsed)
+        return result
+
+    monkeypatch.setattr(service.native, "read_context", capture)
+    assert _read(explorer).status_code == 200
+    for view in ("objects", "named-classes"):
+        index = inspection.catalog(ObjectIndexRequest(managed_world_id="managed", view=view), explorer.principal)
+        assert index["scope"]["revision_id"] == revision
+    assert combined.call_count == len(parsed) == 3
+    assert parsed[0] is parsed[1] is parsed[2]
+    assert list_entities.call_count == 1
+
+    request = ObjectIndexRequest(managed_world_id="managed", view="objects")
+    guest = NativeGraphPrincipal("guest", "gm", "hosted_guest")
+    for _ in range(2):
+        assert inspection.catalog(request, guest)["objects"]
+    assert list_entities.call_count == 3
+    assert inspection.catalog(request, explorer.principal)["objects"]
+    assert list_entities.call_count == 3
+
+    other = NativeGraphPrincipal("another-gm", "gm", "local_operator")
+    assert inspection.catalog(request, other)["objects"]
+    assert list_entities.call_count == 4
+    assert _read(explorer).status_code == 200
+    assert list_entities.call_count == 5
 
 
 def test_graph_uses_combined_head_revision_read_when_available(explorer, monkeypatch):
@@ -1748,11 +1890,11 @@ def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer):
 def test_conversation_graph_command_matches_explicit_whole_message(message, direction):
     from apps.live_control_server.services import conversation_graph_write as chat
 
-    parsed = chat.parse_command(message)
+    parsed = chat.pi_graph_connect.connected_offer(message)
     if direction is None:
         assert parsed is None
     else:
-        assert isinstance(parsed, chat.CreateAndConnectCommand)
+        assert isinstance(parsed, chat.pi_graph_connect.ConnectedRequest)
         assert parsed.new_object_end == direction
         assert parsed.predicate == "located_in"
 
@@ -1762,12 +1904,18 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     from apps.live_control_server.models.native_graph_explorer import NativeGraphExplorerGraphRequest
 
     x = explorer
-    _seed_objects(x)
+    _seed_objects(x, location="Tower")
     read = NativeGraphExplorerGraphRequest(managed_world_id="managed")
     before = service.graph(read, x.principal)["graph"]
     target = next(node for node in before["nodes"] if node["kind"] == "location")
-    command = chat.CreateAndConnectCommand("person", "Chat Witness", target["name"], "source", "located_in")
+    from tests.test_pi_graph_connect import Wire
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    command = chat.pi_graph_connect.connected_offer(
+        f'Create a person named Chat Witness and connect it to "{target["name"]}" as located in.')
+    context = dict(renew=lambda: None, transport=Wire(command.tool), calls=[], trace=None)
     turn = dict(principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    with pytest.raises(chat.GraphWriteUnverified):
+        chat.recover_committed(command, **turn)
     real_confirm = service.confirm
 
     def lose_commit_response(*args, **kwargs):
@@ -1776,8 +1924,15 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
 
     monkeypatch.setattr(service, "confirm", lose_commit_response)
     with pytest.raises(chat.GraphWriteUnverified):
-        chat.execute(command, **turn)
-    reply = chat.execute(command, **turn)
+        chat.execute(command, **turn, **context)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_publication_state", lambda *_: ("uncertain", None))
+        with pytest.raises(chat.GraphReceiptUnavailable):
+            chat.recover_committed(command, **turn)
+        patch.setattr(service, "operation", lambda *a, **kw: {"status":"unknown", "recovery_action":"retry_prepare"})
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.recover_committed(command, **turn)
+    reply = chat.recover_committed(command, **turn)
     assert isinstance(reply, chat.CommittedGraphWrite)
     assert "in one Graph commit" in reply.text
     after = service.graph(read, x.principal)["graph"]
@@ -1789,7 +1944,7 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     assert reply.receipt.node_id == added[0]["id"]
     assert reply.receipt.assertion_id == edges[0]["id"]
     assert reply.receipt.node_id not in reply.text and reply.receipt.assertion_id not in reply.text
-    assert chat.execute(command, **turn) == reply
+    assert chat.execute(command, **turn, **context) == reply
     assert service.graph(read, x.principal)["graph"] == after
 
 
@@ -1799,24 +1954,112 @@ def test_conversation_graph_write_holds_ambiguous_existing_name(explorer, monkey
     x = explorer
     _seed_objects(x)
     before = _read(x).json()["graph"]
-    get_graph = service.graph
+    get_graph = service.action_candidates
 
     def ambiguous_graph(*args, **kwargs):
         envelope = get_graph(*args, **kwargs)
         envelope["graph"]["nodes"] = [
-            node | {"name": "Same Name"} for node in envelope["graph"]["nodes"]
+            node | {"presentation": {"recorded_names": ["Same Name"]}} for node in envelope["graph"]["nodes"]
         ]
         return envelope
 
-    monkeypatch.setattr(service, "graph", ambiguous_graph)
-    command = chat.CreateAndConnectCommand("person", "Chat Witness", "Same Name", "source", "located_in")
-    reply = chat.execute(command, principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    monkeypatch.setattr(service, "action_candidates", ambiguous_graph)
+    command = chat.pi_graph_connect.connected_offer("Create a person Chat Witness and connect it to Same Name as located in.")
+    reply = chat.execute(command, principal=x.principal, world_id="managed", turn_id=str(uuid4()),
+                         trace=None, calls=[], transport=None, renew=lambda: pytest.fail("unexpected call"))
     assert "Which existing object" in reply
-    monkeypatch.setattr(service, "graph", get_graph)
+    monkeypatch.setattr(service, "action_candidates", get_graph)
     assert _read(x).json()["graph"] == before
 
 
 def test_conversation_graph_command_asks_for_a_nonblank_name():
     from apps.live_control_server.services import conversation_graph_write as chat
 
-    assert isinstance(chat.parse_command('Create a person named "   " and connect it to Tower as located in.'), str)
+    assert not chat.pi_graph_connect.connected_offer('Create a person named "   " and connect it to Tower as located in.').name
+
+
+@pytest.mark.parametrize("recap_lane", ["source_order_manual"], indirect=True)
+def test_players_recover_exact_graph_identity_after_interrupted_save(explorer, monkeypatch, recap_lane):
+    import base64
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from apps.live_control_server.routes import players
+
+    x = explorer
+    x.app.include_router(players.router)
+    monkeypatch.setattr(players, "require_build_pdf_access", lambda *_: x.principal)
+    path = "/api/live/worlds/managed/players"
+    start = service.graph(
+        players.NativeGraphExplorerGraphRequest(managed_world_id="managed"), x.principal)
+    buffer = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.write(buffer)
+    payload = dict(native_world_id=start["native_world_id"], binding_version=start["binding_version"],
+                   graph_revision=start["graph"]["revision_id"], operation_id=str(uuid4()), expected=0,
+                   sheet=dict(name="Mira", level=5, player="Private label", extraction="manual"),
+                   pdf=base64.b64encode(buffer.getvalue()).decode())
+    calls = []
+
+    def append(scope, **kwargs):
+        assert kwargs["pdf"] == buffer.getvalue()
+        calls.append(kwargs["pc_id"])
+        if len(calls) == 1:
+            raise players.ApplicationStateError("Interrupted")
+        return {"pc_id": calls[-1]}
+
+    from application_state.errors import ApplicationStateConflictError
+    reservations = {}
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def reserve(scope, key, digest):
+        if reservations.setdefault(key, digest) != digest:
+            raise ApplicationStateConflictError("Conflict")
+        yield
+
+    monkeypatch.setattr(players.store, "reserve", reserve)
+    monkeypatch.setattr(players.store, "append", append)
+    bad = payload | {"sheet": payload["sheet"] | {"skills": {"bad\0key": 3}}}
+    assert x.client.post(path, json=bad).status_code == 422
+    assert not reservations
+    invalid = x.client.post(path, json=payload | {"pdf": "JVBERi0="})
+    assert invalid.status_code == 422 and not calls
+    import json
+    headers = {"Content-Type": players.SHEET_MEDIA_TYPE}
+    metadata = json.dumps({k:v for k,v in payload.items() if k != "pdf"}).encode()
+    assert x.client.post(path, content=metadata, headers=headers).status_code == 422
+    for raw in (metadata + b"\n", metadata.ljust(1024 * 1024 + 1) + b"\n" + buffer.getvalue()):
+        assert x.client.post(path, content=raw, headers=headers).status_code == 422
+    assert not reservations
+    interrupted = x.client.post(path, json=payload)
+    assert interrupted.status_code == 500, interrupted.text
+    replay = x.client.post(path, content=metadata + b"\n" + buffer.getvalue(), headers=headers)
+    assert replay.status_code == 200, replay.text
+    assert calls == [replay.json()["pc_id"]] * 2
+    read = _read(x).json()["graph"]
+    assert len(read["nodes"]) == 1 and "Private label" not in str(read)
+    assert read["nodes"][0]["presentation"]["classification_terms"] == ["dnd5e:player_character"]
+    linked = payload | {"pc_id": calls[0], "operation_id": str(uuid4())}
+    assert x.client.post(path, json=linked).status_code == 200
+    assert x.client.post(path, json=linked | {"pc_id": "foreign"}).status_code == 409
+    assert x.client.post(path, json=linked | {"pc_id": None}).status_code == 409
+    assert len(_read(x).json()["graph"]["nodes"]) == 1
+
+
+def test_players_default_world_requires_explicit_adoption(explorer):
+    from apps.live_control_server.routes import players
+
+    x = explorer
+    graph = _read(x).json()["graph"]
+    assert graph["capabilities"]["create_pc"] is False
+    before = _snapshot(x.lane.repo)
+    draft = players.CreatePC(
+        managed_world_id="managed", native_world_id=x.bound["native_world_id"],
+        binding_version=x.bound["binding_version"], expected_revision_id=graph["revision_id"],
+        operation_id=str(uuid4()), kind="create_object", name="Mira",
+    )
+    with pytest.raises(service.NativeGraphExplorerError, match="cannot create player"):
+        service.prepare(draft, x.principal)
+    assert _snapshot(x.lane.repo) == before

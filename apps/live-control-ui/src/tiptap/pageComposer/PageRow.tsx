@@ -2,6 +2,7 @@ import { PAGE_IMAGE_TEXT_EXTENSIONS, PageImageTextTools, stackAtSelection, wrapP
 import { Extension, Node, mergeAttributes, type Editor } from '@tiptap/core';
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, Selection, type Transaction } from '@tiptap/pm/state';
+import { ReplaceStep } from '@tiptap/pm/transform';
 import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -316,10 +317,11 @@ function forEachSourceBlock(doc: PMNode, visit: (block: PMNode, pos: number) => 
   });
 }
 
-function hasSourceBlockIdentities(doc: PMNode): boolean {
+function hasSourceBlockIdentities(doc: PMNode, includeSpacers = false): boolean {
   let hasIdentities = false;
   doc.forEach(block => {
-    if (!SOURCE_BLOCKS.includes(block.type.name) || block.attrs.pageBlockId) hasIdentities = true;
+    if (!SOURCE_BLOCKS.includes(block.type.name) || block.attrs.pageBlockId
+      || (includeSpacers && block.type.name === 'paragraph' && !block.childCount)) hasIdentities = true;
   });
   return hasIdentities;
 }
@@ -368,8 +370,19 @@ export const PageBlockIdentity = Extension.create({
         // A plain reviewed insertion already carries an exact editor postimage.
         // Existing transient paste IDs do not turn it into a layout edit.
         if (changed.every(transaction => transaction.getMeta(PLAIN_REVIEW_INSERTION) === true)) return null;
-        if (!hasSourceBlockIdentities(state.doc) && changed.every(transaction =>
-          transaction.getMeta(PLAIN_REVIEW_INSERTION) === true || isHistoryTransaction(transaction))) return null;
+        // Plain prose needs no layout IDs. Stamping every paragraph on the
+        // first keystroke remounts unrelated image views and refetches artwork.
+        const historyOnly = changed.every(transaction =>
+          transaction.getMeta(PLAIN_REVIEW_INSERTION) === true || isHistoryTransaction(transaction));
+        const textOnly = !historyOnly && changed.every(transaction =>
+          !transaction.getMeta('paste') && transaction.steps.every((step, index) => {
+            if (!(step instanceof ReplaceStep) || step.slice.openStart || step.slice.openEnd
+              || step.slice.content.content.some(node => !node.isText)) return false;
+            const before = transaction.docs[index];
+            const from = before.resolve(step.from);
+            return from.parent.isTextblock && from.sameParent(before.resolve(step.to));
+          }));
+        if ((historyOnly || textOnly) && !hasSourceBlockIdentities(state.doc, textOnly)) return null;
         const tr = state.tr;
         stampSourceBlockIdentities(tr, newId);
         return tr.docChanged ? tr : null;

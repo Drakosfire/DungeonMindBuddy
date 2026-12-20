@@ -81,6 +81,12 @@ def pending_app_writer_terminal(execution):
     from .native_execution import uses_build_source_observation, NativeBuildSourceSettledV1
     if not uses_build_source_observation(execution):
         return None
+    from .build_source_free import direct_page_work
+
+    work = direct_page_work(execution.events)
+    if work is not None and any(type(row) is t.RelatedPageRead and row.selection_event_id == work.event_id
+                                for row in execution.events):
+        return {'status': 'ready', 'reason': 'pending_saved_app_pages_sufficient'}
     decisions = [row for row in execution.events if type(row) is BuildAppCoverageDecidedV1]
     if (len(decisions) != 1 or decisions[0].verdict != 'saved_pages_sufficient'
             or any(type(row) is NativeBuildSourceSettledV1 for row in execution.events)):
@@ -106,9 +112,11 @@ def pending_related_pages_project(execution):
     if not catalogs:
         return None
     reads = [row for row in execution.events if type(row) is t.RelatedPageRead]
+    from .build_source_free import current_page_only
     acquired = {row.page.document_id for row in reads}
     return {'policy': POLICY, 'role': ROLE,
-        'catalog_scope': 'active_committed_worldbuilding_pages_in_this_world_excluding_current',
+        'catalog_scope': ('current_saved_page' if current_page_only(execution.events)
+                          else 'active_committed_worldbuilding_pages_in_this_world_excluding_current'),
         'absence_authority': 'not_proven_by_this_saved_page_catalog',
         'availability': [{'page': page.model_dump(mode='json'),
             'acquisition': 'read' if page.document_id in acquired else 'not_read'} for page in catalogs[0].pages],

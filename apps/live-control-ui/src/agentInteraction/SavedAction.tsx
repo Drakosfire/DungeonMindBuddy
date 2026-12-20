@@ -1,0 +1,80 @@
+import { observeGraphReceipt } from "../graphReceipt";
+import { useEffect, useRef, useState } from "react";
+import type { ConversationGraphWriteReceipt, SavedPassageLink } from "../api/types";
+import { undoSavedAction } from "../api/conversationLibraryApi";
+import "./SavedAction.css";
+
+interface Props {
+  world: string;
+  conversation?: string | null;
+  turn: string;
+  summary: string | null;
+  graph?: ConversationGraphWriteReceipt | null;
+  passage?: SavedPassageLink | null;
+  refresh?: () => void;
+}
+
+export function SavedAction({world, conversation, turn, summary, graph, passage, refresh}: Props) {
+  const change = graph?.change ?? passage?.change;
+  const [state, setState] = useState<"ready" | "checking" | "unknown" | "denied" | "conflict" | "done">("ready");
+  const busy = useRef(false);
+  const undone = Boolean(change?.undo) || state === "done";
+  const hasGraph = Boolean(graph);
+  useEffect(() => {
+    if (hasGraph) observeGraphReceipt(world, turn, undone);
+  }, [hasGraph, world, turn, undone]);
+  const unavailable = state === "denied" || state === "conflict";
+  async function undo() {
+    if (!conversation || !change || busy.current || undone || unavailable) return;
+    busy.current = true;
+    setState("checking");
+    try {
+      await undoSavedAction(world, conversation, turn);
+      // Navigation can unmount the receipt while Undo is being committed.
+      if (graph) observeGraphReceipt(world, turn, true);
+      setState("done");
+      refresh?.();
+    } catch (error) {
+      if (graph) observeGraphReceipt(world, turn, undefined);
+      const status = (error as {status?: number})?.status;
+      setState(status === 403 || status === 401 ? "denied"
+        : status === 409 || status === 404 ? "conflict" : "unknown");
+    } finally {
+      busy.current = false;
+    }
+  }
+  return <div className="buddy-saved-action">
+    {summary && <p>{summary}</p>}
+    {!undone && state !== "denied" && <div className="world-plan-agent-conversation__source-actions">
+      {graph && <>
+        <a href={"/graph?" + new URLSearchParams({world, node: graph.node_id})}>Open saved node</a>
+        {[graph.assertion_id, graph.additional_assertion_id].map((edge, i) => edge &&
+          <a key={edge} href={"/graph?" + new URLSearchParams({world, edge})}>
+            Open saved relationship{graph.additional_assertion_id ? " " + (i + 1) : ""}
+          </a>)}
+      </>}
+      {passage && <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
+        world, documentId: passage.document_id, savedPassage: passage.turn_id,
+      })}>Open saved passage in {passage.title || "untitled page"} ↗</a>}
+    </div>}
+    {change && <div className="buddy-saved-action__controls">
+      {state !== "denied" && <details>
+        <summary>View changes</summary>
+        <dl>
+          {change.before !== null && <><dt>Before</dt><dd>{change.before}</dd></>}
+          <dt>{change.before === null ? "Added" : "After"}</dt>
+          <dd>{change.after}</dd>
+        </dl>
+      </details>}
+      {conversation && !undone && !unavailable && <button type="button"
+        onClick={undo} disabled={state === "checking"}>
+        <span aria-hidden="true">↶ </span>
+        {state === "checking" ? "Checking Undo…" : state === "unknown" ? "Check Undo" : "Undo"}
+      </button>}
+      {undone && <strong role="status">Undone</strong>}
+      {!undone && state === "unknown" && <span role="status">The reply was interrupted. Check Undo to verify this change.</span>}
+      {!undone && state === "denied" && <span role="alert">Undo needs World owner access. Check your account.</span>}
+      {!undone && state === "conflict" && <span role="alert">Undo unavailable. Check the current record before editing.</span>}
+    </div>}
+  </div>;
+}

@@ -13,6 +13,21 @@ function response(events:unknown[],size=13,cancel=vi.fn()){
  return new Response(new ReadableStream({pull(controller){if(cursor>=bytes.length){controller.close();return;}controller.enqueue(bytes.slice(cursor,cursor+size));cursor+=size;},cancel}),{headers:{'content-type':'text/event-stream'}});
 }
 describe('one-request construction observation',()=>{
+ it.each([1, 7, 4096])('joins multiline data across mixed line endings at %s bytes', async size => {
+  const text = ': ping\r\n\nevent: message\ndata: {"schema":"dmb_build_turn_stream_v1",\r\n'
+    + ': ignored\ndata: "client_turn_id":"client","kind":"result","response":{"text":"雪😀"}}\n\r\n';
+  const bytes = new TextEncoder().encode(text);
+  const wire = new Response(new ReadableStream({start(controller) {
+    for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.subarray(i, i + size));
+    controller.close();
+  }}), {headers: {'content-type':'text/event-stream'}});
+  expect(await readBuildConstructionStream(wire, request, vi.fn())).toEqual({text:'雪😀'});
+ });
+ it('requires a blank line even when the final data line is complete', async () => {
+  const wire = new Response('data: ' + JSON.stringify(frame('result',{response:{}})) + '\r\n',
+    {headers: {'content-type':'text/event-stream'}});
+  await expect(readBuildConstructionStream(wire, request, vi.fn())).rejects.toThrow('stopped');
+ });
  it.each([1,2,11,4096])('handles UTF8 and SSE partitions of %s bytes',async size=>{
   const seen=vi.fn();const result={schema:'answer'};
   expect(await readBuildConstructionStream(response([frame('construction',{progress}),frame('result',{response:result})],size),request,seen)).toEqual(result);
@@ -122,6 +137,8 @@ it('delivers ordered answer fragments independently of the authoritative result'
   const seen = vi.fn();
   const result = {answer: {text: "Saved text", citations: ["saved"]}};
   const wire = response([
+    frame("activity_available", {}),
+    frame("activity_available", {}),
     frame("reply_context_ready", {}),
     frame("reply_text", {sequence: 1, text: "A lantern"}),
     frame("reply_text", {sequence: 2, text: " lights the path."}),
@@ -129,6 +146,7 @@ it('delivers ordered answer fragments independently of the authoritative result'
   ], 3);
   expect(await readBuildConstructionStream(wire, request, vi.fn(), undefined, seen)).toEqual(result);
   expect(seen.mock.calls.flat()).toEqual([
+    {kind: "activity_available"},
     {kind: "context_ready"},
     {kind: "text", sequence: 1, text: "A lantern"},
     {kind: "text", sequence: 2, text: " lights the path."},
@@ -185,4 +203,17 @@ it('drops invalid neighborhood context without dropping its hop or the next beat
     frame('result', {response: result}),
   ]), request, vi.fn(), undefined, undefined, retrieval)).toEqual(result);
   expect(retrieval).toHaveBeenCalledWith([{...hop, neighborhood: null}, next]);
+});
+
+it.each(['match','build','surface','world','document','turn'])('checks document activity against the streamed request · %s', async mode => {
+  const seen = vi.fn();
+  const id = '11111111-1111-4111-8111-111111111111';
+  const kind = mode === 'build' ? 'build' : 'plan';
+  const claim = {surface: mode === 'surface' ? 'build' : kind, world_id: mode === 'world' ? 'other' : 'world', document_id: mode === 'document' ? 'other' : 'doc',
+    conversation_id: id, idempotency_key: id, turn_id: mode === 'turn' ? 'invalid' : id};
+  const input = {turn_id:'client', owner_scope:{world_id:'world'}, primary_work:{kind,object_id:'doc'}} as unknown as import('./types').WorldPlanAgentTurnRequestV1;
+  await readBuildConstructionStream(response([frame('activity_available',{claim}),frame('result',{response:{}})]),
+    input, vi.fn(), undefined, seen);
+  expect(seen.mock.calls[0][0].claim).toEqual(mode === 'match' || mode === 'build'
+    ? {surface:kind,document_id:'doc',conversation_id:id,idempotency_key:id,turn_id:id} : undefined);
 });

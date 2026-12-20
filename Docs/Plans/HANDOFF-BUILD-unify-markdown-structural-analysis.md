@@ -88,7 +88,7 @@ Important #527 behavior includes:
 * edits to a sealed projection must not overwrite authoritative Markdown;
 * Save fails closed while the projection is sealed;
 * parser upgrades do **not** automatically make an old lossy projection authoritative;
-* explicit `reimportFromAuthoritativeMarkdown()` is required before authority can move back to TipTap;
+* explicit recovery through `prepareDraftRecovery()` and `confirmDraftRecovery()` is required before authority can move back to TipTap;
 * outgoing TipTap JSON is separately checked for safe Markdown serialization.
 
 Do not weaken these invariants in order to simplify the parser integration.
@@ -629,8 +629,8 @@ source was unsupported under older parser
 → reopen
 → source remains authoritative
 → Save remains blocked
-→ only explicit reimportFromAuthoritativeMarkdown()
-   rebuilds TipTap and clears authority
+→ review the protected draft and explicitly confirm recovery
+→ Buddy rebuilds TipTap and clears the source protection flag
 ```
 
 This last case is especially important for this rescue because the parser itself is changing.

@@ -278,8 +278,7 @@ export function createManagedNativeGraphApi(
   const projectionEntries = new WeakMap<NativeGraph, NonNullable<GraphProjectionReuse["entry"]>>();
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
-    readonly nodeIds: ReadonlySet<string>;
-    readonly serializedGraph: string;
+    nodeIds?: ReadonlySet<string>;
   }>();
 
   function invalidManagedGraph(message: string): NativeGraphDemoApiError {
@@ -301,20 +300,17 @@ export function createManagedNativeGraphApi(
       campaign_id: null,
       revision_id: graph.revision_id,
     });
-    const serializedGraph = JSON.stringify(graph);
     if (reuse && lastSnapshot) {
       const previous = snapshotPins.get(lastSnapshot);
       if (previous && sameInspectionPin(previous.pin, pin)
-        && previous.serializedGraph === serializedGraph) {
+        // A validated 204 returns the same frozen object. Independent full
+        // replies can differ in presentation or permissions at the same pin.
+        && (lastSnapshot === graph || JSON.stringify(lastSnapshot) === JSON.stringify(graph))) {
         return lastSnapshot;
       }
     }
     freezeSnapshot(graph);
-    snapshotPins.set(graph, {
-      pin,
-      nodeIds: new Set(graph.nodes.map((node) => node.id)),
-      serializedGraph,
-    });
+    snapshotPins.set(graph, { pin });
     lastSnapshot = graph;
     return graph;
   }
@@ -333,8 +329,11 @@ export function createManagedNativeGraphApi(
     }) || graph.world_id !== snapshot.pin.native_world_id || graph.revision_id !== snapshot.pin.revision_id) {
       throw invalidManagedGraph("The graph snapshot no longer matches its verified managed World pin.");
     }
-    if (nodeId !== undefined && (!nonEmptyString(nodeId) || !snapshot.nodeIds.has(nodeId))) {
-      throw invalidManagedGraph("The selected object is not part of this exact graph snapshot.");
+    if (nodeId !== undefined) {
+      snapshot.nodeIds ??= new Set(graph.nodes.map(node => node.id));
+      if (!nonEmptyString(nodeId) || !snapshot.nodeIds.has(nodeId)) {
+        throw invalidManagedGraph("The selected object is not part of this exact graph snapshot.");
+      }
     }
     return snapshot.pin;
   }
@@ -542,7 +541,12 @@ export function createManagedNativeGraphApi(
       const startedGeneration = generation;
       const graph = await baseApi.readGraph(signal);
       const snapshot = registerSnapshot(graph, startedGeneration, true);
-      if (options.projectionReuse) options.projectionReuse.entry = projectionEntries.get(graph);
+      if (options.projectionReuse) {
+        const entry = projectionEntries.get(graph);
+        options.projectionReuse.entry = entry && snapshot !== graph
+          ? { validator: entry.validator, envelope: { ...entry.envelope, graph: snapshot } }
+          : entry;
+      }
       markGraphStartup("snapshot validated");
       return snapshot;
     },

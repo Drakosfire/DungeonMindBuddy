@@ -335,12 +335,24 @@ def stage(*, world_id: str, subject: str, expected_owner_generation: int,
             raise ApplicationStateConflictError("World ownership changed during preparation")
         _check_graph_binding(conn, world_id, native_world_id, native_binding_version)
         _check_sources(conn, world_id, bindings, sources, require_current_origin=True)
-        conn.execute(
-            "INSERT INTO workspace.guest_release "
-            "(release_id,world_id,owner_subject,owner_generation,native_world_id,native_binding_version,graph_revision,manifest_sha256,manifest) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-            (release_id, world_id, subject, generation, native_world_id, native_binding_version, graph_revision, digest, Jsonb(manifest)),
+        # Preparation can outlive the preview. After _owner locks the same World
+        # as the purge claim, use a fresh snapshot before creating any copies.
+        inserted = conn.execute(
+            """INSERT INTO workspace.guest_release
+               (release_id,world_id,owner_subject,owner_generation,native_world_id,
+                native_binding_version,graph_revision,manifest_sha256,manifest)
+               SELECT %s,%s,%s,%s,%s,%s,%s,%s,%s
+               WHERE current_setting('transaction_isolation') = 'read committed'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM workspace.purge_operation
+                     WHERE (world_id=%s OR space_id=%s)
+                       AND (cleaned_at IS NULL OR request->>'target_kind'='world')
+                 )""",
+            (release_id, world_id, subject, generation, native_world_id, native_binding_version,
+             graph_revision, digest, Jsonb(manifest), world_id, native_world_id.strip()),
         )
+        if inserted.rowcount != 1:
+            raise ApplicationStateConflictError("Cannot stage a guest copy during World cleanup.")
         for asset_id, mime_type, content, content_digest in checked:
             conn.execute(
                 "INSERT INTO workspace.guest_release_asset "

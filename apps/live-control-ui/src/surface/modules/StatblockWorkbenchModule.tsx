@@ -41,6 +41,7 @@ import { StatblockDefinitionEditor } from "../../statblocks/editor/StatblockDefi
 import {
   beginValidationAttempt,
   createEditorStateFromOutput,
+  readHitPointsMax,
   getUiStatus,
   markValidationAssociated,
   markValidationUnavailable,
@@ -836,6 +837,42 @@ function patchWorkbenchJoin(storageKey: string, patch: Partial<StoredWorkbenchJo
   });
 }
 
+// Generated proposals can round half points up. The editor and validator
+// round down. Repair only the derived value, never the source or dice.
+function alignCandidateAverage(copy: StatblockDefinitionV1_Input): StatblockDefinitionV1_Input {
+  const hp = copy.vitality?.hit_points;
+  if (hp?.method !== "formula" || !hp.formula || hp.displayed_average == null) return copy;
+  const average = readHitPointsMax(hp);
+  if (!Number.isSafeInteger(average) || hp.displayed_average === average) return copy;
+  return {
+    ...copy,
+    vitality: { ...copy.vitality, hit_points: { ...hp, displayed_average: average } },
+  };
+}
+
+// A generator can mistake a manual trait key for a phase. Only resolve an
+// unambiguous trait on an unphased creature. Leave real transitions and
+// unknown references to the validator.
+function prepareCandidateCopy(source: StatblockDefinitionV1_Input): StatblockDefinitionV1_Input {
+  const copy = alignCandidateAverage(source);
+  if (copy.phases?.length || !Array.isArray(copy.rule_elements)) return copy;
+  const rule_elements = copy.rule_elements.map(element => {
+    const mechanic = element.mechanic;
+    if (mechanic.kind !== "save_effect" || !mechanic.failure_effects ||
+        element.automation_support !== "partial") return element;
+    const failure_effects = mechanic.failure_effects.map(effect => {
+      if (effect.kind !== "enter_phase") return effect;
+      const matches = copy.rule_elements.filter(rule => rule.key === effect.phase_key);
+      const trait = matches[0];
+      if (matches.length !== 1 || trait === element || trait.section !== "trait" ||
+          trait.automation_support !== "manual" || !trait.rules_text.trim()) return effect;
+      return { kind: "human_adjudicated" as const, adjudication_text: `Apply the rules of the trait keyed "${trait.key}".` };
+    });
+    return { ...element, mechanic: { ...mechanic, failure_effects } };
+  });
+  return { ...copy, rule_elements };
+}
+
 function restoreWorkingCopyForCandidate(
   base: StatblockEditorState,
   draftId: string | null,
@@ -847,7 +884,7 @@ function restoreWorkingCopyForCandidate(
       readCandidateWorkingCopy(draftId, candidateId) ??
       readLegacyJoinWorkingCopyForCandidate(draftId, candidateId);
     if (scoped) {
-      return updateWorkingCopy(base, () => scoped);
+      return updateWorkingCopy(base, () => prepareCandidateCopy(scoped));
     }
   }
   return editorStateWithRestoredWorkingCopy(base, candidateId, stored);
@@ -866,7 +903,7 @@ function editorStateWithRestoredWorkingCopy(
   ) {
     return base;
   }
-  return updateWorkingCopy(base, () => stored.working_copy as StatblockDefinitionV1_Input);
+  return updateWorkingCopy(base, () => prepareCandidateCopy(stored.working_copy as StatblockDefinitionV1_Input));
 }
 
 function clearWorkbenchJoin(storageKey: string): void {
@@ -2153,6 +2190,20 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
     setCreatePhase((prev) => (prev === "idle" ? "draft_created" : prev));
   }, [clearThreatDraftAuthority]);
 
+  const applyVerifiedDraftSnapshot = useCallback((draft: ThreatDraft) => {
+    threatDraftRef.current = draft;
+    setThreatDraft(draft);
+    setDraftSnapshotUnavailable(false);
+    patchStoredWorkbenchJoin({
+      draft_id: draft.draft_id,
+      version: draft.version,
+      name: draft.name,
+    });
+    const storedAttempt = readStoredReviseAttempt(draft.draft_id);
+    setReviseAttempt(storedAttempt);
+    setReviseInstructionsRaw(storedAttempt?.raw_instructions ?? "");
+  }, [patchStoredWorkbenchJoin]);
+
   const refreshThreatDraftSnapshot = useCallback(async (draftId: string) => {
     const trimmed = draftId.trim();
     if (!trimmed) return;
@@ -2170,17 +2221,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
       }
       if (draft.draft_id !== trimmed) throw new Error("ThreatDraft response identity does not match the requested draft.");
       assertDraftScope(draft, scope);
-      threatDraftRef.current = draft;
-      setThreatDraft(draft);
-      setDraftSnapshotUnavailable(false);
-      patchStoredWorkbenchJoin({
-        draft_id: draft.draft_id,
-        version: draft.version,
-        name: draft.name,
-      });
-      const storedAttempt = readStoredReviseAttempt(trimmed);
-      setReviseAttempt(storedAttempt);
-      setReviseInstructionsRaw(storedAttempt?.raw_instructions ?? "");
+      applyVerifiedDraftSnapshot(draft);
     } catch (error) {
       if (
         generation !== draftSnapshotGenerationRef.current ||
@@ -2198,7 +2239,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
         setDraftSnapshotPending(false);
       }
     }
-  }, [patchStoredWorkbenchJoin, scope]);
+  }, [applyVerifiedDraftSnapshot, scope]);
 
   const persistActiveCandidateWorkingCopy = useCallback(() => {
     const candidateId = activeCandidateIdRef.current;
@@ -2326,9 +2367,10 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
           setDraftSnapshotUnavailable(false);
           const stored = readStoredWorkbenchJoin();
           const admittedStored = stored?.draft_id === identity.draft_id ? stored : null;
-          let nextEditor = createEditorStateFromOutput(response.candidate.definition);
-          nextEditor = restoreWorkingCopyForCandidate(
-            nextEditor,
+          const source = response.candidate.definition;
+          const base = createEditorStateFromOutput(prepareCandidateCopy(source));
+          const nextEditor = restoreWorkingCopyForCandidate(
+            { ...base, sourceOutput: source },
             identity.draft_id,
             loadedCandidateId,
             admittedStored,
@@ -2378,7 +2420,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
         return false;
       }
     },
-    [applyCreatedDraftIdentity, beginCandidateOp, bumpEditorEpoch, clearThreatDraftAuthority, invalidateValidationOwnership, isCurrentCandidateOp, persistActiveCandidateWorkingCopy, refreshThreatDraftSnapshot],
+    [applyCreatedDraftIdentity, beginCandidateOp, bumpEditorEpoch, clearThreatDraftAuthority, invalidateValidationOwnership, isCurrentCandidateOp, persistActiveCandidateWorkingCopy, scope, readStoredWorkbenchJoin, writeStoredWorkbenchJoin],
   );
 
   // One-time session restore. Do not depend on loadCandidate identity — that callback
@@ -2414,7 +2456,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
           if (!identity) throw new Error("Restored draft identity unavailable.");
           applyCreatedDraftIdentity(identity);
           if (draft.schema === "dmb_threat_draft_v2" && draft.workflow_state === "mechanics_saved") {
-            await refreshThreatDraftSnapshot(draftId);
+            applyVerifiedDraftSnapshot(draft);
             return;
           }
           if (restoreCandidate) {
@@ -2432,7 +2474,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
             await loadCandidate(completed.candidate_id, { opId });
             return;
           }
-          await refreshThreatDraftSnapshot(draftId);
+          applyVerifiedDraftSnapshot(draft);
         } catch (error) {
           if (isCurrentCandidateOp(opId)) {
             setDraftSnapshotUnavailable(true);
@@ -3025,7 +3067,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
 
     let response: ValidateDefinitionBuddyResponseV1;
     try {
-      response = await validateStatblockDefinition({ definition: workingCopy });
+      response = await validateStatblockDefinition({ definition: workingCopy }, scope.worldId);
     } catch (error) {
       if (!isCurrentValidateOwnership(requestId, epoch, requestedRevision)) {
         return;

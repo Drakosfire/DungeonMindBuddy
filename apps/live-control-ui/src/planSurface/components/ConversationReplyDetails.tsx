@@ -1,7 +1,8 @@
+import { TraceVisible } from './BuddyTurnInspection';
 import './BuddyEvidence.css';
-import type { BrowserHistoryStep, BrowserReplyPhase, BrowserReplyTiming, BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
+import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type TraceTab = 'evidence' | 'timeline' | 'prompt' | 'diagnostics';
 export const TraceTabContext = createContext<TraceTab | null>(null);
@@ -17,6 +18,8 @@ export function TraceDiagnostics({ children }: { children: ReactNode }) {
 const browserPhaseLabels: Record<BrowserReplyPhase, string> = {
   send: "Send handler",
   "request-dispatch": "Request dispatch",
+  "preparation-shown": "Getting things ready first shown",
+  "preparation-ended": "Getting things ready first cleared",
   "context-ready": "Context ready received",
   "first-reply-render": "First usable reply rendered",
   "terminal-received": "Terminal response received",
@@ -57,19 +60,21 @@ export function BrowserReplyDiagnostics({ open, timing, turn, conversationId }: 
   conversationId: string | null;
 }) {
   const tab = useContext(TraceTabContext);
-  if (!open || tab !== 'diagnostics' || !timing?.matchesSaved(turn, conversationId)) return null;
-  const elapsed = timing.elapsedFromSend();
+  if (!open || tab !== 'diagnostics') return null;
+  const live = timing?.matchesSaved(turn, conversationId) ? timing : null;
+  const elapsed = live ? live.elapsedFromSend() : turn.lifecycle_status === "completed"
+    ? BrowserReplyTiming.completedMarks(turn.provenance.surface_id, conversationId, turn.turn_id) : null;
   if (!elapsed) return null;
-  const sendIntervals = timing.sendIntervals();
+  const sendIntervals = live?.sendIntervals() ?? [];
   const hasSendReceipt = sendIntervals.some(interval => interval.serverRequestId !== undefined);
-  const delivery = timing.historyDelivery();
-  const recoveryStartup = timing.recoveryStartup();
+  const delivery = live?.historyDelivery();
+  const recoveryStartup = live?.recoveryStartup();
   return <section aria-label="Browser reply timing">
     <h4>Browser reply timing</h4>
-    <p>{timing.recovered
+    <p>{!live ? "Elapsed from Send in this tab before reload." : live.recovered
       ? "Elapsed from the original Send across this reload."
       : "Elapsed from the Send handler on this browser."} Render marks observe the reply DOM before paint.</p>
-    {timing.priorPageExitMs !== null && <p>Previous page exited {timing.priorPageExitMs.toFixed(1)} ms from Send.</p>}
+    {live && live.priorPageExitMs !== null && <p>Previous page exited {live.priorPageExitMs.toFixed(1)} ms from Send.</p>}
     <dl>{elapsed.map(({phase, elapsedMs}) => <div key={phase}>
       <dt>{browserPhaseLabels[phase]}</dt>
       <dd>{elapsedMs === null ? 'Unobserved' : `${elapsedMs.toFixed(1)} ms`}</dd>
@@ -138,11 +143,58 @@ export function TraceFold({ children }: { children: ReactNode }) {
 }
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
-export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
-  id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
-  load: (signal: AbortSignal) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
+export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
+  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; loaded: boolean;
+  load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
 }) {
+  // Send retires observations several times. Wait for settlement unless
+  // the reader explicitly asks to inspect this reply during the request.
+  const [inspectDuringSend, setInspectDuringSend] = useState(false);
+  const previousOpen = useRef(open);
+  useLayoutEffect(() => {
+    if (!sending || !open) setInspectDuringSend(false);
+    else if (!previousOpen.current) setInspectDuringSend(true);
+    previousOpen.current = open;
+  }, [sending, open]);
+  const details = useRef<HTMLDetailsElement>(null);
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined');
+  useLayoutEffect(() => {
+    if (!open || !details.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.length) setVisible(entries[entries.length - 1].isIntersecting);
+    });
+    observer.observe(details.current);
+    return () => observer.disconnect();
+  }, [open]);
+  const strip = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{reader: HTMLElement; top: number; scroll: number; width: number; height: number} | null>(null);
+  useLayoutEffect(() => {
+    // The full cited answer above Trace can be taller than its preview.
+    // Correct only the open, visible strip if the reader has stayed put.
+    const before = anchor.current;
+    anchor.current = null;
+    const node = strip.current;
+    if (!open || !node || (loaded && !before)) return;
+    const reader = node.closest<HTMLElement>('.conversation-dock__messages');
+    if (!reader) return;
+    const bounds = reader.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    if (!rect.height) return;
+    const top = rect.top - bounds.top;
+    if (!loaded && rect.bottom > bounds.top && rect.top < bounds.bottom) {
+      anchor.current = {reader, top, scroll: reader.scrollTop, width: bounds.width, height: bounds.height};
+    } else if (loaded && before?.reader === reader && before.width === bounds.width
+        && before.height === bounds.height && before.scroll === reader.scrollTop) {
+      reader.scrollTop += top - before.top;
+    }
+  }, [open, loaded, id]);
+
   const [tab, setTab] = useState<TraceTab>(initialTab);
+  function selectTab(next: TraceTab) {
+    if (sending) setInspectDuringSend(true);
+    setTab(next);
+    onTabChange?.(next);
+  }
   const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
   const tabId = useId();
   const [busy, setBusy] = useState(false);
@@ -150,12 +202,12 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  function inspect() {
+  function inspect(disclose = false) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true); setError(null);
-    void load(controller.signal).catch(reason => {
+    void load(controller.signal, disclose).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Reply details are unavailable.');
     }).finally(() => {
       if (!controller.signal.aborted) { request.current = null; setBusy(false); }
@@ -168,37 +220,39 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   }, [open, loaded]);
 
   return <>
-    {(showSources||reviewLabel) && !loaded && <button type="button" disabled={busy} onClick={inspect}>{reviewLabel??'Show citations'}</button>}
+    {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
     {!open && busy && <p role="status">Loading reply sources…</p>}
     {!open && error && <p role="alert">{error}</p>}
-    <details id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
+    <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
-      onOpenChange(next);
+      onOpenChange(next, tab);
       if (next && !loaded && !busy && !error) inspect();
     }}>
     <summary>Trace</summary>
     <TraceFold>
-    <div role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
+    <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
-        tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)}
+        tabIndex={tab === key ? 0 : -1} onClick={() => selectTab(key)}
         onKeyDown={event => {
           const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
             : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
               : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
           if (next >= 0) {
             event.preventDefault();
-            setTab(tabs[next][0]);
+            selectTab(tabs[next][0]);
             event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
           }
         }}>{label}</button>)}
     </div>
     <TraceTabContext.Provider value={tab}>
-      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{children}</div>
+      <div role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>
+        <TraceVisible.Provider value={visible && (!sending || inspectDuringSend)}>{children}</TraceVisible.Provider>
+      </div>
     </TraceTabContext.Provider>
     {open && busy && <p role="status">Loading reply details…</p>}
     {open && error && <div>
-      <p role="alert">{error}</p><button type="button" onClick={inspect}>Retry details</button>
+      <p role="alert">{error}</p><button type="button" onClick={() => inspect()}>Retry details</button>
     </div>}
     </TraceFold>
   </details></>;

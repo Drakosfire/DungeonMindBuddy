@@ -10,8 +10,6 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 
-from application_state.cli import assert_at_head, assert_connection_at_head
-from application_state.config import load_runtime_dsn
 from application_state.content import page_presentation as presentation
 from application_state.content import repository as repo
 from application_state.content.types import (
@@ -32,7 +30,7 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 class CurrentWorldPlanRead(BaseModel):
@@ -86,6 +84,7 @@ def create_work_object(
     document_id: str | None = None,
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_allocation: Callable | None = None,
+    first_save: bool = False,
 ) -> WorkObject:
     cleaned_world = world_id.strip() if world_id is not None else None
     cleaned_campaign = campaign_id.strip() if campaign_id is not None else None
@@ -118,13 +117,19 @@ def create_work_object(
         created_at=now,
         updated_at=now,
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         if authorize_world is not None:
             authorize_world(obj.world_id)
         if authorize_allocation is not None:
             authorize_allocation(conn, obj.world_id)
+        if first_save:
+            if kind != "plan" or not cleaned_world or not document_id:
+                raise ApplicationStateValidationError("A first save needs a World Plan allocation")
+            prior = repo.first_save_allocation(
+                conn, work_object_id, kind=kind, world_id=cleaned_world, title=title, campaign_id=None,
+            )
+            if prior is not None:
+                return _require_kind(prior, kind)
         return repo.insert_work_object(conn, obj)
 
 
@@ -155,6 +160,7 @@ def create_world_plan(
     target_relpath: str | None = None,
     document_id: str | None = None,
     authorize_allocation: Callable | None = None,
+    first_save: bool = False,
 ) -> WorkObject:
     return create_work_object(
         kind="plan",
@@ -165,6 +171,7 @@ def create_world_plan(
         target_relpath=target_relpath,
         document_id=document_id,
         authorize_allocation=authorize_allocation,
+        first_save=first_save,
     )
 
 
@@ -208,9 +215,7 @@ def create_runbook(
 
 def get_content_optional(document_id: str) -> WorkObject | None:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         return None if obj is None else _require_kind(obj, None)
 
@@ -247,6 +252,19 @@ def get_runbook_optional(document_id: str) -> WorkObject | None:
     return found
 
 
+def campaign_target_owner(target_relpath: str | None) -> UUID | None:
+    if not target_relpath:
+        return None
+    with checked_unit_of_work() as conn:
+        return repo.campaign_target_owner(conn, target_relpath)
+
+
+def list_world_plan_options(*, world_id: str) -> list[tuple[str, str, int]]:
+    with checked_unit_of_work() as conn:
+        repo.require_inventory_world(conn, world_id)
+        return repo.list_world_plan_options(conn, world_id=world_id)
+
+
 def list_plans(
     *,
     campaign_id: str | None = None,
@@ -260,9 +278,9 @@ def list_plans(
         raise ApplicationStateValidationError(
             "campaign_id and world_id are mutually exclusive scopes"
         )
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
+        if world_id is not None:
+            repo.require_inventory_world(conn, world_id)
         return repo.list_work_objects(
             conn, kind="plan", campaign_id=campaign_id, world_id=world_id, status=status,
             limit=limit, before=before,
@@ -275,9 +293,7 @@ def list_runbooks(
     campaign_id: str | None = None,
     status: str | None = "active",
 ) -> list[WorkObject]:
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         return repo.list_work_objects(
             conn, kind="runbook", campaign_id=campaign_id, status=status
         )
@@ -305,22 +321,24 @@ def _snapshot_body(conn, obj: _StoredContentObject) -> tuple[str, str, bool, Wor
 
 def snapshot_content(document_id: str) -> ContentSnapshot:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(f"workspace document not found: {document_id}")
-        obj = _require_kind(obj, None)
-        markdown, digest, from_working, _copy, committed = _snapshot_body(conn, obj)
-        layout = presentation.read(conn, committed) if obj.kind == "plan" else None
-        if layout is not None and from_working:
-            raise ApplicationStateConflictError(
-                "composed Plan has a divergent Markdown-only working copy"
-            )
-        return ContentSnapshot(work_object=obj, markdown=markdown, content_sha256=digest,
-                               loaded_revision=obj.object_revision, from_working_copy=from_working,
-                               page_presentation=layout)
+        return _content_snapshot(conn, _require_kind(obj, None))
+
+
+def _content_snapshot(conn, obj: WorkObject) -> ContentSnapshot:
+    markdown, digest, from_working, _copy, committed = _snapshot_body(conn, obj)
+    layout = presentation.read(conn, committed) if obj.kind == "plan" else None
+    if layout is not None and from_working:
+        raise ApplicationStateConflictError(
+            "composed Plan has a divergent Markdown-only working copy"
+        )
+    return ContentSnapshot(work_object=obj, markdown=markdown, content_sha256=digest,
+                           committed_revision_n=committed.revision_n if committed and not from_working else None,
+                           loaded_revision=obj.object_revision, from_working_copy=from_working,
+                           page_presentation=layout)
 
 
 def snapshot_plan(document_id: str) -> ContentSnapshot:
@@ -368,12 +386,11 @@ def _update_metadata(
     expected_revision: int | None = None,
     status: str | None = None,
     target_session_set: bool = False,
+    draft_title_only: bool = False,
     authorize_world: Callable[[str | None], None] | None = None,
 ) -> WorkObject:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.lock_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -386,6 +403,10 @@ def _update_metadata(
             )
         if authorize_world is not None:
             authorize_world(obj.world_id)
+        if draft_title_only:
+            if (kind != "plan" or not obj.world_id or obj.status != "active" or obj.current_revision_id is not None
+                    or repo.get_working_copy(conn, work_object_id) is not None):
+                raise ApplicationStateConflictError("Adventure is no longer an empty draft")
         expected = obj.object_revision
         updates: dict = {"updated_at": repo.now_utc(), "object_revision": expected + 1}
         if title is not None:
@@ -415,6 +436,7 @@ def update_plan_metadata(
     expected_revision: int | None = None,
     status: str | None = None,
     target_session_set: bool = False,
+    draft_title_only: bool = False,
     authorize_world: Callable[[str | None], None] | None = None,
 ) -> WorkObject:
     return _update_metadata(
@@ -426,6 +448,7 @@ def update_plan_metadata(
         status=status,
         target_session_set=target_session_set,
         authorize_world=authorize_world,
+        draft_title_only=draft_title_only,
     )
 
 
@@ -503,9 +526,7 @@ def _autosave(
     document_id: str, markdown: str, *, kind: AdmittedKind,
     expected_revision: int | None = None, expected_world_id: str | None = None,
 ) -> WorkObject:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return _autosave_in_connection(conn, document_id, markdown, kind=kind,
                                       expected_revision=expected_revision,
                                       expected_world_id=expected_world_id)
@@ -689,9 +710,7 @@ def _commit(
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_commit: Callable | None = None,
 ) -> tuple[WorkObject, WorkRevision]:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return _commit_in_connection(
             conn, document_id, markdown, kind=kind,
             expected_revision=expected_revision,
@@ -757,9 +776,7 @@ def current_committed_revision(
     kind: AdmittedKind | None = None,
 ) -> CommittedPlayableRevision:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -776,15 +793,33 @@ def current_committed_revision(
                 "committed workspace document is missing its WorkRevision"
             )
         _require_revision_owner(obj, committed)
-        working = repo.get_working_copy(conn, work_object_id)
-        divergent = (
-            working is not None and working.content_sha256 != committed.content_sha256
-        )
+        divergent = repo.working_copy_differs(conn, committed)
         return CommittedPlayableRevision(
             work_object=obj,
             work_revision=committed,
             has_divergent_working_copy=divergent,
         )
+
+
+def _require_revision_n(revision_n: int) -> None:
+    if not isinstance(revision_n, int) or isinstance(revision_n, bool) or revision_n <= 0:
+        raise ApplicationStateValidationError("revision_n must be a positive integer")
+
+
+def _read_revision_pin(
+    conn, obj: WorkObject, revision_n: int, expected_sha256: str | None,
+    validated_current: WorkRevision | None = None,
+) -> WorkRevision:
+    if validated_current is not None and validated_current.revision_n == revision_n:
+        revision = validated_current
+    else:
+        revision = repo.get_work_revision_by_n(conn, obj.work_object_id, revision_n)
+        if revision is None:
+            raise ApplicationStateNotFoundError("historical revision bytes were never retained")
+        _require_revision_owner(obj, revision)
+    if expected_sha256 is not None and revision.content_sha256 != expected_sha256:
+        raise ApplicationStateConflictError("playable content SHA mismatch")
+    return revision
 
 
 def exact_committed_revision(
@@ -795,16 +830,9 @@ def exact_committed_revision(
     expected_sha256: str | None = None,
     expected_world_id: str | None = None,
 ) -> CommittedPlayableRevision:
-    if (
-        not isinstance(revision_n, int)
-        or isinstance(revision_n, bool)
-        or revision_n <= 0
-    ):
-        raise ApplicationStateValidationError("revision_n must be a positive integer")
+    _require_revision_n(revision_n)
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -823,23 +851,16 @@ def exact_committed_revision(
                 raise ApplicationStateConflictError(
                     f"workspace document is not owned by selected World {expected_world}"
                 )
-        revision = repo.get_work_revision_by_n(conn, work_object_id, revision_n)
-        if revision is None:
-            raise ApplicationStateNotFoundError(
-                "historical revision bytes were never retained"
-            )
-        _require_revision_owner(obj, revision)
-        if expected_sha256 is not None and revision.content_sha256 != expected_sha256:
-            raise ApplicationStateConflictError("playable content SHA mismatch")
-        working = repo.get_working_copy(conn, work_object_id)
+        revision = _read_revision_pin(conn, obj, revision_n, expected_sha256)
+        # Historical reads compare drafts against the current commit, not the pin.
         current = None
-        if obj.current_revision_id is not None:
+        if obj.current_revision_id == revision.work_revision_id:
+            current = revision
+        elif obj.current_revision_id is not None:
             current = repo.get_work_revision(conn, obj.current_revision_id)
             if current is not None:
                 _require_revision_owner(obj, current)
-        divergent = False
-        if current is not None and working is not None:
-            divergent = working.content_sha256 != current.content_sha256
+        divergent = current is not None and repo.working_copy_differs(conn, current)
         return CommittedPlayableRevision(
             work_object=obj,
             work_revision=revision,
@@ -888,9 +909,7 @@ def read_current_world_plan_revision(
         )
 
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.lock_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -929,10 +948,7 @@ def read_current_world_plan_revision(
                 "World Plan current revision SHA does not match the requested pin"
             )
 
-        working = repo.get_working_copy(conn, work_object_id)
-        divergent = (
-            working is not None and working.content_sha256 != committed.content_sha256
-        )
+        divergent = repo.working_copy_differs(conn, committed)
         return CurrentWorldPlanRead(
             world_id=expected_world,
             document_id=obj.work_object_id,

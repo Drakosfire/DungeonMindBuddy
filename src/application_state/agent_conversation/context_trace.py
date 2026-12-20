@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from .trace_decision_projection import TraceDecisionAction
+from .trace_decision_projection import SafeTraceCode, TraceDecisionAction
 from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, EffectiveRetrievalSelection, ReplayRetrievalIntent
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -24,7 +24,6 @@ MAX_CONTEXT_TRACE_OBSERVATIONS = 2048
 CONTEXT_TRACE_TERMINAL_RESERVE_BYTES = 4096
 MAX_SOURCE_PASSAGE_CHARS_PER_TURN = 96_000
 MAX_SOURCE_PASSAGE_CHARS_PER_READ = 12_000
-SafeTraceCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
 def controller_response_item_id(provider_attempt_id: UUID, receipt_sha256: str) -> str:
@@ -360,7 +359,49 @@ class TraceSourceReuse(TraceSourcePassage):
     origin_provider_attempt_id: UUID
 
 
+class TracePiAction(TraceEvent):
+    """Host observations only. The domain receipt remains the authority."""
+    kind: Literal["pi_action"] = "pi_action"
+    tool: SafeTraceCode
+    operation_id: UUID
+    stage: Literal["unbound", "selected", "clarify", "discuss", "invoked", "committed", "recovered",
+                   "already_exists", "rejected", "unknown", "committed_hidden"]
+    assertion_id: str | None = Field(default=None, min_length=1, max_length=512)
+
+    node_id: str | None = Field(default=None, min_length=1, max_length=512, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def check_receipt(self):
+        if self.tool == "ask_user" and self.stage != "clarify":
+            raise ValueError("Only a question can finish ask_user")
+        from .surface_action_catalog import CAPABILITIES
+
+        owner = CAPABILITIES.get(self.tool)
+        links = owner.trace_links if owner else {
+            "ask_user": set(),
+            "graph_add": {"node_id"},
+            "graph_create_and_connect": {"node_id", "assertion_id"},
+        }.get(self.tool)
+        if links is None:
+            raise ValueError("Unknown Pi action")
+        expected = links if self.stage in {"committed", "recovered"} else set()
+        actual = {key for key in ("node_id", "assertion_id") if getattr(self, key) is not None}
+        if actual != expected:
+            raise ValueError("Action links do not match the verified result")
+        return self
+
+
+class ConnectChoice(TraceModel):
+    effective: str = Field(min_length=1, max_length=80)
+    question_turn: UUID
+    selected: str = Field(min_length=1, max_length=80)
+    offered: list[str] = Field(min_length=1)
+
+
 class TraceProviderCall(TraceEvent):
+    connect_resolution: Literal["connect", "named_role", "resolve", "role", "identify", "search", "missing_relationship",
+                                "ungrounded_predicate", "replace_predicate"] | None = Field(default=None, exclude_if=lambda v: v is None)
+    connect_choice: ConnectChoice | None = Field(default=None, exclude_if=lambda v: v is None)
     kind: Literal["provider_call"] = "provider_call"
     provider_attempt_id: UUID | None = None
     provider: str = Field(min_length=1, max_length=128)
@@ -430,7 +471,7 @@ class TraceAuthoredGraphReferenceV1(TraceEvent):
 
 
 ContextTraceObservation = Annotated[
-    TraceContextSnapshot | TraceContextDecision | TraceGraphTool
+    TraceContextSnapshot | TraceContextDecision | TraceGraphTool | TracePiAction
     | TraceSourcePassage | TraceSourceReuse | TraceProviderCall | TracePromptReference | TraceFailure | TraceAuthoredGraphReferenceV1,
     Field(discriminator="kind"),
 ]

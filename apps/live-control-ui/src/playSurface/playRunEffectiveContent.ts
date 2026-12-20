@@ -18,6 +18,10 @@ export async function contentSha256(markdown: string): Promise<string> {
   const bytes = new TextEncoder().encode(markdown);
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(n => n.toString(16).padStart(2, "0")).join("");
 }
+// Transport and admission share the same response. Reuse only the verified
+// text/digest pair, never the identity, scope or origin checks.
+const verifiedText = new WeakMap<object, { markdown: string; sha256: string }>();
+
 /** Validate actual transport bytes before they can acquire a projection identity. */
 export async function validatePlayRunContent(value: unknown, expected: { worldId: string; runId: string }): Promise<PlayRunContent> {
   if (!object(value) || !exactKeys(value, ["schema_version", "world_id", "run_id", "origin", "source", "edition_revision", "edition_revision_id", "markdown", "content_sha256", "committed_at", "observed_run_revision", "structure_sha256"])) throw new TypeError("Session content response has an invalid shape.");
@@ -32,7 +36,14 @@ export async function validatePlayRunContent(value: unknown, expected: { worldId
   if (value.source === "pinned") {
     if (value.edition_revision !== 0 || value.edition_revision_id !== null || value.content_sha256 !== origin.playable_content_sha256) throw new TypeError("Pinned session content has an edition identity.");
   } else if (value.source !== "edition" || value.edition_revision < 1 || typeof value.edition_revision_id !== "string" || !isCanonicalUuid(value.edition_revision_id)) throw new TypeError("Session edition identity is invalid.");
-  if (await contentSha256(value.markdown) !== value.content_sha256) throw new TypeError("Session content SHA256 does not match its exact UTF8 Markdown.");
+  const { markdown, content_sha256: sha256 } = value;
+  const previous = verifiedText.get(value);
+  if (previous?.markdown !== markdown || previous.sha256 !== sha256) {
+    if (await contentSha256(markdown) !== sha256 || value.markdown !== markdown || value.content_sha256 !== sha256) {
+      throw new TypeError("Session content SHA256 does not match its exact UTF8 Markdown.");
+    }
+    verifiedText.set(value, { markdown, sha256 });
+  }
   return value as unknown as PlayRunContent;
 }
 export async function admitEffectivePlayRunContent(original: NativeRunbookReadyV2, value: unknown): Promise<NativeRunbookReadyV2> {
@@ -43,6 +54,9 @@ export async function admitEffectivePlayRunContent(original: NativeRunbookReadyV
   if (origin.playable_artifact_id !== run.playable_artifact_id || origin.playable_revision !== run.playable_revision
     || origin.playable_work_revision_id !== run.playable_work_revision_id || origin.playable_content_sha256 !== run.playable_content_sha256) throw new TypeError("Session content origin does not match the Run pin.");
   if (content.source === "pinned" && content.markdown !== original.snapshot.markdown) throw new TypeError("Pinned session text disagrees with the retained origin.");
+  // The snapshot stays pinned even when the displayed edition has changed.
+  const displayed = original.effectiveContent?.markdown ?? original.snapshot.markdown;
+  if (content.markdown === displayed) return { ...original, effectiveContent: content };
   const projected = projectEffectiveV2Content(original, content);
   if (!projected) throw new TypeError("Session content failed native structure or renderability admission.");
   return projected;

@@ -24,6 +24,25 @@ function mount(captured: BuddyTurnContextTrace, lifecycle: AgentConversationTurn
   return {load,loadPrompt}
 }
 describe('live activity entrance',()=>{
+  it('skips observation filtering while the owner reports a current read', async () => {
+    const captured = trace([])
+    const filter = vi.spyOn(captured.observations, 'filter')
+    mount({...captured, native_graph_read_progress:[{sequence:3,record_kind:'assertion',status:'granted',current:true}]})
+    await screen.findByRole('button',{name:'Reading selected Graph assertions…'})
+    expect(filter).not.toHaveBeenCalled()
+  })
+  it('projects an unchanged running trace once across parent renders', async () => {
+    const captured = trace([{kind:'provider_call',sequence:0,elapsed_ms:0,provider:'typesafe',model:'jev',outcome:'authorized'}])
+    const filter = vi.spyOn(captured.observations, 'filter')
+    const load = vi.fn().mockResolvedValue({schema:'dmb_agent_turn_context_trace_response_v1',world_id:'world',turn_id:'turn',attempts:[captured]})
+    const renderActivity = () => <BuddyTurnInspection {...binding} lifecycle="running" load={load}>
+      <BuddyActivity {...binding} lifecycle="running" onInspect={() => {}} />
+    </BuddyTurnInspection>
+    const view = render(renderActivity())
+    await screen.findByText('Waiting for a response…')
+    view.rerender(renderActivity())
+    expect(filter).toHaveBeenCalledTimes(1)
+  })
   it('shows a granted Graph read while running and incomplete support after reload', async () => {
     const graphRead={sequence:3,record_kind:'assertion',status:'granted',current:true} as const
     const live=mount({...trace([]), native_graph_read_progress:[graphRead]})

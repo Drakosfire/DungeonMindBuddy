@@ -9,7 +9,7 @@ import type {
   WorldPlayRunRecordV2,
 } from "../api/types";
 import {
-  hasBlockingMarkdownImportDiagnostics,
+  hasImportWarnings,
   markdownToTiptapDoc,
 } from "../tiptap/markdown/markdownToTiptap";
 import {
@@ -330,7 +330,8 @@ export function bindWorldStartRunAttempt(runId:string,worldId:string,selectedDoc
  if(committed.schema_version!=='dmb_workspace_committed_revision_v2'||committed.scope_mode!=='world'||committed.world_id!==worldId||committed.campaign_id!==null||committed.document_id!==selectedDocumentId||committed.kind!==expectedKind||committed.status!=='active'||committed.has_divergent_working_copy)return {ok:false,detail:'Choose a clean saved source in the selected World.'};
  if(request.schema_version!=='dmb_world_session_create_v1'||request.playable_artifact_id!==selectedDocumentId||request.expected_playable_revision!==committed.revision_n||request.expected_playable_work_revision_id!==committed.work_revision_id||request.expected_playable_content_sha256!==committed.content_sha256)return {ok:false,detail:'Source changed after preparation was confirmed. Review the session choices again.'};
  try{
-  if(hasBlockingMarkdownImportDiagnostics(committed.markdown)||indexPlayableStructureV2(markdownToTiptapDoc(committed.markdown).doc).status!=='ready')return {ok:false,detail:'New sessions require current scene and Beat structure.'};
+  const imported = markdownToTiptapDoc(committed.markdown);
+  if (hasImportWarnings(imported) || indexPlayableStructureV2(imported.doc).status !== "ready") return {ok:false,detail:'New sessions require current scene and Beat structure.'};
  }catch{return {ok:false,detail:'New sessions require current scene and Beat structure.'};}
  return {ok:true,binding:{runId,worldId,playableArtifactId:selectedDocumentId,playableKind:expectedKind,
   expectedPlayableRevision:committed.revision_n,expectedPlayableWorkRevisionId:committed.work_revision_id,

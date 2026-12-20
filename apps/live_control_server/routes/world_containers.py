@@ -1,10 +1,12 @@
-"""Managed world-container list/create API for Build new-world creation."""
+"""Managed World collection, inventory and graph binding."""
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from application_state.world_catalog.purge import WorldLibraryImpact
+from apps.live_control_server.routes.world_deletion import WorldDeletionProvider, router as deletion_router
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.world_container_registry import (
@@ -25,19 +27,21 @@ from apps.live_control_server.services.world_graph_binding import (
 )
 
 router = APIRouter(prefix="/api/live", tags=["world-containers"])
+router.include_router(deletion_router)
 
 
 @router.get("/world-containers", response_model=WorldContainersListResponse)
-def get_world_containers(request: Request = None) -> WorldContainersListResponse | dict[str, Any]:
+def get_world_containers(request: Request = None) -> WorldContainersListResponse:
     from apps.live_control_server.services import hosted_auth
     from apps.live_control_server.services.hosted_native_graph_access import revalidate_hosted_owner_collection
 
     if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
-        if request is None or not isinstance(getattr(request.state, "hosted_world_collection", None), dict):
+        if request is None or getattr(request.state, "hosted_world_collection", None) != {"owner_listing": True}:
             raise HTTPException(status_code=403, detail={"code": "owned_world_access_required"})
-        # Recheck current records rather than treating middleware's result as a
-        # persistent permission snapshot. No unfiltered local list is exposed.
-        return revalidate_hosted_owner_collection(request)
+        listing = revalidate_hosted_owner_collection(request)
+        listing.deletion_available = isinstance(getattr(request.app.state, "world_deletion_provider", None),
+                                                WorldDeletionProvider)
+        return listing
     try:
         records = list_world_containers()
     except WorldContainerRegistryError as exc:
@@ -45,6 +49,26 @@ def get_world_containers(request: Request = None) -> WorldContainersListResponse
     return WorldContainersListResponse(
         records=[WorldContainerPublicRecord.from_record(record) for record in records]
     )
+
+
+class WorldInventoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    world_ids: list[str] = Field(min_length=1, max_length=64)
+
+    @field_validator("world_ids")
+    @classmethod
+    def exact_ids(cls, ids: list[str]) -> list[str]:
+        if len(set(ids)) != len(ids) or any(not key or key.strip() != key or "\x00" in key for key in ids):
+            raise ValueError("Expected distinct exact World IDs.")
+        return ids
+
+
+@router.post("/world-containers/inventory")
+def world_inventory(body: WorldInventoryRequest, request: Request) -> dict[str, WorldLibraryImpact]:
+    """Missing results mean unavailable. Counts do not authorize deletion."""
+    from apps.live_control_server.services.hosted_native_graph_access import read_owner_inventory
+
+    return read_owner_inventory(request, body.world_ids)
 
 
 @router.get("/world-containers/lookup", response_model=WorldContainerPublicRecord)

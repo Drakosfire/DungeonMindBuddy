@@ -1,10 +1,9 @@
+import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
+import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
-import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
-import "./statblocks/render/statblockCampaignTheme.css";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
-import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
 import { AppChrome } from "./chrome/AppChrome";
 import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
@@ -27,10 +26,21 @@ import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "./selectedWorld/world
 import { SignedInHome, WorldWelcome } from "./home/SignedInHome";
 import { homeDestination, rememberHomeContinuation } from "./home/homeContinuation";
 import { WorldSelector } from "./selectedWorld/WorldSelector";
-import { GuestReleaseDrawer } from "./guestRelease/GuestReleaseDrawer";
 
 import { IsolatedEntry, ManagedWorldGraph, NativeGraphDemo } from "./appEntryShared";
 import { initializeWorldGraph } from "./api/liveApi";
+
+const PlaygroundGraph = deferredComponent(
+  () => import("./nativeGraphDemo/PlaygroundGraph"), "Graph", { reloadAfterLoadFailure: true },
+);
+
+const GuestReleaseDrawer = import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1"
+  ? deferredComponent(
+      () => import("./guestRelease/GuestReleaseDrawer").then(module => ({ default: module.GuestReleaseDrawer })),
+      "guest review",
+      { reloadAfterLoadFailure: true, loadingFallback: () => false },
+    )
+  : null;
 
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
@@ -42,19 +52,21 @@ const LiveControlApp = deferredComponent(
   "Live Control",
   { reloadAfterLoadFailure: true },
 );
-const LocalWorldSurface = deferredComponent(
-  () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.LocalWorldSurface })),
+const BrowserWorldEntry = deferredComponent(
+  () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.BrowserWorldEntry })),
   "local World",
   { reloadAfterLoadFailure: true },
 );
 const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true, loadingFallback: () => <BuildOpening /> });
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock", { reloadAfterLoadFailure: true });
+const PlayersPage = deferredComponent(() => import("./players/PlayersPage").then(module => ({ default: module.PlayersPage })), "Players", { reloadAfterLoadFailure: true });
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat", { reloadAfterLoadFailure: true });
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest", { reloadAfterLoadFailure: true });
 const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home", { reloadAfterLoadFailure: true });
 
 const workspaceSurfaceModules = {
   build: BuildSurfacePage,
+  players: PlayersPage,
   combat: CombatSurfacePage,
   graph: NativeGraphDemo,
   ingest: MemoryIngestPage,
@@ -86,19 +98,6 @@ function GuestWorkspaceStart({ route, retry, pending = false, exactEntry = false
       : <button type="button" disabled={pending} onClick={retry}>{pending ? "Opening example…" : "Open the example"}</button>}
     <a href={dungeonMindLoginHref(CREATE_WORLD_HOME)}>Sign in to create a World</a>
   </WorkspaceStart>;
-}
-
-function GuestNodeSources({ nodeId, read }: { readonly nodeId: string; readonly read: (id: string) => Promise<readonly GuestSource[]> }) {
-  const [sources, setSources] = useState<readonly GuestSource[] | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setSources(null);
-    setError(false);
-    void read(nodeId).then(value => { if (active) setSources(value); }).catch(() => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [nodeId, read]);
-  return <section aria-label="Node sources"><h3>Sources</h3>{error ? <p role="alert">Sources are unavailable.</p> : sources === null ? <p>Opening sources…</p> : sources.length === 0 ? <p>No source excerpts are linked to this node.</p> : sources.map((source, index) => <details key={index}><summary>{source.role === "context" ? "Context" : "Source evidence"}: {source.claim}</summary><p>{source.qualification}</p><blockquote>{source.text}</blockquote></details>)}</section>;
 }
 
 export function OpeningManagedWorldGraph({ worldId, worldTitle, stateScopeId, needsInitialization }: {
@@ -140,11 +139,6 @@ function BuddyGraphPage({
   const stateScopeId = auth.status === "authenticated"
     ? JSON.stringify(["hosted", auth.subject, managedWorldId])
     : `managed:${managedWorldId}`;
-  const guest = auth.status === "signed_out";
-  const playgroundApi = useMemo(() => createBuddyIndexGraphApi({ recoverExpiredOnGraphRead: guest }), [guest]);
-  const [guestGeneration, setGuestGeneration] = useState(0);
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState("");
   const [legacyWorldsOpen, setLegacyWorldsOpen] = useState(false);
 
   let explorer: ReactNode;
@@ -153,22 +147,10 @@ function BuddyGraphPage({
       worldTitle={selectedWorld.name} stateScopeId={stateScopeId}
       needsInitialization={selectedWorld.graphStatus === "provisioning"} />;
   } else if (auth.status === "local_operator") {
-    explorer = <NativeGraphDemo api={playgroundApi} embedded mode="playground" />;
+    explorer = <PlaygroundGraph guest={false} />;
   } else if (auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") {
-    explorer = <>
-      <div><button type="button" disabled={resetting} onClick={() => {
-        if (!window.confirm("Reset your Sizzek World changes?")) return;
-        setResetting(true);
-        setResetError("");
-        void playgroundApi.reset().then(() => setGuestGeneration(value => value + 1))
-          .catch(() => setResetError("The reset outcome could not be confirmed. Refresh to reopen your session."))
-          .finally(() => setResetting(false));
-      }}>Reset guest World</button>{resetError && <span role="alert">{resetError}</span>}</div>
-      {resetting ? <p role="status">Resetting your World…</p> :
-        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World"
-          renderGuestStart={(retry, pending) => <GuestWorkspaceStart route="graph" retry={retry} pending={pending} />}
-          renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
-    </>;
+    explorer = <PlaygroundGraph guest renderGuestStart={(retry, pending) =>
+      <GuestWorkspaceStart route="graph" retry={retry} pending={pending} />} />;
   } else if (auth.status === "signed_out") {
     explorer = <WorkspaceStart route="graph" status="Sign in to work in your own World.">
       <a href={dungeonMindLoginHref("/graph")}>Sign in with DungeonMind</a>
@@ -184,20 +166,21 @@ function BuddyGraphPage({
   return (
     <AppChrome activeRoute="graph" localOnlyNavigation={localOnlyNavigation} workspaceLayout="bounded">
       {explorer}
-      {import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1" && auth.status === "authenticated" && managedWorldId &&
+      {GuestReleaseDrawer && auth.status === "authenticated" && managedWorldId &&
         <GuestReleaseDrawer key={stateScopeId} worldId={managedWorldId} />}
       {auth.status === "local_operator" && !managedWorldId && <details className="buddy-index-legacy" onToggle={(event) => setLegacyWorldsOpen(event.currentTarget.open)}>
         <summary>Existing browser-only Worlds and notes</summary>
         <p>These older Worlds stay in this browser and remain separate from the private DungeonMind graph above. Opening them does not migrate or publish them.</p>
         {legacyWorldsOpen
-          ? <LocalWorldSurface />
+          ? <BrowserWorldEntry />
           : null}
       </details>}
     </AppChrome>
   );
 }
 
-export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart, ConversationHost }: {
+  ConversationHost?: ComponentType<{route:AppRouteKey;pageAdmitted:boolean;children:ReactNode}>;
   locationSnapshot: string;
   guestBuild?: boolean;
   signedOutStart?: WorkspaceStartRoute;
@@ -210,6 +193,10 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
     .some(param => routeParams.has(param));
   const worldPicker = auth.status === "authenticated" && selectedWorld.kind === "legacy"
     && route !== "index" && route !== "surface" && !buildDraftWithoutWorld;
+  const admission=useSelectedWorldAdmission();
+  const pageAdmitted=selectedWorld.kind==="managed" && admission.kind==="managed"
+    && selectedWorld.worldId===admission.worldId;
+  const page=<BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />;
   return (
     <WorkspacePrimaryNavigation route={route}
       localOnly={worldPicker || guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
@@ -218,12 +205,15 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : <BuddySurface worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+      ) : ConversationHost && !guestBuild ? (
+        <ConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</ConversationHost>
+      ) : page}
     </WorkspacePrimaryNavigation>
   );
 }
 
-function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
+function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldPicker }: {
+  routeParams: URLSearchParams;
   worldPicker: boolean;
   locationSnapshot: string;
   route: AppRouteKey;
@@ -232,7 +222,6 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const retrySelectedWorld = useRetrySelectedWorld();
-  const toolbar = useWorkspacePrimaryNavigation()?.documentHost;
   const admission = useSelectedWorldAdmission();
   const projectionAccount = auth.status === "authenticated" && !guestBuild ? auth.subject : null;
   const projectionWorld = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
@@ -245,6 +234,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
     if (href) rememberHomeContinuation(auth.subject, admission.name, href);
   }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
   const hostedLiveControl = route === "surface" && auth.status === "authenticated";
+  const preloadRecap = route === "ingest" && isRecapEntry(projectionWorld, routeParams);
   const canOpenWorkspace = !worldPicker && (selectedWorld.kind === "managed" || selectedWorld.kind === "legacy");
   useEffect(() => {
     if (route === "index" || hostedLiveControl || !canOpenWorkspace) return;
@@ -252,10 +242,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
       && import.meta.env.VITE_HOSTED_GUEST_GRAPH !== "1") return;
     if (route !== "graph" || selectedWorld.kind !== "legacy") LocalWorkspace.preload();
     workspaceSurfaceModules[route].preload();
-  }, [route, canOpenWorkspace, selectedWorld.kind, auth.status, hostedLiveControl]);
+    if (preloadRecap) IngestionModule.preload();
+  }, [route, canOpenWorkspace, preloadRecap, selectedWorld.kind, auth.status, hostedLiveControl]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
-      sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
+      sourceIdentity={auth.subject ?? ""} editorAccount={auth.subject}>
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} requestedWorldId={new URL(locationSnapshot, "http://localhost").searchParams.get("world")?.trim() ?? null} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (hostedLiveControl) return <IsolatedEntry>
@@ -275,10 +266,9 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   }
   if (selectedWorld.kind === "error") {
     if (guestBuild && (route === "build" || route === "plan" || route === "play")) {
-      const params = new URL(locationSnapshot, "http://localhost").searchParams;
       return <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>
         <GuestWorkspaceStart route={route} retry={retrySelectedWorld}
-          exactEntry={params.has("world") || params.has("documentId") || params.has("run")} />
+          exactEntry={routeParams.has("world") || routeParams.has("documentId") || routeParams.has("run")} />
       </AppChrome></IsolatedEntry>;
     }
     const error = <main className="app-status app-error" role="alert">
@@ -291,7 +281,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   }
   if (worldPicker) {
     return <IsolatedEntry>
-      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar} editorAccount={auth.subject}>
+      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} editorAccount={auth.subject}>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
         <WorldWelcome key={route} route={route} />
       </AppChrome>
@@ -312,15 +302,10 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   } else if (route === "graph") {
     content = <BuddyGraphPage />;
   } else if (route === "ingest") {
-    // Graph Review reads its exact-run handoff at mount. Back/forward that
-    // changes or clears that identity must replace the old review controller.
-    const params = new URLSearchParams(new URL(locationSnapshot, "http://localhost").search);
-    content = <MemoryIngestPage key={[
-      params.get("extractionRunId") ?? "",
-      params.get("sourceArtifactId") ?? "",
-      params.get("documentId") ?? "",
-      params.get("revision") ?? "",
-    ].join("::")} />;
+    // Replace the review controller when back/forward changes its exact-run identity.
+    content = <MemoryIngestPage key={IDENTITY_PARAMS.map(name => routeParams.get(name) ?? "").join("::")} />;
+  } else if (route === "players") {
+    content = <PlayersPage />;
   } else if (route === "combat") {
     content = <CombatSurfacePage />;
   } else if (route === "statblock") {

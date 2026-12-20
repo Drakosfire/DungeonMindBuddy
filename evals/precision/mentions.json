@@ -1,0 +1,28 @@
+{
+  "baseline": "automatic-h-support-qualifiers-v1",
+  "evidence_sha256": "c763b623c34fe430ffebfd4e49e8f4ee5a7d38a8548ab21ff691ab1c20efd2cb",
+  "freeze": {
+    "snapshot": "3e55f6e1d7abfc6d46de59ae8529e52e70ef4ee01d05bb5fb69a40a9022e03e1",
+    "paired": "e3a36b44440b32511a9beffde659cf1a4facae8f407ecff0864056e9c49f1baa",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "passages": "4bf1bfd36cbfe53d52334a84ef84f670caf36eba217354be4a2ecc1432e27ecb",
+    "crosswalk": "3e53d35d745b4dbb3a172d93068c50d907a21980eccf4830e44a4bfb76164db8",
+    "writer": "off",
+    "proposals": "36fedc4b88b67fbdd4ed8223395096f57844f468d2acd08caa545550f2c91d1e"
+  },
+  "inherit": [
+    "selection",
+    "assembly"
+  ],
+  "changes": {
+    "mentions": {
+      "to": "bound-heading",
+      "why": "One forward hop from explicit proposal qualifiers confirmed in the citing unit to unique physical headings."
+    }
+  },
+  "mode": "comparison",
+  "question": "Do confirmed qualifier mentions add complete evidence beyond the saved H support pass?",
+  "prior_work": "3E directed object and reference links gave no gains. Literal subject and scope equality covered only two selected misses. H with completed supports reached 379/440 and 76/113 but did not resolve mentions in qualifier fields.",
+  "success": "Reproduce 379 groups and 76 complete, require no losses, more complete questions and median labelled tokens at most 16115. Count all directed additions, conditions and exceptions.",
+  "decision": "Retain only for further review if all checks pass. Hold automatic promotion and execution. L remains the reviewed reference at 429 and 104."
+}

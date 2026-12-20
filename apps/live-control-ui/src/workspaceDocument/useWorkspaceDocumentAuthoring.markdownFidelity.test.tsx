@@ -1,3 +1,5 @@
+import * as presentation from "../tiptap/pageComposer/presentation";
+import * as admission from "../tiptap/markdown/markdownAdmission";
 import { StrictMode, useState } from "react";
 import type { Content } from "@tiptap/react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -484,8 +486,11 @@ describe("useWorkspaceDocumentAuthoring Markdown fidelity", () => {
     expect(commitTiptapMarkdownWrite).not.toHaveBeenCalled();
     expect(result.current.error).toMatch(/sealed projection/i);
 
-    act(() => {
-      result.current.reimportFromAuthoritativeMarkdown();
+    const review = result.current.prepareDraftRecovery();
+    expect(review.canUsePreserved).toBe(true);
+    expect(result.current.exportedMarkdownAuthoritative).toBe(true);
+    await act(async () => {
+      await result.current.confirmDraftRecovery(review, "source");
     });
     await waitFor(()=>expect(result.current.exportedMarkdownAuthoritative).toBe(false));
     expect(result.current.editorContent).not.toEqual(lossyProjection);
@@ -748,6 +753,47 @@ describe("verified protected draft recovery", () => {
     }));
   }
   beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+  it.each(["current", "source"] as const)("parses identical protected and saved text once per %s recovery step", async mode => {
+    const preserved = "Preserved wording.\n";
+    seed(preserved);
+    const { result } = renderHook(() => useWorkspaceDocumentAuthoring({documentId:DOC_ID,surface:"build",kind:"worldbuilding_source"}));
+    await waitFor(() => expect(result.current.phase).toBe("ready_dirty"));
+    const editor = new TiptapEditor({extensions: DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, content: projection});
+    act(() => result.current.setEditor(editor));
+    const analyze = vi.spyOn(admission, "analyzeMarkdownBody");
+    const count = () => analyze.mock.calls.filter(([body]) => body === preserved).length;
+    try {
+      const review = result.current.prepareDraftRecovery();
+      const reviewCount = count();
+      analyze.mockClear();
+      let confirmCount = 0;
+      await act(async () => {
+        const confirmed = result.current.confirmDraftRecovery(review, mode);
+        confirmCount = count();
+        await confirmed;
+      });
+      expect([reviewCount, confirmCount]).toEqual([1, 1]);
+      expect(result.current.exportedMarkdownAuthoritative).toBe(false);
+    } finally { analyze.mockRestore(); editor.destroy(); }
+  });
+
+  it("checks distinct saved Markdown even when the protected draft is importable", async () => {
+    seed("Safe local text.\n");
+    vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot("<div>Unsupported server HTML</div>\n"));
+    const { result } = renderHook(() => useWorkspaceDocumentAuthoring({documentId:DOC_ID,surface:"build",kind:"worldbuilding_source"}));
+    await waitFor(() => expect(result.current.phase).toBe("ready_dirty"));
+    const editor = new TiptapEditor({extensions: DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, content: projection});
+    try {
+      act(() => result.current.setEditor(editor));
+      const review = result.current.prepareDraftRecovery();
+      expect(review.canUsePreserved).toBe(true);
+      expect(review.canKeepCurrent).toBe(false);
+      expect(() => result.current.confirmDraftRecovery(review, "current")).toThrow(/unsupported Markdown/);
+      expect(result.current.exportedMarkdownAuthoritative).toBe(true);
+      expect(localStorage.getItem(key)).toBeNull();
+    } finally { editor.destroy(); }
+  });
+
   it.each(["current", "source"] as const)("recovers Setext source through the actual %s control while retaining both copies", async mode => {
     const rawSource = "Original **heading**\n===\n\nSource section\n---\n\nOriginal wording.\n";
     seed(rawSource);
@@ -1086,7 +1132,12 @@ describe("ordinary save preserves the mounted rich editor", () => {
     await waitFor(()=>expect(current.editor).not.toBeNull());
     await act(async()=>{await Promise.resolve();});
     const editor=current.editor!,element=editor.view.dom,key=current.documentKey;
+    const flatten = vi.spyOn(presentation, 'flattenPresentation');
+    const analyze = vi.spyOn(admission, 'analyzeMarkdownBody');
     for(const text of [' The bell rings.',' Workers approach.']){
+      flatten.mockClear();
+      const source = saved.markdown;
+      analyze.mockClear();
       act(()=>{editor.commands.setTextSelection(editor.state.doc.content.size-1);editor.commands.insertContent(text);});
       const position=editor.state.selection.from;
       await waitFor(()=>expect(current.dirty).toBe(true));
@@ -1096,6 +1147,8 @@ describe("ordinary save preserves the mounted rich editor", () => {
       expect(editor.isDestroyed).toBe(false);expect(editor.view.dom).toBe(element);
       expect(editor.state.selection.from).toBe(position);
       expect(saved.markdown).toContain(text.trim());
+      expect(flatten).toHaveBeenCalledTimes(2); // One for edit and one for save.
+      expect(analyze.mock.calls.filter(([body]) => body === source)).toHaveLength(1);
     }
     act(()=>{editor.commands.undo();});
     await waitFor(()=>expect(current.dirty).toBe(true));

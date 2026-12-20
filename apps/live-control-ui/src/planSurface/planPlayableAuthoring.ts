@@ -1,7 +1,8 @@
+import { admitMarkdownInsertion } from '../documentEditing/markdownInsertion';
 import { explicitWorldContextEntry, planContextEntries, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
-import type { Editor } from '@tiptap/core';
-import { TextSelection, type EditorState } from '@tiptap/pm/state';
+import type { Editor, JSONContent } from '@tiptap/core';
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { generatePlayableElementId, validatePlayableHeadingAttrs } from '../tiptap/playable/playableElementIdentity';
@@ -9,7 +10,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
+import { withoutEmptySceneLines, withPlanStructureEditing, cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -143,7 +144,7 @@ export function promotePlanHeading(editor: Editor,kind: Kind,expectedState: Edit
 function verifyRoundtrip(editor: Editor, doc: PMNode) {
   if (semanticMarkdownSerializationDiagnostics(doc.toJSON()).length) throw new Error('This draft contains unsupported content. Resolve it before adding playable structure.');
   const parsed = markdownToTiptapDoc(tiptapJsonToSemanticMarkdown(doc.toJSON()));
-  if (parsed.diagnostics.some(item => item.level === 'warning') || !doc.eq(editor.schema.nodeFromJSON(parsed.doc))) {
+  if (parsed.diagnostics.some(item => item.level === 'warning') || !withoutEmptySceneLines(doc).eq(editor.schema.nodeFromJSON(parsed.doc))) {
     throw new Error('This draft cannot round-trip without changing existing content. Resolve its formatting before adding playable structure.');
   }
 }
@@ -185,6 +186,142 @@ function newOpeningScene(editor: Editor, label: string) {
   return editor.schema.nodes.heading.create({ level:3, playableElementKind:'scene',
     playableElementId:generatePlayableElementId('scene'), playableElementVersion:'v2' },
     editor.schema.text(label));
+}
+
+// Translate only the former generated placeholders. Keep saved Markdown and IDs intact.
+export function cardDisplayName(kind: string, title: string) {
+  if (kind === "beat") return title.replace(/^Untitled beat(?= \d+$|$)/, "Untitled parent card");
+  if (kind === "scene") return title.replace(/^Untitled scene(?= \d+$|$)/, "Untitled card");
+  return title;
+}
+
+export type OutlineAction = "after" | "before" | "beat";
+
+function commitCardStructure(editor: Editor, tr: Transaction, removed = new Set<string>()) {
+  const before = indexPlayableStructureV2(editor.getJSON());
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (before.status !== "ready" || after.status !== "ready") throw new Error("Check the adventure structure before editing.");
+  const next = ownership(after.index);
+  for (const [id, relation] of ownership(before.index)) {
+    if (removed.has(id) ? next.has(id) : next.get(id) !== relation) throw new Error("This would change an existing route or scene.");
+  }
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The adventure changed. Try again.");
+}
+
+function newParentCard(editor: Editor, title: string) {
+  return editor.schema.nodes.heading.create({
+      level: 2, playableElementKind: "beat", playableElementId: generatePlayableElementId("beat"),
+      playableElementVersion: "v2", playableBeatKind: "spine",
+    }, editor.schema.text(title));
+}
+
+function cardTitleAllocator(doc: PMNode, removed = new Set<string>()) {
+  const titles = new Set(doc.content.content.filter(node => node.attrs.playableElementKind
+    && !removed.has(node.attrs.playableElementId))
+    .map(node => cardDisplayName(node.attrs.playableElementKind, node.textContent)));
+  return (label: string) => {
+    let title = label;
+    for (let i = 2; titles.has(title); i++) title = label + " " + i;
+    return title;
+  };
+}
+
+export function deleteOutlineCard(editor: Editor, id: string, selected: string | null) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("The adventure is not editable.");
+  }
+  const {doc, tr} = editor.state;
+  const structure = indexPlayableStructureV2(doc.toJSON());
+  if (structure.status !== "ready") throw new Error("Check the adventure structure before deleting.");
+  const {scenes, beats, choices, options} = structure.index;
+  const parent = beats.some(item => item.beatId === id);
+  let from = -1, to = doc.content.size;
+  doc.forEach((node, pos) => {
+    if (node.type.name !== "heading") return;
+    const kind = node.attrs.playableElementKind;
+    if (kind !== "beat" && (parent || kind !== "scene")) return;
+    if (node.attrs.playableElementId === id) from = pos;
+    else if (from >= 0 && to === doc.content.size) to = pos;
+  });
+  if (from < 0 || (!parent && !scenes.some(item => item.sceneId === id))) throw new Error("This card no longer exists.");
+  // Physical placement alone does not imply ownership. A choice may belong
+  // to the parent or an earlier card even when it follows this card's text.
+  const removed = new Set([id]);
+  if (parent) for (const scene of scenes) {
+    if (scene.beatId === id) removed.add(scene.sceneId);
+  }
+  for (const choice of choices) {
+    if (removed.has(choice.sceneId ?? choice.beatId)) {
+      removed.add(choice.choiceId);
+      for (const option of choice.optionOrder) removed.add(option);
+    }
+  }
+  const physical = new Set<string>();
+  doc.nodesBetween(from, to, node => {
+    if (node.attrs.playableElementId) physical.add(node.attrs.playableElementId);
+  });
+  if (physical.size !== removed.size || [...physical].some(key => !removed.has(key))) {
+    throw new Error("A choice is stored outside its owning card. Move it to that card before deleting.");
+  }
+  if (options.some(option => !removed.has(option.optionId)
+    && [...option.activates, ...option.suppresses].some(target => removed.has(target)))) {
+    throw new Error("Another card links here. Update its choice or link before deleting this card.");
+  }
+  const remaining = scenes.filter(item => !removed.has(item.sceneId));
+  const firstRemoved = scenes.find(scene => removed.has(scene.sceneId));
+  const next = remaining.find(item => item.sceneId === selected)
+    ?? remaining.find(item => item.order > (firstRemoved?.order ?? -1))
+    ?? remaining.at(-1);
+  const needsBlank = !parent && !remaining.some(scene => scene.beatId === firstRemoved?.beatId);
+  if (next && !needsBlank) {
+    tr.delete(from, to);
+    commitCardStructure(editor, tr, removed);
+    return next.sceneId;
+  }
+  // Keep the final card writable without retaining any of the deleted content.
+  const untitled = cardTitleAllocator(doc, removed);
+  const blank = newOpeningScene(editor, untitled("Untitled card"));
+  tr.replaceWith(from, to, [
+    ...(parent ? [newParentCard(editor, untitled("Untitled parent card"))] : []),
+    blank, editor.schema.nodes.paragraph.create(),
+  ]);
+  commitCardStructure(editor, tr, removed);
+  return next?.sceneId === selected ? selected : blank.attrs.playableElementId as string;
+}
+
+export function addOutlineCard(editor: Editor, sceneId: string, action: OutlineAction) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) throw new Error("The adventure is not editable.");
+  const {doc, tr} = editor.state;
+  const range = planCardRange(doc, sceneId);
+  if (!range) throw new Error("Select a scene in this adventure.");
+  const untitled = cardTitleAllocator(doc);
+  const scene = newOpeningScene(editor, untitled("Untitled card"));
+  const blocks = [scene, editor.schema.nodes.paragraph.create()];
+  let position = action === "before" ? range.heading : range.to;
+  if (action === "beat") {
+    position = doc.content.size;
+    blocks.unshift(newParentCard(editor, untitled("Untitled parent card")));
+  }
+  tr.insert(position, blocks);
+  const body = position + blocks.reduce((size, block) => size + block.nodeSize, 0) - 1;
+  tr.setSelection(TextSelection.create(tr.doc, body));
+  commitCardStructure(editor, tr);
+  return scene.attrs.playableElementId as string;
+}
+
+export function renameOutlineItem(editor: Editor, id: string, title: string) {
+  const name = title.trim().replace(/\s+/g, " ");
+  if (!name || name.length > 120) throw new Error("Enter a title of up to 120 characters.");
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) throw new Error("The adventure is not editable.");
+  const {doc, tr} = editor.state;
+  doc.forEach((node, pos) => {
+    if (node.type.name === "heading" && ["scene", "beat"].includes(node.attrs.playableElementKind)
+      && node.attrs.playableElementId === id) tr.replaceWith(pos + 1, pos + node.nodeSize - 1, editor.schema.text(name));
+  });
+  if (!tr.docChanged) throw new Error("Choose a current beat or scene.");
+  commitCardStructure(editor, tr);
 }
 
 /** Prepare a placed title without mutating the mounted editor until the Plan saves the whole draft. */
@@ -363,13 +500,44 @@ export function prepareUnstructuredPlanForPlay(
       editor.schema.text('Opening'));
     tr = tr.insert(titleEnd, [heading, newOpeningScene(editor, 'Opening scene')]);
   }
+  commitOutline(editor, tr, routes, routes ? previewPlanOutline(expectedState) : []);
+}
+
+/** Only the editor assigns identities and connects the two mutually exclusive outcomes. */
+export function createAdventureBranch(editor: Editor, text: string, starter?: JSONContent): boolean {
+  if (editor.isDestroyed || !editor.isEditable) return false;
+  const {doc} = editor.state;
+  if (starter && !doc.eq(editor.schema.nodeFromJSON(starter))) return false;
+  if (planCardScopeKey.getState(editor.state)?.active) {
+    return !!starter && withPlanStructureEditing(editor, () => createAdventureBranch(editor, text, starter));
+  }
+  if (!starter && (doc.childCount !== 1 || doc.firstChild?.type.name !== "paragraph" || doc.firstChild.content.size)) return false;
+  const {content} = admitMarkdownInsertion(text);
+  if (content.length !== 6 || content.some((node, index) =>
+    (index % 2 ? node.type !== "paragraph" : node.type !== "heading" || node.attrs?.level !== 2)
+    || node.content?.length !== 1 || node.content[0].type !== "text" || node.content[0].marks?.length
+    || !node.content[0].text?.trim())) return false;
+  const titles = [0, 2, 4].map(index => content[index].content![0].text!.trim());
+  if (new Set(titles.map(title => title.toLowerCase())).size !== 3
+      || titles.slice(1).some(title => !/^if .+/i.test(title))) return false;
+  const blocks = titles.flatMap((title, index) => [
+    editor.schema.nodes.heading.create({level: 2, playableElementKind: 'beat',
+      playableElementId: generatePlayableElementId('beat'), playableElementVersion: 'v2',
+      playableBeatKind: index ? 'optional' : 'spine'}, editor.schema.text(title)),
+    newOpeningScene(editor, title),
+    editor.schema.nodeFromJSON(content[index * 2 + 1]),
+  ]);
+  commitOutline(editor, editor.state.tr.replaceWith(0, doc.content.size, blocks), [[1, 2], [], []], titles);
+  return true;
+}
+
+function commitOutline(editor: Editor, tr: Transaction, routes: readonly (readonly number[])[] | undefined, titles: string[]) {
   if (routes) {
     const preview = indexPlayableStructureV2(tr.doc.toJSON());
     if (preview.status !== 'ready' || routes.length !== preview.index.scenes.length) {
       throw new Error('The proposed routes no longer match the outline.');
     }
     const scenes = preview.index.scenes;
-    const titles = previewPlanOutline(expectedState);
     for (const [source, targets] of routes.entries()) {
       if (new Set(targets).size !== targets.length
         || targets.some(target => !Number.isInteger(target) || !scenes[target] || target === source)) {

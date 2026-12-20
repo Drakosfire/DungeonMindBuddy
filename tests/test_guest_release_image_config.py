@@ -132,6 +132,9 @@ def test_publisher_keeps_graph_builds_distinct_and_default_off():
     workflow = (SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml").read_text()
     dockerfile = (SCRIPT.parents[1] / "Dockerfile.production").read_text()
     assert "ARG VITE_HOSTED_GUEST_GRAPH=0" in dockerfile
+    install, compile_step = dockerfile.split("RUN npm ci --omit=dev", 1)
+    assert "ARG VITE_" not in install
+    assert "ARG VITE_HOSTED_GUEST_GRAPH=0" in compile_step.split("RUN npm run build", 1)[0]
     assert "hosted_guest_graph:" in workflow
     assert "default: false" in workflow
     assert "VITE_HOSTED_GUEST_GRAPH=\"$GUEST_GRAPH\"" in workflow
@@ -488,3 +491,56 @@ def test_guest_build_proposals_release_identity_and_dependencies():
     verifier = SCRIPT.parent / 'verify_guest_graph_release.sh'
     assert subprocess.run(['bash', str(verifier), str(root), '1', '1', '1', '1', '1', '1', '1'], capture_output=True).returncode == 0
     assert subprocess.run(['bash', str(verifier), str(root), '1', '1', '1', '1', '1', '0', '1'], capture_output=True).returncode != 0
+
+
+def test_ui_cache_inputs_and_restore(tmp_path):
+    import json
+    import os
+    import subprocess
+
+    import yaml
+
+    path = SCRIPT.parents[1] / ".github/workflows/publish-buddy-image.yml"
+    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    steps = {s.get("id"): s for s in workflow["jobs"]["publish"]["steps"]}
+    assert steps["ui"]["if"] == "inputs.serving_pr == ''"
+    assert "restore-keys" not in steps["restored"]["with"]
+    flags = {name: False for name in workflow["on"]["workflow_dispatch"]["inputs"]
+             if name.startswith("hosted_guest_")}
+
+    def key(**changes):
+        output = tmp_path / "outputs"
+        output.write_text("")
+        subprocess.run(["bash", "-c", steps["ui"]["run"]], check=True,
+                       env=dict(os.environ, FLAGS=json.dumps({**flags, **changes}),
+                                GITHUB_OUTPUT=str(output)))
+        return output.read_text().strip()
+
+    baseline = key()
+    assert baseline.startswith("key=buddy-ui-amd64-v1-")
+    assert key(revision="new", activate=True) == baseline
+    assert flags and all(key(**{name: True}) != baseline for name in flags)
+    for source in ("apps/live-control-ui", "Dockerfile.production", ".dockerignore"):
+        assert f"HEAD:{source}" in steps["ui"]["run"]
+
+    script = steps["build"]["run"]
+    decision = script[script.index('cache="$RUNNER_TEMP'):script.index("docker buildx build")]
+
+    def restore(hit):
+        return subprocess.check_output(
+            ["bash", "-euo", "pipefail", "-c", decision + 'echo "${context[*]}"'],
+            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), UI_HIT=hit), text=True,
+        ).strip()
+
+    cache = tmp_path / "buddy-ui"
+    index = cache / "build/apps/live-control-ui/dist/index.html"
+    assert restore("true") == ""
+    index.parent.mkdir(parents=True)
+    index.write_text("ready")
+    manifest = steps["extract"]["run"].splitlines()[-1]
+    subprocess.run(["bash", "-c", manifest], cwd=cache, check=True,
+                   env=dict(os.environ, dist=str(index.parent.relative_to(cache))))
+    assert restore("false") == ""
+    assert restore("true") == f"--build-context ui-build={cache}"
+    index.write_text("corrupt")
+    assert restore("true") == ""

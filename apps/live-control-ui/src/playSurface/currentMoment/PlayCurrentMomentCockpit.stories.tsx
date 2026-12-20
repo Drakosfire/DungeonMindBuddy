@@ -20,7 +20,7 @@ const run: WorldPlayRunRecordV2 = {
   playable_artifact_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
   playable_revision: 3,
   playable_work_revision_id: "11111111-1111-4111-8111-111111111111",
-  playable_content_sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  playable_content_sha256: "5ea27e8274ad8d4af84faf0d250106d6e0c974f05e32837f52f337e1639cabcf",
   run_revision: 4,
   created_at: "2026-10-08T00:00:00Z",
   updated_at: "2026-10-08T00:00:00Z",
@@ -82,27 +82,25 @@ const manifest: PlayRunReferenceManifestV2 = {
   ],
 };
 
-const admitted = admitNativeRunbook({
-  run,
-  manifest,
-  committed: {
-    schema_version: "dmb_workspace_committed_revision_v2",
-    scope_mode: "world",
-    world_id: run.world_id,
-    document_id: run.playable_artifact_id,
-    kind: "runbook",
-    campaign_id: null,
-    title: "The Last Hands of the Siege",
-    status: "active",
-    object_revision: run.playable_revision,
-    work_revision_id: run.playable_work_revision_id,
-    revision_n: run.playable_revision,
-    markdown: BREACH_DOGFOOD_RUNBOOK_MARKDOWN,
-    content_sha256: run.playable_content_sha256,
-    has_divergent_working_copy: false,
-    target_relpath: null,
-  },
-});
+const committed = {
+  schema_version: "dmb_workspace_committed_revision_v2",
+  scope_mode: "world",
+  world_id: run.world_id,
+  document_id: run.playable_artifact_id,
+  kind: "runbook",
+  campaign_id: null,
+  title: "The Last Hands of the Siege",
+  status: "active",
+  object_revision: run.playable_revision,
+  work_revision_id: run.playable_work_revision_id,
+  revision_n: run.playable_revision,
+  markdown: BREACH_DOGFOOD_RUNBOOK_MARKDOWN,
+  content_sha256: run.playable_content_sha256,
+  has_divergent_working_copy: false,
+  target_relpath: null,
+} as const;
+
+const admitted = admitNativeRunbook({ run, manifest, committed });
 
 if (admitted.status !== "ready" || admitted.grammar !== "v2") {
   throw new Error("Play cockpit visual fixture requires a valid World V2 Runbook.");
@@ -131,24 +129,6 @@ function installAppShellFixtureApi(): () => void {
     status,
     headers: { "content-type": "application/json" },
   });
-  const committed = {
-    schema_version: "dmb_workspace_committed_revision_v2",
-    scope_mode: "world",
-    world_id: run.world_id,
-    document_id: run.playable_artifact_id,
-    kind: "runbook",
-    campaign_id: null,
-    title: "The Last Hands of the Siege",
-    status: "active",
-    object_revision: run.playable_revision,
-    work_revision_id: run.playable_work_revision_id,
-    revision_n: run.playable_revision,
-    markdown: BREACH_DOGFOOD_RUNBOOK_MARKDOWN,
-    content_sha256: run.playable_content_sha256,
-    has_divergent_working_copy: false,
-    target_relpath: null,
-  };
-
   window.__dmbPlayShellFixtureRequests = requestLog;
   window.fetch = async (input, init) => {
     const requestUrl = input instanceof Request ? input.url : String(input);
@@ -169,6 +149,18 @@ function installAppShellFixtureApi(): () => void {
     }
     if (method !== "GET") return json({ detail: "Synthetic Play fixture rejects writes." }, 405);
 
+    if (url.pathname === "/api/auth/session") return json({ status: "local_operator" });
+    if (url.pathname === "/api/live/agent/local-session") return json({ status: "active", csrf_token: "fixture" });
+    if (url.pathname === `/api/live/world-play-runs/v2/${run.run_id}/content`) {
+      const { playable_artifact_id, playable_revision, playable_work_revision_id, playable_content_sha256 } = run;
+      return json({
+        schema_version: "dmb_world_play_run_content_v1", world_id: run.world_id, run_id: run.run_id,
+        origin: { playable_artifact_id, playable_revision, playable_work_revision_id, playable_content_sha256 },
+        source: "pinned", edition_revision: 0, edition_revision_id: null, markdown: committed.markdown,
+        content_sha256: playable_content_sha256, structure_sha256: "a".repeat(64),
+        committed_at: run.created_at, observed_run_revision: run.run_revision,
+      });
+    }
     if (url.pathname === "/api/live/world-containers") {
       return json({
         schema_version: "dmb_world_container_registry_v1",
@@ -183,7 +175,7 @@ function installAppShellFixtureApi(): () => void {
     }
     if (url.pathname === `/api/live/world-play-runs/v2/${run.run_id}`) return json(run);
     if (url.pathname === `/api/live/world-play-runs/v2/${run.run_id}/opening`) {
-      return json({ run, manifest });
+      return json({ run, manifest, source_kind: committed.kind });
     }
     if (url.pathname === `/api/live/workspace-documents/${run.playable_artifact_id}/committed-revision/${run.playable_revision}`) {
       return json({ detail: "Synthetic fixture has no legacy Plan revision." }, 404);
@@ -219,6 +211,7 @@ export const AppShellResponsiveCockpit = () => {
     style.textContent = appStyles;
     document.head.append(style);
     const restoreFetch = installAppShellFixtureApi();
+    // Ladle owns mode=preview, so use the Run route that does not require mode=run.
     window.history.replaceState({}, "", `/play?world=${run.world_id}&run=${run.run_id}`);
     window.dispatchEvent(new PopStateEvent("popstate"));
     setReady(true);

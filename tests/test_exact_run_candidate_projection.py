@@ -689,15 +689,15 @@ def test_http_candidate_reader_reopens_database_after_mirror_loss(produced, monk
     source_reads=[]
     output_reads=[]
     source=registry.load_registered_source_artifact_bytes
-    output=components.get_component_bytes
+    output=components.get_bound_outputs
     def read_source(*args,**kwargs):
         source_reads.append(True)
         return source(*args,**kwargs)
     def read_output(**kwargs):
-        output_reads.append(kwargs['kind'].value)
+        output_reads.append([kind.value for kind, _ in kwargs['bindings']])
         return output(**kwargs)
     monkeypatch.setattr(registry,'load_registered_source_artifact_bytes',read_source)
-    monkeypatch.setattr(components,'get_component_bytes',read_output)
+    monkeypatch.setattr(components,'get_bound_outputs',read_output)
     before=snapshot(root)
     async def request():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app,client=('127.0.0.1',1234)),base_url='http://test') as client:
@@ -708,7 +708,7 @@ def test_http_candidate_reader_reopens_database_after_mirror_loss(produced, monk
     assert response.json()['runStatus']==status
     assert response.json()['sourceMarkdown']==fixture.SOURCE
     assert response.json()['trustBoundary']=='unpublished_candidate'
-    assert len(source_reads)==1 and sorted(output_reads)==['candidate_graph','source_span_index']
+    assert len(source_reads)==1 and output_reads==[['source_span_index','candidate_graph']]
     assert snapshot(root)==before and get_extraction_run(run.run_id)==run
 
 

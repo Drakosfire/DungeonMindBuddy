@@ -271,3 +271,16 @@ Use **Select conversations** to check several chats in the current view. The
 selection stays checked as you load more conversations. Moving or restoring
 the selection reports the result for each chat. If a result is unconfirmed,
 retry that same action to check the saved result before attempting the rest.
+
+### Players
+
+Open Players in a selected managed World. On older Worlds, review and confirm
+the graph catalog update before creating PCs. Choose Add player, select a PDF
+and verify the fields. Link the correct World PC by ID or create a new one.
+PDF.js reads fillable forms locally. Read with Luna explicitly sends rendered
+page images, including visible names, to OpenAI. Manual entry remains available.
+
+Upload new sheet updates the selected PC. Edit sheet saves a correction with
+the same original. Every save has a revision, even at the same level. Select
+an earlier version to compare against current or view its exact source.
+Inventory is a collapsed notes field and gold balance.

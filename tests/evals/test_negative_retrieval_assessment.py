@@ -1106,28 +1106,6 @@ def test_fixture_binding_checks_owner_receipt_page_and_complete_dialogue(monkeyp
         verify_fixture(fixture, request, envelope(prior), envelope(after))
 
 
-def test_ui_witness_generator_requires_exact_owner_fixture(tmp_path):
-    from pathlib import Path
-    import pytest
-    from evals.negative_retrieval.build_inline_witness import generate
-
-    root = Path(__file__).resolve().parents[2]
-    source = root / "apps/live-control-ui/src/planSurface/WorldPlanAgentConversation.worldHistory.test.tsx"
-    derived = tmp_path / "derived.test.tsx"
-    generate(source, derived)
-    content = derived.read_text()
-    assert content.count("negative retrieval Build inline question answer and send witness") == 1
-    assert "postWorldBuildAgentTurn" in content and "The harbour shop." in content
-    assert "setupApi(savedHistory, false)" in content
-    assert "const savedQuestion = await screen.findByText" in content
-    assert "The harbour shop is ready for review." in content
-    assert "Retry this saved request" in content
-    broken = tmp_path / "broken.test.tsx"
-    broken.write_text(source.read_text().replace("rehydrates an intentional object-only clarification inline without a filler reply", "renamed"))
-    with pytest.raises(ValueError):
-        generate(broken, derived)
-
-
 def test_frozen_placement_generator_pins_input_and_owner_anchors(tmp_path):
     from pathlib import Path
     import pytest

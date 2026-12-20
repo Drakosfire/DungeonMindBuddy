@@ -32,9 +32,14 @@ def publish(lane, *, qualified=False, extra_name=None):
     ))), confirmed_by=GM.subject)
 
 
-def admit_unrelated(lane, identity, *, evidence_role="context"):
-    body = "An unrelated later session."
+def admit_unrelated(lane, identity, *, evidence_role="context", passage="An unrelated later session.", rest=""):
+    body = passage + rest
     raw = body.encode()
+    spans = [dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
+                  end_byte=len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())]
+    if rest:
+        from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+        spans.append(_recap_source_spans(body, raw, sha256(raw).hexdigest())[0])
     return publish_native_text_source_evidence(
         repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
@@ -44,8 +49,7 @@ def admit_unrelated(lane, identity, *, evidence_role="context"):
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
             visibility={"kind":"labels_any", "labels":["dungeonbuddy.visibility:gm"]},
-            spans=[dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
-                        end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
+            spans=spans,
         ),
     )
 
@@ -637,7 +641,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False, repeated_gap=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -678,30 +682,19 @@ def _ordinary_native_case(
         def guarded_entry(service, world_id, conversation_id, turn_id, **kwargs):
             expected = kwargs.get('opening_authorization')
             if expected is not None:
-                import psycopg
-                from psycopg.types.json import Jsonb
-                from application_state.agent_conversation.service import _ready_dsn
                 from application_state.errors import ApplicationStateValidationError
-                current = service.inspect_turn(world_id=world_id, turn_id=turn_id)
-                index = next(i for i, e in enumerate(current.graph_context_execution.events)
-                    if e.event_id == expected.event_id)
+                # The opening now lives in the append-only checkpoint. Challenge
+                # the SDK side of the exact binding without modifying its root.
                 for field, changed in (('input_tokens', 1), ('envelope_sha256', 'f' * 64)):
-                    path = ['events', str(index), field]
-                    try:
-                        with psycopg.connect(_ready_dsn()) as conn:
-                            conn.execute('UPDATE agent.turn SET graph_context_execution=jsonb_set(graph_context_execution,%s,%s) WHERE turn_id=%s',
-                                (path, Jsonb(changed), turn_id))
-                        with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
-                            original_outcome(service, world_id, conversation_id, turn_id, **kwargs)
-                    finally:
-                        with psycopg.connect(_ready_dsn()) as conn:
-                            conn.execute('UPDATE agent.turn SET graph_context_execution=jsonb_set(graph_context_execution,%s,%s) WHERE turn_id=%s',
-                                (path, Jsonb(getattr(expected, field)), turn_id))
+                    forged = expected.model_copy(update={field: changed})
+                    with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
+                        original_outcome(service, world_id, conversation_id, turn_id,
+                                         **dict(kwargs, opening_authorization=forged))
                 missing = dict(kwargs)
                 missing.pop('opening_authorization')
                 with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
                     original_outcome(service, world_id, conversation_id, turn_id, **missing)
-                opening_entry_checked.append(expected.event_id)
+                opening_entry_checked.append(type(expected))
             return original_outcome(service, world_id, conversation_id, turn_id, **kwargs)
         monkeypatch.setattr(AgentConversationService, 'record_provider_outcome', guarded_entry)
     if advancement == 'extension':
@@ -892,9 +885,18 @@ def _ordinary_native_case(
                     "answers": {"graph_need": {"type": "choice", "choice": graph_choice, "confidence": 1,
                         "probabilities": {key: float(key == graph_choice) for key in body["questions"]["graph_need"]["criteria"]}}},
                 })
+            if prospective:
+                fence = wire.adapter.fence
+                turn = fence.turn
+                assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
             candidates=body.get('state',{}).get('candidates',[])
             if saved_page_only:
                 assert all(row['kind'].startswith('Saved authored Worldbuilding page') for row in candidates)
+                if not different_saved_source and not two_saved_pages and not anchored:
+                    for edge in candidates:
+                        if edge['label'] == related_title:
+                            assert 'bath' in edge['kind'] and 'house' in edge['kind']
+                    assert 'east gate' not in json.dumps(candidates)
                 if different_saved_source and not page_reads:
                     assert set(saved_pages) <= {row['label'] for row in candidates}
                     if related_title == second['title']:
@@ -960,7 +962,8 @@ def _ordinary_native_case(
                 self.text = json.dumps({
                     'schema': NATIVE_ANSWER_POLICY,
                     'answer_segments': [{'kind': 'authored_excerpt', 'selection_id': excerpt[1]}],
-                    'limitations': [], 'requested_detail_gaps': [],
+                    'limitations': ['missing_requested_details'] if repeated_gap else [],
+                    'requested_detail_gaps': [{'question_phrase': 'the gate'}] if repeated_gap else [],
                 })
                 return await super().handle_async_request(req)
             messages = [item['content'] for item in body['input'] if item['content'] != 'Return JSON.']
@@ -1099,6 +1102,12 @@ def _ordinary_native_case(
                         if not connected_review:
                             segments.append(dict(kind='related_page_claim',text=related_answer,
                                 read_id='page0',supporting_quotes=[related_quote]))
+            if cite_review:
+                import re
+                note = re.search(r"^\[([^\]]+)\] Visit the old quay\.$", prose, re.MULTILINE)
+                assert note is not None, prose
+                segments.append(dict(kind="session_summary", text="A visit to the old quay was suggested.",
+                                     selection_ids=[note[1]]))
             candidate={'schema':NATIVE_ANSWER_POLICY,'answer_segments':segments,
                 'limitations':limitations,'requested_detail_gaps':[]}
             if connected_review:
@@ -1218,6 +1227,8 @@ def _ordinary_native_case(
             return context,None
         monkeypatch.setattr(native_query,'prepare_query',missing_query)
     wire_request=request.model_dump(mode='json',by_alias=True)
+    wire_request["conversation_baseline"] = dict(expected_active_conversation_id=None,
+        expected_pointer_revision=0, observed_reply_id=None)
     if different_saved_source:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         from apps.live_control_server.services import build_related_pages
@@ -1257,6 +1268,10 @@ def _ordinary_native_case(
             'turn_id': str(uuid4()), 'message': prior_question,
         })
         assert first_response.status_code == 200, first_response.text + getattr(wire, 'failure', '')
+        pointer = AgentConversationService().get_world_pointer(world)
+        wire_request["conversation_baseline"] = dict(
+            expected_active_conversation_id=str(pointer.active_conversation_id),
+            expected_pointer_revision=pointer.revision, observed_reply_id=str(wire.adapter.turn.turn_id))
         assert set(page_reads) == {first['title']}
         page_reads.clear()
         decision_requests.clear()
@@ -1298,17 +1313,47 @@ def _ordinary_native_case(
             if writer_interruption is not None:
                 sdk_request, = wire.calls
                 assert sha256(sdk_request.content).hexdigest() == interrupted.graph_context_execution.events[-1].envelope_sha256
+    if failure == 'pi_missing':
+        assert response.status_code == 503, response.text
+        assert len(decision_requests) == 1 and not wire.calls
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        assert failed.status == 'interrupted' and failed.completion is None
+        assert not any(isinstance(e, NativeWriterAuthorizedV1) for e in failed.graph_context_execution.events)
+        return
     if anchored:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert len(decision_requests) == len(wire.calls) == 1
         turn = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
         assert turn.status == 'completed'
-        segment, = turn.completion.answer_segments
+        if repeated_gap:
+            segment, notice = turn.completion.answer_segments
+            assert notice.code == 'missing_requested_details'
+            assert notice.question_phrase is None
+        else:
+            segment, = turn.completion.answer_segments
         assert segment.text.strip() == 'A proposed visit.'
         from application_state.agent_conversation.native_plan_opening import anchored_discussion
         execution = turn.graph_context_execution
         intent = anchored_discussion(execution)
         assert intent is not None
+        from application_state.agent_conversation.revision_offer import DIALOGUE_FORMAT, FORMAT, offer_version, verified_plan_dialogue
+        prior = {"dialogue_reference": [{"role": "user", "content": "Suppose we visited."}]}
+        assert offer_version({}, execution) == 12
+        assert offer_version(prior, execution) == 13
+        from application_state.agent_conversation.revision_output import producing_writer
+        writer = producing_writer(execution)
+        assert writer.plan_dialogue is None
+        assert offer_version(prior, execution, resumed=writer) == 12
+        admitted = writer.model_copy(update={"plan_dialogue": True})
+        assert offer_version(prior, execution, resumed=admitted) == 13
+        action = execution.policy.action.model_copy(update={"prior_graph_save_sha256": "a" * 64})
+        with_save = execution.model_copy(update={"policy": execution.policy.model_copy(update={"action": action})})
+        assert offer_version(prior, with_save) == 12
+        assert not verified_plan_dialogue(FORMAT, prior, execution)
+        assert verified_plan_dialogue(DIALOGUE_FORMAT, prior, execution)
+        for work, opening in (({}, execution), (prior, with_save)):
+            with pytest.raises(ValueError, match="conversation-only"):
+                verified_plan_dialogue(DIALOGUE_FORMAT, work, opening)
         assert not any(isinstance(event, t.PlanRequestedWorkSelectedV1) for event in execution.events)
         authorization, entry, outcome, _ = execution.events[:4]
         wrong_scope = intent.scope_observation.model_copy(update={'source_use': 'saved_page_only'})
@@ -1317,6 +1362,9 @@ def _ordinary_native_case(
             [authorization, entry, outcome.model_copy(update={'outcome': 'outcome_unknown'}), intent],
         ):
             assert anchored_discussion(execution.model_copy(update={'events': prefix})) is None
+            assert offer_version(prior, execution.model_copy(update={"events": prefix})) == 12
+        monkeypatch.setattr(plan_jev_harness, 'default_plan_jev_runtime',
+                            lambda: pytest.fail('Replay must skip runtime construction'))
         replay = client.post('/api/live/agent/turn', json=wire_request)
         assert replay.status_code == 200, replay.text
         assert replay.json()['plan_context']['completion'] == response.json()['plan_context']['completion']
@@ -1390,13 +1438,14 @@ def _ordinary_native_case(
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
         if failure == 'opening_timeout':
-            from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
-            from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
+            from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
             events = failed.graph_context_execution.events
             assert len(decision_requests) == 1 and not wire.calls
-            assert len([e for e in events if type(e) is NativePlanOpeningAuthorizedV1]) == 1
-            assert not any(type(e) in (NativePlanOpeningSelectedV1, NativeWriterAuthorizedV1) for e in events)
-            replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
+            opening, = (e for e in events if type(e) is NativePlanAuthorScopeAuthorizedV1)
+            assert opening.intent_opening
+            assert not any(type(e) in (NativePlanAuthorScopeObservedV1, NativeWriterAuthorizedV1) for e in events)
+            replay = client.post('/api/live/agent/turn', json=wire_request)
             assert replay.status_code == 409
             assert len(decision_requests) == 1 and not wire.calls
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
@@ -1412,7 +1461,7 @@ def _ordinary_native_case(
             assert lane.repo.get_head(world)==original_head
             return dict(turn=failed, response=response, client=client, request=wire_request, world=world)
         before_replay_reads=len(opened_with_grant)
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==409,replay.text+getattr(wire,'failure','')
         assert replay.json()['detail']['code']=='turn_already_authorized'
         assert len(wire.calls)==1 and len(opened_with_grant)==before_replay_reads
@@ -1422,7 +1471,7 @@ def _ordinary_native_case(
     assert response.status_code==200,response.text+getattr(wire,'failure','')
     if opening_accounting_probe:
         assert opening_accounting_checked
-        assert len(opening_entry_checked) == 1
+        assert opening_entry_checked.count(NativePlanOpeningAuthorizedV1) == 1
     assert authored_source=='source_only' or saved_page_only or opened_with_grant
     assert authored or saved_page_only or native_read_admission_probes
     data=response.json()
@@ -1485,7 +1534,7 @@ def _ordinary_native_case(
         assert snapshot_content(work.object_id)==original_plan
         assert get_committed_page_snapshot(tmp_path,str(saved.page.work_object_id))==before_source
         before_calls=len(wire.calls)
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==200 and len(wire.calls)==before_calls
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
         return dict(reply=data,origin=origin.json(),request=request_page,prepared=prepared,confirmed=confirmed)
@@ -1635,7 +1684,7 @@ def _ordinary_native_case(
         assert opened.status_code==200,opened.text
         assert opened.json()['markdown']==related_body
         before_calls=len(wire.calls)
-        reopened=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        reopened=client.post('/api/live/agent/turn',json=wire_request)
         assert reopened.status_code==200,reopened.text
         assert len(wire.calls)==before_calls
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
@@ -1695,7 +1744,7 @@ def _ordinary_native_case(
         if authored_source == 'full_document':
             expected_excerpt = human_text[sections[1].char_start:sections[1].char_end]
         assert opened.json()['content'] == expected_excerpt
-        replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+        replay=client.post('/api/live/agent/turn',json=wire_request)
         assert replay.status_code==200 and len(wire.calls)==1
         assert AgentConversationService().inspect_turn(world_id=world,turn_id=turn.turn_id)==retained
         return
@@ -1773,7 +1822,7 @@ def _ordinary_native_case(
         assert opened.json()['citation']==completion['native_assertion_citations'][0]
         denied=client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0?assertion=foreign')
         assert denied.status_code==422
-    replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
+    replay=client.post('/api/live/agent/turn',json=wire_request)
     assert replay.status_code==200,replay.text
     assert replay.json()['graph'] == expected_graph
     if authoring:
@@ -1837,12 +1886,57 @@ def _ordinary_native_case(
             with pytest.raises(ApplicationStateMigrationError):
                 cli.assert_at_head(dsn=dsn)
     if plan_operation is not None:
-        changed=request.model_dump(mode='json',by_alias=True) | {'plan_requested_operation':'discuss' if plan_operation=='write_current_page' else 'write_current_page'}
+        changed=wire_request | {'plan_requested_operation':'discuss' if plan_operation=='write_current_page' else 'write_current_page'}
         assert client.post('/api/live/agent/turn',json=changed).status_code==409
     # Source choice is idempotency-bound, not a mutable retry preference.
-    changed=request.model_dump(mode='json',by_alias=True)|{'plan_context_policy':{'policy':'auto_plan_world'}}
+    changed=wire_request|{'plan_context_policy':{'policy':'auto_plan_world'}}
     assert client.post('/api/live/agent/turn',json=changed).status_code==(422 if authored or plan_operation is not None else 409)
     return turn
+
+
+@pytest.mark.parametrize("loss", ["pi_missing", "terminal"])
+def test_ordinary_prep_worker_loss(lane, tmp_path, monkeypatch, native_read_admission_probes, loss):
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    monkeypatch.setattr(pi, "_IDLE", pi.LifoQueue(maxsize=2))
+    terminal = []
+    if loss == "pi_missing":
+        monkeypatch.setattr(pi, "_BUNDLE", tmp_path / "missing.mjs")
+    else:
+        reply = pi._Worker.reply
+
+        def stop_before_ack(worker, result, expected, digest=None):
+            if expected == "complete":
+                terminal.append(result)
+                worker.process.kill()
+                worker.process.wait(timeout=5)
+            return reply(worker, result, expected, digest)
+
+        monkeypatch.setattr(pi._Worker, "reply", stop_before_ack)
+    try:
+        _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+                              'pi_missing' if loss == 'pi_missing' else None, False,
+                              native_read_admission_probes, anchored='What visit is proposed on the open page?')
+        assert terminal == (['written'] if loss == "terminal" else [])
+        assert pi._IDLE.empty()
+    finally:
+        pi._shutdown()
+
+
+@pytest.fixture
+def prep_pi_phases(monkeypatch):
+    """Observe acknowledged frames from the bundled worker, including recovery."""
+    from apps.live_control_server.services import pi_world_loop
+
+    phases = []
+    exchange = pi_world_loop._Worker.exchange
+
+    def observe(worker, payload, expected, digest=None):
+        exchange(worker, payload, expected, digest)
+        phases.append(expected)
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", observe)
+    return phases
 
 
 @pytest.mark.parametrize('qualified,unavailable,advancement,failure,mixed', [
@@ -1852,14 +1946,22 @@ def _ordinary_native_case(
     (False,False,None,'timeout',False),(False,False,None,None,True),
     (False,False,None,'query_missing',False)])
 def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_source(
-        lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes):
+        lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes,
+        prep_pi_phases):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
+    if failure is None:
+        assert prep_pi_phases[-2:] == ["write", "complete"]
+        assert prep_pi_phases.count("write") == 1
+        decisions = prep_pi_phases.count("decide")
+        assert prep_pi_phases == ["decide", "apply"] * decisions + ["write", "complete"]
+        if not (qualified or unavailable or mixed):
+            assert decisions >= 1
 
 
 @pytest.mark.parametrize('recovery', [None, 'intent', 'writer', 'lost_ack'], ids=['fresh', 'recover', 'writer', 'lost_ack'])
 def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
-        recovery):
+        recovery, prep_pi_phases):
     import sys
 
     from application_state.agent_conversation import native_writer
@@ -1879,10 +1981,69 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
                           native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recovery else None,
                           writer_interruption=recovery if recovery in {'writer', 'lost_ack'} else None)
+    assert prep_pi_phases[-2:] == ["write", "complete"]
+    assert prep_pi_phases.count("complete") == 1
+    assert "decide" not in prep_pi_phases
     if recovery in {"writer", "lost_ack"}:
         assert full_frame_validation == [True]
     elif recovery is None:
         assert not full_frame_validation
+
+
+def test_plan_metadata_offer_does_not_search_until_source_request(monkeypatch):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import build_related_pages as service
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    driver = object.__new__(PlanJevDriver)
+    scope = SimpleNamespace(requested_work='discuss', source_use='conversation_only')
+    execution = SimpleNamespace(events=[NativePlanAuthorScopeObservedV1.model_construct(scope_observation=scope)])
+    driver.adapter = SimpleNamespace(request=SimpleNamespace(surface=SimpleNamespace(surface_id="plan")),
+                                     _broker_execution=lambda: execution)
+    driver.related_saved_pages = {"page": SimpleNamespace(title="Ledger", document_id="id", registry_revision=1)}
+    driver.shared_build_pages = False
+    driver.attempted_related_pages = set()
+    driver.page_matches = None
+    calls = []
+    monkeypatch.setattr(service, "navigation_matches",
+                        lambda *_: calls.append(scope.source_use) or {("id", 1): ["copper"]})
+    assert "copper" not in driver._related_saved_page_candidates()[0].kind
+    assert calls == []
+    scope.source_use = 'source_needed'
+    for _ in range(2):
+        assert "copper" in driver._related_saved_page_candidates()[0].kind
+    assert calls == ['source_needed']
+
+
+def test_saved_navigation_stays_on_offered_revision_and_survives_lookup_failure(lane, monkeypatch):
+    from types import SimpleNamespace
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateUnavailableError
+    from apps.live_control_server.services.build_related_pages import navigation_matches
+
+    world = lane.world.world_id
+    saved = pages.create_page(world_id=world, title="Ledger",
+                              metadata=pages.PageMetadata(document_class="location"))
+    key = saved.page.work_object_id
+    saved, _ = pages.commit_page(str(key), "Harbor.\n\nCopper Toll, Straße, private note.", world_id=world,
+                                  expected_revision=saved.page.object_revision, expected_working_copy_revision=None)
+    revision = saved.page.object_revision
+    request = SimpleNamespace(message="Harbor TOLL copper Straße", owner_scope=SimpleNamespace(world_id=world))
+    pointer = SimpleNamespace(world_id=world, document_id=key, registry_revision=revision)
+    assert navigation_matches(request, [pointer]) == {(key, revision): ["copper", "straße", "toll"]}
+    pointer.registry_revision -= 1
+    assert navigation_matches(request, [pointer]) == {}
+    pointer.registry_revision = revision
+    pointer.world_id = "elsewhere"
+    assert navigation_matches(request, [pointer]) == {}
+
+    def unavailable(*args, **kwargs):
+        raise ApplicationStateUnavailableError("offline")
+
+    pointer.world_id = world
+    monkeypatch.setattr(pages, "saved_paragraph_matches", unavailable)
+    assert navigation_matches(request, [pointer]) == {}
 
 
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
@@ -1893,6 +2054,23 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    from apps.live_control_server.services import session_evidence
+    from application_state.play.session_evidence import evidence
+    from application_state.agent_conversation.build_related_pages import plan_session_pins
+    from uuid import uuid4
+
+    lookups = []
+    run = str(uuid4())
+
+    def recent(*, world_id, limit):
+        lookups.append((world_id, limit))
+        return [evidence(dict(world_id=world_id, run_id=run, revision=2, status="ended",
+            final_thoughts="Visit the old quay.", checkpoint=dict(
+                progress={"notes_by_element_id": {}}, captured_at="2026-06-03T15:00:00Z",
+                run_revision=7, content={"markdown": "# Harbour", "content_sha256": "a"*64})),
+            world_id, run, 2)]
+
+    monkeypatch.setattr(session_evidence, "recent_session_evidence", recent)
     calls = []
 
     def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
@@ -1909,10 +2087,35 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
     turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
         None, None, False, native_read_admission_probes,
-        related_page=saved_page_only, saved_page_only=saved_page_only)
+        related_page=saved_page_only, saved_page_only=saved_page_only, cite_review=not saved_page_only)
     assert len(calls) == (0 if saved_page_only else 1)
+    assert lookups == ([] if saved_page_only else [(turn.provenance.world_id, 3)])
     if saved_page_only:
         return  # The ordinary helper also checks no Graph start or lexical grant.
+    pins = plan_session_pins(turn.graph_context_execution)
+    assert [(str(pin.run_id), pin.review_revision) for pin in pins] == [(run, 2)]
+    import json
+    execution = turn.graph_context_execution
+    summary = turn.completion.answer_segments[-1]
+    assert summary.kind == "session_summary" and summary.supports[0].owner_sha256 == pins[0].sha256
+    for changed in ("removed", "review_revision", "sha256"):
+        raw = json.loads(turn.model_dump_json(by_alias=True))
+        packet, = (row["sessions"] for row in raw["graph_context_execution"]["events"] if row.get("sessions"))
+        if changed == "removed":
+            packet.clear()
+        else:
+            packet[0][changed] = 3 if changed == "review_revision" else "b"*64
+        with pytest.raises(ValueError, match="frozen session review"):
+            type(turn).model_validate_json(json.dumps(raw))
+    for invalid in ("duplicate", "foreign"):
+        raw = json.loads(execution.model_dump_json(by_alias=True))
+        packet, = (row["sessions"] for row in raw["events"] if row.get("sessions"))
+        if invalid == "duplicate":
+            packet.append(packet[0])
+        else:
+            packet[0]["world_id"] = "other"
+        with pytest.raises(ValueError, match="distinct reviews"):
+            type(execution).model_validate_json(json.dumps(raw))
     events = turn.graph_context_execution.events
     intent, = (event for event in events if type(event) is NativePlanAuthorScopeObservedV1
                and event.scope_observation.requested_work)
@@ -2631,3 +2834,57 @@ def test_citation_closure_counts_distinct_evidence_across_reads(monkeypatch):
     completion.native_assertion_citations[0].read_event_id = "unadmitted-read"
     with pytest.raises(ValueError, match="lacks exact included support"):
         owner.validate_citation_records(completion, None, None, reads)
+
+
+def test_relationship_grounding_uses_exact_admitted_names_and_support():
+    from application_state.agent_conversation.native_corpus import NativeBodySupport
+    from application_state.agent_conversation.native_plan_assertions import NativeAssertionLocationV1
+    from application_state.agent_conversation.surface_evidence_answer import _ground_relationship
+
+    pin = NativeAssertionLocationV1(evidence_ref_id="pin", source_artifact_id="doc",
+        source_revision_id="rev", body_sha256="a"*64, start_byte=10, end_byte=20, span_sha256="b"*64)
+    def record(subject, predicate, value):
+        return None, SimpleNamespace(spans=[pin], assertion=SimpleNamespace(
+            subject_entity_id=subject, predicate=predicate, value=value, assertion_id=subject + predicate))
+
+    def name(subject):
+        return record(subject, "dnd5e:name", SimpleNamespace(kind="literal", value=subject))
+
+    def excerpt(start, revision="rev"):
+        source = SimpleNamespace(artifact=SimpleNamespace(source_artifact_id="doc"),
+            revision=SimpleNamespace(source_revision_id=revision, content_sha256="a"*64))
+        section = SimpleNamespace(byte_start=start, byte_end=start+10)
+        read = SimpleNamespace(excerpt=SimpleNamespace(section=section, text="0123456789"))
+        return NativeBodySupport("body0", read, SimpleNamespace(source=source))
+
+    edge = record("A", "leads", SimpleNamespace(kind="entity_ref", entity_id="B"))
+    available = [edge, name("B"), name("C")]
+    claimed = "C leads B."
+    gap = _ground_relationship(claimed, available, selected={"Aleads"})
+    assert "can’t verify" in gap and claimed not in gap
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(10)]) == gap
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(0)]) == claimed
+    assert _ground_relationship(claimed, available, excerpts=[excerpt(10, "old")]) == claimed
+    assert _ground_relationship("A leads B.", available + [name("A")], selected={"Aleads"}) == "A leads B."
+    from application_state.agent_conversation.native_corpus import PriorBodyWriterSupport
+    from application_state.agent_conversation.retained_conversation import RetainedBodySupport
+
+    for start in (0, 10):
+        expected = gap if start == 10 else claimed
+        item = excerpt(start)
+        retained = RetainedBodySupport(item.handle, item.read, item.catalog, None)
+        clause = SimpleNamespace(source_artifact_id="doc", source_revision_id="rev", source_body_sha256="a"*64,
+                                 clause_start_byte=start, clause_end_byte=start+10)
+        citation = SimpleNamespace(source_artifact_id="doc", native_source_revision_id="rev",
+            content_sha256="a"*64, excerpt_sha256=("b" if start == 10 else "c")*64)
+        prior = PriorBodyWriterSupport("prior", None, SimpleNamespace(original_citation=citation))
+        assert _ground_relationship(claimed, available, excerpts=[retained]) == expected
+        assert _ground_relationship(claimed, available, excerpts=[prior]) == expected
+        assert _ground_relationship(claimed, available, clauses=[clause]) == expected
+
+
+def test_plan_repeated_detail_keeps_excerpt_and_replays(lane, tmp_path, monkeypatch, native_read_admission_probes):
+    _ordinary_native_case(
+        lane, tmp_path, monkeypatch, False, False, None, None, False, native_read_admission_probes,
+        anchored='Check the gate. What does the open page say about the gate?', repeated_gap=True,
+    )

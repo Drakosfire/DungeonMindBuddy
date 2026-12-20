@@ -1,0 +1,66 @@
+import {abilities, type Sheet} from "./importSheet";
+
+const art:Record<string,string>={
+ fighter:"M12 2l8 3v7q-1 6-8 10-7-4-8-10V5zM12 5v13M7 9h10",
+ rogue:"M4 20l5-5m-3-3 6 6M8 13L17 4l4-1-1 5-9 8",
+ sorcerer:"M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3zM4 4l2 2m12 12 2 2",
+ warlock:"M2 12Q12-2 22 12 12 26 2 12zM12 9a3 3 0 1 0 .01 0M12 2v3m0 14v3",
+ ranger:"M4 4q16 0 16 16L4 4M3 21L21 3m-6 0h6M4 17l3 3",
+ bard:"M4 4q-3 14 8 14T20 4M7 6h10M9 6v10M15 6v10M6 21h12",
+};
+export function Emblem({sheet}:{sheet:Sheet}) {
+  const cls=sheet.classes.toLowerCase().split(/\s/)[0];
+  return <span className={"pc-emblem "+cls.replace(/[^a-z]/g,"")} aria-hidden="true">
+    <svg viewBox="0 0 24 24"><path d={Object.hasOwn(art,cls)?art[cls]:"M12 2l10 7-4 11H6L2 9zM12 2L6 20 22 9H2l16 11z"}/></svg>
+  </span>;
+}
+const signed=(n:number|null)=>n==null?"—":n>=0?"+"+n:String(n);
+export const title=(p:Sheet)=>p.level==null?(p.classes||"Character sheet"):p.classes.replace(/\s+\d+$/,"")+" · Level "+p.level;
+export const labels:Record<string,string>={name:"Character",classes:"Class & level",level:"Level",player:"Player",species:"Species",background:"Background",ac:"Armor class",max_hp:"Max HP",current_hp:"Current HP",initiative:"Initiative",speed:"Speed",proficiency:"Proficiency",attacks:"Attacks",spellcasting:"Spellcasting",inventory:"Inventory",gold:"Gold",abilities:"Ability",saves:"Save",skills:"Skill",senses:"Passive"};
+function flatten(p:Sheet) {
+  const fields=new Map<string,string>();
+  for(const [k,v] of Object.entries(p)) {
+    if(k==="extraction") continue;
+    if(v && typeof v==="object") {
+      for(const [name,value] of Object.entries(v)) if(value!=null) fields.set(labels[k]+" · "+name,String(value));
+    } else if(v!=null && v!=="") fields.set(labels[k],String(v));
+  }
+  return fields;
+}
+export function Changes({before,after}:{before:Sheet;after:Sheet}){
+  const a=flatten(before), b=flatten(after);
+  const changes=[...new Set([...a.keys(),...b.keys()])].filter(k=>a.get(k)!==b.get(k));
+  return <div className="pc-changes"><strong>{before.level==null||after.level==null?"Sheet comparison":"Level "+before.level+" → "+after.level} · {changes.length} changes</strong>
+    {changes.map(k=><div key={k}><b>{k}</b> {a.get(k)??"—"} → {b.get(k)??"—"}</div>)}</div>;
+}
+export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactNode}){
+  return <section className="pc-paper">
+    <div className="pc-row"><Emblem sheet={p}/><div><h2>{p.name}</h2>
+      {[p.species,p.classes,p.background].filter(Boolean).join(" · ")}{p.player && <div>Played by {p.player}</div>}</div></div>
+    <div className={p.level!=null?"pc-columns":undefined}>
+    {p.level!=null&&<div>
+    <div className="pc-stats">{[["Armor class",p.ac],["Max HP",p.max_hp],["Initiative",signed(p.initiative)],["Speed",p.speed]].map(([k,v])=>
+      <div key={k}><b>{k}</b><strong>{v==null||v===""?"—":v}</strong></div>)}</div>
+    <h3>Ability scores</h3>
+    <div className="pc-abilities">{abilities.map(name=>{
+      const k=name.slice(0,3).toLowerCase(), value=p.abilities[k];
+      return <div key={k}><b>{k}</b><strong>{value??"—"}</strong>{value==null?"—":signed(Math.floor((value-10)/2))}</div>;
+    })}</div>
+    <div className="pc-line">Proficiency bonus <b>{signed(p.proficiency)}</b></div>
+    <div className="pc-line">Passive senses <span>{Object.entries(p.senses).map(([k,v])=>k+" "+(v??"—")).join(" · ")}</span></div>
+    {p.current_hp!=null && <div className="pc-line">Recorded HP <b>{p.current_hp}</b></div>}
+    <details><summary>Saving throws & skills</summary>{[p.saves,p.skills].map(group=>Object.entries(group).map(([k,v])=>
+      <div key={k} className="pc-line">{k.length===3?k.toUpperCase():k}<b>{signed(v)}</b></div>))}</details>
+    </div>}
+    <div>
+    {p.level!=null&&<>
+    <h3>Attacks</h3><div className="pc-lines">{p.attacks||"No attacks recorded"}</div>
+    </>}
+    {children}
+    {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
+    {p.level!=null&&p.spellcasting&&<details><summary>Spellcasting</summary><div className="pc-lines">{p.spellcasting}</div></details>}
+    {p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
+      <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>}
+    </div></div>
+  </section>;
+}

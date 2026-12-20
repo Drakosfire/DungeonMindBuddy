@@ -4,6 +4,10 @@ import { Blob as NodeBlob } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
+import * as explorer from "./graphNodeExplorerModel";
+import * as presentation from "./nativeGraphPresentation";
+import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -69,6 +73,34 @@ it("finds unresolved document mentions without presenting them as Graph objects"
   expect(link).toHaveAttribute("href", `/build?world=pilot&documentId=${documentId}`);
   expect(searchMentions).toHaveBeenCalledWith("Élodie", expect.any(AbortSignal));
   expect(screen.queryByRole("button", { name: /Explore Élodie/ })).toBeNull();
+});
+
+it("bounds document mentions by code point and discards stale links on retyping", async () => {
+  vi.useFakeTimers();
+  try {
+    const search = vi.fn(async (_query: string, _signal: AbortSignal) => [
+      { document_id: "page", label: "Mill", title: "Notes" },
+    ]);
+    const mentions = (query: string) => <GraphUnresolvedMentions query={query} search={search} buildHref="/build" />;
+    const { rerender } = render(mentions(" 🌿 "));
+    const debounce = () => act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    await debounce();
+    expect(search).not.toHaveBeenCalled();
+    const term = "a".repeat(119) + "🌿";
+    rerender(mentions(term + "extra"));
+    await debounce();
+    expect(search).toHaveBeenCalledWith(term, expect.any(AbortSignal));
+    expect(screen.getByRole("link", { name: "Mill Notes" })).toBeVisible();
+    rerender(mentions("other"));
+    expect(search.mock.calls[0][1].aborted).toBe(true);
+    rerender(mentions(term));
+    expect(screen.queryByRole("link", { name: "Mill Notes" })).toBeNull();
+    await debounce();
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("link", { name: "Mill Notes" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const initialCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
@@ -225,7 +257,11 @@ describe("NativeGraphDemo", () => {
   });
 
   it("searches all 1404 objects and focuses/expands a late object without integrity warnings", async () => {
+    const indexGraph = vi.spyOn(projection, "indexLocalWorldGraph");
+    const present = vi.spyOn(presentation, "nativeGraphPresentation");
+    const label = vi.spyOn(explorer, "compactNodeLabel");
     const corpus = corpusGraph();
+    const filterEdges = vi.spyOn(corpus.edges, "filter");
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(corpus), inspectNode: vi.fn().mockResolvedValue(entityDetail(corpus.revision_id, false)) });
     renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Corpus", stateScopeId: "managed:world-17" });
     await screen.findByText(/561\/1404 objects shown · 559 relationships/);
@@ -236,6 +272,12 @@ describe("NativeGraphDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find an object · 1404 loaded" }));
     expect(within(screen.getByRole("list", {name: "Matching graph objects"})).getAllByRole("button")).toHaveLength(20);
     fireEvent.click(screen.getByRole("button", {name: "Next objects"}));
+    expect(present).toHaveBeenCalledTimes(corpus.nodes.length);
+    expect(label).not.toHaveBeenCalled();
+    expect(screen.getByText("Page 2 of 71")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("Search loaded objects"), { key: "Escape" });
+    expect(screen.queryByLabelText("Search loaded objects")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Find an object · 1404 loaded" }));
     expect(screen.getByText("Page 2 of 71")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Explore Object 0020 (entity:20)"})).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search loaded objects"), {target: {value: "entity:1000"}});
@@ -254,6 +296,9 @@ describe("NativeGraphDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find an object · 1404 loaded" }));
     fireEvent.click(screen.getByRole("button", {name: "Explore Object 1000 (entity:1000)"}));
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(3);
+    expect(filterEdges).not.toHaveBeenCalled();
+    expect(indexGraph).toHaveBeenCalledTimes(1);
+    expect(label.mock.calls.filter(([node]) => node.id === "entity:1000")).toHaveLength(1);
     expect(api.prepare).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();
   });
@@ -453,6 +498,14 @@ describe("NativeGraphDemo", () => {
     expect(screen.getByText(/Clearing cookies or session expiry loses the link to this graph/)).toBeInTheDocument();
   });
 
+  it("keeps incoming and outgoing snapshot connections in guest details", async () => {
+    renderEmbeddedDemo({ api: makeApi(), mode: "guest" });
+    fireEvent.click(await screen.findByRole("button", { name: "Mara, npc" }));
+    expect(screen.getByText("stays_at → Lantern Inn")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Lantern Inn, location" }));
+    expect(screen.getByText("Mara → stays_at → Lantern Inn")).toBeInTheDocument();
+  });
+
   it("shows loaded snapshot connections, focuses only on request, restores focus camera and lets Fit clear focus", async () => {
     const user = userEvent.setup();
     const api = makeApi();
@@ -468,8 +521,10 @@ describe("NativeGraphDemo", () => {
 
     const mara = await screen.findByRole("button", { name: /Mara, npc/i });
     const canvas = document.getElementById("loaded-native-graph-canvas");
-    expect(canvas).toHaveAttribute("tabindex", "-1");
     const svg = screen.getByRole("group", { name: "DungeonMind native graph world graph" });
+    expect(canvas).toBe(svg);
+    canvas?.focus();
+    expect(svg).toHaveFocus();
     let svgWidth = 640;
     vi.spyOn(svg, "getBoundingClientRect").mockImplementation(() => ({ width: svgWidth, height: 360, x: 0, y: 0, top: 0, right: svgWidth, bottom: 360, left: 0, toJSON: () => ({}) }));
     act(() => notifySvgResize([{ contentRect: { width: 640, height: 360 } } as ResizeObserverEntry], {} as ResizeObserver));
@@ -584,7 +639,6 @@ describe("NativeGraphDemo", () => {
     await user.click(mara);
     expect(await screen.findByText(/Loading this object from the loaded World revision/)).toBeInTheDocument();
     expect(api.inspectNode).toHaveBeenCalledWith(graph, "entity:mara", expect.any(AbortSignal));
-    await user.click(revealControl());
     await user.click(screen.getByRole("button", { name: /Tomas, npc/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Tomas detail unavailable");
 
@@ -639,7 +693,7 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByRole("heading", { name: "Mara" })).not.toBeInTheDocument();
   });
 
-  it("shows a partial native read separately from canvas projection limits", async () => {
+  it.each(["managed", "playground"] as const)("shows a partial native read separately from canvas projection limits in %s", async (mode) => {
     const partialGraph = {
       ...graph,
       completeness: {
@@ -655,18 +709,19 @@ describe("NativeGraphDemo", () => {
     } as NativeGraph;
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(partialGraph) });
     const user = userEvent.setup();
-    renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Elderwyld", stateScopeId: "managed:world-17" });
+    renderEmbeddedDemo({ api, mode, ...(mode === "managed" ? { worldTitle: "Elderwyld", stateScopeId: "managed:world-17" } : {}) });
 
     expect(await screen.findByRole("button", { name: /Mara, npc/i })).toBeInTheDocument();
     const navbar = within(screen.getByTestId("surface-context-host"));
     expect(navbar.getByText("Partial native read")).toBeInTheDocument();
-    expect(navbar.getByText("2/3 objects shown · 1 relationships")).toBeInTheDocument();
+    expect(navbar.getByText(mode === "managed" ? "3/3 objects shown · 1 relationships" : "2/3 objects shown · 1 relationships")).toBeInTheDocument();
     expect(document.querySelector(".native-demo-graph-meta")).toBeNull();
     expect(document.querySelector(".native-demo-completeness")).toBeInTheDocument();
     await user.click(navbar.getByRole("button", { name: "Partial native read" }));
     expect(screen.getByText(/2 entities omitted, 0 unexamined; 1 assertions omitted, 0 unexamined/)).toBeInTheDocument();
     expect(screen.getAllByText("Some entities have no usable name").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Some assertions could not be represented as graph edges").length).toBeGreaterThan(0);
+    if (mode === "managed") return; // Only playground offers a separate prepare and review step.
     await user.click(graphAction("Add object"));
     await user.type(screen.getByLabelText("Name"), "Partial graph object");
     await user.click(screen.getByRole("button", { name: "Prepare object" }));
@@ -774,6 +829,9 @@ describe("NativeGraphDemo", () => {
     await screen.findByRole("button", { name: /Mara, npc/i });
     await user.click(graphAction("Connect"));
 
+    for (const label of ["From", "To"]) {
+      expect(within(screen.getByLabelText(label)).getByRole("option", { name: "Mara · npc" })).toBeInTheDocument();
+    }
     const relationship = screen.getByLabelText("Relationship");
     expect(relationship.tagName).toBe("SELECT");
     expect(within(relationship).getByRole("option", { name: "located_in" })).toBeInTheDocument();
@@ -891,6 +949,92 @@ describe("NativeGraphDemo", () => {
     await waitFor(() => expect(JSON.parse(sessionStorage.getItem(keyFor("managed:world-a")) ?? "null").pending.operation_id).toBe(operationA));
   });
 
+  it("lays out an eventless snapshot locally but still reads sidebar completeness", async () => {
+    const user = userEvent.setup();
+    const readChronology = vi.fn().mockResolvedValue({ assertions: [], completeness: { status: "partial" } });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:eventless", api: makeApi({ readChronology }) });
+    const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
+    for (const name of ["Line", "Spiral"]) {
+      await user.click(layouts.getByRole("button", { name }));
+      expect(layouts.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("button", { name: "Mara, npc" })).toBeInTheDocument();
+    }
+    expect(readChronology).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Chronology" }));
+    expect(await screen.findByText("Partial chronology")).toBeInTheDocument();
+    expect(screen.getByText("No Events in the loaded graph.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mara, npc" }));
+    expect(screen.getByText("No linked Events in this view.")).toBeInTheDocument();
+    expect(screen.queryByText("No Events in the loaded graph.")).toBeNull();
+    expect(readChronology).toHaveBeenCalledTimes(1);
+  });
+
+  it("requests chronology only on demand and shares a successful layout read with the sidebar", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<never>();
+    const readChronology = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
+    const event = { id: "arrival", name: "Arrival", kind: "object",
+      presentation: { classification_terms: ["dungeonbuddy:event"], recorded_names: [] } };
+    const readGraph = vi.fn().mockResolvedValue({ ...graph, nodes: [...graph.nodes, event] });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:layout", api: makeApi({ readGraph, readChronology }) });
+    const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
+    const choose = (name: string) => user.click(layouts.getByRole("button", { name }));
+    expect(readChronology).not.toHaveBeenCalled();
+    await choose("Line");
+    expect(layouts.getByRole("status")).toHaveTextContent("Loading chronology");
+    await choose("Spiral");
+    expect(readChronology).toHaveBeenCalledTimes(1);
+    await choose("Graph");
+    expect(readChronology.mock.calls[0][1].aborted).toBe(true);
+    await choose("Line");
+    expect(await layouts.findByRole("alert")).toHaveTextContent("Chronology unavailable");
+    await user.click(graphAction("Refresh"));
+    await waitFor(() => expect(readChronology).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(layouts.queryByRole("status")).toBeNull());
+    expect(layouts.queryByRole("alert")).toBeNull();
+    await user.click(graphAction("Refresh"));
+    await waitFor(() => expect(readChronology).toHaveBeenCalledTimes(3));
+    await choose("Graph");
+    await user.click(screen.getByRole("button", { name: "Chronology" }));
+    expect(screen.getByRole("complementary", { name: "Chronology" })).toBeInTheDocument();
+    expect(readChronology).toHaveBeenCalledTimes(3);
+  });
+
+  it("moves incoming and outgoing focused Events to the timeline until expansion", async () => {
+    const arrival = { id: "entity:arrival", name: "Arrival", kind: "event" };
+    const departure = { id: "entity:departure", name: "Departure", kind: "event" };
+    const snapshot = {
+      ...graph,
+      nodes: [...graph.nodes, arrival, departure],
+      edges: [...graph.edges,
+        { id: "order", source_id: arrival.id, target_id: departure.id, predicate: "dungeonbuddy.custom:precedes" },
+        { id: "in", source_id: arrival.id, target_id: "entity:mara", predicate: "involves" },
+        { id: "out", source_id: "entity:mara", target_id: departure.id, predicate: "participates_in" }],
+    };
+    const readChronology = vi.fn().mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:focus", api: makeApi({
+      readGraph: vi.fn().mockResolvedValue(snapshot), readChronology,
+    }) });
+    const mara = await screen.findByRole("button", { name: "Mara, npc" });
+    expect(document.querySelector('[data-edge-id="order"]')).toBeNull();
+    fireEvent.click(mara);
+    fireEvent.click(screen.getByRole("button", { name: "Focus" }));
+    expect(screen.queryByRole("button", { name: "Arrival, event" })).toBeNull();
+    expect(readChronology).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    for (const name of ["Arrival", "Departure"]) {
+      expect(await screen.findByRole("button", { name })).toHaveAttribute("data-connected", "true");
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Lantern Inn, location" }));
+    expect(screen.getByRole("button", { name: "Arrival" })).not.toHaveAttribute("data-connected");
+    fireEvent.click(graphAction("Expand neighborhood"));
+    expect(document.querySelector('[data-edge-id="order"]')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Arrival, event" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Departure, event" })).toBeInTheDocument();
+  });
+
   it("scopes sidebar chronology to the selected node and follows selection changes", async () => {
     const linked = { id: "entity:arrival", name: "Mara arrives", kind: "event" };
     const unrelated = { id: "entity:departure", name: "Tomas departs", kind: "event" };
@@ -915,6 +1059,7 @@ describe("NativeGraphDemo", () => {
     const chronology = within(screen.getByRole("complementary", { name: "Chronology" }));
     expect(chronology.getByRole("heading", { name: "World chronology · Elderwyld" })).toBeInTheDocument();
     expect(await chronology.findByRole("button", { name: unrelated.name })).toBeInTheDocument();
+    expect(chronology.queryByText("No Events in the loaded graph.")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Mara, npc" }));
     expect(chronology.getByRole("heading", { name: "Chronology · Mara" })).toBeInTheDocument();
@@ -984,8 +1129,7 @@ describe("NativeGraphDemo", () => {
     await user.click(graphAction("Place node"));
     await user.click(within(screen.getByTestId("node-palette")).getByRole("button", { name: "Event" }));
     await user.type(screen.getByLabelText("Name"), event.name);
-    await user.click(screen.getByRole("button", { name: "Prepare object" }));
-    await user.click(await screen.findByRole("button", { name: "Confirm in DungeonMind" }));
+    await user.click(screen.getByRole("button", { name: "Save object" }));
     expect(await screen.findByRole("button", { name: "The Arrival, event" })).toHaveAttribute("aria-pressed", "true");
   });
 

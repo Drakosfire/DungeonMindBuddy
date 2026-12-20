@@ -16,8 +16,6 @@ import type {
   ThreatPublicationProposalV1,
   ThreatPublicationSourceSnapshotV1,
 } from "../../api/types";
-import * as liveApi from "../../api/liveApi";
-import * as sessionCodec from "./threatPublicationSession";
 import { ThreatPublicationPanel, type ThreatPublicationApi } from "./ThreatPublicationPanel";
 import {
   SESSION_SCHEMA,
@@ -360,12 +358,6 @@ function commitResponse(
   };
 }
 
-const MUTATIONS = [
-  "beginThreatPublicationOperation", "refreshThreatPublicationOperation", "cancelThreatPublicationOperation",
-  "retryThreatPublicationOperation", "prepareThreatIdentityCandidates", "createThreatIdentityResolution",
-  "prepareThreatPublicationProposal", "confirmThreatPublicationCommit",
-] as const;
-
 function retained(storage: Storage, stage: ThreatPublicationWorkbenchSessionV1["stage"] = "commit", draft = buildDraft()): string {
   const pointer: ThreatPublicationWorkbenchSessionV1 = {
     schema: SESSION_SCHEMA, draft_id: draft.draft_id, draft_version: draft.version,
@@ -385,15 +377,11 @@ function watchStorage(storage: Storage) {
 function unchanged(storage: Storage, raw: string | null, watches: ReturnType<typeof watchStorage>, draft = buildDraft()) {
   expect(storage.getItem(threatPublicationSessionKey(draft.draft_id))).toBe(raw);
   for (const fn of Object.values(watches)) expect(fn).not.toHaveBeenCalled();
-  expect(sessionCodec.writeThreatPublicationSession).not.toHaveBeenCalled();
-  expect(sessionCodec.clearThreatPublicationSession).not.toHaveBeenCalled();
-  for (const name of MUTATIONS) expect(liveApi[name]).not.toHaveBeenCalled();
+  expect(globalThis.fetch).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
-  for (const name of MUTATIONS) vi.spyOn(liveApi, name).mockImplementation(() => { throw new Error("Retired mutation dispatched"); });
-  vi.spyOn(sessionCodec, "writeThreatPublicationSession");
-  vi.spyOn(sessionCodec, "clearThreatPublicationSession");
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"));
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 

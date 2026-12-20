@@ -1,5 +1,6 @@
 import type { NativeAssertion, NativeGraphEntity } from '../api/nativeGraphInspection';
 
+export type NodeLabels = Pick<ReadonlyMap<string, string>, 'get' | 'has'>;
 export interface ExplorerRecord { assertion: NativeAssertion; text: string; contexts: string[] }
 export interface ExplorerRelationship {
   id: string; neighborId: string; text: string; predicate: string;
@@ -68,15 +69,15 @@ function stable(value: unknown): string {
 function metadataKey(a: NativeAssertion): string {
   return stable({ ...a.metadata, evidence_ref_ids: [...a.metadata.evidence_ref_ids].sort(compare) });
 }
-function valueText(a: NativeAssertion, labels: ReadonlyMap<string, string>): string {
+function valueText(a: NativeAssertion, labels: NodeLabels): string {
   return a.value.kind === 'entity_ref' ? labels.get(a.value.entity_id) ?? `Unlisted object (${a.value.entity_id})`
     : a.value.kind === 'term_ref' ? a.value.term
       : typeof a.value.value === 'string' ? a.value.value : JSON.stringify(a.value.value) ?? String(a.value.value);
 }
-export function buildNodeExplorer(detail: NativeGraphEntity, entityId: string, labels: ReadonlyMap<string, string>): NodeExplorerModel {
+export function buildNodeExplorer(detail: NativeGraphEntity, entityId: string, labels: NodeLabels): NodeExplorerModel {
   const model: NodeExplorerModel = { recordedNames: [], identityAssertions: [], groups: [], summaries: [], otherRecords: [], distinctNeighborCount: 0, relationshipRecordCount: 0, commonStatus: null };
   const grouped = new Map<GroupId, ExplorerRelationship[]>();
-  const family = new Map<string, ExplorerRelationship[]>();
+  const family = new Map<string, { rows: ExplorerRelationship[]; next: number }>();
   const neighbors = new Set<string>();
   const assertions = [...detail.entity.assertions].sort((a, b) => compare(a.assertion_id, b.assertion_id));
   const statuses = new Set(assertions.map(assertionStatus));
@@ -98,21 +99,35 @@ export function buildNodeExplorer(detail: NativeGraphEntity, entityId: string, l
     if (neighborId !== entityId) neighbors.add(neighborId);
     model.relationshipRecordCount++;
     const direction = neighborId === entityId ? 'self' : own ? 'outgoing' : 'incoming';
-    const rule = known ? rules[p] : undefined;
+    const rule = known && Object.hasOwn(rules, p) ? rules[p] : undefined;
     const neighbor = labels.get(neighborId) ?? `Unlisted object (${neighborId})`;
     const text = direction === 'self' ? `${rule ? p.replaceAll('_', ' ') : a.predicate} → self`
       : rule ? `${own ? rule.outgoing : rule.incoming} ${neighbor}`
         : own ? `${a.predicate} → ${neighbor}` : `${neighbor} → ${a.predicate} → this object`;
     const group = rule?.group ?? 'other';
-    const row: ExplorerRelationship = { id: a.assertion_id, neighborId, text, predicate: a.predicate, direction, assertions: [a], contexts: sourceContexts(a) };
     // Only explicit inverse parent/child assertions with identical qualifications and nonempty evidence.
+    let pending;
     if (group === 'family' && direction !== 'self' && a.metadata.evidence_ref_ids.length) {
-      const key = `${neighborId}:${own ? p : p === 'parent_of' ? 'child_of' : 'parent_of'}:${metadataKey(a)}`;
-      const previous = family.get(key)?.find(r => r.direction !== direction && local(r.predicate) !== p && r.assertions.length === 1);
-      if (previous) { previous.assertions.push(a); continue; }
-      family.set(key, [...(family.get(key) ?? []), row]);
+      const relation = own ? p : p === 'parent_of' ? 'child_of' : 'parent_of';
+      const key = JSON.stringify([neighborId, relation, metadataKey(a)]);
+      pending = family.get(key);
+      // Normalized relation and metadata match. Unpaired rows always face one direction.
+      const previous = pending?.rows[pending.next];
+      if (pending && previous && previous.direction !== direction) {
+        previous.assertions.push(a);
+        if (++pending.next === pending.rows.length) family.delete(key);
+        continue;
+      }
+      if (!pending) {
+        pending = { rows: [], next: 0 };
+        family.set(key, pending);
+      }
     }
-    grouped.set(group, [...(grouped.get(group) ?? []), row]);
+    const row: ExplorerRelationship = { id: a.assertion_id, neighborId, text, predicate: a.predicate, direction, assertions: [a], contexts: sourceContexts(a) };
+    pending?.rows.push(row);
+    const rows = grouped.get(group);
+    if (rows) rows.push(row);
+    else grouped.set(group, [row]);
   }
   model.recordedNames = [...new Set(model.recordedNames)].sort(compare);
   model.distinctNeighborCount = neighbors.size;

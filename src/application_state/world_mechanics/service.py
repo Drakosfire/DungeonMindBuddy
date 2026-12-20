@@ -6,20 +6,13 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
-from application_state.unit_of_work import unit_of_work
+from application_state.mechanics_revisions.purge import require_available_statblocks
+from application_state.unit_of_work import checked_unit_of_work
 from application_state.world_mechanics.types import (
     SavedMechanicsProof, AssociateWorldMechanicsRequest,
     AssociateWorldMechanicsResponse, WorldMechanicsAssociation,
 )
-
-
-def _dsn():
-    value = load_runtime_dsn()
-    assert_at_head(dsn=value)
-    return value
 
 
 def _load(row):
@@ -43,13 +36,13 @@ def _replay(conn, world_id, request):
 
 
 def replay(request: AssociateWorldMechanicsRequest) -> WorldMechanicsAssociation | None:
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         return _replay(conn, request.target.managed_world_id, request)
 
 
 def find_request(*, world_id: str, request_id) -> WorldMechanicsAssociation | None:
     """Read a retained acknowledgement without replaying an obsolete write shape."""
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         return _load(conn.execute(
             "SELECT payload FROM world_mechanics.association WHERE world_id=%s AND request_id=%s",
             (world_id, request_id),
@@ -64,7 +57,7 @@ def list_current(*, world_id: str, node_ids: set[str] | None = None) -> list[Wor
             raise ApplicationStateConflictError("Invalid creature identity")
         query += " AND node_id = ANY(%s::text[])"
         params += (sorted(node_ids),)
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         rows = conn.execute(query + " ORDER BY node_id,version DESC", params).fetchall()
         return [_load(row) for row in rows]
 
@@ -74,7 +67,7 @@ def append_verified(*, request: AssociateWorldMechanicsRequest, proof: SavedMech
     if not isinstance(request, AssociateWorldMechanicsRequest) or not isinstance(proof, SavedMechanicsProof):
         raise ApplicationStateIntegrityError("Only explicitly selected saved revisions can be associated")
     world = request.target.managed_world_id
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         # Separate locks serialize key reuse and slot CAS, including absent slots.
         for key in (f"world-mechanics-key:{world}:{request.request_id}",
                     f"world-mechanics-slot:{world}:{request.target.node_id}"):
@@ -84,6 +77,10 @@ def append_verified(*, request: AssociateWorldMechanicsRequest, proof: SavedMech
             if authorize is not None:
                 authorize()
             return AssociateWorldMechanicsResponse(association=existing, replayed=True)
+        # The caller holds the draft store lock. Never wait here for a
+        # deletion that may need the same store to finish its review.
+        require_available_statblocks(conn, [proof.locator.statblock_id], wait=False,
+                                     retry="Retry linking the creature.")
         previous = _load(conn.execute(
             "SELECT payload FROM world_mechanics.association WHERE world_id=%s AND node_id=%s "
             "ORDER BY version DESC LIMIT 1", (world, request.target.node_id),

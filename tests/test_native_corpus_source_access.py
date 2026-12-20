@@ -387,11 +387,20 @@ def test_captured_provenance_cannot_be_mutated_through_core_models(lane):
 ])
 def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, body):
     from application_state.agent_conversation.native_corpus import (
-        build_native_body_catalog, select_native_body_excerpt, select_native_full_document,
+        build_native_body_catalog, build_native_full_document, native_body_handle,
+        select_native_body_excerpt, select_native_full_document,
     )
     admit(lane, body=body)
     captured = capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
+    direct, _ = build_native_full_document(captured.authority, captured.members[0], body)
+    if len(catalog.sections) > 1:
+        assert direct == catalog
+        offers = {native_body_handle(c.catalog_sha256, section.section_id)
+                  for c in (catalog, direct) for section in c.sections}
+        assert len(offers) == len(catalog.sections)
+    else:
+        assert len(direct.sections) > 1
     excerpts = ([select_native_full_document(catalog, body)] if len(catalog.sections) == 1 else
         [select_native_body_excerpt(catalog, body, row.section_id) for row in catalog.sections])
     assert "".join(row.text for row in excerpts) == body
@@ -447,8 +456,28 @@ def test_archived_recap_catalog_omits_metadata_and_splits_played_and_planned_byt
     assert rebuilt == (legacy,)
 
 
-@pytest.mark.parametrize("separator", ["\r\n", "\r\n\r\n"])
-def test_archived_recap_catalog_reconstructs_a_heading_free_citation(lane, separator):
+@pytest.mark.parametrize("separator", ["\n", "\r\n"])
+def test_soft_wrapped_source_keeps_whole_revision_lead(lane, separator):
+    from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_reads import score_native_body_search
+    from application_state.content.markdown_source_blocks import matching_prose_spans
+
+    paragraph = f"A courier left at dawn.{separator}She found the agreement."
+    body = paragraph + separator * 2
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
+    catalog, = catalogs
+    section, = catalog.sections
+    match, = matches
+    assert section.section_id == match.section_id
+    spans = [(section.byte_start, section.byte_end, match.matched_terms)]
+    assert list(matching_prose_spans(body, spans, terms)) == [(0, len(paragraph.encode()))]
+
+
+@pytest.mark.parametrize(("separator", "recap"), [
+    ("\r\n", True), ("\r\n\r\n", True), ("\r\n\r\n", False), ("\n \n", False)])
+def test_search_reconstructs_a_heading_free_citation(lane, separator, recap):
     from application_state.agent_conversation.native_corpus import (
         NativeBodyReadObservedV1, NativeBodySearchObservedV1, NativeBodySupport,
         body_citation, resolve_retained_body_citation, select_native_body_excerpt,
@@ -456,10 +485,22 @@ def test_archived_recap_catalog_reconstructs_a_heading_free_citation(lane, separ
     from application_state.agent_conversation.native_reads import score_native_body_search
 
     body = f"The party left at sunrise.{separator}Éphanna found the agreement.\r\n"
-    captured = archived_recap_capture(lane, body)
+    if recap:
+        captured = archived_recap_capture(lane, body)
+    else:
+        admit(lane, body=body)
+        captured = capture(lane)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     match, = matches
+    assert catalog.selector_policy == ("markdown_sections_v4" if recap else "markdown_sections_v5")
+    if not recap:
+        from application_state.agent_conversation.native_corpus import build_native_body_catalog, build_native_full_document
+        direct, _ = build_native_full_document(captured.authority, captured.members[0], body)
+        assert direct == catalog
+        prior = build_native_body_catalog(captured.authority, captured.members[0], body)
+        retained, _ = score_native_body_search(captured, captured.authority, "agreement", retained_catalogs=(prior,))
+        assert retained == (prior,)
     assert len(catalog.sections) == 2
     excerpt = select_native_body_excerpt(catalog, body, match.section_id)
     assert excerpt.text == "Éphanna found the agreement.\r\n"
@@ -1053,6 +1094,27 @@ def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(m
     assert incomplete is (count > 32 or not core_complete)
 
 
+def test_published_recap_search_keeps_both_early_names_under_pressure(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    pair = ('artifact', 'revision')
+    source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256='digest'))
+    terms = [('after',)] + [('aster', 'first')] * 32 + [('corin',)]
+    hits = tuple(SimpleNamespace(pin=SimpleNamespace(evidence_ref_id=str(i), start_byte=i,
+        source_artifact_id=pair[0], source_revision_id=pair[1]), matched_terms=words)
+        for i, words in enumerate(terms))
+    sources = {pair: (source, tuple(row.pin.evidence_ref_id for row in hits), True)}
+    prepared = SimpleNamespace(source_presentation={(*pair, 'digest'): ('Harbor', 1, 'port-c1')})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *args, **kwargs:
+        SimpleNamespace(matches=hits, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages', lambda prepared, access, sources, order, **kwargs:
+        (order, True))
+    opened, incomplete = core._search_published_recaps(prepared, object(), sources,
+        'Trace Aster and Corin through the first two sessions.\nAfter the heading.')
+    assert incomplete and len(opened) == 32
+    assert set(opened[:2]) == {'1', '33'}
+
+
 @pytest.mark.parametrize(
     'route_priority, replacement_available, cutoff',
     [(False, True, None), (False, False, None), (True, True, None), (False, True, 10)],
@@ -1132,6 +1194,43 @@ def test_published_recap_search_refills_only_a_refused_slot(
     later_revision = SimpleNamespace(source_revision_id='recap', content_sha256='recap-digest')
     later_proof = SimpleNamespace(start_byte=4300, end_byte=5200)
     assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
+
+
+@pytest.mark.parametrize('mode', [
+    'continue', 'gap', 'different-revision', 'no-shared-term', 'protected', 'unique-donor',
+    'repeated', 'too-long', 'planned', 'budget', 'unknown',
+])
+def test_recap_continuation_preserves_limits_and_distinct_matches(monkeypatch, mode):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    def pin(ref, start, end, revision='revision'):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id=revision,
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    if mode == 'budget':
+        budget._covered = {('recap', 'revision', 'digest'): [(600, 1000)]}
+    first = pin('first', 0, 200)
+    second = pin('second', 201 if mode == 'gap' else 200, 400)
+    candidate = pin('next', 400, 550 if mode == 'too-long' else 500,
+                    'other' if mode == 'different-revision' else 'revision')
+    last = pin('last', 600, 750, 'another')
+    hits = {'first': {'harbor', 'storm'}, 'second': {'harbor', 'rescue'},
+            'next': {'harbor'}, 'last': {'storm'}}
+    if mode == 'repeated':
+        hits['second'] = hits['first']
+    if mode == 'unique-donor':
+        hits['last'] = {'bell'}
+    if mode == 'no-shared-term':
+        hits['next'] = {'rescue'}
+    monkeypatch.setattr(core, '_recap_passage_planning', lambda _, p:
+        mode if mode in ('planned', 'unknown') and p == candidate else 'outside_planning_section')
+    before = dict(budget._covered)
+    result = budget.prefer_continuation((second, first, last), (candidate,), hits=hits,
+        priority={'last'} if mode == 'protected' else set(), access=None)
+    assert result == (second, first, candidate if mode == 'continue' else last)
+    assert budget._covered == before and not budget._charged
 
 
 @pytest.mark.parametrize(
@@ -1463,3 +1562,56 @@ def test_coalesced_tail_open_and_donor_fallback_preserve_order(monkeypatch, mode
         assert 'alternative' in opened and 'tail' not in opened
     else:
         assert 'tail' not in opened and 'donor' in opened
+
+
+def test_native_cited_destination_keeps_second_utf8_occurrence(lane):
+    from application_state.agent_conversation.native_corpus import (
+        NativeDirectSourceObservedV1, NativeBodySupport, body_citation,
+        build_native_body_catalog, select_native_full_document,
+    )
+    from application_state.agent_conversation.revision_destination import (
+        NativePageBasis, _native_body_claim, paragraph_span,
+    )
+
+    prose = "The lilies bloom."
+    prefix = f"# West\n\n{prose}\n\n# Île de l’Est\n\n"
+    body = prefix + prose + "\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
+    read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
+        excerpt=select_native_full_document(catalog, body), catalog=catalog, failure_code=None)
+    citation = body_citation(NativeBodySupport("p0", read, catalog, selected_lines=(7, 7)),
+        index=0, text="Lilies.", producer=uuid4(), envelope_sha256="a" * 64)
+    prior = SimpleNamespace(world_id="managed", graph_context_execution=SimpleNamespace(events=(read,)),
+        completion=SimpleNamespace(native_body_citations=[citation]))
+    ref = SimpleNamespace(segment_index=0, artifact=citation.source_artifact_id,
+                          revision=citation.native_source_revision_id)
+    basis = NativePageBasis(str(uuid4()), 2, citation.content_sha256)
+    _, spans = _native_body_claim(prior, ref, lambda world, source: basis, {})
+    assert paragraph_span(body, spans) == (
+        len(prefix.encode()), len((prefix + prose).encode()), sha256(prose.encode()).hexdigest())
+
+
+@pytest.mark.parametrize("missing", ["first", "next", "second"])
+def test_recap_continuation_recovers_lost_term_under_same_budget(monkeypatch, missing):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    calls = []
+    budget = object()
+
+    def open_batch(access, order, *, reserve_transfer):
+        assert reserve_transfer is budget
+        calls.append(order)
+        passages = tuple(None if ref == missing else SimpleNamespace(text=ref, pin=SimpleNamespace(
+            evidence_ref_id=ref, source_artifact_id=ref, source_revision_id='v', start_byte=0, end_byte=10)) for ref in order)
+        return SimpleNamespace(passages=passages, complete=None not in passages)
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda p, source, passage: passage.text)
+    order = ('first', 'second', 'next')
+    refs = {ref: ref for ref in (*order, 'donor')}
+    passages, complete = core._open_recap_passages(None, None, refs, order, reserve_transfer=budget,
+        continuation_fallback=('donor', {'first'}))
+    assert not complete
+    assert calls == ([order] if missing == 'second' else [order, ('donor',)])
+    assert passages[-1] == ('next' if missing == 'second' else 'donor')

@@ -60,6 +60,7 @@ describe('owner-backed saved document reads', () => {
     const api = reads();
     await expect(resolveDocumentReference({...target,surface:'plan',revisionN:3,digest},'elderwyld',api)).resolves.toMatchObject({revisionLabel:expect.stringContaining('historical')});
     expect(api.plan).toHaveBeenCalledWith(ID,3);
+    await expect(resolveDocumentReference({...target,surface:'plan'},'elderwyld',api)).resolves.toMatchObject({revisionLabel:'Saved Adventure · content revision 3'});
     await expect(resolveDocumentReference({...target,surface:'plan',revisionN:4},'elderwyld',api)).rejects.toThrow('does not match');
   });
   it.each([
@@ -85,10 +86,29 @@ describe('scoped document reuse', () => {
     const first = cache.read(target, target.worldId);
     expect(cache.read({ ...target, heading: 'inventory' }, target.worldId)).toBe(first);
     await first;
-    expect(cache.peek(target, target.worldId)).toBe(result);
-    expect(cache.peek({ ...target, registryRevision: 8 }, target.worldId)).toBeUndefined();
+    expect(cache.isReopen(target, target.worldId)).toBe(true);
+    expect(cache.isReopen({ ...target, registryRevision: 8 }, target.worldId)).toBe(false);
     await expect(cache.read(target, 'foreign')).rejects.toThrow('another World');
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('tracks even large reopens by time alone and forgets denied reads', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1);
+    try {
+      const load = vi.fn().mockResolvedValueOnce({ markdown: 'x'.repeat(1_000_001) })
+        .mockResolvedValueOnce({ markdown: 'updated' }).mockRejectedValueOnce(new Error('Denied'));
+      const cache = createDocumentInspectionCache(load);
+      await cache.read(target, target.worldId);
+      expect(cache.isReopen(target, target.worldId)).toBe(true);
+      now.mockReturnValue(15_001);
+      expect(cache.isReopen(target, target.worldId)).toBe(false);
+      await cache.read(target, target.worldId);
+      expect(cache.isReopen(target, target.worldId)).toBe(true);
+      await expect(cache.read(target, target.worldId)).rejects.toThrow('Denied');
+      expect(cache.isReopen(target, target.worldId)).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('keeps simultaneous reads from different access generations distinct', async () => {
@@ -99,7 +119,7 @@ describe('scoped document reuse', () => {
     const after = cache.read(target, target.worldId, 2);
     expect(before).not.toBe(after);
     await before;
-    expect(cache.peek(target, target.worldId, 3)).toBeUndefined();
+    expect(cache.isReopen(target, target.worldId, 3)).toBe(false);
     await after;
     expect(load).toHaveBeenCalledTimes(2);
   });
@@ -114,9 +134,15 @@ describe('scoped document reuse', () => {
     const result = { title: 'Exchange', markdown: 'Fresh directions', digest: 'fresh', revisionLabel: 'Saved' };
     pending[1](result);
     await fresh;
-    pending[0]({ ...result, markdown: 'Stale directions', digest: 'stale' });
-    await stale;
-    expect(cache.peek(target, target.worldId)).toBe(result);
+    expect(cache.isReopen(target, target.worldId)).toBe(true);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 15_001);
+    try {
+      pending[0]({ ...result, markdown: "Stale directions", digest: "stale" });
+      await stale;
+      expect(cache.isReopen(target, target.worldId)).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
     expect(load).toHaveBeenCalledTimes(2);
   });
 });

@@ -462,8 +462,8 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
     from .rules_authority_plan_packet import packet_input_records, _verify_bound_native_rules_packet_input
     prior = turn.graph_context_execution
     stored = [event for event in prior.events if type(event) in NATIVE_WRITER_TYPES]
-    replay = bool(stored)
-    if replay and stored != [authorization]:
+    replay = bool(stored) and (stored[-1] == authorization or authorization.prior_empty_wording is None)
+    if replay and stored[-1] != authorization:
         raise ApplicationStateConflictError("Native writer authorization changed on replay")
     with storage_phase("native_writer_execution_binding"):
         receipt = turn.graph_context_receipt

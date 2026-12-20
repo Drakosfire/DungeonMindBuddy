@@ -1,0 +1,65 @@
+{
+  "base": "3939dadc70f553b0003ae38aaf1e0800441c1226",
+  "scope": "Synthetic isolated App and in-memory Core. One independent page per case. No live provider.",
+  "observed_per_case": {
+    "worldbuilding_passes": [
+      "actor_pass",
+      "location_pass",
+      "collective_pass",
+      "edge_pass"
+    ],
+    "recap_passes": [
+      "actor_pass",
+      "location_pass",
+      "collective_pass",
+      "object_pass",
+      "thread_pass",
+      "event_pass",
+      "edge_pass"
+    ],
+    "source_revision": 2,
+    "content_sha256": "f0dad2c4def681af68fd4e0e1d639047a34d4b63c5f2660b0d9ad984ebe54421",
+    "run_count": 2,
+    "source_artifacts": 2,
+    "automatic_journal": [
+      "published"
+    ],
+    "graph_predicates": [
+      "dnd5e:classification",
+      "dnd5e:name",
+      "dnd5e:summary"
+    ],
+    "distinct_support_refs": 1,
+    "candidates": {
+      "worldbuilding": {
+        "nodes": 1,
+        "edges": 0
+      },
+      "recap": {
+        "nodes": 1,
+        "edges": 0
+      }
+    },
+    "recap_status": "reviewable",
+    "work_after_manual": 0
+  },
+  "unmeasured": {
+    "provider_tokens": null,
+    "reasoning_tokens": null,
+    "latency_ms": null,
+    "cost_usd": null,
+    "adventure_retrieval": null
+  },
+  "asserted_transitions": {
+    "winter": "membership verified, manual replay, metadata revision 3, one new automatic recap work item, old support denied, journal retained",
+    "2": "membership absent, manual request still recovered, no metadata edit"
+  },
+  "ui_simulation": [
+    "automatic complete",
+    "POST HTML 502",
+    "remount",
+    "GET labeled launching",
+    "prepared, recovery retained",
+    "refresh existing run"
+  ]
+}

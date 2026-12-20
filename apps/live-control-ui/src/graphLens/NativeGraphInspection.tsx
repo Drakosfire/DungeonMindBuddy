@@ -1,4 +1,5 @@
 import './NativeGraphInspection.css';
+import { createGraphObjectSearch } from '../worldGraph/graphObjectSearch';
 import {sameInspectionPin,isObjectIndexForWorld} from '../api/nativeGraphInspection';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {getNativeGraphObjects,inspectNativeGraph} from '../api/liveApi';
@@ -14,32 +15,8 @@ function errorText(error: unknown) {
 
 const INITIAL_OBJECT_LIMIT = 50;
 
-const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphObjectIndex>; controller: AbortController; readers: number }>();
-
-function acquirePickerCatalog(worldId: string) {
- const scope = { managed_world_id: worldId, scope_mode: 'world' as const, campaign_id: null };
- let pending = pendingPickerCatalogs.get(worldId);
- if (!pending) {
-  const controller = new AbortController();
-  const request = getNativeGraphObjects(scope, controller.signal).finally(() => {
-   if (pendingPickerCatalogs.get(worldId)?.request === request) pendingPickerCatalogs.delete(worldId);
-  });
-  pending = { request, controller, readers: 0 };
-  pendingPickerCatalogs.set(worldId, pending);
- }
- const entry = pending;
- entry.readers++;
- return { request: entry.request, release: () => {
-  entry.readers--;
-  if (entry.readers === 0 && pendingPickerCatalogs.get(worldId) === entry) {
-   pendingPickerCatalogs.delete(worldId);
-   entry.controller.abort();
-  }
- }};
-}
-
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
+export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphObjectIndex|null>(null);
@@ -55,12 +32,11 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   const epoch=++generation.current,abort=new AbortController();
   setShowAll(false);
   setCatalog(null);setFailure(null);setSelected(null);setDetail(null);setDetailFailure(null);
-  const shared = compactPicker ? acquirePickerCatalog(worldId) : null;
-  (shared?.request ?? getNativeGraphObjects({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
+  getNativeGraphObjects({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal)
    .then(packet=>{if(epoch===generation.current){if(!isObjectIndexForWorld(packet,worldId))throw new Error('The World changed; refresh this view.');setCatalog(packet);}})
    .catch(e=>{if(epoch===generation.current&&!abort.signal.aborted)setFailure(errorText(e));});
-  return()=>{generation.current++;abort.abort();shared?.release();};
- },[worldId,refresh,compactPicker]);
+  return()=>{generation.current++;abort.abort();};
+ },[worldId,refresh]);
  useEffect(()=>{
   setDetail(null);setDetailFailure(null);
   if(!catalog||!selected)return;
@@ -70,36 +46,21 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    .catch(e=>{if(active&&!abort.signal.aborted)setDetailFailure(errorText(e));});
   return()=>{active=false;abort.abort();};
  },[catalog,selected]);
- const labels = useMemo(() => new Map((catalog?.objects ?? []).map(({id, names}) =>
-  [id, names.length ? [...new Set(names)].sort().join(' / ') : id] as const
- )), [catalog]);
- const term = query.trim().toLocaleLowerCase();
- const results = useMemo(() => {
-  const matches = [];
-  for (const {id, names} of catalog?.objects ?? []) {
-   const label = labels.get(id) ?? id;
-   const key = compactPicker && term ? id.toLocaleLowerCase() : '';
-   const text = term ? label.toLocaleLowerCase() : '';
-   if (term && !key.includes(term) && !text.includes(term)) continue;
-   let priority = 0;
-   if (term && key !== term && text !== term) {
-    priority = text.startsWith(term) ? 1 : 2;
-    for (const name of names) {
-     const alias = name.toLocaleLowerCase();
-     if (alias === term) { priority = 0; break; }
-     if (alias.startsWith(term)) priority = 1;
-    }
-   }
-   matches.push({id, label, priority});
-  }
-  // Keep catalog order for equally relevant matches in the full inspector.
+ const { labels, searchObjects } = useMemo(() => {
+  const rows = (catalog?.objects ?? []).map(({id, names}) => ({
+   id, names, label: names.length ? [...new Set(names)].sort().join(' / ') : id,
+  }));
+  const labels = new Map(rows.map(({id, label}) => [id, label]));
   if (compactPicker) {
-   matches.sort((a,b) => a.priority - b.priority || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
-  } else if (term) {
-   matches.sort((a,b) => a.priority - b.priority);
+   rows.sort((a,b) => Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
   }
-  return matches;
- }, [catalog, labels, term, compactPicker]);
+  const searchObjects = createGraphObjectSearch(rows, ({id, label, names}) => ({
+   names: [label, ...names], text: label, exactId: compactPicker ? id : undefined,
+  }), true);
+  return { labels, searchObjects };
+ }, [catalog, compactPicker]);
+ const term = query.trim();
+ const results = useMemo(() => searchObjects(term), [searchObjects, term]);
  if (compactPicker && onChoose) {
   const limit = term ? 20 : 3;
   const occurrences = new Map<string,number>();
@@ -146,7 +107,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
     {!results.length?<p>{catalog.objects.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
    </nav><article aria-label="Reviewed object details">
     {!selected?<p>Select an object to inspect its records and sources.</p>:detailFailure?<p role="alert">{detailFailure}</p>:!detail?<p role="status">Loading selected object…</p>:<>
-     <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels}/>
+     <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels} onPageOpen={onPageOpen}/>
     </>}
    </article></div>
    <details><summary>View details</summary><p>Revision: {catalog.scope.revision_id}</p><p>World: {catalog.scope.managed_world_id}</p></details>

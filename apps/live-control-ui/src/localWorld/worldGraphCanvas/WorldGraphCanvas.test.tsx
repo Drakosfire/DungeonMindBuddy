@@ -1273,6 +1273,24 @@ describe("full loaded SVG overview", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it.each([["Copper Lantern", "Copper…"], ["WWWWW", "WWWWW"]])("keeps small circle labels inside the rim for %s", async (label, displayed) => {
+    const { record } = await graphRecord();
+    const object = { ...record.snapshot.objects[0], name: label, kind: "location" };
+    render(<WorldGraphCanvas record={{ ...record, snapshot: { ...record.snapshot, objects: [object], relationships: [] } }}
+      nodeShape="circle" projectionOptions={{ fullCorpus: true, showUnconnected: true }} />);
+    const node = screen.getByRole("button", { name: `${label}, location` });
+    fireEvent.focus(node);
+    const circle = node.querySelector("circle")!;
+    const center = Number(circle.getAttribute("cy"));
+    const radius = Number(circle.getAttribute("r"));
+    const name = node.querySelector(".world-graph-canvas__node-name")!;
+    expect(Number(name.getAttribute("y")) - center).toBeLessThan(radius / 2);
+    expect(node.querySelector("title")).toHaveTextContent(object.name);
+    expect(Number(name.getAttribute("textLength"))).toBeGreaterThan(radius);
+    expect(Number(name.getAttribute("textLength"))).toBeLessThan(radius * 2);
+    expect(name.textContent).toBe(displayed);
+  });
+
   it("keeps revealed kind labels at readable contrast on each bubble palette color", async () => {
     const { record } = await graphRecord();
     const kinds = ["npc", "pc", "item", "event", "person", "location", "faction", "item", "creature", "source", "entity", "constructor", "__proto__"];
@@ -1501,6 +1519,26 @@ it("fits post-reset visibility without a previously selected distant isolate", a
 });
 
 describe("packed readable overview", () => {
+  it.each([4, 8])("fits %i connected objects and leaves readable caption space", async count => {
+    const { record } = await graphRecord();
+    const objects = Array.from({length: count}, (_, i) => ({ ...record.snapshot.objects[0],
+      id: `node-${i}` as LocalWorldRecord["snapshot"]["objects"][number]["id"] }));
+    const relationships = Array.from({ length: count === 4 ? 3 : 30 }, (_, i) => {
+      const source = Math.floor(i / (count - 1));
+      const target = (source + 1 + i % (count - 1)) % count;
+      return { ...record.snapshot.relationships[0], id: `edge-${i}` as LocalWorldRelationship["id"],
+        kind: "ally", fromObjectId: objects[source].id, toObjectId: objects[target].id };
+    });
+    render(<WorldGraphCanvas record={{...record, snapshot: {...record.snapshot, objects, relationships}}}
+      nodeShape="circle" projectionOptions={{fullCorpus: true}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "All relationships" }));
+    const scene = screen.getByTestId("graph-scene");
+    const zoom = cameraFromScene(scene).zoom;
+    expect(zoom).toBeGreaterThanOrEqual(count === 4 ? 1 : 0.85);
+    if (zoom < 0.9) fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(scene.querySelectorAll(".world-graph-canvas__edge-phrase").length).toBeGreaterThanOrEqual(count === 4 ? 3 : 15);
+  });
+
   it("keeps every relationship while quieting crossings and retaining readable hub captions", async () => {
     const { record } = await graphRecord();
     let bubbleRenderReads = 0;
@@ -1660,6 +1698,22 @@ it("does not flash controls into the canvas while the surface host mounts", asyn
   view.rerender(<WorldGraphCanvas record={record} externalControls controlsHost={host} />);
   expect(within(host).getByRole("button", { name: "Fit graph" })).toBeInTheDocument();
   view.unmount(); host.remove();
+});
+
+it("keeps names at the detail threshold when relationship labels would force a smaller fit", async () => {
+  const { record } = await graphRecord();
+  const objects = record.snapshot.objects.slice(0, 2);
+  const relationship = { ...record.snapshot.relationships[0], fromObjectId: objects[0].id, toObjectId: objects[1].id };
+  const graph = { ...record, snapshot: { ...record.snapshot, objects, relationships: [relationship] },
+    layout: { ...record.layout, positions: { [objects[0].id]: { x: 0, y: 0 }, [objects[1].id]: { x: 400, y: 450 } } } };
+  render(<WorldGraphCanvas record={graph} nodeShape="circle" projectionOptions={{ fullCorpus: true }} />);
+  const scene = screen.getByTestId("graph-scene");
+  expect(cameraFromScene(scene).zoom).toBeCloseTo(0.9, 4);
+  expect(scene).toHaveAttribute("data-detail", "names");
+  fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+  expect(scene).toHaveAttribute("data-detail", "relationships");
+  fireEvent.click(screen.getByRole("button", { name: "Fit graph" }));
+  expect(scene).toHaveAttribute("data-detail", "names");
 });
 
 it("fits visible packed geometry without shrinking for hidden predicate plates", async () => {

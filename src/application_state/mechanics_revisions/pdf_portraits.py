@@ -5,11 +5,10 @@ from binascii import Error
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 from application_state.pdf_statblock_review import require_writable_reviews
 
 from .purge import require_available_statblocks
-from .service import _dsn
 
 _MAX_BYTES = 16 * 1024 * 1024
 
@@ -26,7 +25,7 @@ def _read(conn, key) -> bytes | None:
 def retain(*, statblock_id: str, world_id: str, draft_id: UUID, review_id: UUID, artwork: str, regions: list) -> None:
     if not regions:
         raise ApplicationStateValidationError("Saved statblock portrait has no PDF source")
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         require_available_statblocks(conn, (statblock_id,))
         require_writable_reviews(conn, world_id, regions)
         retain_locked(conn, statblock_id=statblock_id, world_id=world_id, draft_id=draft_id,
@@ -55,5 +54,5 @@ def retain_locked(conn, *, statblock_id: str, world_id: str, draft_id: UUID, rev
 
 
 def read(*, statblock_id: str, world_id: str, draft_id: UUID, review_id: UUID) -> bytes | None:
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         return _read(conn, (statblock_id, world_id, draft_id, review_id))

@@ -193,6 +193,16 @@ class DeletedCombatMechanics(BaseModel):
     revision_id: str = Field(pattern=r"^rev_[a-z0-9]+$")
 
 
+class PlayerSheetPin(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    native_world_id: str = Field(min_length=1, max_length=256)
+    pc_id: str = Field(min_length=1, max_length=256)
+    revision: int = Field(strict=True, ge=1, le=2147483647)
+    operation_id: UUID
+    initiative_bonus: int | None = Field(strict=True, ge=-99999, le=99999)
+
+
 class CombatEntity(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -215,6 +225,7 @@ class CombatEntity(BaseModel):
     statblock_title: str | None = Field(default=None, max_length=256)
     corpus_fingerprint: str | None = Field(default=None, max_length=128)
     source: Literal["corpus", "generated_pending", "manual", "imported"] = "manual"
+    player_sheet: PlayerSheetPin | None = Field(default=None, exclude_if=lambda value: value is None)
     world_identity: CombatWorldIdentity | None = None
     mechanics_snapshot: CombatMechanicsSnapshot | AcceptedCombatMechanicsSnapshot | SavedCombatMechanicsSnapshot | ConversationVariantCombatSnapshot | None = None
 

@@ -1,27 +1,27 @@
 import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { WorldOwnedPlanRecordV2 } from "../../api/types";
+import type { WorldPlanOption } from "../../api/types";
 import {
   SurfaceContextModule,
-  SurfaceContextSelect,
   SurfaceContextStatus,
   useSurfaceContextContribution,
 } from "../../surfaceInteraction/contextHost";
 import { buildWorldPlanSurfaceIdentity } from "../worldPlanIdentity";
+import { createPortal } from "react-dom";
+import "../../buildSurface/buildDocumentPicker.css";
 import "./PlanSurfaceContext.css";
 
 /** World-owned Plan context uses its real World/document key, never campaign/session aliases. */
 export interface WorldPlanSurfaceContextProps {
   worldId: string;
-  worldName: string;
   documentId: string | null;
-  documentTitle?: string;
   localDraftId: string | null;
-  records: WorldOwnedPlanRecordV2[];
+  records: WorldPlanOption[];
   inventoryStatus?: "loading" | "ready" | "error";
   onRetryInventory?: () => void;
   disabled?: boolean;
+  rejected?: boolean;
   onSelect: (documentId: string) => void;
   onNewPlan: () => void;
   toolbar?: ReactNode;
@@ -30,12 +30,12 @@ export interface WorldPlanSurfaceContextProps {
 export function WorldPlanSurfaceContext({
   worldId,
   documentId,
-  documentTitle,
   localDraftId,
   records,
   inventoryStatus = "ready",
   onRetryInventory,
   disabled = false,
+  rejected = false,
   onSelect,
   onNewPlan,
   toolbar,
@@ -49,41 +49,15 @@ export function WorldPlanSurfaceContext({
   const content = useMemo(() => (
     <SurfaceContextModule className="plan-surface-context">
       <div className="plan-surface-context__row" data-testid="world-plan-surface-context">
-        <SurfaceContextSelect
-          id="world-plan-document-select"
-          data-testid="world-plan-document-select"
-          aria-label="Plan document"
-          aria-busy={inventoryStatus === "loading"}
-          value={documentId ?? ""}
+        <AdventureLoader key={worldId} records={records} currentId={rejected ? null : documentId}
           disabled={disabled}
-          onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
-        >
-          <option value="">New Plan</option>
-          {inventoryStatus === "loading" && <option disabled>Loading saved Plans…</option>}
-          {documentId && !records.some(record => record.document_id === documentId) && (
-            <option value={documentId}>{documentTitle || "Untitled Plan"}</option>
-          )}
-          {records.map((record) => (
-            <option key={record.document_id} value={record.document_id}>
-              {record.title || "Untitled Plan"}
-            </option>
-          ))}
-        </SurfaceContextSelect>
-        {inventoryStatus === "error" && (
-          <SurfaceContextStatus tone="warning">
-            <button type="button" disabled={disabled} onClick={event => {
-              event.currentTarget.closest(".plan-surface-context__row")?.querySelector("select")?.focus();
-              onRetryInventory?.();
-            }}>Retry loading saved Plans</button>
-          </SurfaceContextStatus>
-        )}
-        {documentId ? (
-          <SurfaceNavbarIconButton icon="new" label="New Plan" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
-        ) : null}
+          status={inventoryStatus} onRetry={onRetryInventory} onSelect={onSelect} />
+        <SurfaceNavbarIconButton icon="new" label="New Adventure" onClick={onNewPlan} disabled={disabled} />
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, documentTitle, inventoryStatus, onNewPlan, onRetryInventory, onSelect, records, toolbar]);
+  ), [disabled, documentId, inventoryStatus, onNewPlan, onRetryInventory, onSelect,
+    records, rejected, toolbar, worldId]);
 
   useSurfaceContextContribution({
     id: "plan-world-context",
@@ -93,4 +67,80 @@ export function WorldPlanSurfaceContext({
   });
 
   return null;
+}
+
+function AdventureLoader({ records, currentId, disabled, status, onRetry, onSelect }: {
+  records: WorldPlanOption[];
+  currentId: string | null;
+  disabled: boolean;
+  status: "loading" | "ready" | "error";
+  onRetry?: () => void;
+  onSelect: (id: string) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const filter = query.trim().toLowerCase();
+  const matches = open ? records.filter(row => (row.title || "Untitled Adventure").toLowerCase().includes(filter)) : [];
+
+  function close() {
+    dialog.current?.close?.();
+    dialog.current?.removeAttribute("open");
+    setOpen(false);
+    trigger.current?.focus();
+  }
+
+  return <>
+    <button type="button" className="surface-context-action surface-navbar-icon surface-navbar-icon--labeled adventure-loader"
+      ref={trigger} aria-label="Load Adventure" title="Load Adventure" aria-haspopup="dialog"
+      value={currentId ?? ""} disabled={disabled} onClick={() => {
+        setQuery("");
+        setOpen(true);
+        if (dialog.current?.showModal) dialog.current.showModal();
+        else dialog.current?.setAttribute("open", "");
+        search.current?.focus();
+      }}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2M3 18l2-7h17l-2 7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      </svg>
+      <span>Load</span>
+    </button>
+    {status === "error" && !open && <SurfaceContextStatus tone="warning">
+      <button type="button" disabled={disabled} onClick={() => {
+        trigger.current?.focus();
+        onRetry?.();
+      }}>Retry loading saved Adventures</button>
+    </SurfaceContextStatus>}
+    {createPortal(
+      <dialog ref={dialog} className="build-document-picker" aria-label="Saved adventures" data-native-escape-owner
+        onCancel={event => { event.preventDefault(); close(); }}>
+        <header className="build-document-picker__toolbar">
+          <input ref={search} type="search" aria-label="Search adventures" placeholder="Search adventures"
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <button type="button" aria-label="Close adventure picker" onClick={close}>×</button>
+        </header>
+        {open && <div className="build-document-picker__body adventure-loader__body">
+          <section className="build-document-picker__results" aria-label="Saved adventures">
+            {status === "loading" && <p role="status">Loading saved adventures…</p>}
+            {status === "error" && <button type="button" onClick={onRetry}>Retry loading saved Adventures</button>}
+            {status === "ready" && !matches.length && <p role="status">
+              {filter ? "No matching adventures." : "No saved adventures in this World."}
+            </p>}
+            <ul>{matches.map(row => <li key={row.document_id}>
+              <button type="button" disabled={disabled} data-document-id={row.document_id}
+                aria-current={currentId === row.document_id ? "page" : undefined}
+                onClick={() => {
+                  close();
+                  if (currentId !== row.document_id) onSelect(row.document_id);
+                }}>
+                {row.title || "Untitled Adventure"}
+              </button>
+            </li>)}</ul>
+          </section>
+        </div>}
+      </dialog>, document.body)}
+  </>;
 }

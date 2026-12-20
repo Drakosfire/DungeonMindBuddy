@@ -1,6 +1,8 @@
+import { useToolboxImages } from "../../media/useToolboxImages";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
+import { editorExcerpt, watchEditorExcerpt, useDraftAccount } from "../../agentInteraction/workingTarget";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -9,7 +11,7 @@ import { createPortal } from "react-dom";
 import { playInlineSceneBody } from "./playInlineSceneBody";
 import { markdownToTiptapDoc } from "../../tiptap/markdown/markdownToTiptap";
 import { tiptapJsonToSemanticMarkdown } from "../../tiptap/markdown/calloutMarkdown";
-import { semanticMarkdownSerializationDiagnostics } from "../../tiptap/markdown/semanticMarkdownSafety";
+import { markdownDraftIssues } from "../../tiptap/markdown/semanticMarkdownSafety";
 import { SurfaceContextStatus } from "../../surfaceInteraction/contextHost";
 import { buildSurfaceInteractionIdentity } from "../../surfaceInteraction/surfaceIdentity";
 import { PlaySurfaceContext } from "../components/PlaySurfaceContext";
@@ -71,12 +73,11 @@ export function PlaySessionContentEditor({
     sceneId: currentSceneId, clean: !controller.hasUnsubmittedContent, allowed: canPropose && !externalMutationBlocked,
     draftMarkdown: controller.state.draftMarkdown, applyReviewed: controller.applyReviewed, remount: () => setEditorEpoch(value => value + 1) };
   const sceneEditBridge = useMemo(() => createPlaySceneEditBridge(() => sceneEditorState.current), [identityKey]);
-  usePublishPlaySceneEditBridge(sceneEditBridge);
 
   const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
     if (meta.programmatic || !slice || !displayedSceneId || editor !== visualEditor) return;
     try {
-      const diagnostics = semanticMarkdownSerializationDiagnostics(json).map(item => item.message);
+      const diagnostics = markdownDraftIssues(json);
       const body = tiptapJsonToSemanticMarkdown(json).trim();
       const original = controller.state.draftMarkdown;
       const markdown = original.slice(0, slice.start) + (body ? "\n\n" + body : "") + "\n\n" + original.slice(slice.end);
@@ -131,6 +132,24 @@ export function PlaySessionContentEditor({
     };
   }, [bodyTarget, editEnabled]);
   const editing = activeBody === bodyTarget && bodyTarget !== null;
+  // Never capture the full Run or invoke the edit bridge for a discussion.
+  // The Run controller outlives inline editors. Its recovery journal has no
+  // account identity, so only offer work after a clean baseline on this mount.
+  const [runDraft] = useState(() => ({}));
+  const account = useDraftAccount(runDraft);
+  const cleanBasis = useRef(!controller.hasUnsubmittedContent);
+  useEffect(() => {
+    if (!controller.hasUnsubmittedContent) cleanBasis.current = true;
+  }, [controller.hasUnsubmittedContent]);
+  const sceneDraft = useMemo(() => {
+    if (!account || !cleanBasis.current || !editing || !editEnabled || !displayedSceneId || !visualEditor || visualEditor.isDestroyed
+        || !controller.hasUnsubmittedContent || controller.state.serializationIssues.length) return;
+    return {account, worldId:content.world_id, runId:content.run_id, revision:runRevision ?? content.observed_run_revision, sceneId:displayedSceneId,
+      watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(visualEditor,invalidate),
+      read:() => visualEditor.isDestroyed || !visualEditor.isEditable ? null : editorExcerpt(visualEditor,"")};
+  }, [account, editing, editEnabled, visualEditor, displayedSceneId, runRevision, content.observed_run_revision, controller.hasUnsubmittedContent,
+      controller.state.serializationIssues.length, content.world_id, content.run_id]);
+  usePublishPlaySceneEditBridge(sceneEditBridge, sceneDraft);
   useEffect(() => {
     if (!visualEditor || !editing || mediaTarget !== null) return;
     const frame = requestAnimationFrame(() => {
@@ -142,6 +161,11 @@ export function PlaySessionContentEditor({
     return () => cancelAnimationFrame(frame);
   }, [visualEditor, editing, mediaTarget]);
   const mediaCanEdit = Boolean(canRender && !externalMutationBlocked && ["saved", "dirty"].includes(controller.state.saveState));
+  useToolboxImages(imagesSlot, mediaCanEdit, () => {
+    setActiveBody(bodyTarget);
+    setMediaTarget(mediaIdentity);
+    closeToolbox();
+  });
 
   const discardDraftForLatest = () => {
     controller.useLatestDiscardingDraft();
@@ -200,11 +224,6 @@ export function PlaySessionContentEditor({
     {imagesSlot && createPortal(
       <section aria-label="Play images">
         {!mediaCanEdit && <p>Open an editable scene and resolve any pending save or roll to add images.</p>}
-        <button type="button" disabled={!mediaCanEdit} onClick={() => {
-          setActiveBody(bodyTarget);
-          setMediaTarget(mediaIdentity);
-          closeToolbox();
-        }}>Open Image Studio</button>
       </section>, imagesSlot)}
     {mediaTarget === mediaIdentity && visualEditor ? (
         <PlaySessionImageStudio key={mediaIdentity} editor={visualEditor} identity={mediaIdentity} version={mediaVersion}

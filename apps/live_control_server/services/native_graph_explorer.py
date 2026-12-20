@@ -7,7 +7,7 @@ the supported typed create/connect intents.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -15,6 +15,8 @@ import hashlib
 import re
 import unicodedata
 from typing import Any, Iterator
+
+from pydantic_core import to_json
 
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
@@ -58,6 +60,9 @@ from apps.live_control_server.integrations.worldkeeper import (
     registry_standing_consumer as transport,
 )
 from apps.live_control_server.models.native_graph_explorer import (
+    NativeGraphExplorerConnectRequest,
+    NativeGraphExplorerCreateAndConnectRequest,
+    NativeGraphExplorerCreateRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
@@ -261,6 +266,8 @@ def _profile_capabilities(profile: Any) -> dict[str, Any]:
     )
     return {
         "create": bool(object_kinds),
+        "create_pc": name_supported and classification_supported
+        and "dnd5e:player_character" in classifications,
         "connect": bool(allowed_predicates or custom_relationships),
         "rename": False,
         "delete": False,
@@ -331,8 +338,8 @@ def _project_graph(
         ) from None
 
     try:
-        name_values: dict[str, dict[str, set[str]]] = {}
-        class_terms: dict[str, dict[str, set[str]]] = {}
+        names = defaultdict(list)
+        classifications = defaultdict(list)
         edge_rows: list[dict[str, str]] = []
         all_assertion_ids: set[str] = set()
         represented_assertion_ids: set[str] = set()
@@ -346,19 +353,11 @@ def _project_graph(
                 raise ValueError("invalid admitted assertion")
             all_assertion_ids.add(assertion_id)
             if predicate == "dnd5e:name" and value.kind == "literal":
-                literal = value.value
-                if isinstance(literal, str):
-                    name_values.setdefault(subject, {}).setdefault(
-                        assertion_id, set()
-                    ).add(literal)
-            elif (
-                predicate == "dnd5e:classification" and value.kind == "term_ref"
-            ):
-                term = value.term
-                if isinstance(term, str):
-                    class_terms.setdefault(subject, {}).setdefault(
-                        assertion_id, set()
-                    ).add(term)
+                if isinstance(value.value, str):
+                    names[subject].append(row)
+            elif predicate == "dnd5e:classification" and value.kind == "term_ref":
+                if isinstance(value.term, str):
+                    classifications[subject].append(row)
             elif value.kind == "entity_ref":
                 target = value.entity_id
                 if (
@@ -389,20 +388,14 @@ def _project_graph(
             limitations.add(
                 "Event creation is unavailable because the selected native descriptor does not declare an event classification."
             )
-        for entity_id in sorted(entity_ids):
-            entity_names = {
-                value
-                for values in name_values.get(entity_id, {}).values()
-                for value in values
-            }
-            entity_terms = {
-                value
-                for values in class_terms.get(entity_id, {}).values()
-                for value in values
-            }
+        for entity_id in entity_ids:
+            name_rows = names.get(entity_id, ())
+            class_rows = classifications.get(entity_id, ())
+            entity_names = {row.value.value for row in name_rows}
+            entity_terms = {row.value.term for row in class_rows}
             if len(entity_names) == 1:
                 name = next(iter(entity_names))
-                represented_assertion_ids.update(name_values.get(entity_id, {}).keys())
+                represented_assertion_ids.update(row.assertion_id for row in name_rows)
             elif not entity_names:
                 name = f"Unnamed object · {entity_id[-8:]}"
                 reason_codes.add("entity_name_missing")
@@ -410,7 +403,7 @@ def _project_graph(
                 name = f"Multiple recorded names · {entity_id[-8:]}"
                 reason_codes.add("entity_name_conflict")
             if len(entity_terms) == 1:
-                represented_assertion_ids.update(class_terms.get(entity_id, {}).keys())
+                represented_assertion_ids.update(row.assertion_id for row in class_rows)
             elif len(entity_terms) > 1:
                 reason_codes.add("entity_classification_ambiguous")
             nodes.append(
@@ -426,7 +419,7 @@ def _project_graph(
                     },
                 }
             )
-        omitted_assertions = max(0, len(all_assertion_ids - represented_assertion_ids))
+        omitted_assertions = len(all_assertion_ids) - len(represented_assertion_ids)
         if omitted_assertions:
             reason_codes.add("non_graph_assertions")
             limitations.add(
@@ -469,8 +462,9 @@ def _project_graph(
                 ),
             },
         }
-        body_size = len(canonical_json(graph).encode("utf-8"))
-        if body_size > MAX_GRAPH_RESPONSE_BYTES:
+        # Measure the full projection before compaction. Key order affects
+        # receipt digests, but not the length of this UTF-8 JSON payload.
+        if len(to_json(graph)) > MAX_GRAPH_RESPONSE_BYTES:
             raise NativeGraphExplorerError(
                 "native_graph_response_limit",
                 "The selected World graph is too large for one safe explorer response.",
@@ -485,6 +479,14 @@ def _project_graph(
             "The native Graph catalogue could not be safely projected.",
             503,
         ) from None
+
+
+def incomplete_identity_lookup(graph: dict[str, Any]) -> bool:
+    """A truncated listing can hide namesakes. Omitted non-graph facts cannot."""
+    coverage = graph["completeness"]
+    return "core_listing_incomplete" in coverage.get("reasons", ()) or any(
+        coverage.get(k) for k in ("omitted_entities", "unexamined_entities", "unexamined_assertions")
+    )
 
 
 def _graph_envelope(
@@ -543,6 +545,79 @@ def _graph_envelope(
         envelope = _compact_graph_envelope(envelope)
     _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
     return envelope
+
+
+def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str,
+                      *, if_changed_from: tuple[str, int, str] | None = None) -> dict | None:
+    """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
+    _require_gm(principal)
+    _require_access(principal, world_id)
+    bound = _resolve_binding(world_id)
+    try:
+        admitted, read, _, pin, profile = native_graph_inspection._pinned(
+            InspectionScope(managed_world_id=world_id), principal,
+            parsed_cache=native_graph_inspection._shared_parsed_cache)
+        if admitted != bound:
+            raise ValueError("World binding changed")
+        if if_changed_from == (pin.native_world_id, pin.binding_version, pin.revision_id):
+            _assert_binding(bound, principal, authorize_after_read=True)
+            return None
+        index = read.parsed
+        # Core's lexical tokens are ASCII only. Compare casefolded words in the
+        # name predicate index so Straße and Strasse share candidates. A raw
+        # witness can only nominate a fact for admission, never supply a name.
+        def words(text):
+            return set(re.findall(r"\w+|[^\w\s]", text.casefold()))
+
+        requested = words(message)
+        candidates = []
+        for key in index.lookup_predicate_assertions("dnd5e:name"):
+            value = index.get_assertion(key).value
+            if (value.kind == "literal" and isinstance(value.value, str)
+                    and not requested.isdisjoint(words(value.value))):
+                candidates.append(key)
+
+        def admitted_rows(keys):
+            if keys:
+                admission, _ = read.evaluate_candidates(tuple(sorted(keys)))
+                for key in admission.admitted_assertion_ids:
+                    yield index.get_assertion(key)
+
+        names = defaultdict(set)
+        for row in admitted_rows(candidates):
+            names[row.subject_entity_id].add(row.value.value)
+        # Only fetch kinds for admitted matches. No neighboring edges, full
+        # object reads or unrelated evidence are needed for an action offer.
+        classes = [row.assertion_id for subject in names for row in index.get_subject_assertions(subject)
+                   if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"]
+        terms = defaultdict(set)
+        for row in admitted_rows(classes):
+            terms[row.subject_entity_id].add(row.value.term)
+        # Only namesakes need a discriminator. Use admitted direct facts at
+        # this same pin. Never send serialized source statements to a model.
+        matching = defaultdict(set)
+        for subject, aliases in names.items():
+            for alias in aliases:
+                matching[alias.casefold().removeprefix("the ")].add(subject)
+        tied = {subject for group in matching.values() if len(group) > 1 for subject in group}
+        summaries = [row.assertion_id for subject in tied for row in index.get_subject_assertions(subject)
+                     if row.predicate == "dnd5e:summary" and row.value.kind == "literal"]
+        details = defaultdict(set)
+        for row in admitted_rows(summaries):
+            value = row.value.value
+            if isinstance(value, str) and value.strip() and not value.lstrip().startswith(("{", "[")):
+                details[row.subject_entity_id].add(" ".join(value.split())[:200])
+        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases),
+                      **({"detail": next(iter(details[key]))} if len(details[key]) == 1 else {})))
+                 for key, aliases in names.items()]
+    except NativeGraphExplorerError:
+        raise
+    except Exception as exc:
+        raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
+    _assert_binding(bound, principal, authorize_after_read=True)
+    return dict(native_world_id=pin.native_world_id, binding_version=pin.binding_version,
+                graph=dict(nodes=nodes, revision_id=pin.revision_id, capabilities=_profile_capabilities(profile),
+                           completeness=dict(status="complete")))
 
 
 def graph(
@@ -624,6 +699,10 @@ def _validate_write_capability(
     payload: dict[str, Any], graph_value: dict[str, Any]
 ) -> None:
     capabilities = graph_value["graph"]["capabilities"]
+    if payload["kind"] == "create_object" and payload["object_kind"] == "player_character":
+        if not capabilities.get("create_pc"):
+            raise NativeGraphExplorerError("unsupported_pc", "This World cannot create player characters.", 409)
+        return
     if payload["kind"] != "connect":
         if (
             not capabilities["create"]
@@ -678,9 +757,12 @@ def _summary(payload: dict[str, Any]) -> str:
     )
 
 
-def _existing_edge(payload: dict[str, Any], graph_value: dict[str, Any]) -> bool:
+def _existing_edge(
+    payload: dict[str, Any], graph_value: dict[str, Any], *, assertion_id: str | None = None
+) -> bool:
     return any(
-        edge["source_id"] == payload["source_id"]
+        (assertion_id is None or edge["id"] == assertion_id)
+        and edge["source_id"] == payload["source_id"]
         and edge["target_id"] == payload["target_id"]
         and edge["predicate"] == payload["predicate"]
         for edge in graph_value["graph"]["edges"]
@@ -1168,6 +1250,7 @@ def _operation_lookup(
     bound: dict[str, Any],
     principal: NativeGraphPrincipal,
     store: NativeGraphExplorerStore,
+    *, receipt_only: bool = False, resume: bool = False,
 ) -> dict[str, Any]:
     if record["status"] == "rejected":
         return _rejected(record)
@@ -1207,7 +1290,9 @@ def _operation_lookup(
                     updated_at=_now(),
                 )
                 record = store.get_operation(record["operation_id"]) or record
-        except Exception:
+        except Exception as exc:
+            if receipt_only:
+                raise NativeGraphExplorerError("receipt_unavailable", "Graph verification unavailable", 503) from exc
             store.mark_unknown(record["operation_id"], updated_at=_now())
             return _status_response(
                 record,
@@ -1216,6 +1301,8 @@ def _operation_lookup(
             )
         return _committed_response(record, bound, principal, aggregate)
     if state == "uncertain" or record["status"] == "committed":
+        if receipt_only:
+            raise NativeGraphExplorerError("receipt_unavailable", "Graph receipt unavailable", 503)
         return _status_response(
             record,
             "unknown",
@@ -1227,15 +1314,14 @@ def _operation_lookup(
             "prepared",
             review={"summary": _summary(record["request"])},
         )
-    return _status_response(
-        record,
-        "unknown",
-        message=(
-            "The native publication receipt is incomplete; the outcome remains uncertain. Keep this operation ID."
-            if state == "uncertain"
-            else "No publication receipt is currently visible. Confirm the same prepared operation to recover or replay its exact native ID."
-        ),
+    response = _status_response(
+        record, "unknown",
+        message="No publication receipt is currently visible. Confirm the same prepared operation to recover or replay its exact native ID.",
     )
+    if (resume and state == "absent" and record["status"] == "unknown"
+            and record.get("committed") is None):
+        response["recovery_action"] = "retry_confirm"
+    return response
 
 
 def _commit_payload(record: dict[str, Any], aggregate: Any) -> dict[str, Any]:
@@ -1259,6 +1345,21 @@ def _committed_response(
     current = _graph_envelope(bound, principal)
     response = _status_response(record, "committed", graph_value=current)
     if record["request"]["kind"] == "connect":
+        # The receipt proves the original commit. Only link its exact edge
+        # when the caller can still see it in the current projection.
+        assertion_id = receipt["assertion_id"]
+        if assertion_id and _existing_edge(record["request"], current, assertion_id=assertion_id):
+            child = receipt["child_revision_id"]
+            exact = current if current["graph"]["revision_id"] == child else _graph_envelope(
+                bound, principal, revision_id=child,
+            )
+            if exact is not current and not _existing_edge(record["request"], exact, assertion_id=assertion_id):
+                return response
+            labels = {node["id"]: node["name"] for node in exact["graph"]["nodes"]}
+            source, target = record["request"]["source_id"], record["request"]["target_id"]
+            if source in labels and target in labels:
+                response["assertion_id"] = assertion_id
+                response["connection_at_commit"] = [labels[source], record["request"]["predicate"], labels[target]]
         return response
     created_node_id = (record.get("committed") or {}).get("created_node_id")
     if not isinstance(created_node_id, str):
@@ -1302,6 +1403,7 @@ def _committed_response(
 def prepare(
     request: NativeGraphExplorerPrepareRequest,
     principal: NativeGraphPrincipal,
+    *, dispatch=None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1387,6 +1489,8 @@ def prepare(
                     request_json=request_json,
                     updated_at=_now(),
                 )
+                if dispatch is not None:
+                    store.bind_turn(dispatch)
                 record = store.get_operation(operation_id)
                 if record is None:
                     raise NativeGraphExplorerError(
@@ -1780,9 +1884,42 @@ def confirm(
                 )
 
 
-def retry_create_and_connect(
+class ChainedCreation(NativeGraphExplorerCreateAndConnectRequest):
+    """Internal binding. Public Graph input remains the closed single command."""
+    next_operation_id: str
+    next_target_id: str
+    next_predicate: str
+
+
+def connection_from_receipt(identity, principal, *, created, assertion):
+    """Read only the dependent operation bound before creation. Never re-resolve a name."""
+    _require_gm(principal)
+    _require_access(principal, identity.managed_world_id)
+    bound = _resolve_binding(identity.managed_world_id)
+    with _open_store(principal, identity.managed_world_id) as store:
+        with store.atomic():
+            record = store.get_operation(identity.operation_id)
+            if (not record or record["status"] != "committed"
+                    or (record["native_world_id"], record["binding_version"]) !=
+                       (bound["native_world_id"], bound["binding_version"])):
+                raise NativeGraphExplorerError("binding_changed", "Original Graph save unavailable.", 409)
+            request = ChainedCreation.model_validate(record["request"])
+            result = record["committed"]
+            if (request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id
+                    or result["created_node_id"] != created or result["assertion_id"] != assertion):
+                raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            return NativeGraphExplorerConnectRequest(
+                managed_world_id=identity.managed_world_id, native_world_id=bound["native_world_id"],
+                binding_version=bound["binding_version"], operation_id=request.next_operation_id,
+                expected_revision_id=result["child_revision_id"], kind="connect", source_id=created,
+                target_id=request.next_target_id, predicate=request.next_predicate)
+
+
+def retry_prepare(
     identity: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
+    *,
+    kind: str,
 ) -> dict[str, Any]:
     """Resume an interrupted prepare using its admitted request and parent."""
     _require_gm(principal)
@@ -1791,17 +1928,27 @@ def retry_create_and_connect(
     with _open_store(principal, identity.managed_world_id) as store:
         with store.atomic():
             record = store.get_operation(identity.operation_id)
-            if record is None or record["request"]["kind"] != "create_and_connect":
-                raise NativeGraphExplorerError("operation_not_found", "No combined operation is available.", 404)
-            if record["prepared"] is not None or record["status"] == "rejected":
-                return _operation_lookup(record, bound, principal, store)
-            request = NativeGraphExplorerCreateAndConnectRequest.model_validate(record["request"])
+            model = {"connect": NativeGraphExplorerConnectRequest,
+                     "create_object": NativeGraphExplorerCreateRequest,
+                     "create_and_connect": NativeGraphExplorerCreateAndConnectRequest}.get(kind)
+            if model is None or record is None or record["request"]["kind"] != kind:
+                raise NativeGraphExplorerError("operation_not_found", "No matching Graph operation is available.", 404)
+            if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
+                return _status_response(record, "unknown", message="The original World binding changed.")
+            status = _operation_lookup(record, bound, principal, store)
+            if status.get("recovery_action") != "retry_prepare":
+                return status
+            if kind == "create_and_connect" and "next_operation_id" in record["request"]:
+                model = ChainedCreation
+            request = model.model_validate(record["request"])
     return prepare(request, principal)
 
 
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
+    *, receipt_only: bool = False, resume: bool = False, expected_kind: str | None = None,
+    expected_request: NativeGraphExplorerPrepareRequest | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1819,6 +1966,10 @@ def operation(
                     "binding_version": bound["binding_version"],
                     "status": "not_found",
                 }
+            if expected_kind is not None and record["request"]["kind"] != expected_kind:
+                raise NativeGraphExplorerError("operation_id_conflict", "The saved operation has different work.", 409)
+            if expected_request is not None and record["request"] != _normalize_request(expected_request):
+                raise NativeGraphExplorerError("operation_id_conflict", "The saved operation has different input.", 409)
             if (record["native_world_id"], record["binding_version"]) != (
                 bound["native_world_id"],
                 bound["binding_version"],
@@ -1828,4 +1979,101 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            return _operation_lookup(record, bound, principal, store)
+            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+
+
+def _connection_support_status(repo, space, source):
+    view = repo.open_native_source_view(space)
+    snapshot = view.get_provenance_snapshot(
+        artifact_ids=[source.source_artifact_id], revision_ids=[source.source_revision_id])
+    artifact = snapshot.get_artifact(source.source_artifact_id)
+    if artifact and artifact.current_revision_id == source.source_revision_id:
+        return artifact.status
+    return None
+
+
+def _exclusive_connection_support(graph, assertion_id, source):
+    # The inverse withdraws a revision, including any subsequently added spans.
+    # Connect publishes a single reference. Refuse expanded or shared sources.
+    references = [
+        row["evidence_ref_id"] for row in graph["evidence"]
+        if row["source_artifact_id"] == source.source_artifact_id
+        and row["source_revision_id"] == source.source_revision_id
+    ]
+    evidence_id = source.bindings[0].evidence_ref_id
+    if references != [evidence_id]:
+        return None
+    supported = [
+        row for collection in ("entities", "aliases", "assertions")
+        for row in graph[collection]
+        if evidence_id in row.get("evidence_ref_ids", ())
+        or evidence_id in row.get("metadata", {}).get("evidence_ref_ids", ())
+    ]
+    if len(supported) == 1 and supported[0].get("assertion_id") == assertion_id:
+        return supported[0]
+    return None
+
+
+def withdraw_connection(identity, principal, *, source_id: str, assertion_id: str) -> int:
+    """Reverse the exact Connect contribution. Its native source tuple is the
+    durable inverse key and its withdrawal epoch is the idempotent receipt.
+    """
+    world = identity.managed_world_id
+    _require_gm(principal)
+    _require_access(principal, world)
+    bound = _resolve_binding(world)
+    space = bound["native_world_id"]
+    conflict = NativeGraphExplorerError(
+        "connection_changed", "Undo unavailable. Open Graph to check the current connection.", 409)
+    with _open_store(principal, world) as store, store.atomic():
+        record = store.get_operation(identity.operation_id)
+        if (not record or record["status"] != "committed"
+                or record["native_world_id"] != space or record["binding_version"] != bound["binding_version"]
+                or record["request"]["kind"] != "connect"
+                or record["request"]["operation_id"] != identity.operation_id
+                or record["request"]["source_id"] != source_id
+                or record["committed"]["assertion_id"] != assertion_id):
+            raise conflict
+        repo = native.repository()
+        prepared = _decode_prepared(record, bound)
+        state, aggregate = _publication_state(repo, bound, prepared)
+        if state != "committed":
+            raise NativeGraphExplorerError("receipt_unavailable", "Graph verification unavailable.", 503)
+        receipt = _verify_committed_record(record, bound, aggregate)
+        admission = _source_admission_id(identity.operation_id, principal.subject, bound)
+        source = repo.get_native_source_admission_receipt(space, admission)
+        digest = hashlib.sha256(_source_body(record["request"]).encode()).hexdigest()
+        if (not source or source.admission_id != admission or record["source_admission_id"] != admission
+                or _receipt_payload(source, digest) != record["source_receipt"]):
+            raise conflict
+        status = _connection_support_status(repo, space, source)
+        head = None
+        if status == "active":
+            _, access = native.access_context(repo, space)
+            _source_matches(repo, bound, record["request"], principal.subject, access, source)
+            current = _graph_envelope(bound, principal)
+            if not _existing_edge(record["request"], current, assertion_id=assertion_id):
+                raise conflict
+            head = current["graph"]["revision_id"]
+
+            def support(revision):
+                graph = repo.get_revision(space, revision).graph_payload
+                return _exclusive_connection_support(graph, assertion_id, source)
+
+            original = support(receipt["child_revision_id"])
+            if not original or (head != receipt["child_revision_id"] and original != support(head)):
+                raise conflict
+        elif status != "retracted":
+            raise conflict
+        # A lost acknowledgement can leave the exact source retracted.
+        # The native owner returns the original epoch even in that case.
+        _assert_binding(bound, principal)
+        try:
+            epoch = native.withdraw_support(
+                source, expected_head=head, authorize=lambda: _assert_binding(bound, principal))
+        except native.ConnectionHeadChanged:
+            raise conflict from None
+        if _connection_support_status(repo, space, source) != "retracted":
+            raise NativeGraphExplorerError("withdrawal_unverified", "Check Undo again.", 503)
+        _assert_binding(bound, principal)
+        return epoch

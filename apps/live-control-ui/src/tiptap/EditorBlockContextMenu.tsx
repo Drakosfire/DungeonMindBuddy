@@ -9,26 +9,32 @@ import "./editorBlockContextMenu.css";
 export type OpenContextImage = (view: ImageStudioView, position: number) => void;
 type Submenu = "blocks" | "images";
 
-type MenuAnchor = { x: number; y: number; position: number; document: EditorDocument };
+export type SceneActions = { scope: string; actions: { label: string; run: () => void }[] };
 
-export function EditorBlockContextMenu({ editor, editable, openImage, addSceneButton, children }: {
+type MenuAnchor = { scope?: string; x: number; y: number; position: number; document: EditorDocument };
+
+export function EditorBlockContextMenu({ editor, editable, openImage, addSceneButton, sceneActions, children }: {
   editor: Editor;
   editable: boolean;
   children: ReactNode;
   openImage?: OpenContextImage;
+  sceneActions?: SceneActions;
   addSceneButton?: (position: number) => void;
 }) {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
-  const open = editable && anchor !== null;
+  const open = editable && anchor !== null && anchor.scope === sceneActions?.scope;
   const [expanded, setExpanded] = useState<Submenu | null>(null);
 
   useEffect(() => {
-    if (!editable) setAnchor(null);
-  }, [editable]);
+    if (!editable || anchor?.scope !== sceneActions?.scope) setAnchor(null);
+  }, [editable, anchor, sceneActions?.scope]);
 
   useEffect(() => {
     if (!open) return;
-    const close = () => setAnchor(null);
+    const close = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest(".editor-block-context-menu")) return;
+      setAnchor(null);
+    };
     document.addEventListener("pointerdown", close);
     window.addEventListener("resize", close);
     document.addEventListener("scroll", close, true);
@@ -43,8 +49,9 @@ export function EditorBlockContextMenu({ editor, editable, openImage, addSceneBu
     setExpanded(null);
     setAnchor({
       x: Math.max(4, Math.min(x, window.innerWidth - 220)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 244)),
+      y: Math.max(4, Math.min(y, window.innerHeight - (sceneActions ? 340 : 244))),
       position,
+      scope: sceneActions?.scope,
       document: editor.state.doc,
     });
   }
@@ -70,7 +77,7 @@ export function EditorBlockContextMenu({ editor, editable, openImage, addSceneBu
       {children}
       {open && createPortal(
         <div role="menu" aria-label="Insert editor block" className="editor-block-context-menu"
-          style={{ left: anchor.x, top: anchor.y }}
+          style={{ left: anchor.x, top: anchor.y, maxHeight: window.innerHeight - anchor.y - 4 }}
           onPointerDown={event => event.stopPropagation()}
           onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) setAnchor(null);
@@ -99,7 +106,13 @@ export function EditorBlockContextMenu({ editor, editable, openImage, addSceneBu
               items[(index + direction + items.length) % items.length]?.focus();
             }
           }}>
-          <button type="button" role="menuitem" data-submenu="blocks" aria-expanded={expanded === "blocks"} autoFocus
+          {sceneActions?.actions.map(({ label, run }, index) => (
+            <button key={label} type="button" role="menuitem" autoFocus={index === 0} onClick={() => {
+              setAnchor(null);
+              if (!editor.isDestroyed && editor.isEditable && editor.state.doc.eq(anchor.document)) run();
+            }}>{label}</button>
+          ))}
+          <button type="button" role="menuitem" data-submenu="blocks" aria-expanded={expanded === "blocks"} autoFocus={!sceneActions}
             onClick={() => setExpanded(value => value === "blocks" ? null : "blocks")}>Blocks {expanded === "blocks" ? "▾" : "▸"}</button>
           {expanded === "blocks" && <div role="group" aria-label="Block types">
             {CALLOUT_KINDS.map((kind, index) => (
@@ -128,7 +141,7 @@ export function EditorBlockContextMenu({ editor, editable, openImage, addSceneBu
           {addSceneButton && <button type="button" role="menuitem" onClick={() => {
             setAnchor(null);
             if (!editor.isDestroyed && editor.isEditable && editor.state.doc.eq(anchor.document)) addSceneButton(anchor.position);
-          }}>Add scene button</button>}
+          }}>Add card link</button>}
         </div>,
         document.body,
       )}

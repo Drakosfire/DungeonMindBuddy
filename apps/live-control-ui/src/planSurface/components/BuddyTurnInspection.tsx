@@ -4,9 +4,26 @@ import type { WorldAgentTurnContextTraceResponse, BuddyPromptEvidence, BuddyTrac
 import type { AgentConversationTurnLifecycleV1 } from '../../api/types'
 import { getReadWaveVersion, subscribeReadWave } from '../../api/inFlightReads'
 
+export const TraceVisible = createContext(true)
+
 const CLOSED_SNAPSHOT_MAX_BYTES = 256 * 1024
 interface Binding { worldId: string; conversationId: string; turnId: string }
-interface Snapshot { key: string; data: WorldAgentTurnContextTraceResponse; bytes: number }
+interface Snapshot { key: string; data: WorldAgentTurnContextTraceResponse; fitsCache: () => boolean }
+
+// Only a complete, closed observation can outlive its last viewer.
+function capturedSnapshot(key: string, data: WorldAgentTurnContextTraceResponse): Snapshot {
+  let fits: boolean | undefined
+  return { key, data, fitsCache() {
+    if (fits === undefined) {
+      try {
+        fits = new TextEncoder().encode(JSON.stringify(data)).byteLength <= CLOSED_SNAPSHOT_MAX_BYTES
+      } catch {
+        fits = false
+      }
+    }
+    return fits
+  } }
+}
 interface Inspection extends Binding {
   readPrompt: (trace: BuddyTurnContextTrace, reference: BuddyTracePromptReference, signal: AbortSignal) => Promise<BuddyPromptEvidence>
   running: boolean
@@ -50,7 +67,7 @@ export function BuddyTurnInspection({ worldId, conversationId, turnId, lifecycle
       const snapshot = cache.current
       const reusable = !running && snapshot && snapshot.data.attempts.length > 0
         && snapshot.data.attempts.every(trace => trace.closed_at != null && trace.capture_status === 'complete')
-      if (snapshot && (!reusable || snapshot.bytes > CLOSED_SNAPSHOT_MAX_BYTES)) {
+      if (snapshot && (!reusable || !snapshot.fitsCache())) {
         cache.current = null
         setLoaded(null)
       }
@@ -72,7 +89,7 @@ export function BuddyTurnInspection({ worldId, conversationId, turnId, lifecycle
           || trace.turn_id !== turnId || trace.conversation_id !== conversationId)) {
         throw new Error('Trace does not match this conversation turn.')
       }
-      const next = { key, data, bytes: new TextEncoder().encode(JSON.stringify(data)).byteLength }
+      const next = capturedSnapshot(key, data)
       cache.current = next
       setLoaded(next)
       setFailure(null)
@@ -133,12 +150,16 @@ export function useBuddyTurnInspection(binding: Binding, enabled: boolean): Insp
   const inspection = useContext(Context)
   if (!inspection) throw new Error('Trace inspection requires its turn owner.')
   const id = useId()
+  const visible = useContext(TraceVisible)
+  // Keep an already loaded snapshot mounted without fetching it again
+  // after a mutation invalidates it above the reader's viewport.
+  const requested = enabled && (visible || inspection.running || !!inspection.data)
   const matches = binding.worldId === inspection.worldId && binding.conversationId === inspection.conversationId
     && binding.turnId === inspection.turnId
   useLayoutEffect(() => {
-    inspection.demand(id, enabled && matches)
+    inspection.demand(id, requested && matches)
     return () => inspection.demand(id, false)
-  }, [inspection.demand, id, enabled, matches])
+  }, [inspection.demand, id, requested, matches])
   return matches ? inspection : { ...inspection, data: null, error: 'Trace does not match this conversation turn.' }
 }
 

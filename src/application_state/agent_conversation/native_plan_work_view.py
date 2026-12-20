@@ -10,6 +10,25 @@ def is_semantic_frame(frame):
     return isinstance(frame, dict) and REQUIRED <= set(frame) <= REQUIRED | OPTIONAL
 
 
+def selection_only(execution):
+    """Only a resolved edit can narrow the writer. Preserve the full host proof."""
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+    from .plan_contextual_targets import current_resolution
+
+    choice = current_resolution(execution)
+    if choice is None:
+        return False
+    if not any(type(event) is NativePlanAuthorScopeObservedV1 and event.scope_observation.selection_only
+               for event in execution.events):
+        return False
+    capture = execution.policy.action.authoring_capture
+    if ((choice.requested_work == "write_current_page" and choice.placement_selector != "captured")
+            or capture.target_kind != "replace_selection"
+            or not capture.selected_text or capture.saved_reply):
+        raise ValueError("Selection-only writing requires the captured selection")
+    return True
+
+
 def semantic_frame(host, execution):
     """Project explicit field roles, without changing bodies or host selectors."""
     from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA
@@ -17,6 +36,14 @@ def semantic_frame(host, execution):
         raise ValueError('Semantic Plan work requires its existing host frame')
     if set(host) - (REQUIRED | {'schema', 'current_page_draft', 'focused_edit_target', 'authored_references', 'related_authored_pages'}):
         raise ValueError('Unclassified native Plan work fields')
+    if selection_only(execution):
+        selected = execution.policy.action.authoring_capture.selected_text
+        if host["requested_work"] == "write_current_page" and host["focused_edit_target"]["selected_text"] != selected:
+            raise ValueError("Selection-only work differs from the captured text")
+        return dict(requested_work=host["requested_work"], committed_plan_blocks=[], session_evidence=[],
+                    dialogue_reference=[], authored_sources=[], focused_edit_target={
+                        "kind": "replace_selection", "selected_text": selected,
+                    })
     view = {key: deepcopy(host[key]) for key in ('committed_plan_blocks',
         'dialogue_reference', 'requested_work')}
     view['session_evidence'] = [
@@ -45,10 +72,10 @@ def semantic_frame(host, execution):
                 for row in blocks if row['selection_id'] is not None]))
     if 'current_page_draft' in host:
         draft = host['current_page_draft']
-        if set(draft) - {'state', 'primary_authoring_context', 'body_path', 'markdown'}:
+        if set(draft) - {'state', 'primary_authoring_context', 'body_path', 'markdown', 'selected_text'}:
             raise ValueError('Unclassified current Plan draft fields')
         view['current_page_draft'] = {key: deepcopy(draft[key])
-            for key in ('state', 'primary_authoring_context', 'markdown') if key in draft}
+            for key in ('state', 'primary_authoring_context', 'markdown', 'selected_text') if key in draft}
         if 'body_path' in draft:
             if draft['body_path'] != ['committed_plan_blocks']:
                 raise ValueError('Unknown saved Plan body reuse')

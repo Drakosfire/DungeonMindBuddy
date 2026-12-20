@@ -4,7 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
 import pytest
+from application_state.pdf_statblock_review import LockedPdfInventory
 from application_state.errors import ApplicationStateConflictError
+from application_state.unit_of_work import unit_of_work
 from application_state.mechanics_revisions import service
 from application_state.mechanics_revisions.types import RevisionOperation,digest
 from application_state.world_mechanics.types import MechanicsLocator
@@ -271,18 +273,18 @@ def test_statblock_batch_respects_shared_and_exclusive_locks(application_state_d
     from application_state.mechanics_revisions import purge
 
     ids = ["sb_two", "sb_one", "sb_two"]
-    with purge.unit_of_work(application_state_dsn) as reader:
+    with unit_of_work(application_state_dsn) as reader:
         purge.require_available_statblocks(reader, iter(ids), wait=False)
-        with purge.unit_of_work(application_state_dsn) as other:
+        with unit_of_work(application_state_dsn) as other:
             purge.require_available_statblocks(other, ids, wait=False)
             for key in set(ids):
                 assert not other.execute(
                     "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
                     (f"mechanics-revision:{key}",),
                 ).fetchone()[0]
-    with purge.unit_of_work(application_state_dsn) as writer:
+    with unit_of_work(application_state_dsn) as writer:
         purge.require_available_statblocks(writer, ids)
-        with purge.unit_of_work(application_state_dsn) as reader:
+        with unit_of_work(application_state_dsn) as reader:
             for key in set(ids):
                 with pytest.raises(ApplicationStateConflictError, match="changing"):
                     purge.require_available_statblocks(reader, ["sb_another", key], wait=False)
@@ -292,9 +294,9 @@ def test_statblock_batch_sees_claim_committed_while_waiting(application_state_ds
     from time import monotonic
     from application_state.mechanics_revisions import purge
 
-    with ThreadPoolExecutor(max_workers=1) as pool, purge.unit_of_work(application_state_dsn) as reader:
+    with ThreadPoolExecutor(max_workers=1) as pool, unit_of_work(application_state_dsn) as reader:
         reader.execute("SET LOCAL lock_timeout = '10s'")
-        with purge.unit_of_work(application_state_dsn) as writer:
+        with unit_of_work(application_state_dsn) as writer:
             purge._lock(writer, "sb_two")
             writer.execute(
                 """INSERT INTO mechanics_revision.purge
@@ -337,21 +339,21 @@ def test_pdf_inventory_fences_append_and_preserves_recovery(application_state_ds
     record = pdf_intent()
     world = record.world_id
     with psycopg.connect(application_state_dsn) as conn:
-        assert service.locked_pdf_operations(conn, world_id=world) == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world)) == []
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             service.claim(record)
     service.claim(record)
     with psycopg.connect(application_state_dsn) as conn:
-        assert service.locked_pdf_operations(conn, world_id="other") == []
-        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="two") == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, "other")) == []
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world, "two")) == []
         expected = [(str(record.operation_id), record.request_digest)]
-        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="one") == expected
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world, "one")) == expected
         assert service.claim(record) == (record, False)
         unknown = service.settle(record, state="outcome_unknown")
         service.settle(unknown, state="committed", result=record.origin.model_copy(update={
             "revision_id": "rev_next", "definition_digest": record.definition_digest,
         }))
-        assert service.locked_pdf_operations(conn, world_id=world) == expected
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, world)) == expected
         _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
     with pytest.raises(ApplicationStateConflictError, match="being deleted"):
         service.claim(pdf_intent())
@@ -371,7 +373,12 @@ def test_pdf_inventory_rejects_unresolved_history(application_state_dsn):
         conn.execute("""UPDATE mechanics_revision.operation SET payload =
             payload #- '{request_body,accepted_through,buddy_pdf_statblock_review}'""")
         with pytest.raises(ApplicationStateIntegrityError, match="invalid"):
-            service.locked_pdf_operations(conn, world_id=record.world_id)
+            service.locked_pdf_operations(LockedPdfInventory(conn, record.world_id))
+        # A failed scan must release the connection for rollback and a fresh inventory.
+        conn.rollback()
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, record.world_id)) == [
+            (str(record.operation_id), record.request_digest)
+        ]
 
 
 def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monkeypatch):
@@ -391,3 +398,193 @@ def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monke
     with pytest.raises(RuntimeError, match="forced insert failure"):
         service.claim(record, pdf_artwork="/9hwb3J0cmFpdP/Z")
     assert pdf_portraits.read(**key) is None
+
+
+def test_history_page_stays_consistent_when_save_settles_between_reads(application_state_dsn, monkeypatch):
+    record, _ = service.claim(intent())
+    record = service.settle(record, state="outcome_unknown")
+    scope = dict(world_id=record.world_id, draft_id=record.draft_id)
+    read_rows = service._operation_rows
+
+    def settle_after_read(*args):
+        rows = read_rows(*args)
+        service.settle(record, state="refused", refusal_code="stale_parent_revision")
+        return rows
+
+    monkeypatch.setattr(service, "_operation_rows", settle_after_read)
+    rows, pending, more = service.history_page(**scope, limit=1, offset=0)
+    assert rows == [pending]
+    assert pending.state == "outcome_unknown"
+    assert not more
+    assert service.unresolved(**scope) is None
+
+
+def test_revision_transactions_check_schema_on_their_own_connection(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.mechanics_revisions import pdf_portraits, purge
+    from application_state.storage_observation import observe_storage
+
+    record = intent()
+    scope = dict(world_id=record.world_id, draft_id=record.draft_id)
+    with observe_storage() as metrics:
+        assert purge.find_receipt(**scope) is None
+        assert service.claim(record)[1]
+        assert pdf_portraits.read(**scope, statblock_id=record.base.statblock_id, review_id=uuid4()) is None
+    assert metrics["connection"].count == 3
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli, "_alembic_head", lambda: "newer_revision")
+        with pytest.raises(ApplicationStateMigrationError):
+            service.settle(record, state="outcome_unknown")
+    assert service.read(**scope, operation_id=record.operation_id).state == "prepared"
+
+
+def test_world_claim_excludes_draft_writes_through_index(application_state_dsn, tmp_path, monkeypatch):
+    import psycopg
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from apps.live_control_server.services import threat_draft_store as drafts
+    from tests.application_state.test_purge_journal import _insert
+    from tests.test_threat_draft_store import _create_request, _update_request, _world_create_request
+
+    record = intent()
+    request = _world_create_request(world_id=record.world_id)
+    with psycopg.connect(application_state_dsn, autocommit=True) as claimant:
+        writes = []
+        original = drafts.write_json
+
+        def can_claim():
+            return claimant.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))",
+                (record.world_id,),
+            ).fetchone()[0]
+
+        def observe(path, payload):
+            assert not can_claim()
+            writes.append(path.name)
+            original(path, payload)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(drafts, "write_json", observe)
+            draft = drafts.create_threat_draft(tmp_path, request, stable_id=record.draft_id)
+            assert writes == [draft.draft_id + ".json", "index.json"]
+            assert can_claim()
+            saved = drafts.attach_accepted_mechanics_ref(
+                tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+                locator=AcceptedMechanicsRefV1.from_locator(
+                    record.origin, accepted_from_draft_version=draft.version,
+                    accepted_at=datetime.now(UTC).isoformat(), accepted_from_candidate_id=None,
+                ),
+            )
+        with claimant.transaction():
+            assert can_claim()
+            with pytest.raises(drafts.ThreatDraftStoreError, match="World is being removed"):
+                drafts.create_threat_draft(tmp_path, request)
+            _insert(claimant, record.world_id, target_kind="world")
+
+    for attempt in (
+        lambda: drafts.create_threat_draft(tmp_path, request, stable_id=record.draft_id),
+        lambda: drafts.create_threat_draft(tmp_path, _create_request(world_id=record.world_id)),
+        lambda: drafts.update_threat_draft(
+            tmp_path, saved.draft_id, _update_request(saved, description="Late", expected_version=saved.version),
+        ),
+        lambda: drafts.archive_saved_threat_draft(
+            tmp_path, world_id=record.world_id, draft_id=saved.draft_id, expected_version=saved.version,
+        ),
+    ):
+        with pytest.raises(drafts.ThreatDraftStoreError, match="World is being removed") as error:
+            attempt()
+        assert error.value.status_code == 409
+    assert drafts.get_threat_draft(tmp_path, saved.draft_id) == saved
+    assert drafts.list_threat_drafts(tmp_path, world_id=record.world_id)[1] == 1
+    assert drafts.create_threat_draft(tmp_path, _world_create_request(world_id="other")).world_id == "other"
+
+
+def test_world_claim_blocks_new_statblock_jobs(application_state_dsn, tmp_path):
+    import psycopg
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services import statblock_candidate_generation as generation
+    from apps.live_control_server.services import statblock_revise_reconciliation as revise
+    from apps.live_control_server.services.threat_draft_store import ThreatDraftStoreError
+    from tests.application_state.test_purge_journal import _insert
+    from tests.test_statblock_acceptance_reconciliation import _body
+    from tests.test_statblock_candidate_revision import _create_draft, _service_request, _body_and_digests
+
+    draft = _create_draft(tmp_path)
+    operation = str(uuid4())
+    body = _body(operation)
+    request = _service_request(draft)
+    revision, digest, source, instructions = _body_and_digests(request)
+    keys = dict(draft_id=draft.draft_id, expected_draft_version=draft.version)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, draft.world_id, target_kind="world")
+
+    with pytest.raises(acceptance.AcceptanceReconciliationError, match="World is being removed"):
+        acceptance.claim_acceptance_operation(
+            tmp_path, **keys, operation_id=operation, create_request_digest=acceptance.create_request_digest_for_body(body),
+            request_body=body, validation_receipt_digest="sha256:" + "c" * 64, source_candidate_id=None,
+        )
+    with pytest.raises(ThreatDraftStoreError, match="World is being removed"):
+        generation._admit_and_claim_new_generation(tmp_path, **keys, request_id="req-new")
+    with pytest.raises(revise.ReviseReconciliationError, match="World is being removed"):
+        revise.claim_revise_operation(
+            tmp_path, **keys, request_id=request.request_id, request_digest=digest, request_body=revision,
+            editor_state_revision=request.editor_state_revision, source_definition_digest=source,
+            instruction_options_digest=instructions,
+        )
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation) is None
+    assert generation.read_reconciliation(
+        tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+    ) is None
+    assert revise.get_revise_operation(tmp_path, draft_id=draft.draft_id, request_id=request.request_id) is None
+    generated = generation.map_draft_to_generate_request(draft, request_id="req-new")
+    with pytest.raises(ThreatDraftStoreError, match="World is being removed"):
+        generation.claim_generation_request(
+            tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+            request_body=generated, request_digest=generation.request_digest_for_body(generated), ref_candidate_ids=set(),
+        )
+    assert generation.read_reconciliation(
+        tmp_path, draft_id=draft.draft_id, draft_version=draft.version, request_id="req-new",
+    ) is None
+
+
+def test_pdf_acceptance_checks_world_and_holds_both_locks(application_state_dsn, tmp_path, monkeypatch):
+    import psycopg
+    from application_state.errors import ApplicationStateIntegrityError
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from tests.test_statblock_acceptance_reconciliation import _body, _create_draft
+
+    draft = _create_draft(tmp_path)
+    operation = str(uuid4())
+
+    def claim(world):
+        review = dict(world_id=world, review_id=str(uuid4()), revision=1,
+                      regions=[dict(source_revision_id="one", page=1)])
+        body = _body(operation) | {"accepted_through": {acceptance.PDF_REVIEW_PROVENANCE: review}}
+        return acceptance.claim_acceptance_operation(
+            tmp_path, draft_id=draft.draft_id, expected_draft_version=draft.version, operation_id=operation,
+            create_request_digest=acceptance.create_request_digest_for_body(body), request_body=body,
+            validation_receipt_digest="sha256:" + "c" * 64, source_candidate_id=None,
+        )
+
+    with pytest.raises(ApplicationStateIntegrityError, match="Unverified PDF acceptance World"):
+        claim("different")
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation) is None
+
+    original = acceptance._write_operation_unlocked
+    with psycopg.connect(application_state_dsn, autocommit=True) as observer:
+        def available():
+            return observer.execute(
+                """SELECT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0)),
+                          pg_try_advisory_xact_lock(hashtextextended('pdf-reviews:' || %s, 0))""",
+                (draft.world_id, draft.world_id),
+            ).fetchone()
+
+        def write(root, record):
+            assert available() == (False, False)
+            original(root, record)
+
+        monkeypatch.setattr(acceptance, "_write_operation_unlocked", write)
+        assert claim(draft.world_id)[0] == "claimed"
+        assert available() == (True, True)
+    assert acceptance.get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=operation)

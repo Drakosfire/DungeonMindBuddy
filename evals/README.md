@@ -1,9 +1,29 @@
 # Lab and evaluation
 
+For question routing, compare paraphrases on the same saved document and verify the dispatched work identity and editor calls. See the [action catalog](plan-authoring-benchmark.md#action-catalog).
+
 This directory holds experiments, regression fixtures, and evaluation evidence.
 Start with the suite that owns the question you are testing.
 
+[Character interpretation](character_interpretation/README.md) covers Players evidence, semantic fidelity and interpreter selection.
+
+[Pre-Pi register](pre-pi-inventory.md) · [Pinned cases](pre-pi-cases.tsv)
+
 ## Actions and workflow coverage
+
+- [Build page retrieval](right-action-intent.md#build-source-scope-after-intent) distinguishes saved-page facts, draft-only requests and World searches.
+
+- [Think with me](think_with_me/README.md) covers the Adventure conversation and five contrasts, plus a separate [campaign recall benchmark from any Buddy page](think_with_me/campaign-recall.md).
+
+- [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests, conditional edits with missing wording and advice.
+
+- [Graph binding comparison](graph_binding/README.md) isolates command admission, Jev choices and structured extraction. It does not count toward browser coverage.
+
+- [Act, show and undo](plan-authoring-benchmark.md#act-show-and-undo) defines J01.5 direct execution, visible results and reversal. [DO-IT](plan-authoring-benchmark.md#do-it) retains prior-offer continuation as a regression only.
+
+- [Adventure title admission](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
+  checks that a blank title can accept a suggestion. Entering even the literal
+  name “Plan” invalidates the earlier suggestion and blocks replacement.
 
 - [World command recovery](../tests/test_saved_turn_recovery.py) exercises
   owner-only create and connect without work in Build and Adventure. Pair
@@ -31,6 +51,7 @@ Start with the suite that owns the question you are testing.
   checks the resulting source and Graph work.
 - [Right Action at the Right Time coverage matrix](right-action-coverage.md):
   fixture specifications for direct, contrast and multi-step workflow cases. The [harness roadmap](../Docs/Roadmaps/ROADMAP-right-action-benchmark-harness.md) defines the execution and baseline upgrades.
+- [The Old Mill](old-mill.md) follows one campaign through 20 stories and 60 cases. The [Jev-first roadmap](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) assigns slice-level checks. [Graph conversational access](old-mill.md#graph-conversation-access) adds required variants without changing case counts.
 - [Adventure-to-follow-up benchmark](adventure-to-follow-up-benchmark.md):
   the joined intake, Plan, Play, Combat, recap and cited follow-up journey.
 
@@ -166,6 +187,7 @@ and `a918a4481d9f90e3af537e1825626722b10b91f47bb6acbfef9a76ae9c461d8e`.
 
 | ID | Status | Protocol |
 | --- | --- | --- |
+| `buddy.old-mill.v1` | [Joined OM03 and OM04](old-mill.md#joined-om03-and-om04), no continuous baseline | [The Old Mill](old-mill.md) |
 | `buddy.right-action-intent.v1` | Jev baseline captured | [Right Action intent benchmark](right-action-intent.md) |
 | `buddy.right-action-intent.v2` | Jev baseline captured | [Supported-action cohort](right-action-intent.md#v2-supported-action-cohort) |
 | `buddy.jev-short-followup.v1` | Full-context 54-case baseline captured | [Jev short follow-up routing](right-action-short-followup.md) |
@@ -230,6 +252,10 @@ Erroneous context is unknown without semantic assessment.
 
 ### Ordinary retrieval benchmarks
 
+For the [four-route comparison](../Docs/Reports/REPORT-world-first-retrieval-baseline.md), use context-only capture with writer transport interception. Keep the saved Build and Prep templates pinned. For World-only cases use a fresh conversation per case, a Build or Plan surface, explicit null primary work and Graph selection, and work state `none` or `new_unsaved`. Send ordinary World scope with no campaign, focus target, revision pin or Plan policy. Never attach an editor snapshot to that arm. Verify the actual origin on the durable World receipt.
+
+Before continuing a cohort check the first transport body and reopen the offered support. Keep an empty evidence packet as a coverage miss. For Plan prose reconstruct the authorized evidence frame and compare its digest. Match each body handle to the selected passage bytes and line-derived offsets even when the acquired read covers a larger region.
+
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) defines when these benchmarks apply to ordinary turns.
 For Plan, verify the [opening scope controls](plan-authoring-benchmark.md#plan-authoring-and-conversation-only-cohort)
 before treating a corpus or Graph acquisition as justified.
@@ -238,7 +264,7 @@ discussion. Keep the downstream selection and writer request exact, count openin
 Jev exchanges, and verify that the anchored control skips preparation.
 [Build opening checks](../tests/test_surface_native_build_ordinary.py)
 
-For Build discussions with saved-page offers, record the bounded source discovery grant and observation before the first retrieval ballot. Confirm there is one discovery, the saved-page and passage pair can use the same acquisition commit, and an anchored control has no discovery. Keep the pinned writer-off packet and exact reopening checks. [Shared retrieval roadmap](../Docs/Roadmaps/ROADMAP-shared-retrieval.md#following-work--batch-acquisition-and-close-the-writer-packet)
+For Build discussions with saved-page offers, record the bounded source discovery grant and observation before the first retrieval ballot. Confirm there is one discovery, the saved-page and passage pair can use the same acquisition commit, and an anchored control has no discovery. Keep the pinned writer-off packet and exact reopening checks. [Shared retrieval roadmap](../Docs/Roadmaps/archive/ROADMAP-shared-retrieval.md#following-work--batch-acquisition-and-close-the-writer-packet)
 
 For final-batch changes, compare the same successful reads with optional keyword votes in the admitted selection. Preserve ordered source results, exact writer request and citation reopens. Count the eliminated finish decision separately from acquisition. Retain a review or partial-read control. [Batch-closure decision](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure)
 
@@ -399,6 +425,10 @@ citation reopening.
 
 For authoring actions, conversation-only boundaries, and Build and Ingest
 workflows, see the [Buddy actions and authoring benchmark](plan-authoring-benchmark.md).
+Score a Build section as an editor operation. Score World reference selection
+and ingestion separately, before and after first save. Check Adventure forks
+by their saved route destinations and keep them out of recap evidence.
+Measure unpinned World evidence questions separately from saved page reads.
 
 For `PAGE-EDIT-3`, use the [registered page edit fixture](buddy_benchmark/fixtures/build_page_edit.json).
 Seed the committed Markdown in a disposable World. Use the registered case ID
@@ -736,8 +766,21 @@ durable turn, checks the rendered review and exact selected target, parses the
 proposed playable structure with Buddy's parser, and compares committed Plan
 snapshots through the terminal turn. The snapshot comparison covers the
 selected Plan's committed state. Observed additional source acquisition fails
-the source restriction. With only the partial turn trace, a quiet observation
-leaves the restriction unproven.
+the source restriction. For new captures pin the exact SDK request referenced
+by the proposal's producing attempt and context trace. Check its byte count,
+digest and three input messages. Extra saved blocks, dialogue, draft,
+Rules or Graph evidence fail the restriction even without a trace read.
+Report `selection_only_writer_messages` separately. It covers the messages,
+not every instruction or schema string. Missing prompt evidence or clean
+messages with only a partial acquisition trace leave the gate unproven.
+
+For PLAN-CARDS-1 the existing Python inventory also records starts at
+session, related-page, Graph, native corpus and Rules readers. It identifies
+the actual code object even through an imported alias. A start inside the
+mounted request context fails the source restriction, including an exception
+or empty result. Keep background starts in the inventory but do not assign
+them to the turn. Absence of starts cannot prove coverage of workers without
+context propagation, other readers or non-Python calls.
 
 The mounted clarification capture also records request-scoped attempts at
 Build proposal reservation, conversation draft creation, committed page
@@ -753,7 +796,9 @@ Run `python -m evals.buddy_benchmark.right_action_lab --recipe lab.json --output
 inside the [isolated local lab](../scripts/run_local_lab.sh). Optional
 `--case`, `--tier`, and `--surface` select members. The runner seeds the
 current registered Build and Plan fixtures in an owned clone and invokes
-the ordinary cohort runner, including its authenticated Build smoke.
+the ordinary cohort runner, including its authenticated Build smoke. Clarification and scene card runs
+pin a [Python call inventory](plan-authoring-benchmark.md#mounted-clarification-cases)
+for offline review. Treat elapsed times for these instrumented cases separately.
 
 The recipe uses schema `dmb_right_action_lab_v1`. Supply these entries:
 

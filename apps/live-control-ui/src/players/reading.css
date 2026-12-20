@@ -1,0 +1,31 @@
+.character-reading{container-type:inline-size;overflow-wrap:anywhere;line-height:1.48}
+.character-reading section,.reading-pool{margin-block:1em}
+.character-reading ul{list-style:none;margin:.35em 0;padding:0;column-count:1;column-gap:1.2em}
+.character-reading li{break-inside:avoid;padding-block:.12em}
+@container (min-width:25em){.character-reading ul{column-count:2}}
+@container (min-width:41em){.character-reading ul{column-count:3}}
+.pc .character-reading details{border:0;padding:0;margin:0}
+.pc .character-reading summary{color:inherit;font:inherit;padding-block:.27em}
+.character-reading summary::marker{color:#93432b;font-size:.82em}
+.character-reading summary:focus-visible{outline:2px solid currentColor;outline-offset:1px}
+.character-reading b{font-weight:750}
+.pc .character-reading small{font-size:.87em;color:#714632}
+.character-reading p{margin:.25em 0 .55em;white-space:pre-line}
+.character-reading details[open]>div,.reading-quote{padding-inline-start:.9em;border-inline-start:2px solid #caa878}
+.reading-quote{white-space:pre-wrap;margin-block:.3em .8em}
+.pc .character-reading details details summary{font-size:.9em;color:#723925}
+.pc .pc-paper button{color:var(--ui-text-primary)}
+.pc .pc-paper button+button{margin-top:.45em}
+.pc .character-reading summary:hover{text-decoration:underline;text-underline-offset:3px}
+.pc .character-reading details[open]>small{display:block;margin:.3em 0 .6em}
+.reading-review{margin-top:1em}
+.pc .reading-review fieldset{border:0;padding:0;min-width:0}
+.pc .reading-review :is(input,select){color:var(--ui-text-primary);display:block;width:100%;margin:.2em 0 .8em}
+.pc .reading-review details{margin-bottom:1em}
+.pc .upload-reading{margin-block:1em;min-width:0;padding:1em}
+.pc .upload-reading input[type=checkbox]{width:auto;margin-inline-end:.6em}
+.pc .upload-reading label{display:block;margin-top:.8em;color:var(--ui-text-on-paper)}
+.pc .pc-review-item{padding-block:.6em;border-block-end:1px solid var(--line)}
+.pc-review-item small{display:block}
+.pc-combat-reference{max-height:44vh;overflow:auto;white-space:normal;text-align:left;padding:.75em;background:#faecd6;color:#39281c;border-radius:.4em}
+.pc .pc-paper select[aria-label="Sheet entry"]{max-width:100%;width:100%;margin:.5em 0;color:var(--ui-text-primary)}

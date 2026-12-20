@@ -1,5 +1,7 @@
 """Play edition SQL. Caller owns transaction and Run-first lock ordering."""
 
+from contextlib import closing, contextmanager
+
 from psycopg.rows import dict_row
 
 _EDITION_COLUMNS = (
@@ -41,13 +43,14 @@ def get_edition(conn, run_id, *, lock=False):
         return cur.fetchone()
 
 
+@contextmanager
 def revisions(conn, run_id):
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
+        with closing(cur.stream(
             "SELECT * FROM play.run_edition_revision WHERE run_id = %s ORDER BY revision_n",
             (run_id,),
-        )
-        return cur.fetchall()
+        )) as rows:
+            yield rows
 
 
 def insert_edition(conn, row):
@@ -59,6 +62,9 @@ def insert_edition(conn, row):
 
 
 def insert_revision(conn, row):
+    from application_state.media_deletion import guard_links
+
+    guard_links(conn, row["markdown"])
     columns = _REVISION_COLUMNS
     conn.execute(
         f"INSERT INTO play.run_edition_revision ({', '.join(columns)}) VALUES ({', '.join('%(' + c + ')s' for c in columns)})",

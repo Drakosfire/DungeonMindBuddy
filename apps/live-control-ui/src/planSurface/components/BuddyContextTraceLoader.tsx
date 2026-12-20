@@ -1,9 +1,33 @@
 import { useContext } from 'react'
+import type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import { TraceFold, TraceTabContext } from './ConversationReplyDetails'
 import { deferredComponent } from '../../ui/deferredComponent'
 import { useBuddyTurnInspection } from './BuddyTurnInspection'
 
-const BuddyContextTrace = deferredComponent(() => import('./BuddyContextTrace').then(module => ({default: module.BuddyContextTrace})), 'execution trace')
+// Keep the timing record independent of the optional rich viewer.
+function CapturedTimings({ trace }: { trace: BuddyTurnContextTrace | null }) {
+  const tab = useContext(TraceTabContext)
+  if (!Array.isArray(trace?.observations) || (tab && tab !== 'diagnostics' && tab !== 'timeline')) return null
+  const events = trace.observations.filter(event => Number.isFinite(event?.elapsed_ms)
+    && typeof event?.kind === 'string' && Number.isInteger(event.sequence))
+  if (!events.length) return null
+  return <details>
+    <summary>Captured timings{Number.isInteger(trace.attempt) && <> · attempt {trace.attempt}</>}</summary>
+    <ol>{events.map(event => <li key={event.sequence}>
+      {event.elapsed_ms} ms · {event.kind.replaceAll('_', ' ')}
+      {event.kind === 'provider_call' && typeof event.model === 'string' && typeof event.outcome === 'string' && <> · {event.model} · {event.outcome}</>}
+    </li>)}</ol>
+  </details>
+}
+
+const BuddyContextTrace = deferredComponent(
+  () => import('./BuddyContextTrace').then(module => ({default: module.BuddyContextTrace})),
+  'execution trace',
+  {
+    reloadAfterLoadFailure: true,
+    fallbackActions: ({ trace }) => <CapturedTimings trace={trace} />,
+  },
+)
 
 interface Props {
   replyDetails?: boolean
@@ -40,6 +64,6 @@ export function BuddyContextTraceLoader({ enabled, worldId, turnId, conversation
   return <div>{replyDetails ? content : <TraceFold>{content}</TraceFold>}</div>
 }
 
-function DebugAttempt({ trace, running, replyDetails }: { trace: import('../../api/buddyContextTraceTypes').BuddyTurnContextTrace | null; running: boolean; replyDetails?: boolean }) {
+function DebugAttempt({ trace, running, replyDetails }: { trace: BuddyTurnContextTrace | null; running: boolean; replyDetails?: boolean }) {
   return <BuddyContextTrace trace={trace} ownerActive={running} replyDetails={replyDetails} />
 }

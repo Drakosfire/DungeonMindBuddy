@@ -6,12 +6,15 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
+from application_state.media_deletion import guard_links
 from application_state.content.types import (
     AuthoredPageObject, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
 )
-from application_state.errors import ApplicationStateIntegrityError
+from application_state.errors import (
+    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError,
+)
 
 _WORK_OBJECT_COLUMNS = """
     work_object_id, kind, campaign_id, world_id, title, target_session,
@@ -75,6 +78,24 @@ def lock_work_object(
     return None if row is None else _work_object_from_row(row)
 
 
+def first_save_allocation(
+    conn: psycopg.Connection, ident: UUID, *, kind: str, world_id: str, title: str, campaign_id: str | None,
+) -> _StoredContentObject | None:
+    """Serialize retries even before the first row exists. Only replay an untouched allocation."""
+    # The unique insert waits for competing creates and survives deletion.
+    if conn.execute(
+        """INSERT INTO content.first_save_allocation(document_id) VALUES (%s)
+           ON CONFLICT (document_id) DO NOTHING RETURNING document_id""", (ident,),
+    ).fetchone() is not None:
+        return None
+    prior = lock_work_object(conn, ident)
+    if (prior is None or prior.kind != kind or prior.world_id != world_id or prior.campaign_id != campaign_id
+            or prior.title != title.strip() or prior.status != "active" or prior.object_revision != 1
+            or prior.current_revision_id is not None or get_working_copy_revision(conn, ident) is not None):
+        raise ApplicationStateConflictError("This first save no longer matches the original allocation")
+    return prior
+
+
 def lock_work_objects(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, _StoredContentObject]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -84,6 +105,42 @@ def lock_work_objects(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, _
             (ids,),
         )
         return {row["work_object_id"]: _work_object_from_row(row) for row in cur}
+
+
+def require_inventory_world(conn: psycopg.Connection, world_id: str) -> None:
+    """Distinguish an empty World from an unknown one without loading its metadata."""
+    if conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s", (world_id,)).fetchone() is None:
+        raise ApplicationStateNotFoundError(f"world container not found: {world_id}")
+
+
+def list_world_plan_options(
+    conn: psycopg.Connection, *, world_id: str,
+) -> list[tuple[str, str, int]]:
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            """
+            SELECT work_object_id::text, title, object_revision
+            FROM content.work_object
+            WHERE world_id = %s AND kind = 'plan' AND status = 'active'
+              AND campaign_id IS NULL AND target_session IS NULL
+            ORDER BY updated_at DESC, work_object_id DESC
+            """,
+            (world_id,),
+        )
+        return cur.fetchall()
+
+
+def campaign_target_owner(conn: psycopg.Connection, target_relpath: str) -> UUID | None:
+    """Include discarded owners and preserve Plan precedence for existing collisions."""
+    row = conn.execute(
+        """SELECT work_object_id FROM content.work_object
+           WHERE target_relpath = %s AND kind IN ('plan', 'runbook')
+             AND world_id IS NULL AND campaign_id IS NOT NULL
+           ORDER BY (kind = 'plan') DESC, updated_at DESC, work_object_id DESC
+           LIMIT 1""",
+        (target_relpath,),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def list_work_objects(
@@ -172,6 +229,7 @@ def update_work_object(
 def insert_work_revision(
     conn: psycopg.Connection, revision: WorkRevision
 ) -> WorkRevision:
+    guard_links(conn, revision.markdown)
     owner = get_work_object(conn, revision.work_object_id)
     if owner is None:
         raise ApplicationStateIntegrityError(
@@ -255,6 +313,7 @@ _WORKING_COPY_COLUMNS = """
 
 
 def insert_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingCopy:
+    guard_links(conn, copy.markdown)
     conn.execute(
         f"""
         INSERT INTO content.working_copy ({_WORKING_COPY_COLUMNS})
@@ -277,6 +336,7 @@ def update_working_copy(
     *,
     expected_working_copy_revision: int,
 ) -> WorkingCopy | None:
+    guard_links(conn, copy.markdown)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -301,6 +361,7 @@ def update_working_copy(
 
 
 def replace_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingCopy:
+    guard_links(conn, copy.markdown)
     """Commit-owned WorkingCopy replace. Callers must already hold object CAS."""
     conn.execute(
         f"""
@@ -327,6 +388,19 @@ def replace_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> Working
 def upsert_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingCopy:
     """Import/bootstrap helper. Prefer insert/update/replace at the service boundary."""
     return replace_working_copy(conn, copy)
+
+
+def working_copy_differs(conn: psycopg.Connection, current: WorkRevision) -> bool:
+    """Compare the stored digest without transferring the draft Markdown."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT EXISTS (
+                SELECT 1 FROM content.working_copy
+                WHERE work_object_id = %s AND content_sha256 IS DISTINCT FROM %s
+            ) AS divergent""",
+            (current.work_object_id, current.content_sha256),
+        )
+        return cur.fetchone()["divergent"]
 
 
 def get_working_copy_revision(

@@ -1,3 +1,4 @@
+import { createGraphObjectSearch } from "../worldGraph/graphObjectSearch";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -242,7 +243,7 @@ function writeLayout(worldId: string, positions: Readonly<Record<string, { reado
  * native IDs are copied verbatim, the published revision comes from the server,
  * and browser state is limited to presentation layout and recoverable form drafts.
  */
-function toCanvasSnapshot(graph: NativeGraph): LocalWorldRecord["snapshot"] {
+function toCanvasSnapshot(graph: NativeGraph) {
   const worldId = graph.world_id as LocalWorldId;
   return {
   worldId,
@@ -266,7 +267,7 @@ function toCanvasSnapshot(graph: NativeGraph): LocalWorldRecord["snapshot"] {
     kind: edge.predicate,
     properties: {},
   })),
-  };
+  } satisfies LocalWorldRecord["snapshot"];
 }
 
 function toCanvasRecord(
@@ -374,7 +375,11 @@ interface NativeGraphDemoContextProps {
   readonly onRefresh: () => void;
   readonly onExport: () => void;
   readonly canRefresh: boolean;
-  readonly searchContent: ReactNode;
+  readonly canvasSnapshot: ReturnType<typeof toCanvasSnapshot> | null;
+  readonly nodesById: ReadonlyMap<string, NativeGraph["nodes"][number]>;
+  readonly searchMentions?: NativeGraphDemoApi["searchMentions"];
+  readonly openBuildHref?: string;
+  readonly onExplore: (id: LocalObjectId) => void;
   readonly neighborhoodContent: ReactNode;
   readonly onControlsHost: (host: HTMLDivElement | null) => void;
 }
@@ -393,10 +398,49 @@ function NativeGraphDemoContext({
   onRefresh,
   onExport,
   canRefresh,
-  searchContent,
+  canvasSnapshot, nodesById, searchMentions, openBuildHref, onExplore,
   neighborhoodContent,
   onControlsHost,
 }: NativeGraphDemoContextProps) {
+  // Keep Find mounted across menu closes, but discard its position on snapshot replacement.
+  const searchId = useId();
+  const [find, setFind] = useState({ graph, query: "", page: 0 });
+  if (find.graph !== graph) setFind({ graph, query: "", page: 0 });
+  const { query: objectQuery, page: objectPage } = find;
+  const searchObjects = useMemo(() => createGraphObjectSearch(canvasSnapshot?.objects ?? [], node => {
+    const raw = nodesById.get(node.id)!;
+    const { recordedNames } = node.properties;
+    return {
+      names: [raw.name, node.name, ...recordedNames],
+      text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`,
+    };
+  }), [canvasSnapshot, nodesById]);
+  const matchingObjects = useMemo(() => searchObjects(objectQuery), [objectQuery, searchObjects]);
+  const searchPageSize = 20;
+  const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
+  const currentObjectPage = Math.min(objectPage, lastObjectPage);
+  const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
+  const searchContent = () => <div className="native-demo-context__search">
+    <label htmlFor={searchId}>Search loaded objects</label>
+    <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
+      disabled={hasPendingOperation} onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
+    <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
+    <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
+      <button type="button" data-graph-search-result disabled={hasPendingOperation} aria-label={`Explore ${node.name} (${node.id})`}
+        onClick={() => onExplore(node.id as LocalObjectId)}>
+        {node.name} <small>{node.kind} · {node.id}</small>
+      </button>
+    </li>)}</ul>
+    {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
+    {mode === "managed" && openBuildHref && searchMentions
+      ? <GraphUnresolvedMentions query={objectQuery} search={searchMentions} buildHref={openBuildHref} /> : null}
+    {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
+      <button type="button" disabled={currentObjectPage === 0 || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage - 1 })}>Previous objects</button>
+      <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
+      <button type="button" disabled={currentObjectPage === lastObjectPage || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage + 1 })}>Next objects</button>
+    </div> : null}
+  </div>;
+
   const controlsRowRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<"find" | "more" | "focus" | null>(null);
   const dismissMenu = useCallback(() => {
@@ -442,7 +486,7 @@ function NativeGraphDemoContext({
         {hasPlacementIntent ? <SurfaceContextBadge className="native-demo-context__placement">Placement ready</SurfaceContextBadge> : null}
         <SurfaceContextPopover open={menu === "find"} onOpenChange={(open) => setMenu(open ? "find" : null)} title="Find an object"
           trigger={<SurfaceContextAction disabled={!graph} aria-haspopup="dialog" data-graph-menu="find" aria-label={`Find an object${graph ? ` · ${graph.nodes.length} loaded` : ""}`} aria-expanded={menu === "find"} onClick={() => setMenu(menu === "find" ? null : "find")}>Find</SurfaceContextAction>}>
-          <div onClick={(event) => { if ((event.target as HTMLElement).closest("[data-graph-search-result]")) dismissMenu(); }}>{searchContent}</div>
+          <div onClick={(event) => { if ((event.target as HTMLElement).closest("[data-graph-search-result]")) dismissMenu(); }}>{menu === "find" && searchContent()}</div>
         </SurfaceContextPopover>
         <div className="native-demo-context__canvas-controls" ref={onControlsHost} />
         {neighborhoodContent ? <SurfaceContextPopover open={menu === "focus"} onOpenChange={(open) => setMenu(open ? "focus" : null)} title="Focused neighborhood"
@@ -496,37 +540,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [graph, setGraph] = useState<NativeGraph | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<"graph" | ChronologyLayout>("graph");
   const readChronology = api.readChronology;
-  const chronologyData = useGraphChronology(embedded && (!readOnly || canvasLayout !== "graph") ? graph : null, readChronology);
-  const chronologyLayout = useMemo(() => canvasLayout !== "graph" && chronologyData?.events
-    ? layoutGraphChronology(chronologyData.events, canvasLayout, chronologyData.graph)
-    : undefined, [canvasLayout, chronologyData]);
   const graphNodes = graph?.nodes;
   const nodesById = useMemo(() => new Map(graphNodes?.map((node) => [node.id, node])), [graphNodes]);
-  const chronologyLabels = useMemo(() => {
-    if (!chronologyLayout) return [];
-    const labels = chronologyLayout.markers.map(({ campaign, session, point }) => ({
-      key: `${campaign}:${session}`,
-      point,
-      text: `${nodesById.get(campaign)?.name ?? campaign} · Session ${session}`,
-    }));
-    if (chronologyLayout.unplacedMarker) {
-      labels.push({ key: "unplaced", point: chronologyLayout.unplacedMarker, text: "Unplaced" });
-    }
-    return labels;
-  }, [chronologyLayout, nodesById]);
-  const chronologyLabelBounds = useMemo(() => {
-    if (!chronologyLabels.length) return undefined;
-    return chronologyLabels.reduce((bounds, { point: { x, y }, text }) => ({
-      left: Math.min(bounds.left, x - 4),
-      top: Math.min(bounds.top, y - 32),
-      // Allow one em per character so fit also leaves room for wider glyphs.
-      right: Math.max(bounds.right, x + text.length * 28),
-      bottom: Math.max(bounds.bottom, y + 8),
-    }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
-  }, [chronologyLabels]);
   const graphRef = useRef<NativeGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const [draftReadyWorldId, setDraftReadyWorldId] = useState<string | null>(null);
@@ -565,9 +584,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const detailRequestGenerationRef = useRef(0);
   const detailAbortRef = useRef<AbortController | null>(null);
   const detailGraphRef = useRef<NativeGraph | null>(null);
-  const searchId = useId();
-  const [objectQuery, setObjectQuery] = useState("");
-  const [objectPage, setObjectPage] = useState(0);
   const compactPreferenceKey = mode === "managed" && stateScopeId
     ? `dungeonmind-native-demo:compact-overview:${encodeURIComponent(stateScopeId)}`
     : undefined;
@@ -656,8 +672,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setFocusedNodeId(null);
     setViewFocusId(null);
     setNeighborhoodDepth(1);
-    setObjectQuery("");
-    setObjectPage(0);
     setCameraFocusRequest(undefined);
     cameraFocusRequestIdRef.current += 1;
     setCameraFocusResetRequest({requestId: cameraFocusRequestIdRef.current, fitView: viewFocusId !== null});
@@ -1084,6 +1098,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       const nextGraph = await api.readGraph(controller.signal);
       if (!ownsMount(owner) || pendingRef.current) return;
       if (!installReadGraph(nextGraph, graphRequest, owner)) return;
+      setChronologyRefresh(value => value + 1);
       if (nextGraph.world_id !== layout.worldId) {
         const pending = restoreWorldState(nextGraph);
         setPendingStatus(pending ? "checking" : "none");
@@ -1454,22 +1469,27 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       kind !== "on_timeline" && kind !== "precedes"
       && kind !== "dungeonbuddy.custom:on_timeline" && kind !== "dungeonbuddy.custom:precedes",
     );
-    return { ...canvasSnapshot, relationships };
+    // The canvas indexes by snapshot identity. Keep that index through focus changes
+    // when overview and neighborhood use the same relationships.
+    return relationships.length === canvasSnapshot.relationships.length
+      ? canvasSnapshot : { ...canvasSnapshot, relationships };
   }, [embedded, mode, canvasSnapshot]);
   const focusedEventIds = useMemo(() => {
-    if (!embedded || mode !== "managed" || !graph || !api.readChronology || !viewFocusId
+    if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !viewFocusId
       || neighborhoodDepth !== 1) return null;
-    const focus = graph.nodes.find(node => node.id === viewFocusId);
-    if (!focus || nativeGraphPresentation(focus).displayKind === "event") return null;
+    const focus = canvasSnapshot.objects.find(node => node.id === viewFocusId);
+    if (!focus || focus.kind === "event") return null;
     const neighbors = new Set<string>();
-    for (const edge of graph.edges) {
-      if (edge.source_id === viewFocusId) neighbors.add(edge.target_id);
-      if (edge.target_id === viewFocusId) neighbors.add(edge.source_id);
+    for (const edge of canvasSnapshot.relationships) {
+      if (edge.fromObjectId === viewFocusId) neighbors.add(edge.toObjectId);
+      if (edge.toObjectId === viewFocusId) neighbors.add(edge.fromObjectId);
     }
-    const events = new Set(graph.nodes.filter(node => neighbors.has(node.id)
-      && nativeGraphPresentation(node).displayKind === "event").map(node => node.id));
+    const events = new Set<string>();
+    for (const node of canvasSnapshot.objects) {
+      if (node.kind === "event" && neighbors.has(node.id)) events.add(node.id);
+    }
     return events.size ? events : null;
-  }, [api.readChronology, embedded, graph, mode, neighborhoodDepth, viewFocusId]);
+  }, [api.readChronology, embedded, canvasSnapshot, mode, neighborhoodDepth, viewFocusId]);
   const focusedSnapshot = useMemo(() => {
     if (!canvasSnapshot || !focusedEventIds) return canvasSnapshot;
     return {
@@ -1497,35 +1517,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       cancelAnimationFrame(afterFrame);
     };
   }, [graph, overviewReady]);
-  const connectionOptions = useMemo(() => graph?.nodes.map((node) => {
-    const { displayName, displayKind } = nativeGraphPresentation(node);
-    return { id: node.id, label: `${displayName} · ${displayKind}` };
-  }) ?? [], [graph?.nodes]);
-  const searchNodes = graph?.nodes;
-  const objectSearchIndex = useMemo(() => searchNodes?.map((node) => {
-    const presentation = nativeGraphPresentation(node);
-    return {
-      node,
-      names: [node.name, presentation.displayName, ...presentation.recordedNames]
-        .map(name => name.trim().toLocaleLowerCase()),
-      text: `${node.name} ${node.kind} ${node.id} ${presentation.displayName} ${presentation.displayKind} ${presentation.recordedNames.join(" ")}`.toLocaleLowerCase(),
-    };
-  }) ?? [], [searchNodes]);
-  const matchingObjects = useMemo(() => {
-    const query = objectQuery.trim().toLocaleLowerCase();
-    if (!query) return searchNodes ?? [];
-    const exact = [];
-    const partial = [];
-    for (const { node, names, text } of objectSearchIndex) {
-      if (names.includes(query)) exact.push(node);
-      else if (text.includes(query)) partial.push(node);
-    }
-    return exact.concat(partial);
-  }, [objectQuery, objectSearchIndex, searchNodes]);
-  const searchPageSize = 20;
-  const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
-  const currentObjectPage = Math.min(objectPage, lastObjectPage);
-  const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
+  const showConnections = !embedded || (activePanel === "connect" && !chronologyOpen && !pendingOperation);
+  const connectionOptions = useMemo(() => showConnections && canvasSnapshot?.objects.map(({ id, name, kind }) =>
+    <option key={id} value={id}>{name} · {kind}</option>
+  ), [showConnections, canvasSnapshot]);
+
   const limitations = graph ? detailLimitations(graph) : [];
 
   const saveLayout = useCallback(async (_record: LocalWorldRecord, changedPositions: Readonly<Record<string, { readonly x: number; readonly y: number }>>): Promise<WriteLayoutResult> => {
@@ -1639,26 +1635,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, [graph, layout, mode, worldTitle]);
   const refreshFromContext = useCallback(() => { void refreshGraph(); }, [refreshGraph]);
 
-  const searchContent = <div className="native-demo-context__search">
-              <label htmlFor={searchId}>Search loaded objects</label>
-              <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
-                disabled={Boolean(pendingOperation)} onChange={(event) => { setObjectQuery(event.target.value); setObjectPage(0); }} />
-              <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
-              <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
-                <button type="button" data-graph-search-result disabled={Boolean(pendingOperation)} aria-label={`Explore ${nativeGraphPresentation(node).displayName} (${node.id})`}
-                  onClick={() => { handleCanvasSelectionChange(node.id as LocalObjectId); requestCameraFocus(node.id); }}>
-                  {nativeGraphPresentation(node).displayName} <small>{nativeGraphPresentation(node).displayKind} · {node.id}</small>
-                </button>
-              </li>)}</ul>
-              {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
-              {mode === "managed" && openBuildHref && api.searchMentions
-                ? <GraphUnresolvedMentions query={objectQuery} search={api.searchMentions} buildHref={openBuildHref} /> : null}
-              {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
-                <button type="button" disabled={currentObjectPage === 0 || Boolean(pendingOperation)} onClick={() => setObjectPage(currentObjectPage - 1)}>Previous objects</button>
-                <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
-                <button type="button" disabled={currentObjectPage === lastObjectPage || Boolean(pendingOperation)} onClick={() => setObjectPage(currentObjectPage + 1)}>Next objects</button>
-              </div> : null}
-  </div>;
   const neighborhoodContent = viewFocusId && graph ? <div className="world-graph-canvas__neighborhood" role="group" aria-label="Neighborhood controls">
               <span>Neighborhood: {neighborhoodDepth} {neighborhoodDepth === 1 ? "step" : "steps"} from {nodesById.get(viewFocusId)?.name}. Focused view limit: 512 objects. The overview shows connected objects; objects without listed connections remain available in search or with the reveal control.</span>
               <button type="button" disabled={neighborhoodDepth >= graph.nodes.length || Boolean(pendingOperation)} onClick={() => setNeighborhoodDepth((depth) => depth + 1)}>Expand neighborhood</button>
@@ -1680,7 +1656,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       onRefresh={refreshFromContext}
       onExport={exportSnapshot}
       canRefresh={mode !== "guest" && (mode !== "managed" || Boolean(stateScopeId))}
-      searchContent={searchContent}
+      canvasSnapshot={canvasSnapshot}
+      nodesById={nodesById}
+      searchMentions={api.searchMentions}
+      openBuildHref={openBuildHref}
+      onExplore={(id) => { handleCanvasSelectionChange(id); requestCameraFocus(id); }}
       neighborhoodContent={neighborhoodContent}
       onControlsHost={setCanvasControlsHost}
     />
@@ -1690,17 +1670,54 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const selectedNode = selectedNodeId ? nodesById.get(selectedNodeId) ?? null : null;
   const timelineVisible = focusedTimeline?.worldId === graph?.world_id
     && focusedTimeline?.nodeId === viewFocusId;
+  const showTimeline = timelineVisible && !!focusedEventIds && !!viewFocusId;
+  // Chronology places only Events in this snapshot. The sidebar still needs
+  // the server's completeness even when no visible node is an Event.
+  const alternateLayout = canvasLayout !== "graph";
+  const layoutNeedsEvents = useMemo(() => alternateLayout && canvasSnapshot?.objects.some(node => node.kind === "event"),
+    [alternateLayout, canvasSnapshot]);
+  const needsChronology = chronologyOpen || layoutNeedsEvents || showTimeline;
+  const chronologyData = useGraphChronology(graph, readChronology, needsChronology, chronologyRefresh);
+  const layoutEvents = layoutNeedsEvents ? chronologyData?.events : undefined;
+  const chronologyLayout = useMemo(() => {
+    if (!graph || canvasLayout === "graph" || (layoutNeedsEvents && !layoutEvents)) return undefined;
+    return layoutGraphChronology(layoutEvents ?? [], canvasLayout, graph);
+  }, [canvasLayout, graph, layoutNeedsEvents, layoutEvents]);
+  const chronologyLabels = useMemo(() => {
+    if (!chronologyLayout) return [];
+    const labels = chronologyLayout.markers.map(({ campaign, session, point }) => ({
+      key: `${campaign}:${session}`,
+      point,
+      text: `${nodesById.get(campaign)?.name ?? campaign} · Session ${session}`,
+    }));
+    if (chronologyLayout.unplacedMarker) {
+      labels.push({ key: "unplaced", point: chronologyLayout.unplacedMarker, text: "Unplaced" });
+    }
+    return labels;
+  }, [chronologyLayout, nodesById]);
+  const chronologyLabelBounds = useMemo(() => {
+    if (!chronologyLabels.length) return undefined;
+    return chronologyLabels.reduce((bounds, { point: { x, y }, text }) => ({
+      left: Math.min(bounds.left, x - 4),
+      top: Math.min(bounds.top, y - 32),
+      // Allow one em per character so fit also leaves room for wider glyphs.
+      right: Math.max(bounds.right, x + text.length * 28),
+      bottom: Math.max(bounds.bottom, y + 8),
+    }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+  }, [chronologyLabels]);
   const selectedStripEvent = selectedNodeId && focusedEventIds?.has(selectedNodeId)
     ? selectedNodeId : undefined;
   const stripConnections = useMemo(() => {
     const connected = new Set<string>();
-    if (!focusedEventIds || !selectedNodeId || !graph) return connected;
+    if (!focusedEventIds || !selectedNodeId || !graph || (!showTimeline && !selectedStripEvent)) return connected;
+    // The strip only checks Event IDs. Focus already identified every adjacent Event.
+    if (selectedNodeId === viewFocusId) return focusedEventIds;
     for (const edge of graph.edges) {
       if (edge.source_id === selectedNodeId) connected.add(edge.target_id);
       if (edge.target_id === selectedNodeId) connected.add(edge.source_id);
     }
     return connected;
-  }, [focusedEventIds, graph, selectedNodeId]);
+  }, [focusedEventIds, graph, selectedNodeId, selectedStripEvent, showTimeline, viewFocusId]);
   const stripHighlightRules = selectedStripEvent && typeof globalThis.CSS?.escape === "function"
     ? [...stripConnections].map(id =>
       `#loaded-native-graph-canvas [data-node-id=${CSS.escape(id)}] .world-graph-canvas__node-circle`,
@@ -1708,15 +1725,26 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     : "";
 
   const graphEdges = graph?.edges;
-  const selectedLabels = useMemo(
-    () => new Map(graphNodes?.map((node) => [node.id, compactNodeLabel(node)])),
-    [graphNodes],
-  );
+  const selectedLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    return {
+      has: (id: string) => nodesById.has(id),
+      get(id: string) {
+        const cached = labels.get(id);
+        if (cached !== undefined) return cached;
+        const node = nodesById.get(id);
+        if (!node) return undefined;
+        const label = compactNodeLabel(node);
+        labels.set(id, label);
+        return label;
+      },
+    };
+  }, [nodesById]);
   const selectedConnections = useMemo(
-    () => selectedNodeId
+    () => mode !== "managed" && selectedNodeId
       ? graphEdges?.filter((edge) => edge.source_id === selectedNodeId || edge.target_id === selectedNodeId) ?? []
       : [],
-    [graphEdges, selectedNodeId],
+    [graphEdges, mode, selectedNodeId],
   );
 
   if (loading && !graph) {
@@ -1866,7 +1894,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         <select id="native-demo-source" value={draft.sourceId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ sourceId: event.target.value })}>
           <option value="">Choose an object</option>
-          {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          {connectionOptions}
         </select>
         </> : null}
         {newObjectEnd !== "target" ? <>
@@ -1874,7 +1902,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         <select id="native-demo-target" value={draft.targetId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ targetId: event.target.value })}>
           <option value="">Choose an object</option>
-          {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          {connectionOptions}
         </select>
         </> : null}
         <label htmlFor={showPredicateOptions ? "native-demo-predicate-choice" : "native-demo-predicate"}>Relationship</label>
@@ -1982,8 +2010,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const authoringPanelOpen = activePanel === "create" || activePanel === "connect";
   const chronologyPanel = chronologyOpen && api.readChronology ? (
     <div className="native-demo-inspector-timeline">
-      <h2>{embedded && selectedNode ? `Chronology · ${compactNodeLabel(selectedNode)}` : `World chronology · ${worldTitle?.trim() || "Selected World"}`}</h2>
-      <GraphChronology relatedTo={embedded ? selectedNode?.id : undefined} graph={graph} read={api.readChronology} shared={embedded && (!readOnly || canvasLayout !== "graph") ? { result: chronologyData } : undefined} strip
+      <h2>{embedded && selectedNode ? `Chronology · ${selectedLabels.get(selectedNode.id)}` : `World chronology · ${worldTitle?.trim() || "Selected World"}`}</h2>
+      <GraphChronology relatedTo={embedded ? selectedNode?.id : undefined} graph={graph} read={api.readChronology} shared={{ result: chronologyData }} strip
         onExplore={nodeId => {
           if (pendingRef.current) return;
           if (embedded) {
@@ -2128,18 +2156,19 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                     <div role="group" aria-label="Graph layout">
                       {(["graph", "line", "spiral"] as const).map(mode =>
                         <SurfaceContextAction key={mode} aria-pressed={canvasLayout === mode}
-                          disabled={mode !== "graph" && !readOnly && !chronologyData?.events}
                           onClick={() => setCanvasLayout(mode)}>
                           {mode === "graph" ? "Graph" : mode === "line" ? "Line" : "Spiral"}
                         </SurfaceContextAction>)}
+                      {layoutNeedsEvents && !chronologyOpen && !showTimeline && (
+                        !chronologyData ? <span role="status">Loading chronology…</span>
+                          : !chronologyData.events && <span role="alert">Chronology unavailable. Refresh the graph and try again.</span>
+                      )}
                     </div>
                   ) : undefined,
                   layoutMarkerBounds: chronologyLabelBounds,
                   layoutMarkers: chronologyLayout ? <g pointerEvents="none">
-                    {[...new Set(chronologyLayout.markers.map(marker => marker.campaign))].map(campaign =>
-                      <polyline key={campaign} fill="none" stroke="#8a734b" strokeWidth={5}
-                        points={chronologyLayout.markers.filter(marker => marker.campaign === campaign)
-                          .map(({ point }) => `${point.x},${point.y}`).join(" ")} />)}
+                    {chronologyLayout.paths.map(({ campaign, points }) =>
+                      <polyline key={campaign} fill="none" stroke="#8a734b" strokeWidth={5} points={points} />)}
                     {chronologyLabels.map(({ key, point, text }) =>
                       <text key={key} x={point.x} y={point.y} fontSize={28}>{text}</text>)}
                   </g> : undefined,
@@ -2183,9 +2212,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                 </nav>}
                 {chronologyOpen ? chronologyPanel : activePanel === "create" ? createPanel
                   : activePanel === "connect" ? connectPanel : activePanel === "info" ? infoPanel : <>
-                    {timelineVisible && focusedEventIds && viewFocusId && api.readChronology &&
+                    {showTimeline && api.readChronology &&
                       <div className="native-demo-inspector-timeline">
-                        <GraphChronology graph={graph} read={api.readChronology} relatedTo={viewFocusId} strip
+                        <GraphChronology graph={graph} read={api.readChronology} relatedTo={viewFocusId} shared={{ result: chronologyData }} strip
                           selectedEvent={selectedStripEvent} connectedIds={stripConnections}
                           onExplore={nodeId => {
                             if (pendingRef.current) return;

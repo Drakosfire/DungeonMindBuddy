@@ -138,13 +138,14 @@ def test_observation_does_not_weaken_principal_scope(principal):
     assert repository.calls == []
 
 
-def test_observation_refuses_binding_changes_during_head_read():
+@pytest.mark.parametrize("has_head", [True, False])
+def test_observation_refuses_binding_changes_during_head_read(has_head):
     from types import SimpleNamespace as NS
     states = iter([binding(), BuildSourceBindingObservedV1(managed_world_id="world-author",
         native_world_id="different-native", binding_version=2)])
+    head = NS(space_id="native-observed", head_revision_id="head") if has_head else None
     with pytest.raises(ValueError, match="ownership changed"):
-        observe(repository=MetadataOnlyRepository(NS(space_id="native-observed", head_revision_id="head")),
-                resolve=lambda _: next(states))
+        observe(repository=MetadataOnlyRepository(head), resolve=lambda _: next(states))
 
 
 def test_observation_refuses_a_head_returned_for_another_native_world():

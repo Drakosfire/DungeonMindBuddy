@@ -2,12 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createWorldContainer, listWorldContainers } from "../api/liveApi";
+import { createWorldContainer, listWorldContainers, LiveApiError } from "../api/liveApi";
 import { SelectedWorldProvider } from "./SelectedWorldContext";
 import { HostedAuthGate } from "../auth/HostedAuthGate";
 import { WorldSelector } from "./WorldSelector";
 
-vi.mock("../api/liveApi", () => ({
+vi.mock("../api/liveApi", async (importOriginal) => ({
+  LiveApiError: (await importOriginal<typeof import("../api/liveApi")>()).LiveApiError,
   invalidateHostedGraphAccess: vi.fn(),
   listWorldContainers: vi.fn(),
   createWorldContainer: vi.fn(),
@@ -62,7 +63,7 @@ describe("World selector", () => {
       schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B",
       source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z",
     }] }));
-    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent(/World:\s*World B/);
+    expect(await screen.findByRole("button", { name: "Switch World: World B" })).toHaveTextContent("World B");
   });
 
   it("retains the unavailable state and retry option when selection fails", async () => {
@@ -70,7 +71,7 @@ describe("World selector", () => {
     const user = userEvent.setup();
     render(<SelectedWorldProvider locationSnapshot="/plan?world=missing"><WorldSelector compact /></SelectedWorldProvider>);
     const trigger = await screen.findByRole("button", { name: "Switch World: Unavailable" });
-    expect(trigger).toHaveTextContent(/World:\s*Unavailable/);
+    expect(trigger).toHaveTextContent("Unavailable");
     await user.click(trigger);
     expect(await screen.findByRole("button", { name: "Retry selection" })).toBeInTheDocument();
   });
@@ -212,6 +213,19 @@ describe("World selector", () => {
 
 beforeEach(() => { vi.clearAllMocks(); });
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it("offers sign-in on Home when the World list session ends without replaying the request", async () => {
+  window.history.replaceState({}, "", "/adventure?auth_error=old#start");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
+  vi.mocked(listWorldContainers).mockRejectedValueOnce(new LiveApiError("Expired", 401, { code: "authentication_required" }));
+  render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/adventure"><WorldSelector homeActions /></SelectedWorldProvider></HostedAuthGate>);
+  fireEvent.click(await screen.findByRole("button", { name: /Load World/ }));
+  expect(await screen.findByRole("link", { name: "Sign in to access your Worlds" }))
+    .toHaveAttribute("href", "/api/auth/login?return_to=%2Fadventure%23start");
+  expect(screen.queryByRole("button", { name: "Retry World list" })).toBeNull();
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
+  expect(createWorldContainer).not.toHaveBeenCalled();
+});
 
 it("offers only already-owned existing Worlds in hosted mode, with no creation shortcut", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ status: "authenticated", subject: "owner-a" })));
@@ -368,8 +382,36 @@ it("keeps visual and keyboard order aligned for creation and selection", async (
   await user.click(select);
   const name = await screen.findByLabelText("New World name");
   await user.tab();
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  await user.tab();
   expect(name).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "World A" })).toHaveFocus();
   expect(listWorldContainers).toHaveBeenCalledTimes(1);
+});
+
+it("filters the open navbar catalog locally and resets on reopen", async () => {
+  const list = vi.mocked(listWorldContainers).mockClear().mockResolvedValue({
+    schema_version: "dmb_world_container_registry_v1",
+    records: ["North Bank", "South Ferry"].map((name, index) => ({
+      schema_version: "dmb_world_container_record_v1" as const, world_id: "world-" + index,
+      name, source_root_relpath: "corpus/world-" + index, created_at: "2026-01-01T00:00:00Z",
+    })),
+  });
+  const user = userEvent.setup();
+  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
+  const entry = screen.getByRole("button", { name: "Choose World" });
+  await user.click(entry);
+  const search = await screen.findByRole("searchbox", { name: "Find a World" });
+  await user.type(search, " nORTH");
+  expect(screen.getByRole("button", { name: "North Bank" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "South Ferry" })).toBeNull();
+  await user.type(search, "x");
+  expect(screen.getByText("No matching Worlds.")).toBeVisible();
+  expect(list).toHaveBeenCalledTimes(1);
+  await user.keyboard("{Escape}");
+  expect(entry).toHaveFocus();
+  await user.click(entry);
+  expect(await screen.findByRole("searchbox")).toHaveValue("");
+  expect(screen.getByRole("button", { name: "South Ferry" })).toBeVisible();
 });

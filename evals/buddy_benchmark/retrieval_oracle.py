@@ -5,16 +5,53 @@ from pathlib import Path
 
 import tiktoken
 
-from .context_capture import validate_context_packet
-from application_state.agent_conversation.native_evidence_view import semantic_frame_in_request
+from .context_capture import require_requested_work, validate_context_packet
+from application_state.agent_conversation.native_evidence_view import PLAN_EVIDENCE_HEADING, semantic_frame, semantic_frame_in_request
 from application_state.agent_conversation.types import canonical_sha256
-from application_state.agent_conversation.native_writer import read_evidence_records
+from application_state.agent_conversation.native_writer import model_frame, read_evidence_records
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
 
 def load(path):
     return json.loads(path.read_text())
+
+def _writer_evidence(packet):
+    turn = packet["turn"]
+    execution = turn.graph_context_execution
+    authorization = packet["authorization"]
+    prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
+    payload = packet["payload"]
+    messages = payload["input"]
+    content = messages[-1]["content"]
+    # The transport hash binds Plan prose. Its authorized frame retains exact
+    # aliases and ranges even when a repeated passage is rendered by reference.
+    prose = isinstance(content, str) and content.startswith(PLAN_EVIDENCE_HEADING)
+    if prose:
+        frame = semantic_frame(model_frame(turn.graph_context_receipt, prefix, passages_only=True))
+    else:
+        frame = semantic_frame_in_request(payload, legacy_schemas=())
+    if frame is None or canonical_sha256(frame) != authorization.frame_sha256:
+        raise ValueError("Serialized writer evidence differs from authorization")
+    if not prose:
+        content = next(message["content"] for message in messages
+                       if semantic_frame_in_request({"input": [message]}, legacy_schemas=()) is not None)
+    return frame, content, read_evidence_records(prefix, frame, passages_only=prose)
+
+
+def _exact_matches(case, excerpt, support, matches):
+    section, text = support.passage()
+    source = support.catalog.source
+    handle = excerpt["excerpt_handle"]
+    if handle != support.handle or text != excerpt["text"]:
+        raise ValueError(f"Serialized excerpt differs from its selected read for {case}/{handle}")
+    target = dict(
+        ref=source.evidence_ref_id, event=str(support.read.event_id),
+        start=section.byte_start, end=section.byte_end,
+        body_sha256=source.revision.content_sha256,
+        excerpt_sha256=digest(text.encode()))
+    return [match for match in matches if all(match.get(k) == v for k, v in target.items())]
+
 
 def score(oracle_path, readback_path, manifest, base):
     oracle_path, readback_path = Path(oracle_path), Path(readback_path)
@@ -30,39 +67,22 @@ def score(oracle_path, readback_path, manifest, base):
     results = []
     for case, gold in oracle['cases'].items():
         directory = base / cases[case]["capture_dir"]
-        if load(directory / "request.json")["message"] != gold["question"]:
+        submitted = load(directory / "request.json")
+        if submitted["message"] != gold["question"]:
             raise ValueError(f"Captured question differs from oracle for {case}")
         ready = load(directory / 'context-ready.json')
         request = load(directory / 'context-request.json')
         packet = validate_context_packet(ready, request, load(directory / 'context-stop.json'))
         if packet['turn'].user_text != gold['question']:
             raise ValueError(f"Authorized writer question differs from oracle for {case}")
-        payload = packet['payload']
-        frame = semantic_frame_in_request(payload, legacy_schemas=())
-        if frame is None or canonical_sha256(frame) != packet['authorization'].frame_sha256:
-            raise ValueError(f"Serialized writer evidence differs from authorization for {case}")
-        content = next(message['content'] for message in payload['input']
-                       if semantic_frame_in_request({'input': [message]}, legacy_schemas=()) is not None)
+        require_requested_work(packet["turn"].graph_context_receipt.work_context, submitted)
+        frame, content, records = _writer_evidence(packet)
         wire = bytes.fromhex(request['body_hex'])
         excerpts = frame['native_body_evidence']['excerpts']
-        execution = packet['turn'].graph_context_execution
-        writer_index = execution.events.index(packet['authorization'])
-        prefix = execution.model_copy(update={'events': execution.events[:writer_index]})
-        supports = read_evidence_records(prefix, frame)['body_excerpts']
         inventory = []
-        for excerpt, support in zip(excerpts, supports, strict=True):
+        for excerpt, support in zip(excerpts, records['body_excerpts'], strict=True):
             handle = excerpt['excerpt_handle']
-            selected = support.read.excerpt
-            source = support.catalog.source
-            if selected.text != excerpt['text']:
-                raise ValueError(f"Serialized excerpt differs from its selected read for {case}/{handle}")
-            target = dict(
-                ref=source.evidence_ref_id, event=str(support.read.event_id),
-                start=selected.section.byte_start, end=selected.section.byte_end,
-                body_sha256=source.revision.content_sha256,
-                excerpt_sha256=digest(selected.text.encode()))
-            exact = [m for m in reopened.get((case, handle), [])
-                     if all(m.get(key) == value for key, value in target.items())]
+            exact = _exact_matches(case, excerpt, support, reopened.get((case, handle), []))
             inventory.append(dict(handle=handle, source=excerpt['source_name'],
                                   text_tokens=len(encoder.encode_ordinary(excerpt['text'])),
                                   reopened_targets=exact))

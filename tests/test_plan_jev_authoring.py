@@ -76,7 +76,8 @@ def test_foreign_or_stale_plan_capture_is_rejected_before_provider_dispatch(chan
 
 
 class SemanticWire(httpx2.AsyncBaseTransport):
-    def __init__(self, adapter, choice, compatible_selectors=None, *, expect_examined=True):
+    def __init__(self, adapter, choice, compatible_selectors=None, *, expect_examined=True, scene=False):
+        self.scene = scene
         self.adapter, self.choice = adapter, choice
         self.compatible_selectors = compatible_selectors
         self.expect_examined = expect_examined
@@ -101,6 +102,12 @@ class SemanticWire(httpx2.AsyncBaseTransport):
             expected_state |= {"candidates", "relevance_guidance", "conditional_read_plan_policy"}
             if self.expect_examined:
                 expected_state.add("examined_subjects")
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+            if any(isinstance(event, NativePlanAuthorScopeObservedV1)
+                   and event.scope_observation.source_use in {"source_needed", "saved_page_only"}
+                   for event in current.graph_context_execution.events):
+                expected_state.add("required_source_policy")
+                assert "evidence gap" in body["state"]["required_source_policy"]
         if self.adapter.request.authored_references is not None:
             expected_state.add("author_selected_references")
         if self.adapter.request.plan_requested_operation is not None:
@@ -127,6 +134,9 @@ class SemanticWire(httpx2.AsyncBaseTransport):
         if any(candidate["kind"] == "Explicit admitted full-source read; metadata choice, not evidence"
                for candidate in body["state"].get("candidates", ())):
             expected_state.update({"full_document_selection_guidance", "source_catalogue_guidance"})
+        if getattr(self.adapter.request.plan_authoring_capture, "saved_reply", None):
+            assert "Is the new door hers?" in request.content.decode()
+            assert "Give the observatory a hidden door." in request.content.decode()
         assert set(body["state"]) == expected_state
         assert body["state"]["user_request"] == self.adapter.request.message
         assert body["state"]["edit_target_available"] == (
@@ -148,6 +158,10 @@ class SemanticWire(httpx2.AsyncBaseTransport):
                 *(f'ancestor_{i}' for i in range(len(body['state']['section_ancestor_paths'])))}
             if locator is not None:
                 expected_questions.update(f'locator_passage_{i}' for i in range(len(body['state']['paragraph_passages'])))
+        if contextual and scopes:
+            from application_state.agent_conversation.plan_scene import can_promote
+            if can_promote(self.adapter.request.plan_authoring_capture):
+                expected_questions.add("selection_format")
         assert set(body["questions"]) == expected_questions
         assert current.graph_context_execution.events[-1].outcome == "sdk_entered"
         choice = self.choice
@@ -185,6 +199,7 @@ class SemanticWire(httpx2.AsyncBaseTransport):
         answers = {}
         for name, question in body["questions"].items():
             selected = (component_votes[name] if name in component_votes
+                else ('scene' if self.scene else 'ordinary') if name == 'selection_format'
                 else 'none' if name == 'scope_qualifier'
                 else paragraph_scope if name == 'paragraph_scope' else relation if name == 'placement_relation'
                 else choice if name == "requested_work" else
@@ -1575,10 +1590,117 @@ def test_current_authorization_rejects_parent_contract_substitution(plan_adapter
 
 
 
+def _saved_selection_question(adapter, original):
+    from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1, text_digest
+    from application_state.agent_conversation.types import world_turn_key
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionBasis, PlanActionReservation
+    from apps.live_control_server.services.plan_source_turn import _plan_basis
+    from tests.application_state.test_plan_action_consultation import complete_action
+
+    basis = PlanActionBasis.model_validate(_plan_basis(adapter.work).model_dump())
+    pointer = adapter.service.get_world_pointer(basis.world_id)
+    anchor = dict(schema_version="dmb_plan_selection_anchor_v1", editor_format="world-plan-tiptap-json-v1",
+        editor_json_sha256=original.editor_sha256, anchor=14, head=1, section=None, **{"from": 1, "to": 14})
+    service = PlanActionDialogueService()
+    action, _ = service.reserve(PlanActionReservation(
+        idempotency_key=uuid4(), request_fingerprint="b"*64, action_type="revise", basis=basis,
+        expected_world_pointer=pointer, draft_matches_basis=False, draft_sha256=original.draft_sha256,
+        target_kind="replace_selection", selected_text_sha256=text_digest(original.draft_markdown),
+        selection_anchor=anchor, instruction="Give the observatory a hidden door.",
+    ))
+    saved, _ = complete_action(service, action, surface_instance_id=basis.document_id,
+        origin_conversation_id=pointer.active_conversation_id, origin_pointer_revision=pointer.revision)
+    selection = '{"type":"text","anchor":14,"head":1}'
+    capture = PlanAuthoringCaptureV1.model_validate(original.model_dump(by_alias=True) | dict(
+        idempotency_key=world_turn_key(basis.world_id, adapter.request.turn_id),
+        saved_reply=dict(action_id=action.action_id, selection_anchor=anchor,
+                         clarification_id=saved.consultation.result.result_id),
+        target_kind="replace_selection", selected_text=original.draft_markdown,
+        selection_json=selection, selection_sha256=text_digest(selection), **{"from": 1, "to": 14},
+    ))
+    return capture, _reply_catalog(capture)
+
+
+def _reply_catalog(capture):
+    from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
+    catalog = PlanPlacementCatalogV2(original_capture_sha256=capture.sha256, editor_sha256=capture.editor_sha256,
+        entries=(dict(selector="captured", kind="captured_target", label="Replace only the captured selection", source_root_index=None,
+                      root_boundary=None,position=None,target_capture_sha256=capture.sha256),))
+    return catalog
+
+
+def _competing_reply(request):
+    from application_state.agent_conversation.types import world_turn_key
+
+    turn_id = str(uuid4())
+    capture = request.plan_authoring_capture
+    fresh = capture.model_copy(update={"idempotency_key": world_turn_key(capture.world_id, turn_id)})
+    return AgentTurnRequest.model_validate(request.model_dump(by_alias=True) | {
+        "turn_id": turn_id, "message": "Actually give it to someone else.",
+        "plan_authoring_capture": fresh, "plan_placement_catalog": _reply_catalog(fresh),
+    })
+
+
+def _reject_legacy_successor(action, capture, pointer):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionReservation
+
+    service = PlanActionDialogueService()
+    assert action.authoring_origin.continuation_of_action_id == capture.saved_reply.action_id
+    page = PlanActionDialogueService().list_conversation_status(capture.world_id, capture.conversation_id)
+    assert next(row for row in page.actions if row.action_id == capture.saved_reply.action_id).reply_consumed
+    reply, _ = service.reserve(PlanActionReservation(
+        idempotency_key=uuid4(), request_fingerprint="c"*64, action_type="revise", basis=action.basis,
+        expected_world_pointer=pointer, draft_matches_basis=action.draft_matches_basis,
+        draft_sha256=action.draft_sha256, target_kind="replace_selection",
+        selected_text_sha256=action.selected_text_sha256, selection_anchor=action.selection_anchor,
+        instruction="Another answer",
+    ))
+    with pytest.raises(ApplicationStateConflictError, match="superseded"):
+        service.read_clarification(reply, capture.saved_reply.action_id, pointer)
+
+
+def test_saved_question_rejects_foreign_key_and_changed_selection_before_dispatch(plan_adapter):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionBasis
+    from apps.live_control_server.services.plan_source_turn import _plan_basis
+    from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1, text_digest
+
+    original, _ = admitted_authoring(plan_adapter, admit=False)
+    capture, _ = _saved_selection_question(plan_adapter, original)
+    basis = PlanActionBasis.model_validate(_plan_basis(plan_adapter.work).model_dump())
+    service = PlanActionDialogueService()
+    selection = '{"type":"text","anchor":1,"head":14}'
+    with pytest.raises(ValidationError, match="original selection"):
+        PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | {
+            "selection_json": selection, "selection_sha256": text_digest(selection),
+        })
+    foreign = capture.saved_reply.model_copy(update={"clarification_id": uuid4()})
+    for changed in ({"saved_reply": foreign}, {"selected_text": "Other text"},
+                    {"expected_pointer_revision": capture.expected_pointer_revision + 1}):
+        stale = PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | changed)
+        assert stale.sha256 != capture.sha256
+        with pytest.raises(ApplicationStateConflictError):
+            service.saved_reply_dialogue(stale, basis)
+    assert service.get_by_key(basis.world_id, capture.idempotency_key) is None
+
+
+@pytest.mark.parametrize("failure", [None, "writer_timeout", "changed_conversation"])
+def test_saved_question_rejoins_plan_turn(plan_adapter, tmp_path, monkeypatch, failure):
+    plan_adapter.request = plan_adapter.request.model_copy(update={
+        "message": "Yes, give her the key.",
+    })
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base", failure,
+        placement_factory=lambda original: _saved_selection_question(plan_adapter, original))
+
+
 def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
-    ordinary_caret=False, author_scope_calls=None, first_intent=None,
+    ordinary_caret=False, source_free_append=False, author_scope_calls=None, first_intent=None, scene=False, limited=False,
 ):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_plan_statements import (
@@ -1607,6 +1729,9 @@ def _shared_plan_authoring_case(
             )
         }
     )
+    if capture.saved_reply:
+        plan_adapter.request = AgentTurnRequest.model_validate(plan_adapter.request.model_dump(by_alias=True) |
+            {"plan_requested_operation": "write_current_page"})
     if routing == "write_without_capture":
         plan_adapter.request = plan_adapter.request.model_copy(update={
             "plan_authoring_capture": None, "plan_placement_catalog": None})
@@ -1621,7 +1746,8 @@ def _shared_plan_authoring_case(
             reason="native_graph_head_unavailable",
         ),
     )
-    source_free = ordinary_caret or routing in {"discuss", "clarify"} or failure == "changed_opening_intent"
+    # A conflicting second vote is reachable only when the first vote needs evidence.
+    source_free = source_free_append or ordinary_caret or routing in {"discuss", "clarify"}
     if source_free:
         from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -1683,9 +1809,20 @@ def _shared_plan_authoring_case(
 
         monkeypatch.setattr(actions, "finish_authoring_result", expired)
 
+    graph_votes = []
+
     class Choices(Finish):
         async def handle_async_request(self, request):
             body = json.loads(request.content)
+            if set(body["questions"]) == {"graph_need"}:
+                assert not source_free and not graph_votes and len(self.calls) == 1
+                graph_votes.append(request)
+                options = body["questions"]["graph_need"]["criteria"]
+                return httpx2.Response(200, request=request, json={
+                    "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
+                    "answers": {"graph_need": {"type": "choice", "choice": "require_graph", "confidence": 1,
+                        "probabilities": {key: float(key == "require_graph") for key in options}}},
+                })
             if body["state"].get("surface") == "plan":
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
@@ -1702,7 +1839,7 @@ def _shared_plan_authoring_case(
                 answers = {"requested_work": {"type": "choice", "choice": choice, "confidence": 1,
                     "probabilities": {key: float(key == choice) for key in criteria}}}
                 if "source_use" in body["questions"]:
-                    source_use = "conversation_only" if source_free else "source_needed"
+                    source_use = "selection_only" if limited else "conversation_only" if source_free else "source_needed"
                     answers["source_use"] = {"type": "choice", "choice": source_use, "confidence": 1,
                         "probabilities": {key: float(key == source_use)
                                           for key in body["questions"]["source_use"]["criteria"]}}
@@ -1724,21 +1861,30 @@ def _shared_plan_authoring_case(
                 if entry is not None and (routing not in {'discuss', 'clarify'}
                         or semantic_intent == 'write_current_page'):
                     relation = 'insert_at_explicit_caret' if entry.kind == 'captured_target' else entry.kind
+                    if capture.saved_reply:
+                        # The short reply names the replacement, not the location.
+                        relation = 'unresolved' if failure is None else 'replace_explicit_selection'
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
+                    if scene or limited: relation = 'replace_explicit_selection'
                 scope = 'none'
                 if relation in {'before_paragraph', 'after_paragraph'} and 'the Preparation paragraph about' in body['state']['current_request']:
                     scope = next(alias for alias, candidate in body['state']['scope_hypotheses'].items()
                         if candidate['author_quote']['text'] == 'Preparation')
                 choices = {'location_relation': relation, 'existing_scope': scope,
-                    'page_edit_intent': 'discussion' if routing == 'discuss' else 'page_edit'}
+                    'page_edit_intent': 'unresolved' if limited and routing == 'clarify' else
+                    'discussion' if routing == 'discuss' else 'page_edit'}
                 answers = {name: dict(type='choice', choice=value, confidence=1,
                     probabilities={key: float(key == value) for key in body['questions'][name]['criteria']})
                     for name, value in choices.items()}
                 return httpx2.Response(200, request=request, json=dict(model=body['model'], answers=answers,
                     usage=dict(input_tokens=31, output_tokens=7)))
             if "requested_work" in body["questions"]:
+                if source_free_append or (routing == "clarify" and first_intent == "write_current_page"):
+                    work = body["questions"]["requested_work"]
+                    assert "missing content" in work["criteria"]["clarify"]
+                    assert "even when the location is known" in work["instructions"]
                 if source_free:
                     assert not body["state"].get("candidates")
                     if "operation" in body["questions"]:
@@ -1754,7 +1900,7 @@ def _shared_plan_authoring_case(
                 return await SemanticWire(
                     wire.adapter, semantic_intent or (("write_current_page" if routing == "write_without_capture" else routing)
                     if routing else "write:" + placement), compatible_selectors=semantic_compatible,
-                    expect_examined=not source_free,
+                    expect_examined=not source_free, scene=scene,
                 ).handle_async_request(request)
             if mode != "base":
                 self.calls.append(request)
@@ -1806,7 +1952,7 @@ def _shared_plan_authoring_case(
                         else "plan_contextual_discussion" if routing == "discuss"
                         and type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2
                         else "answer")
-                assert payload["instructions"] == compose_response_prompt(task=task).instructions
+                assert payload["instructions"] == compose_response_prompt(task=task, plan_discussion=routing == "discuss").instructions
                 schema = payload["text"]["format"]["schema"]
                 base = schema.get("$defs", {}).get("Base", schema)
                 if task in {"contextual_content_question", "contextual_target_question"}:
@@ -1818,8 +1964,12 @@ def _shared_plan_authoring_case(
                 [packet] = rows
                 prose = packet["content"]
                 assert prose.startswith("# Plan evidence\n\n")
-                assert capture.draft_markdown in prose
-                assert "## Current page draft" in prose
+                if limited:
+                    assert prose.count(capture.selected_text) == 1
+                    assert "Check supplies." not in prose and "## Current page draft" not in prose
+                else:
+                    assert capture.draft_markdown in prose
+                    assert "## Current page draft" in prose
                 assert "## Focused edit target" in prose
                 expected_placement = capture.target_kind
                 assert expected_placement in prose
@@ -1837,9 +1987,16 @@ def _shared_plan_authoring_case(
                 assert 'run_id' not in json.dumps(work)
                 assert len(frames) == 3
                 assert frames[-1 if routing in {"discuss", "clarify"} else 0] == native
-                assert work["current_page_draft"]["markdown"] == capture.draft_markdown
+                if limited:
+                    assert work == dict(requested_work="write_current_page", committed_plan_blocks=[],
+                        session_evidence=[], dialogue_reference=[], authored_sources=[],
+                        focused_edit_target=dict(kind="replace_selection", selected_text=capture.selected_text))
+                    assert json.dumps(rows).count(capture.selected_text) == 1
+                    assert "Check supplies." not in json.dumps(payload)
+                else:
+                    assert work["current_page_draft"]["markdown"] == capture.draft_markdown
                 assert work["focused_edit_target"]["kind"] == (
-                    "insert_at_caret" if placement == "captured" else "insert_at_boundary"
+                    capture.target_kind if placement == "captured" else "insert_at_boundary"
                 )
                 if placement_factory is not None:
                     from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
@@ -1853,6 +2010,11 @@ def _shared_plan_authoring_case(
             self.adapter = wire.adapter
             if placement_factory is not None:
                 serialized = json.dumps(rows)
+                if capture.saved_reply:
+                    assert "Give the observatory a hidden door." in serialized
+                    assert "Is the new door hers?" in serialized
+                    assert str(capture.saved_reply.action_id) not in serialized
+                    assert str(capture.idempotency_key) not in serialized
                 for host_field in ("source_root_index", "root_boundary", "editor_sha256", "target_capture_sha256"):
                     assert host_field not in serialized
                 assert capture.document_id not in serialized and capture.world_id not in serialized
@@ -1881,7 +2043,7 @@ def _shared_plan_authoring_case(
                     dict(
                         kind="proposal",
                         label="invented_idea",
-                        text="A proposed arrival, ready for the author to review.",
+                        text=("## Dock\n\n" if scene else "") + "A proposed arrival, ready for the author to review.",
                     )
                 ],
                 limitations=[],
@@ -1924,6 +2086,31 @@ def _shared_plan_authoring_case(
     contextual = bool(author_scope_calls)
     requested_first = first_intent or semantic_intent or routing
     author_scope_calls = 1 if requested_first in {"discuss", "clarify"} else author_scope_calls + 1
+    if failure == "intent_trace":
+        from application_state.agent_conversation import context_trace_store
+        from application_state.errors import ApplicationStateConflictError
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+        original = context_trace_store.append_opening_prompt_locked
+        attempted = []
+
+        def fail_after_save(conn, turn, *args):
+            trace = original(conn, turn, *args)
+            assert [item.kind for item in trace.observations][-2:] == ["prompt_reference", "provider_call"]
+            attempted.append(turn.turn_id)
+            raise ApplicationStateConflictError("forced trace rollback")
+
+        monkeypatch.setattr(context_trace_store, "append_opening_prompt_locked", fail_after_save)
+        with pytest.raises(AgentTurnServiceError):
+            execute_agent_turn(plan_adapter.request, **kwargs)
+        assert not decisions.calls and not writer.calls
+        turn_id, = attempted
+        service = kwargs["conversation_service"]
+        turn = service.inspect_turn(world_id=capture.world_id, turn_id=turn_id)
+        assert not turn.graph_context_execution.events
+        trace, = service.list_context_trace_attempts(world_id=capture.world_id, turn_id=turn_id)
+        assert not any(item.kind == "prompt_reference" for item in trace.observations)
+        return
     if routing is not None:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         from application_state.plan_action_dialogue.repository import get_authoring_for_turn
@@ -1961,7 +2148,8 @@ def _shared_plan_authoring_case(
             capture_ms = (perf_counter() - started) * 1000
             assert response.answer.status == "ok" and response.plan_proposal is None
             assert "plan_proposal" not in response.model_dump(mode="json")
-            assert len(writer.calls) == 1 and len(decisions.calls) == 1 + author_scope_calls
+            assert len(writer.calls) == 1
+            assert len(decisions.calls) == (1 if routing == "discuss" else 1 + author_scope_calls)
         if routing == "clarify" and author_scope_calls:
             import os
             from pathlib import Path
@@ -1976,17 +2164,21 @@ def _shared_plan_authoring_case(
         assert turn.user_text == plan_adapter.request.message
         selected = [event for event in turn.graph_context_execution.events
             if isinstance(event, t.PlanRequestedWorkSelectedV2)]
-        assert len(selected) == 1
         if author_scope_calls:
             from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
             scopes = [event for event in turn.graph_context_execution.events
-                if type(event) is NativePlanAuthorScopeObservedV1]
+                      if type(event) is NativePlanAuthorScopeObservedV1]
             assert len(scopes) == author_scope_calls
             assert scopes[0].scope_observation.requested_work is not None
+        if routing == "discuss":
+            assert not selected and not graph_votes
+            assert scopes[0].scope_observation.requested_work == "discuss"
+        else:
+            assert len(selected) == 1
             if contextual:
                 assert selected[0].author_scope_binding.observation_event_id == scopes[-1].event_id
-        assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
-        assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
+            assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
+            assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
         action = PlanActionDialogueService().get_by_key(
             capture.world_id, capture.idempotency_key
         )
@@ -2096,7 +2288,30 @@ def _shared_plan_authoring_case(
         with pytest.raises(AgentTurnServiceError):
             execute_agent_turn(plan_adapter.request, **kwargs)
         assert calls == (len(decisions.calls), len(writer.calls))
+        if capture.saved_reply and failure == "writer_timeout":
+            from apps.live_control_server.routes.agent import _read_conversation_history_snapshot, _project_conversation_history
+            service = kwargs["conversation_service"]
+            ptr, chat, rows, delivery = _read_conversation_history_snapshot(service, capture.world_id, 10, None)
+            history = _project_conversation_history(service, capture.world_id, ptr, chat, rows, 10, True, delivery)
+            assert history.turns[-1].saved_plan_reply is True
+            with pytest.raises(AgentTurnServiceError) as refused:
+                execute_agent_turn(_competing_reply(plan_adapter.request), **kwargs)
+            _reject_legacy_successor(action, capture, plan_adapter.service.get_world_pointer(capture.world_id))
+            assert refused.value.code == "plan_authoring_target_changed"
+            assert calls == (len(decisions.calls), len(writer.calls))
         return
+    if capture.saved_reply:
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        from apps.live_control_server.services import hosted_auth
+
+        with monkeypatch.context() as hosted:
+            hosted.setenv(hosted_auth.DEPLOYMENT_ENVIRONMENT_ENV, "production")
+            hosted.setattr(PlanActionDialogueService, "saved_reply_dialogue",
+                           lambda *a, **kw: pytest.fail("Hosted caller read a local question"))
+            with pytest.raises(AgentTurnServiceError) as error:
+                execute_agent_turn(plan_adapter.request, **kwargs)
+            assert error.value.status_code == 403
+            assert not decisions.calls and not writer.calls
     response = execute_agent_turn(plan_adapter.request, **kwargs)
     context = (
         response.plan_context
@@ -2112,11 +2327,13 @@ def _shared_plan_authoring_case(
         from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
         footer = "This answer uses partial retrieval and does not establish corpus completeness."
         assert (footer in response.answer.text) == (not source_free)
-        if type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2:
+        if source_free or type(plan_adapter.request.plan_placement_catalog) is PlanPlacementCatalogV2:
             assert footer not in response.plan_proposal.replacement_markdown
         else:
             assert footer in response.plan_proposal.replacement_markdown
-    if mode != "rules_only":
+    if scene:
+        assert "### Dock" in response.plan_proposal.replacement_markdown
+    elif mode != "rules_only":
         assert response.plan_proposal.replacement_markdown.startswith(
             "A proposed arrival, ready for the author to review."
         )
@@ -2139,16 +2356,88 @@ def _shared_plan_authoring_case(
     assert snapshot.work_object.object_revision == capture.base_revision + (
         1 if failure == "save_after_send" else 0
     )
-    assert (
-        len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls and len(writer.calls) == 1
-    )
+    # The final selection consumes the only Rules candidate. No further
+    # decision is needed to discover an empty offer.
+    assert len(decisions.calls) == (1 if source_free_append else 2) + author_scope_calls and len(writer.calls) == 1
+    if mode != "base":
+        final = json.loads(decisions.calls[-1].content)
+        assert set(final["questions"]) == {"operation", "candidate_0"}
+        assert [item["kind"] for item in final["state"]["candidates"]] == ["public_rules_lookup"]
+        events = wire.adapter.fence.turn.graph_context_execution.events
+        assert [event.scheduler_stop.reason for event in events if getattr(event, "scheduler_stop", None)] == ["exhausted"]
     replay = execute_agent_turn(plan_adapter.request, **kwargs)
     assert (
         replay.plan_proposal == response.plan_proposal
         and len(writer.calls) == 1
-        and len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls
+        and len(decisions.calls) == (1 if source_free_append else 2) + author_scope_calls
     )
+    if capture.saved_reply:
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        assert action.selection_anchor == capture.saved_reply.selection_anchor
+        calls = len(decisions.calls), len(writer.calls)
+        with pytest.raises(AgentTurnServiceError) as refused:
+            execute_agent_turn(_competing_reply(plan_adapter.request), **kwargs)
+        _reject_legacy_successor(action, capture, plan_adapter.service.get_world_pointer(capture.world_id))
+        assert refused.value.code == "plan_authoring_target_changed"
+        assert calls == (len(decisions.calls), len(writer.calls))
     return response
+
+
+def test_source_free_append_requires_empty_offer_and_retained_intent():
+    from application_state.agent_conversation.native_plan_opening import (
+        NativePlanAuthorScopeObservationV1, NativePlanAuthorScopeObservedV1,
+        NativePlanOpeningInputV1, can_finish_source_free_edit,
+    )
+
+    parent = NativePlanOpeningInputV1.model_construct(
+        finish_source_free_edit=True, candidates=(), allowed_operations=("finish_retrieval",))
+    observation = NativePlanAuthorScopeObservationV1.model_construct(
+        requested_work="write_current_page", source_use="conversation_only")
+    event = NativePlanAuthorScopeObservedV1.model_construct(scope_observation=observation)
+    assert can_finish_source_free_edit(parent, (event,))
+    assert not can_finish_source_free_edit(parent, ())
+    for change in ({"candidates": (object(),)}, {"allowed_operations": ("discover_more", "finish_retrieval")},
+                   {"allowed_operations": ("select_candidates",)}):
+        assert not can_finish_source_free_edit(parent.model_copy(update=change), (event,))
+    needed = observation.model_copy(update={"source_use": "source_needed"})
+    assert not can_finish_source_free_edit(parent, (event.model_copy(update={"scope_observation": needed}),))
+
+
+def test_source_free_append_rolls_back_failed_intent_trace(plan_adapter, tmp_path, monkeypatch):
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
+                                failure="intent_trace", source_free_append=True)
+
+
+def test_conditional_scene_edit_can_ask_before_reserving(plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+    plan_adapter.request = plan_adapter.request.model_copy(update={
+        "message": "Add a warning after the paragraph. Ask first if the wording is unclear.",
+    })
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base",
+                                dsn=application_state_dsn, routing="clarify", first_intent="write_current_page")
+
+
+def test_source_free_append_finishes_at_placement(plan_adapter, tmp_path, monkeypatch):
+    from application_state.agent_conversation import native_plan_opening as opening
+
+    decode = opening.decode_opening_decision
+    checked = []
+
+    def check_replay(parent, result):
+        if parent.finish_source_free_edit:
+            prior = parent.model_copy(update={"work_choice_guidance_version": "v1"})
+            restored = type(parent).model_validate_json(prior.model_dump_json(by_alias=True))
+            question = opening.prepare_opening_decision(restored).questions[0]
+            assert "even when the location is known" not in question.question
+            assert "missing content" not in question.option_descriptions["clarify"]
+            assert decode(restored, result)[1].operation == "finish_retrieval"
+            with pytest.raises(ValueError, match="requires a source-free edit"):
+                opening.prepare_opening_decision(parent.model_copy(update={"finish_source_free_edit": None}))
+            checked.append(True)
+        return decode(parent, result)
+
+    monkeypatch.setattr(opening, "decode_opening_decision", check_replay)
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "end", "base", source_free_append=True)
+    assert checked
 
 
 def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(
@@ -2160,11 +2449,28 @@ def test_ordinary_plan_caret_reopens_its_exact_captured_proposal(
         "message": "Add what the players see and hear at the boardwalk. "
                    "Give me a private reminder to leave the tower sealed unless the players investigate.",
     })
-    result = _shared_plan_authoring_case(
-        plan_adapter, tmp_path, monkeypatch, "captured", "base",
-        dsn=application_state_dsn, placement_factory=native_paragraph_placement_fixture,
-        ordinary_caret=True,
-    )
+    from apps.live_control_server.services.build_construction_stream import DocumentActivity, activity_sink, reply_sink
+
+    activities = []
+    activity_token = activity_sink.set(activities.append)
+    frames = []
+    token = reply_sink.set(frames.append)
+    try:
+        result = _shared_plan_authoring_case(
+            plan_adapter, tmp_path, monkeypatch, "captured", "base",
+            dsn=application_state_dsn, placement_factory=native_paragraph_placement_fixture,
+            ordinary_caret=True,
+        )
+    finally:
+        reply_sink.reset(token)
+        activity_sink.reset(activity_token)
+    activity, = activities
+    from application_state.agent_conversation import AgentConversationService
+    from uuid import UUID
+    turn = AgentConversationService().inspect_turn(world_id=activity.world_id, turn_id=UUID(activity.turn_id))
+    assert activities == [DocumentActivity("plan", turn.world_id, str(turn.conversation_id),
+        plan_adapter.request.primary_work.object_id, str(turn.idempotency_key), str(turn.turn_id))]
+    assert frames == [None]
     assert result.plan_proposal.capture.target_kind == "insert_at_caret"
     assert result.plan_proposal.capture.from_ == result.plan_proposal.capture.to
 
@@ -2236,7 +2542,7 @@ def test_under_heading_selection_survives_actual_dispatch_reservation_and_retain
     assert not fresh_again and again.action_id == action.action_id
 
 
-@pytest.mark.parametrize("outcome", ["selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
+@pytest.mark.parametrize("outcome", ["discuss_draft", "selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
     "ordinary_caret", "mid_paragraph_caret", "conflicting_caret"])
 def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tmp_path, outcome):
     from dataclasses import replace
@@ -2283,6 +2589,17 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
         draft_page_presentation=layout.model_dump(mode="json", by_alias=True),
         draft_page_presentation_sha256=layout.fingerprint(),
     )
+    if outcome == "discuss_draft":
+        from tests.application_state.test_plan_contextual_targets import composed_snapshot
+
+        draft = composed_plan([LEFT], [RIGHT], (ENDING[0], "A willow shades the gate."))
+        selected = composed_snapshot(selected=True, source=draft)
+        raw["message"] = "Discuss this draft and the selected paragraph in chat."
+        raw["plan_authoring_capture"].update(selected.model_dump(mode="json", by_alias=True, include={
+            "draft_markdown", "draft_sha256", "editor_json", "editor_sha256", "draft_page_presentation",
+            "draft_page_presentation_sha256", "selection_json", "selection_sha256", "from_", "to",
+            "selected_paragraph", "selection_witness_text",
+        }))
     caret_case = outcome in {"ordinary_caret", "mid_paragraph_caret", "conflicting_caret"}
     if caret_case:
         raw["message"] = ("Add what the players see and hear at the boardwalk. "
@@ -2317,10 +2634,14 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
                 assert not self.calls
-                assert set(questions) == {"requested_work"}
+                assert set(questions) == {"requested_work", "source_use"}
                 assert questions["requested_work"]["criteria"] == opening_action_menu("plan")
-                assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
-                choices = {"requested_work": "write_current_page"}
+                if outcome == "discuss_draft":
+                    assert body["state"]["selected_text"] == RIGHT[1]
+                    choices = {"requested_work": "discuss", "source_use": "conversation_only"}
+                else:
+                    assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
+                    choices = {"requested_work": "write_current_page", "source_use": "conversation_only"}
             elif "existing_scope" in questions:
                 choices = dict(
                     location_relation=("unstated_insertion_location" if caret_case
@@ -2361,6 +2682,11 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
             body = json.loads(request.content)
             self.adapter = wire.adapter
             assert capture.draft_page_presentation_sha256 not in request.content.decode()
+            if outcome == "discuss_draft":
+                prose = body["input"][0]["content"]
+                assert "A willow shades the gate." in prose
+                assert f"selected text: {RIGHT[1]}" in prose
+                assert "Focused edit target" not in prose and "offer_slot_placement" not in prose
             if outcome in {"ambiguous", "relation_conflict", "mid_paragraph_caret", "conflicting_caret"}:
                 response = {"question": body["text"]["format"]["schema"]["properties"]["question"]["enum"][0]}
             else:
@@ -2388,6 +2714,13 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
 
     intent = next(event for event in turn.graph_context_execution.events
                   if type(event) is NativePlanAuthorScopeObservedV1)
+    if outcome == "discuss_draft":
+        assert intent.scope_observation.requested_work == "discuss"
+        assert len(decisions.calls) == len(writer.calls) == 1
+        assert response.plan_proposal is None
+        assert PlanActionDialogueService().get_by_key(capture.world_id, capture.idempotency_key) is None
+        assert snapshot_plan(capture.document_id).markdown == markdown
+        return
     assert intent.scope_observation.requested_work == "write_current_page"
     [selection] = [event for event in turn.graph_context_execution.events
                    if type(event) is NativePlanOpeningSelectedV3]
@@ -2488,3 +2821,179 @@ def test_caret_guidance_version_preserves_historical_scope_wire():
     validate_author_scope_wire(historical, old_wire)
     with pytest.raises(ValueError, match="reconstructed local choices"):
         validate_author_scope_wire(current, old_wire)
+
+
+def test_scene_projection_is_bound_to_the_selected_final_paragraph():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.plan_scene import can_promote, project_fragment
+    from apps.live_control_server.services.play_run_reference_manifest import derive_play_run_reference_elements_v2
+
+    paragraph = "A fox slips past the orchard gate."
+    doc = {"type": "doc", "content": [
+        {"type": "heading", "content": [{"type": "text", "text": "🍂"}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": paragraph}]},
+    ]}
+    capture = SimpleNamespace(target_kind="replace_selection", selected_text=paragraph, saved_reply=None,
+        editor_json=json.dumps(doc), draft_markdown="# 🍂\n\n" + paragraph, from_=5, to=5 + len(paragraph))
+    assert can_promote(capture)
+    assert can_promote(SimpleNamespace(**(vars(capture) | {"from_": 3, "selected_text": "\n" + paragraph})))
+    assert not can_promote(SimpleNamespace(**(vars(capture) | {"from_": 2, "selected_text": "\n" + paragraph})))
+    for difference in ({"target_kind": "insert_at_caret"}, {"from_": 6}, {"saved_reply": object()},
+                       {"draft_markdown": "<!-- dmb-playable-element:v2 -->\n" + capture.draft_markdown},
+                       {"editor_json": json.dumps(dict(doc, content=doc["content"] * 2))}):
+        assert not can_promote(SimpleNamespace(**(vars(capture) | difference)))
+    text = "### A visitor\n\n" + paragraph
+    assert project_fragment(text, SimpleNamespace(selection_format="ordinary")) == text
+    decision = SimpleNamespace(selection_format="scene", event_id=uuid4())
+    marked = project_fragment(text, decision)
+    assert marked == project_fragment(text, decision)
+    manifest = derive_play_run_reference_elements_v2(marked)
+    scene, = manifest.scenes
+    assert scene.beat_id == f"beat:{decision.event_id}" and scene.scene_id == f"scene:{decision.event_id}"
+    assert f"<!-- dmb-playable-element:v2 kind=scene id=scene:{decision.event_id} -->\n### A visitor\n" in marked
+    for invalid in (marked, text + "\n\n## Other", "## Title", paragraph):
+        with pytest.raises(ValueError):
+            project_fragment(invalid, decision)
+
+    from application_state.agent_conversation.plan_scene import require_scene_review
+    from application_state.errors import ApplicationStateValidationError
+
+    capture.editor_sha256, capture.draft_sha256 = "editor", "source"
+    proposal = SimpleNamespace(origin=SimpleNamespace(selection_event_id=decision.event_id),
+                               capture=capture, replacement_markdown=marked)
+    def heading(kind, level):
+        return {"type": "heading", "attrs": {"level": level, "playableElementKind": kind,
+                "playableElementVersion": "v2", "playableElementId": f"{kind}:{decision.event_id}"}}
+
+    content = [doc["content"][0], heading("beat", 2), heading("scene", 3), doc["content"][1]]
+    saved = SimpleNamespace(after_editor_json=json.dumps(dict(doc, content=content)),
+                            after_markdown="# 🍂\n\n" + marked)
+    require_scene_review(proposal, capture, marked, application=saved)
+    for altered in (text, marked.replace("scene:", "scene:other-"), marked + marked):
+        with pytest.raises(ApplicationStateValidationError):
+            require_scene_review(proposal, capture, altered)
+    for difference in ({"after_editor_json": capture.editor_json},
+                       {"after_editor_json": "{}"}, {"after_editor_json": "null"},
+                       {"after_editor_json": json.dumps(dict(doc, content=content+[heading("scene", 3)]))},
+                       {"after_markdown": saved.after_markdown.replace("visitor", "traveler")},
+                       {"after_markdown": saved.after_markdown.replace("fox", "badger")},
+                       {"after_markdown": saved.after_markdown.replace("🍂\n\n", "🍂")},
+                       {"after_markdown": marked}, {"after_markdown": saved.after_markdown + marked}):
+        with pytest.raises(ApplicationStateValidationError):
+            require_scene_review(proposal, capture, marked,
+                                 application=SimpleNamespace(**(vars(saved) | difference)))
+
+
+def test_selection_only_replay_refuses_extra_messages_and_multipart_content():
+    from application_state.agent_conversation.native_writer import _require_selection_messages
+    from application_state.agent_conversation.native_evidence_view import PLAN_EVIDENCE_HEADING
+
+    frame = dict(role="user", content="{}")
+    prose = dict(role="user", content=PLAN_EVIDENCE_HEADING + "Selected passage")
+    multipart = dict(role="user", content=[dict(type="input_text", text="Other text")])
+    for rows, writing in (([frame, frame, prose], True), ([frame, frame, multipart], True),
+                          ([frame, prose], False), ([multipart], False)):
+        with pytest.raises(ValueError, match="excludes conversation history"):
+            _require_selection_messages(rows, writing=writing)
+
+
+@pytest.mark.parametrize("limited,scene,clarify", [
+    (False, True, False), (True, True, False), (True, False, False), (True, False, True),
+])
+def test_scene_election_replays_through_plan_dispatch(
+    limited, scene, clarify, plan_adapter, tmp_path, monkeypatch, application_state_dsn,
+):
+    from application_state.agent_conversation.plan_authoring import text_digest
+    from tests.application_state.test_plan_placement import native_paragraph_placement_fixture
+
+    def selected(original):
+        target, catalog = native_paragraph_placement_fixture(original)
+        text = "The gate is locked."
+        end = sum(len(node["content"][0]["text"]) + 2
+                  for node in json.loads(target.editor_json)["content"]) - 1
+        selection = json.dumps(dict(type="text", anchor=end-len(text), head=end))
+        target = target.model_copy(update=dict(from_=end-len(text), to=end, selected_text=text,
+            selection_json=selection, selection_sha256=text_digest(selection), target_kind="replace_selection"))
+        entry = catalog.entries[0].model_copy(update=dict(target_capture_sha256=target.sha256,
+            label="Replace only the captured selection"))
+        return target, catalog.model_copy(update=dict(original_capture_sha256=target.sha256,
+            entries=(entry,)))
+
+    message = "Make this selection a playable Scene titled Dock." if scene else "Rewrite this paragraph."
+    if limited:
+        message += " Use only the selected text."
+    plan_adapter.request = plan_adapter.request.model_copy(update={"message": message})
+    if limited:
+        from application_state.agent_conversation import native_corpus, retained_conversation
+
+        def forbidden(execution):
+            pytest.fail("Selection-only writer tried to restore prior source excerpts")
+
+        monkeypatch.setattr(native_corpus, "prior_body_writer_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "native_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "dialogue_messages", lambda execution: [
+            {"role": "assistant", "content": '{"conversation":"Keep this earlier reply out."}'}])
+    if clarify:
+        _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
+            dsn=application_state_dsn, placement_factory=selected, limited=True,
+            routing="clarify", semantic_intent="write_current_page")
+        return
+    from application_state.agent_conversation import plan_jev_decision
+
+    verify = plan_jev_decision.verify_selection
+    checked = []
+
+    def verify_with_negative_controls(turn, event, proof, trace):
+        if getattr(event, "selection_format", None) == "scene":
+            for altered in ("ordinary", None):
+                with pytest.raises(ValueError, match="Plan placement differs"):
+                    verify(turn, event.model_copy(update={"selection_format": altered}), proof, trace)
+            checked.append(event.event_id)
+        return verify(turn, event, proof, trace)
+
+    monkeypatch.setattr(plan_jev_decision, "verify_selection", verify_with_negative_controls)
+    response = _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
+        dsn=application_state_dsn, placement_factory=selected, ordinary_caret=True, scene=scene, limited=limited)
+    if not scene:
+        assert not checked and "dmb-playable-element" not in response.plan_proposal.replacement_markdown
+        return
+    assert checked == [response.plan_proposal.origin.selection_event_id]
+
+    # A second client saves between Prepare and Confirm. Inspection may
+    # discharge the hold, never authorize inserting the Scene at a new caret.
+    from tests.application_state.test_plan_authoring_review import command, execute, opened, prepare
+    from application_state.content.service import commit_plan, snapshot_content
+    from application_state.errors import ApplicationStateConflictError
+
+    proposal = response.plan_proposal
+    review = opened(proposal)
+    capture = review.capture
+    content = json.loads(capture.editor_json)["content"][:-1]
+    for kind, level, title in (("beat", 2, "Opening Beat"), ("scene", 3, "Dock")):
+        content.append(dict(type="heading", attrs=dict(level=level, playableElementKind=kind,
+            playableElementVersion="v2", playableElementId=f"{kind}:{checked[0]}"),
+            content=[dict(type="text", text=title)]))
+    content.append(dict(type="paragraph", content=[dict(type="text",
+        text="A proposed arrival, ready for the author to review.")]))
+    editor = json.dumps(dict(type="doc", content=content))
+    after = capture.draft_markdown.removesuffix(capture.selected_text) + review.markdown
+    pending = prepare(proposal, review, after_editor_json=editor, after_editor_sha256=text_digest(editor),
+                      after_markdown=after, after_draft_sha256=text_digest(after))
+    application = pending.applications[-1]
+    obj, rev = commit_plan(capture.document_id, "New draft.\n",
+        expected_revision=capture.base_revision, expected_world_id=capture.world_id)
+    with pytest.raises(ApplicationStateConflictError):
+        execute(proposal, command(proposal, pending, "confirm", application_id=application.application_id))
+    fresh_editor = json.dumps(dict(type="doc", content=[dict(type="paragraph",
+        content=[dict(type="text", text="New draft.")])]))
+    caret = json.dumps(dict(type="text", anchor=1, head=1))
+    fresh = capture.model_copy(update=dict(base_revision=obj.object_revision, base_content_sha256=rev.content_sha256,
+        draft_markdown="New draft.\n", draft_sha256=text_digest("New draft.\n"), editor_json=fresh_editor,
+        editor_sha256=text_digest(fresh_editor), selection_json=caret, selection_sha256=text_digest(caret),
+        from_=1, to=1, selected_text="", target_kind="insert_at_caret"))
+    retire = command(proposal, pending, "recover_placement", application_id=application.application_id, capture=fresh)
+    retired = execute(proposal, retire)
+    assert retired.state == "discarded" and retired.capture == capture
+    assert retired.applications[-1].outcome == "superseded"
+    assert execute(proposal, retire) == retired
+    assert snapshot_content(capture.document_id).markdown == "New draft.\n"

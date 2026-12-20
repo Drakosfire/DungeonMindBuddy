@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -8,12 +9,15 @@ from apps.live_control_server.routes import agent
 from dungeonmind.application.vnext.native_source_admission import build_native_pdf_source_records
 
 
-def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
+def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state_dsn):
     from dungeonmind.application.vnext import native_source_admission
 
     records = {}
+    reads = []
+    validations = []
 
     def validate(body):
+        validations.append(body)
         if body != b"%PDF-1.7\n":
             raise ValueError("Invalid structure")
 
@@ -25,6 +29,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
 
         def retain_native_pdf_source(self, command, body):
             artifact, revision = build_native_pdf_source_records(command, body)
+            validate(body)
             records[command.space_id, revision.source_revision_id] = (artifact, revision, 1, body)
             return revision
 
@@ -33,6 +38,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
                     if owning_space == space and revision > after_revision_id]
 
         def get_native_pdf_source(self, space, revision):
+            reads.append((space, revision))
             return records.get((space, revision))
 
         def withdraw_native_source(self, *, space_id, source_artifact_id, source_revision_id):
@@ -70,6 +76,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
             **auth, "Content-Type": "application/pdf", "X-Pdf-Created-At": "2026-11-11T00:00:00Z",
         })
         assert admitted.status_code == 200, admitted.text
+        assert validations == [body + b"invalid", body]
         assert client.get(path).status_code == 401
         listed = client.get(path, headers=auth).json()
         assert listed["next"] is None
@@ -83,6 +90,42 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert opened.status_code == 200, opened.text
         assert opened.content == body
         assert opened.headers["cache-control"] == "no-store"
+
+        document = {"document_revision_id": locator["source_revision_id"]}
+        reads.clear()
+        assert client.post(path + "/open", json=document).status_code == 401
+        assert not reads
+        direct = client.post(path + "/open", json=document, headers=auth)
+        key = ("space:world-a", locator["source_revision_id"])
+        assert reads == [key]
+        assert direct.content == body
+        assert direct.headers["x-pdf-sha256"] == locator["content_sha256"]
+        assert direct.headers["x-pdf-created-at"] == listed["documents"][0]["created_at"]
+        assert direct.headers["cache-control"] == "no-store"
+        assert client.post(path.replace("world-a", "world-b") + "/open", json=document, headers=auth).status_code == 404
+        for shortcut, expected in (
+            (locator | {"right": 0.5}, 200),
+            (locator | {"page": 2}, 422),
+            (locator | {"source_revision_id": "other"}, 422),
+            (locator | {"page": 2, "content_sha256": "0"*64}, 200),
+        ):
+            reads.clear()
+            result = client.post(path + "/open", json=document | {"shortcut": shortcut}, headers=auth)
+            assert result.status_code == expected
+            assert reads == [key]
+        for suffix in ("/open?render=true", "/region:validate"):
+            assert client.post(path + suffix, json=document, headers=auth).status_code == 422
+        for invalid in ({"document_revision_id": None}, document | {"page": 1}, locator | {"content_sha256": "0"*64}):
+            assert client.post(path + "/open", json=invalid, headers=auth).status_code == 422
+        artifact, revision, pages, raw = records[key]
+        records[key] = (artifact, revision, pages, raw + b"corrupt")
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 422
+        records[key] = (artifact.model_copy(update={"status": "retracted"}), revision, pages, raw)
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
+        restricted = artifact.model_copy(update={"visibility": SimpleNamespace(kind="labels_any")})
+        records[key] = (restricted, revision, pages, raw)
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
+        records[key] = (artifact, revision, pages, raw)
 
         from apps.live_control_server.services import build_pdf_region_render
 
@@ -106,6 +149,18 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert rendered.headers["cache-control"] == "no-store"
         assert rendered.content == b"fixture PNG"
         assert calls == [(body, 1)]
+
+        # A new binding version can still point at the same native space.
+        for endpoint, payload in ((path, None), (path + "/open", document), (render_path, locator)):
+            bindings = iter(SimpleNamespace(native_world_id="space:world-a", binding_version=n) for n in (1, 2))
+            with monkeypatch.context() as changed:
+                changed.setattr(native_world_source_admission, "_source_world_binding", lambda *_: next(bindings))
+                result = (client.get(endpoint, headers=auth) if payload is None else
+                          client.post(endpoint, json=payload, headers=auth))
+            assert result.status_code == 409
+            assert "documents" not in result.json()
+            assert "x-pdf-sha256" not in result.headers
+            assert body not in result.content and b"fixture PNG" not in result.content
 
         def read_crop(crop):
             assert crop == b"fixture PNG"
@@ -225,6 +280,67 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert client.get(review_route).status_code == 401
         assert client.get(review_route.replace("world-a", "world-b"), headers=auth).status_code == 404
         assert client.get(review_route, headers=auth).json() == saved.json()
+        with monkeypatch.context() as stable:
+            checks = []
+            def stable_binding(_, world):
+                checks.append(world)
+                return SimpleNamespace(native_world_id=f"space:{world}", binding_version=1)
+
+            stable.setattr(native_world_source_admission, "_source_world_binding", stable_binding)
+            reads.clear()
+            assert client.get(review_route, headers=auth).json() == saved.json()
+            assert checks == ["world-a"] * 3
+            assert reads == [key, key]
+
+        # Stop before loading bytes from a second binding.
+        with monkeypatch.context() as moved:
+            versions = iter((1, 2))
+            moved.setattr(native_world_source_admission, "_source_world_binding",
+                          lambda _, world: SimpleNamespace(native_world_id=f"space:{world}",
+                                                           binding_version=next(versions)))
+            reads.clear()
+            assert client.get(review_route, headers=auth).status_code == 409
+            assert reads == [key]
+
+        # Fresh extraction must stop before fetching another crop after OCR drift.
+        with monkeypatch.context() as moved:
+            version = 1
+
+            def change_during_ocr(_png):
+                nonlocal version
+                version += 1
+                return {"text": "fixture"}
+
+            moved.setattr(native_world_source_admission, "_source_world_binding",
+                          lambda _, world: SimpleNamespace(native_world_id=f"space:{world}",
+                                                           binding_version=version))
+            moved.setattr(pdf_statblock_review, "read_review", lambda **_: None)
+            moved.setattr(agent, "_render_build_pdf_region", lambda *a, **kw: b"crop")
+            moved.setattr(agent, "read_crop_png", change_during_ocr)
+            moved.setattr(build_pdf_region_render, "request_pdf_tools", lambda: (None, lambda *_: ""))
+            reads.clear()
+            result = client.post(review_route + "/from-regions", json={"regions": [locator, crop]}, headers=auth)
+            assert result.status_code == 409, result.text
+            assert reads == [key]
+
+        # Each crop can be individually valid while the pair spans two bindings.
+        for method, endpoint, payload in (
+            ("GET", review_route, None),
+            ("PUT", review_route, draft),
+            ("POST", review_route + "/from-regions", {"regions": candidate["regions"]}),
+            ("POST", validation_path, candidate),
+        ):
+            versions = iter((1, 1, 2, 2))
+            def changing_binding(_, world):
+                return SimpleNamespace(native_world_id=f"space:{world}", binding_version=next(versions))
+
+            with monkeypatch.context() as changed:
+                changed.setattr(native_world_source_admission, "_source_world_binding", changing_binding)
+                changed.setattr(pdf_statblock_review, "save_review", lambda **_: pytest.fail("mixed review saved"))
+                result = client.request(method, endpoint, json=payload, headers=auth)
+            assert result.status_code == 409, result.text
+            assert "definition" not in result.json()
+        assert len(validated) == 1
         exact_validation = review_route + "/validate"
         validated.clear()
         assert client.post(exact_validation + "?expected_revision=1").status_code == 401
@@ -242,6 +358,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert client.post(withdraw_path.replace("world-a", "world-b"), json=target, headers=auth).status_code == 404
         assert client.post(withdraw_path, json=target, headers=auth).status_code == 204
         assert client.post(path + "/open", json=locator, headers=auth).status_code == 404
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
         assert client.get(path, headers=auth).json()["documents"] == []
         assert client.get(review_route, headers=auth).status_code == 404
 
@@ -311,18 +428,82 @@ def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatc
     with TestClient(app) as client:
         assert client.get(route).json() == {"reviews": []}
         assert not scans and accesses == ["world-a", "world-a"]
-        first = dict(source_revision_id="1", content_sha256="digest")
-        rows.extend([(uuid4(), "Saved", [first]), (uuid4(), "Stale", [dict(first, content_sha256="other")])])
+        first = ["1", "digest"]
+        rows.extend([(uuid4(), "Saved", [first]), (uuid4(), "Stale", [first, ["1", "other"]])])
         assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved"]
         assert scans == [""]
         scans.clear()
-        rows.append((uuid4(), "Two pages", [first, dict(first, source_revision_id="101")]))
+        rows.append((uuid4(), "Two pages", [first, ["101", "digest"]]))
         assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved", "Two pages"]
         assert scans == ["", "100"]
         scans.clear()
-        rows.append((uuid4(), "Missing", [first, dict(first, source_revision_id="999")]))
+        rows.append((uuid4(), "Missing", [first, ["999", "digest"]]))
         assert len(client.get(route).json()["reviews"]) == 2
         assert scans == ["", "100", "200"]
         bindings = iter([binding, SimpleNamespace(native_world_id="changed")])
         monkeypatch.setattr(native_world_source_admission, "_source_world_binding", lambda *_: next(bindings))
         assert client.get(route).status_code == 409
+
+
+def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatch, application_state_dsn):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    source = native_world_source_admission
+    binding = SimpleNamespace(native_world_id="space:one")
+    command = SimpleNamespace(space_id=binding.native_world_id)
+    events = []
+
+    def observe(event):
+        import psycopg
+        from tests.application_state.test_purge_journal import _insert
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for world, space in (("one", "other"), ("other", "space:one")):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, world, space, target_kind="world")
+        events.append(event)
+
+    repo = SimpleNamespace(get_head=lambda _: None, retain_native_pdf_source=lambda *_: observe("retain"))
+    monkeypatch.setattr(source, "_repository", lambda: repo)
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(source, "_genesis_descriptors", lambda: (None, None))
+    monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at="2026-11-11T00:00:00Z"))
+    monkeypatch.setattr(source, "initialize_empty_knowledge_space", lambda **_: observe("initialize"))
+    with pytest.raises(ValueError):
+        source.retain_pdf_in_bound_world("one", binding, command, b"%PDF-1.7\ninvalid")
+    assert events == []
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    output = BytesIO()
+    writer.write(output)
+    body = output.getvalue()
+    reads = iter([binding, SimpleNamespace(native_world_id="space:other")])
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: next(reads))
+    with pytest.raises(source.NativeWorldSourceAdmissionError, match="binding changed"):
+        source.retain_pdf_in_bound_world("one", binding, command, body)
+    assert events == []
+
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
+    source.retain_pdf_in_bound_world("one", binding, command, body)
+    assert events == ["initialize", "retain"]
+
+
+@pytest.mark.parametrize("world,space", [("one", "other"), ("other", "space:one")])
+def test_pdf_upload_stops_before_native_access_on_world_removal(monkeypatch, application_state_dsn, world, space):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    source = native_world_source_admission
+    binding = SimpleNamespace(native_world_id="space:one")
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, space, target_kind="world")
+    monkeypatch.setattr(source, "_repository", lambda: pytest.fail("opened a claimed World"))
+    with pytest.raises(source.NativeWorldSourceAdmissionError) as blocked:
+        source.retain_pdf_in_bound_world("one", binding, SimpleNamespace(space_id="space:one"), b"")
+    assert blocked.value.code == "world_removal_pending"
+    with pytest.raises(source.NativeWorldSourceAdmissionError) as changed:
+        source.retain_pdf_in_bound_world("one", binding, SimpleNamespace(space_id="other"), b"")
+    assert changed.value.code == "native_graph_binding_changed"

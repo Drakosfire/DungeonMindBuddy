@@ -1,3 +1,4 @@
+import * as turnApi from "../api/worldTurnApi";
 import {createHash} from 'node:crypto';
 import {expect, vi} from 'vitest';
 import * as api from '../api/liveApi';
@@ -90,14 +91,12 @@ export function setupPlanAuthoringIntegration(
     })),
   }));
 
-  const legacyProposal = vi.spyOn(api, 'postWorldPlanDocumentEditProposal')
-    .mockRejectedValue(new Error('Initial current Plan edits must not use the legacy proposal endpoint.'));
   const ordinaryPrepare = vi.spyOn(api, 'prepareTiptapMarkdownWrite')
     .mockRejectedValue(new Error('Current suggestion Save owns its application.'));
   const ordinaryCommit = vi.spyOn(api, 'commitWorldOwnedPlanMarkdownWrite')
     .mockRejectedValue(new Error('Current suggestion Save owns its application.'));
 
-  const post = vi.spyOn(api, 'postWorldPlanAgentTurn').mockImplementation(async request => {
+  const post = vi.spyOn(turnApi, 'postWorldPlanAgentTurn').mockImplementation(async request => {
     const capture = request.plan_authoring_capture;
     if (!capture || request.plan_context_policy?.schema !== 'dmb_plan_context_policy_v2') {
       throw new Error('The current Plan fixture requires the real sealed capture and native context policy.');
@@ -237,7 +236,7 @@ export function setupPlanAuthoringIntegration(
       last_command_sha256: hash(canonical(command)), updated_at: '2026-11-19T00:01:00Z'};
     return structuredClone(review);
   });
-  return {post, commands, legacyProposal, ordinaryPrepare, ordinaryCommit,
+  return {post, commands, ordinaryPrepare, ordinaryCommit,
     readSaved: () => ({record: {...record}, markdown, digest, workRevision, revisionN}),
     readReview: () => structuredClone(review)};
 }

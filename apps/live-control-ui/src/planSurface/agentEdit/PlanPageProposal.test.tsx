@@ -49,6 +49,11 @@ it('shows a retained native suggestion and calls the Save owner only after expli
   expect(h.bridge.prepareAuthoring).toHaveBeenCalledTimes(1);expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['move','prepare','confirm']);
   expect(h.bridge.apply).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).toBeNull();
+  h.read.mockRejectedValueOnce(new Error('Review unavailable'));
+  fireEvent.click(screen.getByRole('button',{name:'Acknowledge saved result'}));
+  expect(await screen.findByRole('button',{name:'Check saved review'})).toBeEnabled();
+  expect(h.bridge.saveAuthoring).toHaveBeenCalledTimes(1);
 });
 
 it('saves the edited suggestion when its trailing paragraph is removed immediately before Save',async()=>{
@@ -104,6 +109,7 @@ it('keeps a discarded suggestion terminal after reload without recreating placem
   await screen.findByRole('textbox',{name:'Suggestion text'});fireEvent.click(screen.getByRole('button',{name:'Dismiss suggestion'}));
   await screen.findByText('Suggestion discarded.');view.unmount();view=render(<PlanPageProposal {...h.props}/>);
   await screen.findByText('Suggestion discarded.');expect(screen.queryByRole('button',{name:'Save'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button',{name:'Check saved review'})).not.toBeInTheDocument();
   expect(h.command.mock.calls.map(call=>call[2].operation)).toEqual(['discard']);expect(h.bridge.saveAuthoring).not.toHaveBeenCalled();
 });
 
@@ -122,7 +128,7 @@ it("shows and submits the same below-title placement for a first suggestion", as
     capture, target: { editor: h.editor },
   }) as Awaited<ReturnType<typeof h.bridge.restoreAuthoring>>);
   render(<PlanPageProposal {...h.props} />);
-  await screen.findByText("This suggestion goes below the Plan title.");
+  await screen.findByText("This suggestion goes below the Adventure title.");
   expect(h.bridge.restoreAuthoring).not.toHaveBeenCalled();
   expect(h.command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
@@ -131,4 +137,19 @@ it("shows and submits the same below-title placement for a first suggestion", as
   expect(capture).toMatchObject({ target_kind: "insert_at_boundary", root_boundary: 1,
     from: h.editor.state.doc.firstChild!.nodeSize, to: h.editor.state.doc.firstChild!.nodeSize });
   expect(h.command.mock.calls[0]![2]).toMatchObject({ operation: "move", capture });
+});
+
+it('reconciles a retired Scene after a lost response without replaying the command',async()=>{
+  const h=await setup();
+  const id='77777777-7777-4777-8777-777777777777';
+  h.proposal.origin.selection_event_id=id;
+  h.proposal.replacement_markdown=`<!-- dmb-playable-element:v2 kind=beat id=beat:${id} beat_kind=spine -->\n## Opening Beat\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:${id} -->\n### Harbor\n\nLook out.`;
+  const reconcileAuthoring=vi.fn();
+  h.props.bridge.reconcileAuthoring=reconcileAuthoring;
+  h.setSaved({...h.getSaved(),state:'discarded',markdown:h.proposal.replacement_markdown,
+    applications:[{application_id:id,outcome:'superseded'} as api.PlanReviewApplication]});
+  render(<PlanPageProposal {...h.props}/>);
+  await waitFor(()=>expect(reconcileAuthoring).toHaveBeenCalledWith(h.action,id));
+  expect(h.command).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'Use current page placement'})).toBeNull();
 });

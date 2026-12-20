@@ -75,6 +75,7 @@ FINGERPRINT_SCHEMA = "dmb_application_state_fingerprint_v1"
 # (domain name, fully qualified table, row-order column)
 _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("workspace.purge_operation", "workspace.purge_operation", "operation_id"),
+    ("workspace.world_cancellation", "workspace.world_cancellation", "operation_id"),
     ("content.work_object", "content.work_object", "work_object_id"),
     ("content.work_revision", "content.work_revision", "work_revision_id"),
     ("content.working_copy", "content.working_copy", "work_object_id"),
@@ -92,6 +93,8 @@ _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("agent.conversation", "agent.conversation", "conversation_id"),
     ("agent.turn", "agent.turn", "turn_id"),
     ("agent.turn_graph_write", "agent.turn_graph_write", "turn_id"),
+    ("agent.capability_claim", "agent.capability_claim", "turn_id"),
+    ("agent.objective_transition", "agent.objective_transition", "turn_id"),
     ("agent.turn_client_identity", "agent.turn_client_identity", "turn_id"),
     ("agent.turn_reference", "agent.turn_reference", "turn_id, reference_role, ordinal"),
     ("agent.turn_rules_execution", "agent.turn_rules_execution", "turn_id, product_attempt"),

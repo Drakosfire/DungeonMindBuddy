@@ -10,6 +10,8 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from . import types as t
+from .revision_destination import Destination
+from .revision_objective import RevisionObjective, RevisionResponse, reply_questions
 from .native_statement_input import Strict
 from .plan_author_location import (
     AuthorLocationQuote, LiteralScopeName, NamedScopePath, ScopeExpression, ScopeWithExclusion,
@@ -34,7 +36,8 @@ class NativePlanOpeningInputV1(PlanRequestedWorkInputV8, NativePlanBatchDecision
         default='dmb_native_plan_opening_input_v1', alias='schema')
     source_requirement_guidance_version: Literal["v1"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
-    work_choice_guidance_version: Literal['v1'] | None = Field(
+    finish_source_free_edit: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    work_choice_guidance_version: Literal['v1', 'v2'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -106,6 +109,24 @@ _PLAN_SOURCE_USE_V4 = _PLAN_SOURCE_USE_V3 | {
     ),
 }
 
+_PLAN_SOURCE_USE = {
+    "conversation_only": (
+        "Only for discussion of the current Plan itself or supplied material, original creation, clarification, "
+        "or an instruction to avoid lookup even when the question asks for a fact. "
+        "A Plan being open does not mean the user is asking about it."
+    ),
+    "source_needed": (
+        "When the user permits lookup, default for factual questions about the World, characters, events, "
+        "previous decisions, continuity, history, recorded evidence or Rules. "
+        "Look up evidence even when the user suggests an answer or asks hypothetically."
+    ),
+    "saved_page_only": (
+        "Read a specific different saved authored page, including as the origin of a linked page. "
+        "No other evidence is needed."
+    ),
+}
+
+
 class NativePlanIntentInputV1(Strict):
     """Visible context for the intent question before placement or source work."""
 
@@ -115,7 +136,16 @@ class NativePlanIntentInputV1(Strict):
     dialogue: tuple[RetrievalDialogue, ...] = ()
     requested_operation: Literal["discuss", "write_current_page"] | None = None
 
-    source_use_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    capabilities: tuple[str, ...] = Field(default=(), exclude_if=lambda keys: not keys)
+    recorded_menu: Literal[True, "scoped"] | None = Field(default=None, alias="offer_connect", exclude_if=lambda value: value is None)
+
+    @property
+    def opening_menu(self):
+        if self.recorded_menu and self.capabilities:
+            raise ValueError("Conflicting opening menus")
+        return self.recorded_menu or self.capabilities
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
@@ -129,11 +159,31 @@ class NativePlanIntentInputV1(Strict):
             state["prior_dialogue"] = [row.model_dump() for row in self.dialogue]
         if self.requested_operation is not None:
             state["explicit_editor_operation"] = self.requested_operation
-        request = prepare_opening_intent("plan", state, plan_operation=self.requested_operation)
+        request = prepare_opening_intent(
+            "plan", state, plan_operation=self.requested_operation, capabilities=self.opening_menu, retained_plan_menu=self.source_use_version not in {"v5", "v6", "v7", "v8"},
+        )
+        if self.source_use_version == "v8" and self.requested_operation is None:
+            work, = request.questions
+            request = request.model_copy(update={"questions": (work.model_copy(update={
+                "question": work.question + (
+                    " A direct instruction to change the current scene remains write_current_page "
+                    "when the author asks you to check with them if anything is unclear. "
+                    "Placement and clarification are checked before writing. "
+                    "Questions about the scene and requests for advice alone are discuss."
+                ),
+            }),)})
         if self.source_use_version is None:
             return request
         from generationengine.types import ChoiceDecisionQuestion
-        if self.source_use_version == "v4":
+        question = "Does satisfying this request require consulting sources outside the supplied conversation and current Plan?"
+        if self.source_use_version in {"v5", "v6", "v7", "v8"}:
+            descriptions = _PLAN_SOURCE_USE
+            question = (
+                "Choose where the answer must come from. No campaign facts, session history or evidence are supplied "
+                "unless shown in this conversation. Never assume the open Plan contains them. "
+                "Honor any explicit limits on research."
+            )
+        elif self.source_use_version == "v4":
             descriptions = _PLAN_SOURCE_USE_V4
         elif self.source_use_version == "v3":
             descriptions = _PLAN_SOURCE_USE_V3
@@ -145,11 +195,36 @@ class NativePlanIntentInputV1(Strict):
             }
             if self.source_use_version == "v2":
                 descriptions["saved_page_only"] = "Read a saved authored page. No recap, World Graph facts, or Rules are requested."
+        if self.source_use_version in {"v7", "v8"}:
+            question = (
+                "The writer has the current Adventure scene. Does the user ask about what is "
+                "on this card, or does the answer require material outside it? "
+                "Honor any explicit limits on research."
+            )
+            descriptions = descriptions | {
+                "conversation_only": (
+                    "Read, quote, summarize or explain this scene, including factual details in it. "
+                    "Also use for brainstorming, original writing, clarification or an instruction "
+                    "to avoid lookup. Report missing local details without inventing them."
+                ),
+                "source_needed": (
+                    "Consult outside evidence for World lore, history, continuity, Rules, the published "
+                    "adventure, or comparison and verification beyond this scene. A scene being open "
+                    "does not make it the subject of a general World question."
+                ),
+            }
+        if self.source_use_version == "v6":
+            if not self.selected_text:
+                raise ValueError("Selection source scope requires selected text")
+            descriptions = descriptions | {"selection_only": (
+                "For a requested rewrite explicitly limited to the selected passage as its sole source. "
+                "Do not choose for an ordinary selection edit or when other context is requested."
+            )}
         source_use = ChoiceDecisionQuestion(
             name="source_use",
             options=tuple(descriptions),
             option_descriptions=descriptions,
-            question="Does satisfying this request require consulting sources outside the supplied conversation and current Plan?",
+            question=question,
         )
         return request.model_copy(update={"questions": (*request.questions, source_use)})
 
@@ -175,8 +250,11 @@ class NativePlanAuthorScopeInputV1(Strict):
 
 class NativePlanAuthorScopeObservationV1(Strict):
     """Interpretation evidence alone, with no source or placement authority."""
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     requested_work: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    selection_only: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     source_use: Literal["conversation_only", "source_needed", "uncertain", "saved_page_only"] | None = Field(default=None, exclude_if=lambda value: value is None)
     relation: str
     selected_alias: str
@@ -197,6 +275,8 @@ class NativePlanAuthorScopeObservedV1(t.GraphExecutionEventBaseV1):
     execution_policy_sha256: Digest
     parent_request_sha256: Digest
     scope_observation: NativePlanAuthorScopeObservationV1
+    revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     actual_input_tokens: int | None = Field(default=None, strict=True, ge=0)
     actual_output_tokens: int | None = Field(default=None, strict=True, ge=0)
 
@@ -212,7 +292,8 @@ class NativePlanOpeningInputV2(PlanRequestedWorkInputV9, NativePlanOpeningInputV
         default='dmb_native_plan_opening_input_v2', alias='schema')
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
-    captured_selection_version: Literal["v1"] | None = Field(
+    selection_format_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    captured_selection_version: Literal["v1", "v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     implicit_caret_version: Literal['v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_relevance_version: Literal['v1'] | None = Field(
@@ -361,6 +442,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
     parent_attempt_id: UUID
     scope_sha256: Digest
     request_manifest_sha256: Digest
+    revision_objective: RevisionObjective | None = Field(default=None, exclude_if=lambda value: value is None)
     intent_opening: NativePlanIntentInputV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     prior_scope_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_review: tuple[NativePlanOpeningScopeBindingV1, NativePlanOpeningScopeBindingV1] | None = Field(
@@ -372,7 +454,9 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
         return t.canonical_sha256(self.model_dump(mode='json', by_alias=True))
 
 
-def plan_intent_input(action, dialogue, *, source_use_version=None):
+def plan_intent_input(action, dialogue, *, source_use_version=None, capabilities=()):
+    if source_use_version in {"v7", "v8"} and getattr(action.intent.playable_target, "kind", None) != "scene":
+        raise ValueError("Scene source scope requires the submitted scene")
     capture = action.authoring_capture
     selected = (getattr(capture, "selection_witness_text", None)
                 or (getattr(capture, "selected_text", None) if author_editor_focus(action) == "text_selection" else None))
@@ -380,7 +464,7 @@ def plan_intent_input(action, dialogue, *, source_use_version=None):
         question=action.intent.message, page_title=getattr(action, "document_title", None),
         selected_text=selected or None, dialogue=tuple(dialogue),
         requested_operation=getattr(action.intent, "plan_requested_operation", None),
-        source_use_version=source_use_version,
+        source_use_version=source_use_version, capabilities=capabilities,
     )
 
 
@@ -437,7 +521,14 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
         return _prepare_author_scope_review(request)[0]
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        return intent_input.prepare()
+        decision = intent_input.prepare()
+        objective = request.revision_objective
+        if objective is None:
+            return decision
+        if intent_input.requested_operation or intent_input.source_use_version not in {"v5", "v6", "v7", "v8"}:
+            raise ValueError("Revision replies require an ordinary Prep opening")
+        from .revision_objective import with_revision_questions
+        return with_revision_questions(decision, objective)
     relation_options = _author_relation_options(request)
     hypotheses = _author_scope_offers(request)
     state = author_scope_offer_view(request.question, request.dialogue, hypotheses,
@@ -618,12 +709,15 @@ def validate_author_scope_parent(context, execution, parent, authorization):
         raise ValueError('Author scope parent differs from its admitted Plan request or dialogue')
     prefix = execution.events[:authorization.sequence]
     is_intent_opening = parent.intent_opening is not None
+    if parent.revision_objective is not None and not is_intent_opening:
+        raise ValueError("Only a Prep opening can answer a prior revision")
     if bool(authorization.intent_opening) != is_intent_opening:
         raise ValueError("Plan intent authorization differs from its exact producer")
     if is_intent_opening and (
         parent.intent_opening != plan_intent_input(
-            execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version
-        )
+            execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version,
+            capabilities=parent.intent_opening.capabilities
+        ).model_copy(update={"recorded_menu": parent.intent_opening.recorded_menu})
         or parent.prior_scope_event_id is not None or parent.scope_review is not None
     ):
         raise ValueError("Plan intent must be bound to the exact editor state")
@@ -654,20 +748,35 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu
+        from .surface_action_catalog import opening_action_menu, conversation_work, graph_guidance, preview_capability
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
             questions.add("source_use")
+        if request.revision_objective:
+            questions.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
         answers = validated_choice_answers(result, questions)
         choice = answers["requested_work"]
-        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
+        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, capabilities=intent_input.opening_menu):
             raise ValueError("Plan did not offer this requested work")
+        choice = conversation_work(choice, result.answers["requested_work"].probabilities)
         source_use = answers.get("source_use")
-        if intent_input.source_use_version in {"v3", "v4"} and source_use not in _PLAN_SOURCE_USE_V3:
+        limited = source_use == "selection_only"
+        if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):
             raise ValueError("Plan did not offer this source scope")
+        if limited:
+            source_use = "conversation_only"
+        if intent_input.source_use_version in {"v3", "v4", "v5", "v6", "v7", "v8"} and source_use not in _PLAN_SOURCE_USE:
+            raise ValueError("Plan did not offer this source scope")
+        from .native_retrieval import revision_response
+        reply = revision_response(request, result)
+        if reply and reply.relation != "new_topic":
+            choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
+            preview_capability=preview_capability(answers["requested_work"], reply),
+            graph_guidance=graph_guidance(answers["requested_work"], reply),
+            selection_only=True if limited and choice == "write_current_page" else None,
             relation="unresolved", selected_alias="none",
             scope=UnscopedLocation(),
         )
@@ -721,6 +830,16 @@ def anchored_discussion(execution, *, before_sequence=None):
     if before_sequence is None:
         before_sequence = next((e.sequence for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
     prefix = execution.events[:before_sequence]
+    if len(prefix) > 4:
+        from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection, accepted
+        # The execution validates ballot lineage. Only a settled comparison may follow the opening.
+        suffix = prefix[4:]
+        if not accepted(prefix[:4]) or tuple(map(type, suffix)) not in (
+            (RevisionInvalidated,),
+            (RevisionBallot, t.ProviderOutcomeEventV1, t.ProviderOutcomeEventV1, RevisionSelection),
+        ):
+            return None
+        prefix = prefix[:4]
     if tuple(map(type, prefix)) != (
             NativePlanAuthorScopeAuthorizedV1, t.ProviderOutcomeEventV1,
             t.ProviderOutcomeEventV1, NativePlanAuthorScopeObservedV1):
@@ -802,6 +921,34 @@ def _unresolved_author_scope(first, second):
         and isinstance(first.scope, UnresolvedLocation) and isinstance(second.scope, UnresolvedLocation))
 
 
+def historical_graph_reply(text):
+    return f"Your previous Graph result was “{text}”"
+
+
+def prior_graph_save(turns):
+    """Only the immediately preceding, completed domain receipt can supply a readback."""
+    if not turns:
+        return None
+    turn = turns[-1]
+    if (isinstance(turn, t.Turn) and turn.status == "completed"
+            and turn.provenance.direct_graph_write and turn.graph_write_receipt and turn.assistant_text
+            and not (turn.verified_change and turn.verified_change.undo)):
+        return t.canonical_sha256(historical_graph_reply(turn.assistant_text))
+    return None
+
+
+def graph_save_readback(execution, work):
+    """Return exact historical prose only when the admitted final reply matches."""
+    if execution is None:
+        return None
+    digest = getattr(execution.policy.action, "prior_graph_save_sha256", None)
+    dialogue = work.get("dialogue_reference")
+    if not digest or not dialogue or dialogue[-1]["role"] != "assistant" or not anchored_discussion(execution):
+        return None
+    text = historical_graph_reply(dialogue[-1]["content"])
+    return text if t.canonical_sha256(text) == digest else None
+
+
 def opening_dialogue_sha256(dialogue):
     from .jev_retrieval_contract import RetrievalDialogue
     return t.canonical_sha256([RetrievalDialogue.model_validate(
@@ -823,7 +970,7 @@ def prepare_opening_decision(request):
     from generationengine.types import DecisionRequest
     # model_copy can bypass model validation; reject before constructing a wire.
     if request.work_choice_guidance_version is not None and (
-            type(request) is not NativePlanOpeningInputV1 or request.work_choice_guidance_version != 'v1'):
+            type(request) is not NativePlanOpeningInputV1 or request.work_choice_guidance_version not in ('v1', 'v2')):
         raise ValueError('Unsupported work-choice guidance version')
     work = _composed_work_request(request) if type(request) is NativePlanOpeningInputV3 else _prepare_requested_work_only(request)
     navigation = prepare_decision(request)
@@ -846,6 +993,10 @@ def prepare_opening_decision(request):
             'clarification, another destination and connected-page review keep these votes '
             'inactive. A clarification asks a question from captured context, not an evidence '
             'answer. Inactive votes grant no reads or fallback.')
+    if request.finish_source_free_edit:
+        state['conditional_read_plan_policy'] = (
+            'Only the conversation and current Plan are in scope. Choose finish_retrieval '
+            'for discussion, clarification or a current-page edit. No additional reads are available.')
     questions = tuple(q.model_copy(update={'question': q.question.replace(
         'all independent candidate relevance votes exclude', 'all applicable candidate relevance votes exclude')})
         if q.name == 'operation' else q for q in navigation.questions)
@@ -859,6 +1010,19 @@ def prepare_opening_decision(request):
             'review_connected_page': 'The requested work is to create a new connected location page for review, including when resolved from dialogue.',
         }
         work_question = work_questions[0]
+        if request.work_choice_guidance_version == 'v2':
+            if not request.finish_source_free_edit:
+                raise ValueError('Conditional edit guidance requires a source-free edit')
+            descriptions['clarify'] = (
+                'Ask for missing content, wording or placement before writing. Choose this when the '
+                'author asks to be consulted if unclear and the current request leaves a decision open. '
+                'Do not reuse wording from an earlier suggestion unless the author refers to it.'
+            )
+            work_question = work_question.model_copy(update={'question': work_question.question + (
+                ' Before selecting a location to write, check whether the author asks to be consulted. '
+                'If a required detail is missing, select clarify even when the location is known. '
+                'Proceed when the details are supplied or the author leaves them to you.'
+            )})
         if work_question.name != 'requested_work':
             raise ValueError('Work-choice guidance requires the requested-work question')
         offered = {}
@@ -955,12 +1119,24 @@ def decode_opening_decision(request, result):
     if type(request) in (NativePlanOpeningInputV2, NativePlanOpeningInputV3) and actual_work != 'discuss':
         _validate_selection_choices(request, answers)
         return selected_work, None
+    if (request.finish_source_free_edit and actual_work == 'write_current_page'
+            and answers['operation'] == 'finish_retrieval' and not request.candidates):
+        return selected_work, _selection_from_choices(request, answers)
     if actual_work not in {'discuss', 'clarify'}:
         _validate_selection_choices(request, answers)
         return selected_work, None
     applicable = frozenset(i for i, c in enumerate(request.candidates)
         if actual_work == 'discuss' or not c.handle.startswith('saved-authored-page:'))
     return selected_work, _selection_from_choices(request, answers, applicable_indexes=applicable)
+
+
+def can_finish_source_free_edit(parent, events):
+    if (type(parent) is not NativePlanOpeningInputV1 or parent.candidates
+            or 'discover_more' in parent.allowed_operations or 'finish_retrieval' not in parent.allowed_operations):
+        return False
+    return any(type(event) is NativePlanAuthorScopeObservedV1
+               and event.scope_observation.requested_work == 'write_current_page'
+               and event.scope_observation.source_use == 'conversation_only' for event in events)
 
 
 def validate_opening_parent(context, execution, parent, authorization):
@@ -979,6 +1155,8 @@ def validate_opening_parent(context, execution, parent, authorization):
             or any(getattr(parent, k) != v for k, v in _source_pins(context).items())):
         raise ValueError('Opening SDK parent differs from its actual request/source/dialogue admission')
     prefix = execution.events[:authorization.sequence]
+    if parent.finish_source_free_edit and not can_finish_source_free_edit(parent, prefix):
+        raise ValueError('Source-free edit requires its retained conversation-only intent')
     binding = getattr(parent, 'author_scope_binding', None)
     event_id = binding.observation_event_id if binding is not None else None
     if authorization.author_scope_event_id != event_id:
@@ -1107,6 +1285,7 @@ def request_manifest(*, action, work_context, source_authority_sha256, native_qu
             placement_catalog_sha256=action.placement_catalog.sha256 if action.placement_catalog is not None else None,
             related_page_catalog_sha256=(None if action.related_page_catalog is None else
                 t.canonical_sha256([p.model_dump(mode='json', by_alias=True) for p in action.related_page_catalog])),
+            **({'prior_graph_save_sha256': action.prior_graph_save_sha256} if action.prior_graph_save_sha256 else {}),
             **({'document_title': action.document_title} if type(action) is NativePlanActionV3 else {})),
         work_context=work_context.model_dump(mode='json', by_alias=True),
         provenance_sha256=provenance_sha256,

@@ -274,10 +274,11 @@ def validate_extraction_run_lineage(runs: list[ExtractionRun]) -> None:
                 f"{predecessor_id} -> {successor_id}"
             )
 
+    checked: set[str] = set()
     for run in runs:
         seen: set[str] = set()
         current_id: str | None = run.run_id
-        while current_id is not None:
+        while current_id is not None and current_id not in checked:
             if current_id in seen:
                 raise ValueError(f"supersession lineage cycle involving {current_id}")
             seen.add(current_id)
@@ -285,6 +286,7 @@ def validate_extraction_run_lineage(runs: list[ExtractionRun]) -> None:
             if current is None:
                 break
             current_id = current.supersedes_run_id
+        checked.update(seen)
 
 
 def assert_run_not_reviewable_when_incomplete(run: ExtractionRun) -> None:

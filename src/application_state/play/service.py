@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Literal, NamedTuple
 from uuid import UUID
+
+from pydantic import ValidationError
 
 from application_state.content.playable_admission import (
     PinnedPlayableRevision,
@@ -28,6 +31,20 @@ from application_state.play.types import (
     WorldPlayRunAggregate,
 )
 from application_state.unit_of_work import checked_unit_of_work
+
+if TYPE_CHECKING:
+    from apps.live_control_server.services.play_run_reference_manifest import AnyPlayRunReferenceManifest
+    from apps.live_control_server.services.play_run_registry import PlayRunProgress
+
+
+class WorldRunRead(NamedTuple):
+    """One verified snapshot with the parsed values used to admit it."""
+
+    aggregate: WorldPlayRunAggregate
+    manifest: AnyPlayRunReferenceManifest
+    progress: PlayRunProgress
+    source_kind: Literal["plan", "runbook"]
+
 
 EMPTY_PROGRESS: dict = {
     "current_scene_id": None,
@@ -173,20 +190,9 @@ def _parse_manifest_document(payload: dict, *, run_id: UUID):
         raise ApplicationStateIntegrityError(str(exc), status_code=exc.status_code) from exc
 
 
-def _require_same_grammar(
-    source_payload: dict, target_payload: dict, *, run_id: UUID
-) -> None:
-    source = _parse_manifest_document(source_payload, run_id=run_id)
-    target = _parse_manifest_document(target_payload, run_id=run_id)
-    if source.schema_version != target.schema_version:
-        raise ApplicationStateConflictError(
-            "cross-grammar Play Run rebase is fail-closed"
-        )
-
-
-def require_persisted_progress_integrity(
-    progress: dict, manifest_payload: dict, *, run_id: UUID
-) -> None:
+def _verified_aggregate(
+    run: PlayRun, manifest: PlayRunManifest | None
+) -> tuple[PlayRunManifest, AnyPlayRunReferenceManifest, PlayRunProgress]:
     """Reject unreadable stored manifests and corrupt stored progress.
 
     Empty progress does not skip manifest-document proof. Stored progress is
@@ -199,15 +205,16 @@ def require_persisted_progress_integrity(
         _progress_is_empty,
     )
 
-    parsed_manifest = _parse_manifest_document(manifest_payload, run_id=run_id)
+    stored = _require_coherent_manifest(run, manifest)
+    parsed_manifest = _parse_manifest_document(stored.manifest, run_id=run.run_id)
     try:
-        parsed_progress = PlayRunProgress.model_validate(progress)
+        parsed_progress = PlayRunProgress.model_validate(run.progress)
     except Exception as exc:
         raise ApplicationStateIntegrityError(
             f"persisted Play Run progress is malformed: {exc}"
         ) from exc
     if _progress_is_empty(parsed_progress):
-        return
+        return stored, parsed_manifest, parsed_progress
     try:
         admitted = _admit_progress(
             parsed_progress, manifest=parsed_manifest, status_code=500
@@ -218,17 +225,15 @@ def require_persisted_progress_integrity(
         raise ApplicationStateIntegrityError(
             "persisted resolved_beat_ids must be duplicate-free and lexicographically sorted"
         )
+    return stored, parsed_manifest, parsed_progress
 
 
 def require_persisted_aggregate_integrity(
     run: PlayRun, manifest: PlayRunManifest | None
 ) -> PlayRunManifest:
     """Fail-closed proof of a readable, replayable, or mutable Runtime aggregate."""
-    coherent = _require_coherent_manifest(run, manifest)
-    require_persisted_progress_integrity(
-        run.progress, coherent.manifest, run_id=run.run_id
-    )
-    return coherent
+    stored, _, _ = _verified_aggregate(run, manifest)
+    return stored
 
 
 def _readable_aggregate(run: PlayRun, manifest: PlayRunManifest | None) -> PlayRunAggregate:
@@ -238,57 +243,39 @@ def _readable_aggregate(run: PlayRun, manifest: PlayRunManifest | None) -> PlayR
 
 def _admit_progress_payload(
     progress: dict,
-    manifest_payload: dict,
+    manifest: AnyPlayRunReferenceManifest,
     *,
-    run_id: UUID,
     status_code: int,
     existing_progress: dict | None = None,
 ) -> dict:
-    canonical = {
-        "current_scene_id": progress.get("current_scene_id"),
-        "current_beat_id": progress.get("current_beat_id"),
-        "resolved_beat_ids": sorted(set(progress.get("resolved_beat_ids") or [])),
-        "selections": dict(progress.get("selections") or {}),
-        "notes_by_element_id": dict(progress.get("notes_by_element_id") or {}),
-    }
-    incoming_empty = (
-        canonical["current_scene_id"] is None
-        and canonical["current_beat_id"] is None
-        and canonical["resolved_beat_ids"] == []
-        and canonical["selections"] == {}
-        and canonical["notes_by_element_id"] == {}
-        and not progress.get("group_scene_ids")
-        and progress.get("active_group") is None
-        and not progress.get("party_positions")
-        and not progress.get("group_locations")
-        and not progress.get("session_forks")
-        and progress.get("active_fork_id") is None
+    from apps.live_control_server.services.play_run_registry import (
+        PlayRunProgress,
+        PlayRunRegistryError,
+        _admit_progress,
+        _progress_is_empty,
     )
-    if incoming_empty:
-        parsed = _parse_manifest_document(manifest_payload, run_id=run_id)
+
+    try:
+        parsed = PlayRunProgress.model_validate(progress)
+    except ValidationError as exc:
+        raise ApplicationStateValidationError("Malformed Play Run progress", status_code=status_code) from exc
+    if _progress_is_empty(parsed):
         existing_beat = None
         if isinstance(existing_progress, dict):
             existing_beat = existing_progress.get("current_beat_id")
         if (
-            getattr(parsed, "schema_version", None)
-            == "dmb_play_run_reference_manifest_v2"
+            manifest.schema_version == "dmb_play_run_reference_manifest_v2"
             and existing_beat
         ):
             raise ApplicationStateValidationError(
                 "v2 current_beat_id cannot be cleared once READY"
             )
-        return canonical
-    from apps.live_control_server.services.play_run_registry import (
-        PlayRunProgress,
-        PlayRunRegistryError,
-        _admit_progress,
-    )
+        return parsed.model_dump(mode="json")
 
-    parsed = _parse_manifest_document(manifest_payload, run_id=run_id)
     try:
         admitted = _admit_progress(
-            PlayRunProgress.model_validate(progress),
-            manifest=parsed,
+            parsed,
+            manifest=manifest,
             status_code=status_code,
         )
     except PlayRunRegistryError as exc:
@@ -431,29 +418,28 @@ def get_play_run_aggregate(run_id: UUID | str) -> PlayRunAggregate:
 def get_world_play_run_aggregate(
     run_id: UUID | str, *, world_id: str
 ) -> WorldPlayRunAggregate:
+    return read_world_run(run_id, world_id=world_id).aggregate
+
+
+def read_world_run(run_id: UUID | str, *, world_id: str) -> WorldRunRead:
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
     canonical_world_id = _require_world_id(world_id)
     with checked_unit_of_work() as conn:
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        aggregate = _readable_aggregate(run, repo.get_manifest(conn, canonical_run_id))
-        return WorldPlayRunAggregate(
-            run=aggregate.run,
-            manifest=aggregate.manifest,
-            world_id=canonical_world_id,
+        pin = _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
+        stored, manifest, progress = _verified_aggregate(run, repo.get_manifest(conn, canonical_run_id))
+        return WorldRunRead(
+            WorldPlayRunAggregate(run=run, manifest=stored, world_id=canonical_world_id),
+            manifest,
+            progress,
+            pin.source_kind,
         )
 
 
 def get_play_run_manifest(run_id: UUID | str) -> PlayRunManifest:
     return get_play_run_aggregate(run_id).manifest
-
-
-def get_world_play_run_manifest(
-    run_id: UUID | str, *, world_id: str
-) -> PlayRunManifest:
-    return get_world_play_run_aggregate(run_id, world_id=world_id).manifest
 
 
 def replay_play_run_manifest(run_id: UUID | str) -> PlayRunManifest:
@@ -477,13 +463,18 @@ def list_play_run_aggregates(
             campaign_id=campaign_id,
             playable_work_object_id=artifact,
         )
-        aggregates: list[PlayRunAggregate] = []
         for run in runs:
             _require_campaign_run(run)
-            aggregates.append(
-                _readable_aggregate(run, repo.get_manifest(conn, run.run_id))
-            )
-        return aggregates
+        manifests = repo.list_manifests(conn, [run.run_id for run in runs])
+        return [_readable_aggregate(run, manifests.get(run.run_id)) for run in runs]
+
+
+def guest_example(world_id: str) -> tuple[UUID, int] | None:
+    from application_state.index_graph.sizzek_guest_plan import SIZZEK_SOURCE_TITLE
+
+    world = _require_world_id(world_id)
+    with checked_unit_of_work() as conn:
+        return repo.guest_example(conn, world, SIZZEK_SOURCE_TITLE)
 
 
 def list_world_play_run_aggregates(
@@ -491,6 +482,9 @@ def list_world_play_run_aggregates(
     world_id: str,
     playable_artifact_id: UUID | str | None = None,
     latest_only: bool = False,
+    before: tuple[datetime, UUID] | None = None,
+    limit: int | None = None,
+    include_review_status: bool = False,
 ) -> list[WorldPlayRunAggregate]:
     canonical_world_id = _require_world_id(world_id)
     artifact = (
@@ -498,6 +492,8 @@ def list_world_play_run_aggregates(
         if playable_artifact_id is None
         else _as_uuid(playable_artifact_id, field_name="playable_artifact_id")
     )
+    if latest_only and (before is not None or limit is not None):
+        raise ApplicationStateValidationError("Latest session lookup cannot be paged")
     if latest_only and artifact is None:
         raise ApplicationStateValidationError("Latest session lookup requires a playable artifact")
     with checked_unit_of_work() as conn:
@@ -506,7 +502,7 @@ def list_world_play_run_aggregates(
             owner="world",
             world_id=canonical_world_id,
             playable_work_object_id=artifact,
-            latest_only=latest_only,
+            latest_only=latest_only, before=before, limit=limit,
         )
         pins = set()
         for run in runs:
@@ -514,9 +510,12 @@ def list_world_play_run_aggregates(
             pins.add((run.playable_work_object_id, run.playable_revision_n,
                       run.playable_work_revision_id, run.playable_content_sha256))
         titles = verified_source_titles(conn, pins, world_id=canonical_world_id)
-        manifests = repo.list_manifests(conn, [run.run_id for run in runs])
+        ids = [run.run_id for run in runs]
+        manifests = repo.list_manifests(conn, ids)
+        ended = repo.ended_run_ids(conn, ids) if include_review_status and ids else set()
         return [
             WorldPlayRunAggregate(
+                review_ended=run.run_id in ended,
                 run=run,
                 manifest=require_persisted_aggregate_integrity(run, manifests.get(run.run_id)),
                 world_id=canonical_world_id,
@@ -587,7 +586,7 @@ def _replace_play_run_progress(
             _require_campaign_run(run)
         else:
             _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        manifest = require_persisted_aggregate_integrity(
+        manifest, parsed_manifest, _ = _verified_aggregate(
             run, repo.get_manifest(conn, canonical_run_id)
         )
 
@@ -602,8 +601,7 @@ def _replace_play_run_progress(
 
         admitted = _admit_progress_payload(
             progress,
-            manifest.manifest,
-            run_id=canonical_run_id,
+            parsed_manifest,
             status_code=422,
             existing_progress=run.progress,
         )
@@ -701,7 +699,13 @@ def _rebase_play_run(
             _require_campaign_run(run)
         else:
             _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        if conn.execute("SELECT 1 FROM play.session_preparation WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None or conn.execute("SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None:
+        if conn.execute(
+            """
+            SELECT 1 WHERE EXISTS (SELECT FROM play.session_preparation WHERE run_id = %s)
+                        OR EXISTS (SELECT FROM combat.run_scene_encounter WHERE run_id = %s)
+            """,
+            (canonical_run_id, canonical_run_id),
+        ).fetchone() is not None:
             raise ApplicationStateConflictError("Session with captured encounter preparation cannot be rebased")
         from application_state.play.edition_repository import get_edition
         if get_edition(conn, canonical_run_id, lock=True) is not None:
@@ -712,7 +716,7 @@ def _rebase_play_run(
                 run.playable_work_object_id,
                 expected_world_id=canonical_world_id,
             )
-        manifest = require_persisted_aggregate_integrity(
+        manifest, parsed_manifest, _ = _verified_aggregate(
             run, repo.get_manifest(conn, canonical_run_id)
         )
 
@@ -779,10 +783,12 @@ def _rebase_play_run(
             playable_content_sha256=admitted.work_revision.content_sha256,
             sealed_at=now,
         )
-        _require_same_grammar(manifest.manifest, document, run_id=canonical_run_id)
-        _admit_progress_payload(
-            run.progress, document, run_id=canonical_run_id, status_code=409
-        )
+        target = _parse_manifest_document(document, run_id=canonical_run_id)
+        if parsed_manifest.schema_version != target.schema_version:
+            raise ApplicationStateConflictError(
+                "cross-grammar Play Run rebase is fail-closed"
+            )
+        _admit_progress_payload(run.progress, target, status_code=409)
         if authorize_world is not None:
             authorize_world()
         updated = repo.update_run_binding(

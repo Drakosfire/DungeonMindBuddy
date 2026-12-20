@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from apps.live_control_server.services.session_evidence import playing_session_evidence
+from apps.live_control_server.services.discussion_draft import DraftReply, deliver as deliver_draft
 
 from contextlib import nullcontext
 from hashlib import sha256
@@ -19,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application_state.agent_conversation.lore_page_confirmation import LorePageConfirmation
 from application_state.agent_conversation import AgentConversationService
+from apps.live_control_server.services.conversation_connection import turn_connection
 from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
@@ -82,6 +84,7 @@ from apps.live_control_server.services.agent_turn_service import (
     AgentTurnResolvedWork,
     AgentTurnServiceError,
     build_existing_graph_context,
+    defer_plan_sources,
     execute_agent_turn,
     project_plan_turn_context,
     project_play_turn_context,
@@ -145,6 +148,8 @@ def _managed_world_root():
         ) from exc
 
 _PLAN_PREDISPATCH_FAILURES = {
+    "plan_revision_changed": ("plan_revision_changed", 409),
+    "plan_missing": ("plan_missing", 404),
     "managed_world_unresolved": ("managed_world_unresolved", 404),
     "world_owner_unavailable": ("managed_world_unresolved", 404),
     "native_binding_invalid": ("native_binding_invalid", 409),
@@ -183,7 +188,7 @@ def _owner_resolver(body: AgentTurnRequest) -> Mapping[str, Any] | None:
 
 
 def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None) -> AgentTurnResolvedWork:
-    locator = body.primary_work
+    locator = body.origin_work.work if body.origin_work else body.primary_work
     if (locator is None or locator.kind != "build" or body.surface.surface_id != "build"
         or owner is None or owner.get("kind") != "world" or not owner.get("id")):
         raise AgentTurnServiceError("Build requires a verified World source", code="build_source_unavailable", status_code=403)
@@ -230,7 +235,8 @@ def _work_resolver(
     body: AgentTurnRequest,
     owner: Mapping[str, Any] | None,
 ) -> AgentTurnResolvedWork | None:
-    locator = body.primary_work
+    origin = body.origin_work
+    locator = origin.work if origin else body.primary_work
     if locator is None:
         return None
     if locator.kind == "build":
@@ -238,6 +244,7 @@ def _work_resolver(
     if locator.kind == "run" and body.surface.surface_id == "play":
         if owner is None or owner.get("kind") != "world" or not owner.get("id"):
             raise AgentTurnServiceError("A Play Run requires a verified World.", code="world_owner_unverified", status_code=403)
+        target = origin.play_target if origin else body.play_target
         try:
             if locator.play_content_basis is None:
                 raise WorldPlaySurfaceContextError("Refresh Play to bind the saved session content before asking Buddy")
@@ -245,7 +252,7 @@ def _work_resolver(
                 root=_managed_world_root(), world_id=str(owner["id"]),
                 run_id=locator.object_id, run_revision=locator.expected_revision,
                 content_basis=locator.play_content_basis,
-                inspected_scene_id=body.play_target.inspected_scene_id if body.play_target else None,
+                inspected_scene_id=target.inspected_scene_id if target else None,
             )
         except (WorldPlaySurfaceContextError, WorkspaceDocumentRegistryError, WorldContainerRegistryError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, WorldPlaySurfaceContextError) else "The exact saved Play session is unavailable"
@@ -255,7 +262,7 @@ def _work_resolver(
             changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
             world_id=str(owner["id"]), surface_context=context,
             play_context_receipt=receipt,
-            session_evidence=playing_session_evidence(str(owner["id"]),receipt),
+            session_evidence=None if origin else playing_session_evidence(str(owner["id"]),receipt),
         )
     if locator.kind != "plan":
         raise AgentTurnServiceError(
@@ -288,15 +295,12 @@ def _work_resolver(
                 expected_content_sha256=locator.expected_content_sha256,
             )
         except WorkspaceDocumentRegistryError as exc:
-            code = (
-                "plan_revision_changed"
-                if exc.status_code == 409
-                else "work_unavailable"
-            )
+            code = {404: "plan_missing", 409: "plan_revision_changed"}.get(exc.status_code, "work_unavailable")
             raise AgentTurnServiceError(
                 str(exc),
                 code=code,
                 status_code=exc.status_code,
+                provider_dispatched=False if exc.status_code in (404, 409) else None,
             ) from exc
 
         content_basis = AgentTurnContentBasis(
@@ -328,7 +332,7 @@ def _work_resolver(
             world_id=committed.world_id,
             content_basis=content_basis,
             plan_markdown=committed.markdown,
-            session_evidence=_planning_session_evidence(body,owner),
+            session_evidence=None if origin or defer_plan_sources(body) else _planning_session_evidence(body, owner),
         )
     try:
         record = get_workspace_document(repo_root(), locator.object_id)
@@ -785,7 +789,7 @@ def _plan_context_resolver(
         else:
             world_id = work.world_id if work is not None else None
         if (not world_id or owner is None or owner.get("kind") != "world"
-                or owner.get("id") != world_id or body.surface.surface_id not in {"plan", "build", "play"}):
+                or owner.get("id") != world_id or (not body.world_question and body.surface.surface_id not in {"plan", "build", "play"})):
             raise AgentTurnServiceError("Native query scope differs from the verified World.",
                 code="plan_context_scope_rejected", status_code=403)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
@@ -1482,9 +1486,9 @@ def get_world_conversation_history(
             status_code=exc.status_code,
             detail={"code": "conversation_unavailable", "message": str(exc)},
         ) from exc
-    pointer, conversation, turns = snapshot
+    pointer, conversation, turns, delivery = snapshot
     with measure("history_projection"):
-        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation)
+        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, delivery)
     if timing is not None:
         timing.rows = len(response.turns)
         timing.mark("handler_return")
@@ -1507,7 +1511,7 @@ def _read_conversation_history_snapshot(service, verified_world_id, limit, befor
     )
 
 
-def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation):
+def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, delivery):
     if conversation is None:
         absent_model = (
             AgentConversationHistoryResponseV3
@@ -1554,12 +1558,17 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
         source_names = source_names_for_turns(turns)
     from apps.live_control_server.services.agent_turn_service import project_plan_authoring_proposal
     from application_state.agent_conversation.authored_graph_references import reference_input
-    def plan_operation_for_turn(turn):
+    def plan_fields_for_turn(turn):
         from application_state.agent_conversation.native_execution import NativePlanActionV1
         actual = getattr(turn.base_projection, 'turn', None) if isinstance(turn, MixedCompletedTurnV1) else turn
         execution = getattr(actual, 'graph_context_execution', None)
         action = getattr(getattr(execution, 'policy', None), 'action', None)
-        return action.intent.plan_requested_operation if isinstance(action, NativePlanActionV1) and hasattr(action.intent, 'plan_requested_operation') else None
+        if not isinstance(action, NativePlanActionV1):
+            return {}
+        fields = {"plan_requested_operation": getattr(action.intent, "plan_requested_operation", None)}
+        if getattr(action.authoring_capture, "saved_reply", None):
+            fields["saved_plan_reply"] = True
+        return fields
 
     completed_build_turn_ids = [
         turn.turn_id for turn in turns
@@ -1594,22 +1603,28 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
                 plan_proposal=project_plan_authoring_proposal(turn, service=service),
                 rules_context=project_rules_answer_context(turn, delivery_replay=True, source_names=source_names),
                 authored_references=reference_input(turn),
-                plan_requested_operation=plan_operation_for_turn(turn),
+                **plan_fields_for_turn(turn),
                 **({"play_source_context":project_play_source_context(turn,delivery_replay=True)} if source_only_play(turn) else {})))
             continue
         values = {
             "authored_references": reference_input(turn),
             "lore_save_review": turn.completion if isinstance(turn.completion, LoreSaveReviewReference) else None,
-            "plan_requested_operation": plan_operation_for_turn(turn),
+            **plan_fields_for_turn(turn),
             "plan_proposal": project_plan_authoring_proposal(turn, service=service),
             "turn_id": turn.turn_id,
             "sequence": turn.sequence,
-            "lifecycle_status": turn.status,
+            "lifecycle_status": delivery.get(turn.turn_id, turn.status),
             "user_text": turn.user_text,
             "assistant_text": turn.assistant_text,
             "graph_write_receipt": getattr(turn, "graph_write_receipt", None),
             "provenance": turn.provenance,
         }
+        # Turn validation has already verified the final binding against the objective.
+        if values["lifecycle_status"] == "completed":
+            from application_state.agent_conversation.revision_commit import saved_passage_link
+            link = saved_passage_link(turn)
+            if link:
+                values["saved_passage"] = link
         if include_turn_correlation or source_only_play(turn) or isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
             persisted_key = getattr(turn, "idempotency_key", None)
             if not isinstance(persisted_key, UUID):
@@ -1876,6 +1891,27 @@ def confirm_world_lore_page(world_id: str, body: LorePageConfirmation, request: 
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage")
+def get_saved_passage(world_id: str, turn_id: UUID, request: Request):
+    from application_state.agent_conversation.revision_commit import passage_location
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    if getattr(request.state, "guest_conversation_world", None) is not None:
+        raise HTTPException(status_code=403, detail={"code": "saved_passage_owner_required"})
+    if request.query_params:
+        raise HTTPException(status_code=422, detail={"code": "saved_passage_selector_invalid"})
+    verified = _verified_world_id(world_id)
+    try:
+        location = passage_location(_conversation_service(request), verified, turn_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "saved_passage_unavailable"}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "saved_passage_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return location
+
+
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin")
 def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: Request):
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
@@ -1894,6 +1930,25 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
         raise HTTPException(status_code=409, detail={"code":"connected_page_origin_binding_invalid"}) from exc
     if hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS:
         require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return result
+
+
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+    """Only reopen the saved, cited passage under current World access."""
+    from application_state.agent_conversation.world_session_answers import open_quote
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail={"code": "session_record_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
     return result
 
 
@@ -2552,6 +2607,17 @@ def post_new_world_conversation(
     )
 
 
+@router.post("/worlds/{world_id}/conversation/draft-reply", status_code=204)
+def post_draft_reply(world_id: str, body: DraftReply, request: Request) -> Response:
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    if (principal.role != "gm" or principal.auth_method == "hosted_guest"
+            or not deliver_draft(principal.subject, world_id, body)):
+        raise HTTPException(404, detail="No pending draft read")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/turn", response_model=None)
 def post_agent_turn(body: AgentTurnRequest, request: Request):
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
@@ -2560,7 +2626,9 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     streamed = request.headers.get("accept") == "text/event-stream"
     if streamed:
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
-            _chat_turn_principal(body, request)
+            # Release before handing off to the worker, which authorizes again.
+            with turn_connection(request):
+                principal = _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
         retrieval_surface = body.world_question or (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
@@ -2571,7 +2639,12 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         timing.trace_id = new_trace_id()
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
+        offer_draft = (body.world_question and body.working_text is None
+                       and request.headers.get("x-buddy-draft-stream") == "1"
+                       and principal.role == "gm" and principal.auth_method != "hosted_guest")
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
+                           draft_subject=principal.subject if offer_draft else None,
+                           include_activity=kind in {"plan", "build"} and request.headers.get("x-buddy-activity-stream") == "1",
                            include_reply=(kind == "build" or retrieval_surface)
                            and request.headers.get("x-buddy-reply-stream") == "1",
                            include_retrieval=include_retrieval, include_construction=kind == "build",
@@ -2588,6 +2661,11 @@ def _chat_turn_principal(body: AgentTurnRequest, request: Request):
 
 
 def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
+    with turn_connection(request):
+        return _execute_turn_in_session(body, request)
+
+
+def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[str, Any]:
     # Authorization is a prerequisite for every turn, including Graph none.
     # It runs before World/receipt/DB resolution and before runtime lookup.
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
@@ -2623,6 +2701,17 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         if prefer_saved_turn and body.conversation_baseline is None:
             raise HTTPException(422, detail="Saved turn submission requires its captured World conversation baseline")
 
+        service = _conversation_service(request)
+        if body.continuation is not None:
+            from application_state.agent_conversation.service import TurnContinuation
+
+            if body.owner_scope is None or body.owner_scope.kind != "world":
+                raise HTTPException(422, detail="Continuation requires a World")
+            if principal.role != "gm" or getattr(request.state, "guest_conversation_world", None) is not None:
+                raise HTTPException(403, detail="Continuation requires a signed-in World owner")
+            service = service.for_continuation(TurnContinuation(
+                body.continuation.conversation_id, body.continuation.turn_id, body.continuation.revision, body.turn_id,
+            ))
         result = execute_agent_turn(
             body,
             root=repo_root(),
@@ -2641,7 +2730,8 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
             runtime_factory=lambda: getattr(
                 request.app.state, "agent_turn_runtime", None
             ),
-            conversation_service=_conversation_service(request),
+            conversation_service=service,
+            idle_jev=getattr(getattr(request.app, "state", None), "idle_jev", None),
             build_runtime_factory=getattr(getattr(request.app, "state", None), "build_jev_runtime_factory", None),
             trace_builder=trace,
             operator_subject=principal.subject,
@@ -2674,7 +2764,7 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         return payload
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
-        if body.plan_context_policy is not None and exc.provider_dispatched is False:
+        if exc.provider_dispatched is False and (body.plan_context_policy is not None or exc.code in ("plan_revision_changed", "plan_missing")):
             mapping = _PLAN_PREDISPATCH_FAILURES.get(exc.code)
             if mapping is not None:
                 failure_code, status_code = mapping
@@ -2771,6 +2861,23 @@ def withdraw_build_source(world_id: str, body: BuildSourceWithdrawal, request: R
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+def _recheck_pdf_binding(world_id, binding):
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        NativeWorldSourceAdmissionError, _source_world_binding,
+    )
+
+    try:
+        current = _source_world_binding(None, world_id)
+    except NativeWorldSourceAdmissionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+    _require_same_pdf_binding(current, binding)
+
+
+def _require_same_pdf_binding(current, expected):
+    if current != expected:
+        raise HTTPException(status_code=409, detail="The World changed. Open the PDF again.")
+
+
 @router.get("/worlds/{world_id}/build-pdf-sources")
 def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
     from fastapi.responses import JSONResponse
@@ -2782,14 +2889,14 @@ def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
     require_build_pdf_access(request, world_id)
-    verified = _verified_world_id(world_id)
     try:
-        binding = _source_world_binding(None, verified)
+        binding = _source_world_binding(None, world_id)
         revisions = _repository().list_public_native_pdf_revisions(
             binding.native_world_id, after_revision_id=after,
         )
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+    _recheck_pdf_binding(world_id, binding)
     require_build_pdf_access(request, world_id)
     return JSONResponse({
         "documents": [{
@@ -2803,24 +2910,14 @@ def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
 
 @router.post("/worlds/{world_id}/build-pdf-sources")
 async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Request):
-    from dungeonmind.application.vnext.native_source_admission import validate_native_pdf_body
-    from datetime import datetime
-    from hashlib import sha256
-
     from starlette.concurrency import run_in_threadpool
-
-    from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
-    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
-        NativeWorldSourceAdmissionError, _source_world_binding, retain_pdf_in_bound_world,
-    )
-
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    require_build_pdf_access(request, world_id)
+    await run_in_threadpool(require_build_pdf_access, request, world_id)
     encodings = request.headers.getlist("content-encoding")
     if encodings and encodings != ["identity"]:
         raise HTTPException(status_code=415, detail={"code": "pdf_content_encoding_unsupported"})
-    verified = _verified_world_id(world_id)
+    verified = await run_in_threadpool(_verified_world_id, world_id)
     if request.headers.getlist("content-type") != ["application/pdf"]:
         raise HTTPException(status_code=415, detail={"code": "pdf_required"})
     body = bytearray()
@@ -2829,6 +2926,21 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
             raise HTTPException(status_code=413, detail={"code": "pdf_too_large"})
         body.extend(chunk)
     raw = bytes(body)
+    del body
+    return await run_in_threadpool(_retain_uploaded_pdf, request, world_id, verified, admission_id, raw)
+
+
+def _retain_uploaded_pdf(request: Request, world_id: str, verified: str, admission_id: UUID, raw: bytes):
+    from datetime import datetime
+    from hashlib import sha256
+
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        NativeWorldSourceAdmissionError, _source_world_binding, retain_pdf_in_bound_world,
+    )
+
+    from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
+
     try:
         binding = _source_world_binding(None, verified)
         command = NativePdfSourceAdmissionV1.model_validate({
@@ -2841,8 +2953,7 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
             "visibility": {"kind": "public"},
         })
         require_build_pdf_access(request, world_id)
-        await run_in_threadpool(validate_native_pdf_body, raw)
-        revision = await run_in_threadpool(retain_pdf_in_bound_world, verified, binding, command, raw)
+        revision = retain_pdf_in_bound_world(verified, binding, command, raw)
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
     except ValueError as exc:
@@ -2852,6 +2963,31 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
 
 
 def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *, hosted_read: bool = False):
+    pdf, region, _, binding = _read_build_pdf(world_id, body, request, hosted_read=hosted_read)
+    _recheck_pdf_binding(world_id, binding)
+    return pdf, region
+
+
+def _review_pdf_regions(world_id, locators, request):
+    """Each crop gets fresh authorization. The whole review must use one binding."""
+    binding = None
+    regions = []
+    for locator in locators:
+        _, region, _, binding = _read_build_pdf(
+            world_id, locator, request, hosted_read=True, expected_binding=binding,
+        )
+        regions.append(region)
+    if binding is not None:
+        _recheck_pdf_binding(world_id, binding)
+    return regions
+
+
+def _read_build_pdf(
+    world_id: str, body: dict, request: Request, *, hosted_read: bool,
+    allow_document=False, expected_binding=None,
+):
+    from functools import lru_cache
+
     from dungeonmind.application.vnext.native_pdf_access import open_native_pdf_region
     from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
@@ -2864,16 +3000,42 @@ def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *,
         require_build_pdf_access(request, world_id)
     else:
         enforce_native_graph_gm(request)
-    verified = _verified_world_id(world_id)
     try:
-        binding = _source_world_binding(None, verified)
-        region = NativePdfRegionV1.model_validate(body)
+        binding = _source_world_binding(None, world_id)
+        if expected_binding is not None:
+            _require_same_pdf_binding(binding, expected_binding)
+        revision = None
+        if allow_document and set(body) in ({"document_revision_id"}, {"document_revision_id", "shortcut"}):
+            revision_id = body["document_revision_id"]
+            if not isinstance(revision_id, str) or not revision_id.strip() or "\x00" in revision_id:
+                raise ValueError("Invalid PDF revision")
+            # The URL names a catalog document. Derive its first page from the
+            # same scoped record that native authorization verifies below.
+            load = lru_cache(maxsize=1)(_repository().get_native_pdf_source)
+            record = load(binding.native_world_id, revision_id)
+            if record is None or record[0].visibility.kind != "public":
+                raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
+            revision = record[1]
+            shortcut = body.get("shortcut")
+            if shortcut is not None and (not isinstance(shortcut, dict)
+                                         or shortcut.get("source_revision_id") != revision_id):
+                raise ValueError("Mismatched PDF shortcut")
+            if shortcut and shortcut.get("content_sha256") == revision.content_sha256:
+                region = NativePdfRegionV1.model_validate(shortcut)
+            else:
+                region = NativePdfRegionV1(
+                    source_revision_id=revision_id, content_sha256=revision.content_sha256,
+                    page=1, left=0, top=0, right=1, bottom=1,
+                )
+        else:
+            region = NativePdfRegionV1.model_validate(body)
+            load = _repository().get_native_pdf_source
         pdf = open_native_pdf_region(
             region,
             authorized_space_id=binding.native_world_id,
             audience=frozenset(),
             declared_labels=frozenset(),
-            load=_repository().get_native_pdf_source,
+            load=load,
         )
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
@@ -2881,7 +3043,7 @@ def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *,
         raise HTTPException(status_code=422, detail={"code": "invalid_pdf_region"}) from exc
     if pdf is None:
         raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
-    return pdf, region
+    return pdf, region, revision, binding
 
 
 def _render_build_pdf_region(pdf, region, **kwargs):
@@ -2963,11 +3125,8 @@ def _authorized_pdf_statblock(world_id: str, body: dict, request: Request, *, al
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_statblock_definition"}) from exc
 
-    authorized_regions = []
-    for locator in regions:
-        _, region = _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
-        authorized_regions.append(region.model_dump(mode="json"))
-    return candidate, authorized_regions
+    authorized = _review_pdf_regions(world_id, regions, request)
+    return candidate, [region.model_dump(mode="json") for region in authorized]
 
 
 @router.put("/worlds/{world_id}/build-pdf-sources/statblock-reviews/{review_id}")
@@ -3008,7 +3167,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
         StatblockExtractionError, extract_statblock,
     )
     from llm.generation_sync import run_awaitable_sync
-    from apps.live_control_server.services.build_pdf_region_render import read_region_text, request_page_renderer
+    from apps.live_control_server.services.build_pdf_region_render import request_pdf_tools
 
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
@@ -3028,8 +3187,8 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
     existing = read_review(world_id=verified_world, review_id=review_id)
     if existing is not None:
         authorized_regions = [
-            _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)[1].model_dump(mode="json")
-            for locator in regions_body
+            region.model_dump(mode="json")
+            for region in _review_pdf_regions(world_id, regions_body, request)
         ]
         if authorized_regions == existing["regions"] and (
             edition is None or existing["definition"]["ruleset"]["edition"] == edition
@@ -3042,11 +3201,25 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
     transcriptions = []
     embedded_texts = []
     authorized_regions = []
-    render_page = request_page_renderer()
+    render_page, read_region_text = request_pdf_tools()
+    binding = None
+
+    def check_extraction_access():
+        require_build_pdf_access(request, world_id)
+        _recheck_pdf_binding(world_id, binding)
+
     for locator in regions_body:
-        pdf, region = _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
+        pdf, region, _, binding = _read_build_pdf(
+            world_id, locator, request, hosted_read=True, expected_binding=binding,
+        )
         png = _render_build_pdf_region(pdf, region, render_page=render_page)
-        transcription = read_crop_png(png, allow_empty=True) if whole_pdf else read_crop_png(png)
+        check_extraction_access()
+        try:
+            transcription = read_crop_png(png, allow_empty=True) if whole_pdf else read_crop_png(png)
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            raise HTTPException(503, detail={"code": "pdf_statblock_ocr_unavailable"}) from exc
         text = transcription.get("text") if isinstance(transcription, dict) else None
         authorized_regions.append(region.model_dump(mode="json"))
         if whole_pdf and isinstance(text, str) and not text.strip():
@@ -3068,11 +3241,13 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
             options["edition"] = edition
         if any(embedded_texts):
             options["embedded_texts"] = embedded_texts
+        check_extraction_access()
         extracted = run_awaitable_sync(lambda: extract_statblock(transcriptions, instruction, **options))
     except StatblockExtractionError as exc:
         status_code = 502 if exc.code == "pdf_statblock_output_invalid" else 503
         raise HTTPException(status_code=status_code, detail={"code": exc.code}) from exc
     if extracted.status == "incomplete":
+        check_extraction_access()
         raise HTTPException(status_code=422, detail={
             "code": "pdf_statblock_extraction_incomplete",
             "missing_details": extracted.missing_details,
@@ -3085,7 +3260,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
                 and extracted.definition.challenge.proficiency_bonus is not None):
             candidate = ValidateDefinitionBuddyRequestV1.model_validate({"definition": definition})
             definition = candidate.definition.model_dump(mode="json", by_alias=True)
-        require_build_pdf_access(request, world_id)
+        check_extraction_access()
         saved = save_review(
             world_id=verified_world, review_id=review_id, expected_revision=0,
             definition=definition, regions=authorized_regions,
@@ -3114,11 +3289,11 @@ def list_pdf_statblock_reviews(world_id: str, request: Request):
     try:
         binding = _source_world_binding(None, world_id)
         candidates = [
-            (review_id, name, regions)
-            for review_id, name, regions in list_reviews(world_id=world_id)
-            if name and regions
+            (review_id, name, refs)
+            for review_id, name, refs in list_reviews(world_id=world_id)
+            if name and refs
         ]
-        needed = {region["source_revision_id"] for _, _, regions in candidates for region in regions}
+        needed = {revision for _, _, refs in candidates for revision, _ in refs}
         retained = set()
         if needed:
             repository = _repository()
@@ -3134,10 +3309,8 @@ def list_pdf_statblock_reviews(world_id: str, request: Request):
                 after = page[-1].source_revision_id
         reviews = [
             {"review_id": str(review_id), "name": name, "draft_id": str(_pdf_review_creature_draft_id(world_id, review_id))}
-            for review_id, name, regions in candidates
-            if all(
-                (region["source_revision_id"], region["content_sha256"]) in retained for region in regions
-            )
+            for review_id, name, refs in candidates
+            if all((revision, digest) in retained for revision, digest in refs)
         ]
         if _source_world_binding(None, world_id) != binding:
             raise HTTPException(status_code=409, detail="The World changed. Open the picker again.")
@@ -3157,8 +3330,7 @@ def get_pdf_statblock_review(world_id: str, review_id: UUID, request: Request):
     review = read_review(world_id=_verified_world_id(world_id), review_id=review_id)
     if review is None:
         raise HTTPException(status_code=404, detail={"code": "pdf_statblock_review_not_found"})
-    for locator in review["regions"]:
-        _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
+    _review_pdf_regions(world_id, review["regions"], request)
     require_build_pdf_access(request, world_id)
     return review
 
@@ -3228,9 +3400,9 @@ def post_pdf_statblock_publication(
         _associate_for_principal, list_associations,
     )
     from apps.live_control_server.services import native_threat_creation as creature, world_creature_selection
-    from apps.live_control_server.services.hosted_native_graph_access import build_pdf_publication_principal
+    from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    principal = build_pdf_publication_principal(request, world_id)
+    principal = require_build_pdf_access(request, world_id)
     review = get_pdf_statblock_review(world_id, review_id, request)
     if review["revision"] != expected_revision:
         raise HTTPException(status_code=409, detail="The PDF review changed before publication")
@@ -3238,7 +3410,7 @@ def post_pdf_statblock_publication(
         current = get_pdf_statblock_review(world_id, review_id, request)
         if current["revision"] != expected_revision or current["regions"] != review["regions"]:
             raise HTTPException(status_code=409, detail="The PDF review changed before publication")
-        return build_pdf_publication_principal(request, world_id)
+        return require_build_pdf_access(request, world_id)
 
     draft_id = _pdf_review_creature_draft_id(world_id, review_id)
     draft = call(creature.owned_draft, draft_id, world_id)
@@ -3507,15 +3679,16 @@ def post_open_build_pdf_source(world_id: str, body: dict, request: Request, rend
     from fastapi.responses import Response
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    pdf, region = _authorized_build_pdf_region(world_id, body, request, hosted_read=True)
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    pdf, region, revision, binding = _read_build_pdf(world_id, body, request, hosted_read=True, allow_document=not render)
+    if revision is not None:
+        headers["X-Pdf-Created-At"] = revision.created_at.isoformat()
+        headers["X-Pdf-Sha256"] = revision.content_sha256
     if render:
         pdf = _render_build_pdf_region(pdf, region)
+    _recheck_pdf_binding(world_id, binding)
     require_build_pdf_access(request, world_id)
-    return Response(
-        pdf,
-        media_type="image/png" if render else "application/pdf",
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    return Response(pdf, media_type="image/png" if render else "application/pdf", headers=headers)
 
 
 @router.post("/worlds/{world_id}/build-proposals")

@@ -1,0 +1,128 @@
+.lawyer-turn { display:grid; gap:.65rem; padding:.6rem .25rem; }
+.lawyer .lawyer-question { background:var(--ui-background-chrome); padding:.65rem .85rem; border-radius:.7rem .7rem .1rem .7rem; max-width:88%; justify-self:end; white-space:pre-wrap; }
+.lawyer-prose,.lawyer-source blockquote { white-space:pre-wrap; }
+.lawyer .lawyer-cite { color:var(--ui-text-primary); font-size:.8rem; border-radius:1rem; min-height:1.65rem; min-width:1.65rem; margin-left:.3rem; padding:.1rem .35rem; border:1px solid var(--ui-accent-action); }
+.lawyer-source { min-width:0; background:var(--ui-background-chrome); padding:.85rem; border-left:3px solid var(--ui-accent-action); }
+.lawyer-source button { float:right; }
+.lawyer-source blockquote { margin-top:.6rem; font-family:Georgia,serif; font-size:1.05rem; }
+.lawyer form { display:flex; gap:.5rem; align-items:flex-end; }
+.lawyer .lawyer-send { flex:none; background:var(--ui-accent-action); color:var(--ui-background-app); width:2.75rem; height:2.75rem; padding:0; border-radius:50%; font-size:1.4rem; }
+.lawyer .lawyer-send:disabled { background:var(--ui-background-chrome); color:var(--ui-text-secondary); }
+.lawyer-progress { display:flex; align-items:center; gap:.65rem; color:var(--ui-text-secondary); font-size:.85rem; }
+.lawyer form [role=status],.lawyer .lawyer-progress { margin:0; }
+@media(prefers-reduced-motion:reduce){ .lawyer-progress picture {display:none} }
+.lawyer-library details { border-top:1px solid var(--ui-border-subtle); padding-bottom:.35rem; }
+.lawyer .lawyer-save { background:transparent; margin-bottom:.5rem; color:var(--ui-text-primary); }
+.lawyer .lawyer-save:disabled { opacity:1; color:var(--ui-text-secondary); }
+.lawyer-source { scroll-margin-top:3.2rem; }
+.lawyer-log { overflow-anchor:none; overflow-wrap:anywhere; }
+.lawyer-source .lawyer-grid { max-width:100%; overflow-x:auto; margin-block:.5rem; }
+.lawyer-grid table { border-collapse:collapse; font-size:1rem; }
+.lawyer-grid :is(th,td) { border:1px solid currentColor; padding:.35rem .55rem; text-align:left; min-width:4ch; }
+.lawyer-grid th { background:var(--ui-background-chrome); color:var(--ui-accent-action); }
+
+/* The host keeps its close button and any real tool switcher. */
+.rules-toolbox[open]:has(> .lawyer) {
+  display:flex;
+  height:min(46rem,95dvh);
+  padding:0;
+  overflow:hidden;
+}
+.surface-projection-drawer > .surface-projection-body:not([hidden]):has(> .lawyer) {
+  display:flex;
+  min-height:0;
+  padding:0;
+  overflow:hidden;
+  position:relative;
+}
+
+.surface-projection-drawer:has(> .surface-projection-body:not([hidden]) > .lawyer) > .surface-projection-nav:has(> :only-child),
+.surface-projection-drawer:has(> .surface-projection-body:not([hidden]) > .lawyer) > header > div:first-child,
+.rules-toolbox:has(> .lawyer) > header strong { display:none; }
+.surface-projection-drawer:has(> .surface-projection-body:not([hidden]) > .lawyer) > header,
+.rules-toolbox:has(> .lawyer) > header {
+  position:absolute;
+  inset:.3rem .45rem auto auto;
+  z-index:3;
+  padding:0;
+  background:transparent;
+  border:none;
+}
+.surface-projection-drawer:has(> .surface-projection-body:not([hidden]) > .lawyer) > .surface-projection-nav {
+  padding-right:3.5rem;
+}
+.rules-reader.lawyer {
+  position:relative;
+  display:grid;
+  width:100%;
+  max-width:46rem;
+  min-width:0;
+  min-height:0;
+  box-sizing:border-box;
+  grid-template-columns:auto minmax(0,1fr) auto 2.3rem;
+  grid-template-rows:auto minmax(0,1fr) auto;
+  padding:.3rem .6rem;
+  gap:.3rem .55rem;
+  align-items:center;
+  font-size:.96rem;
+  container-type:inline-size;
+}
+.lawyer-title { font-size:.95rem; }
+.lawyer .lawyer-book select { padding:.35rem; font-size:.9rem; min-height:2.4rem; }
+.lawyer .lawyer-library > summary { padding:.45rem .3rem; list-style:none; font-size:.85rem; }
+.lawyer-library > summary b { display:none; }
+.lawyer-library[open] > summary { color:var(--ui-accent-action); }
+.lawyer-shelf {
+  position:absolute;
+  inset:3.15rem 0 0;
+  padding:.6rem;
+  overflow:auto;
+  background:var(--ui-background-ops);
+  z-index:2;
+}
+.lawyer-library[open] ~ :is(.lawyer-log,form) { visibility:hidden; }
+.lawyer-log, .lawyer form, .lawyer > [role], .lawyer > button { grid-column:1/-1; }
+.lawyer-log {
+  grid-row:2;
+  align-self:stretch;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  border-block:1px solid var(--ui-border-subtle);
+  padding:.45rem;
+}
+.lawyer .lawyer-heading { color:var(--ui-accent-action); font-size:.88rem; }
+.lawyer-details summary { font-size:.88rem; padding:.3rem 0; }
+.lawyer-details p + p { margin-top:.5rem; }
+.lawyer form { grid-row:3; }
+.lawyer textarea { padding:.5rem; resize:none; min-height:2.75rem; max-height:6rem; field-sizing:content; }
+@container (max-width: 32rem) {
+  .lawyer-title { font-size:.82rem; }
+  .lawyer-library > summary span { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .lawyer-library > summary b { display:inline; }
+  .lawyer .lawyer-book select { font-size:.8rem; }
+}
+
+.lawyer form [role=status], .lawyer-clear span {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+.lawyer .lawyer-clear {
+  display:grid;
+  place-items:center;
+  flex:none;
+  padding:0;
+  width:2.5rem;
+  height:2.75rem;
+  background:transparent;
+  color:var(--ui-text-secondary);
+}
+
+/* Keep the encounter visible beside the reader at desktop widths. */
+.surface-projection-host:not(.surface-projection-host--peek)
+  .surface-projection-drawer--wide:has(> .surface-projection-body:not([hidden]) > .lawyer) {
+  max-width:46rem;
+}

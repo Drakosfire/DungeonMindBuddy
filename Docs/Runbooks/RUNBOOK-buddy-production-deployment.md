@@ -6,6 +6,23 @@ Record release-host and public validation outcomes using the [release rehearsal 
 
 ## 1. Prepare the release record
 
+Both production workflows use one SSH invocation. [OpenSSH](https://man.openbsd.org/ssh_config#ConnectionAttempts)
+can try twice to establish the connection with a 15-second timeout per attempt.
+It does not replay the deployment command. If a session drops after connecting,
+check the live revision and deployment receipts before deciding whether to rerun.
+
+Match the SSH start UTC, run and attempt to host admission logs. A
+`connect-timeout` reports a TCP connection timeout. For `host-key-rejected`
+or `authentication-rejected`, reconcile the pinned host or account with the
+operator. Other SSH failures remain `outcome-unknown`. Client diagnostics stay
+inside the temporary SSH directory until cleanup. Never replay based on the
+label alone. Verify the serving revision and receipts first.
+
+Public checks log path, UTC, run, attempt, HTTP status and curl exit code.
+Require readiness 200 and signed-out current-user 401. A public 502 after
+activation calls for checking upstream readiness and Nginx logs. A failure
+reading the GitHub run has no bearing on those checks. Retry only the read.
+
 Routine image staging and App-fence image pulls refuse to start when the Docker
 storage filesystem has less than 8 GiB available, and check again after a pull.
 Routine retries can reuse an already-staged exact image even below the floor;
@@ -407,6 +424,20 @@ Continue only after the provider returns the expected structured result.
 Apply only the production migrations confirmed in step 2 through their owning procedures. Buddy expects the database to be ready at startup.
 
 
+Routine replacement allows **120 seconds for shutdown**. Uvicorn closes
+the listener on TERM and waits for active HTTP responses. Before releasing
+application resources, the hosted worker also waits up to 110 seconds for
+turns whose clients disconnected. The container deadline covers both waits
+together. New requests may briefly encounter an unavailable upstream until
+the replacement is ready. The separate 330-second limit governs readiness.
+
+For a turn spanning cutover, capture the retiring and replacement container
+IDs, TERM and exit times, and the durable turn and receipt counts. Exit 137
+requires checking for forced termination. Reopen the original conversation
+on the replacement. Never submit the message again to verify recovery.
+Install the [pinned release helpers](RUNBOOK-buddy-actions-cutover.md) before
+relying on this shutdown window.
+
 The image healthcheck probes `/health/live` with a three-second HTTP timeout.
 Production Compose overrides it with `/health/ready` and a five-second HTTP
 timeout. Readiness includes dependency checks.
@@ -415,7 +446,7 @@ timeout. Readiness includes dependency checks.
 (
   set -e
   : "${expected_binding:?Run the resolved mount and port checks first}"
-  "${buddy_compose[@]}" up -d --no-build --pull never --wait --wait-timeout 330 buddy
+  "${buddy_compose[@]}" up -d --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy
   buddy_container=$("${buddy_compose[@]}" ps -q buddy)
   actual_image=$(docker inspect "$buddy_container" --format '{{.Image}}')
   test "$actual_image" = "$buddy_image_id"
@@ -482,7 +513,38 @@ to recent startup logs on a disposable stack before exposing Buddy publicly.
 
 ## 4. Verify DNS, TLS, and the proxy
 
-Record the existing Nginx configuration. Install the [hosted proxy fragment](../../deploy/production/nginx-buddy.conf) in the selected Buddy TLS virtual host and match all upstream directives to the verified URL printed in step 3. Use the edge owner's DNS and certificate procedures for records, issuance, and renewal.
+Save the active Buddy include and its checksum. The normal route goes directly
+to the Compose binding at 127.0.0.1 port 8080. During compatible replacement
+Nginx can send a failed connection to a local socket on port 18080. The
+socket queues traffic while systemd checks readiness. The proxy exits after
+two idle seconds. It runs no application or background writers. This buys
+time for startup. Clients with shorter deadlines can still time out.
+GET and HEAD use the upstream group. Every other method first checks
+/health/live through that group without headers or body, then sends the
+original request once to the fixed primary. Keep the map, socket and
+Compose addresses aligned. Require the Nginx auth_request module.
+Never enable retries of sent non-idempotent requests. A reset after sending
+a write is ambiguous and must reach the caller. Reconcile before resubmitting.
+
+1. In deploy/production run `python3 test-cutover.py` with Docker, curl,
+   systemd-socket-activate and systemd-socket-proxyd. Verify that the two ports
+   match the deployed Compose binding and an unused loopback socket.
+2. Install buddy-cutover.socket and buddy-cutover.service root-owned mode
+   0644 in /etc/systemd/system. Verify both units with systemd-analyze verify,
+   reload the daemon and enable and start only buddy-cutover.socket.
+   Check /health/ready via 18080 and confirm the service returns to idle.
+3. Install buddy-upstream.conf in /etc/nginx/conf.d under the http context.
+   Install [the Buddy fragment](../../deploy/production/nginx-buddy.conf)
+   in the existing Buddy TLS server. Test both includes together with
+   `nginx -t` before graceful reload. If the operator cannot read TLS keys,
+   use an isolated test configuration with both installed includes, then
+   require successful full configuration validation by the service reload
+   and verify new workers, TLS, public readiness and anonymous auth.
+4. During release sample the public route with a timeout above 50 seconds.
+   Record latency, HTTP failures and client timeouts separately. Verify
+   activation directly on 8080 as before. Roll back routing by restoring
+   the saved include, testing and gracefully reloading. Let prior workers
+   drain before removing the upstream include and disabling the socket.
 
 After the canonical Buddy host passes sign-in and Build verification, configure DNS and TLS for `dungeonbuddy.net` using the edge owner's procedures. In its dedicated TLS server block, include [the vanity redirect fragment](../../deploy/production/nginx-buddy-vanity.conf). Run `nginx -t` before reloading. Verify the first response without following the redirect.
 
@@ -648,7 +710,7 @@ override, image tag, and image ID from the release record. Use the same Docker c
   test "$configured_image" = "$prior_tag"
   local_image=$(docker image inspect "$prior_tag" --format '{{.Id}}')
   test "$local_image" = "$prior_id"
-  "${prior_compose[@]}" up -d --no-build --pull never --wait --wait-timeout 330 buddy
+  "${prior_compose[@]}" up -d --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy
   prior_container=$("${prior_compose[@]}" ps -q buddy)
   actual_image=$(docker inspect "$prior_container" --format '{{.Image}}')
   test "$actual_image" = "$prior_id"

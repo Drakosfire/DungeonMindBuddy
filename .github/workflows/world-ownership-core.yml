@@ -33,7 +33,6 @@ jobs:
     env:
       DMB_APPLICATION_STATE_TEST_DATABASE_URL: postgresql://dungeonmind@127.0.0.1:54329/postgres
       DMB_CI_APP_TEMPLATE_DATABASE: dungeonbuddy_app_state_test_seed
-      DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
     steps:
       - name: Checkout complete source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,6 +111,8 @@ jobs:
           tests/test_local_graph_launch_profile.py
 
       - name: Run all ownership suites serially on one App clone
+        env:
+          DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: uv run --locked python scripts/ci_contract.py run world-and-content ingestion-and-review query-and-answer saved-page-readers
 
 

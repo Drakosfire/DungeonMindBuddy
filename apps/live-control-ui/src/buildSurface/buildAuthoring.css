@@ -1,0 +1,205 @@
+/* Reserve the action row during lazy loading, without shrinking hit targets. */
+.workspace-frame[data-build-compact] {
+  --build-row: var(--workspace-action-height);
+  --build-hit: 32px;
+}
+.app-chrome-header .build-compact .build-surface-context__row {
+  display:flex; align-items:center; flex-wrap:wrap; gap:5px; width:100%; min-width:0;
+}
+.app-chrome-header .surface-context-host .build-compact .build-surface-context__row > *,
+.app-chrome-header .surface-context-host .build-compact .build-document-create--context > * {order:0}
+.app-chrome-header .build-compact .build-document-create--context {display:contents}
+.app-chrome-header .build-compact .build-document-selector--context,
+.app-chrome-header .build-compact .build-extraction-slot {
+  min-width:0; width:auto; flex:0 1 auto; margin:0; padding:0;
+}
+.app-chrome-header .build-compact :is(button.surface-navbar-icon, .surface-context-action, .build-source-actions > summary, .surface-navbar-recovery > summary):not([role=dialog] *, .build-source-actions__menu *,dialog *) {
+  min-height:var(--build-hit);height:var(--build-hit);padding-block:0;box-sizing:border-box;
+}
+.build-compact .build-title-slot {flex:1 1 9rem;min-width:0}
+.build-compact .build-title-slot strong {font:600 1rem/1.2 var(--build-title-font);display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app-chrome-header .build-title-slot .build-starter-title {
+  font:600 1rem/1.2 var(--build-title-font); margin:0; padding:0 .2rem;
+  width:100%; max-width:none; min-width:0; height:var(--build-hit); text-overflow:ellipsis;
+  color:var(--ui-text-primary);background:transparent;border:0;
+}
+.build-compact .durable-save-status__time,.build-mobile-title,.build-inline-types,.build-type-only {display:none}
+.build-compact .build-source-actions__menu {max-height:75svh;overflow:auto;max-width:calc(100vw - 30px);background:var(--ui-background-chrome)}
+.build-compact .build-process-strip {display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap}
+.build-compact .build-process-strip .build-source-mode-toggle {display:inline-flex;gap:0;margin:0;padding:0}
+.build-compact .build-source-mode-toggle__button {
+  min-height:var(--build-hit);padding:0 8px;color:var(--ui-text-secondary);background:transparent;
+  border:1px solid var(--ui-border-subtle);font:inherit;font-size:.8rem;
+}
+.build-compact .build-source-mode-toggle__button[aria-pressed=true] {color:var(--ui-accent-action);border-color:currentColor}
+.build-compact .build-process-strip > button:disabled {opacity:.7}
+.build-compact .build-process-strip .surface-context-popover > button span {
+  display:block;max-width:16vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+.build-compact .surface-context-popover__panel {background:var(--ui-background-chrome);max-width:calc(100vw - 24px);overflow:auto}
+.build-compact .build-recap-settings {display:grid;gap:.65rem;padding:.6rem;margin:0;min-width:0}
+.build-compact .build-recap-settings label {display:grid;gap:.25rem}
+.build-compact .build-recap-settings :is(select,input) {min-width:0;width:100%;box-sizing:border-box;padding:.4rem}
+.build-command-notice {font-size:.85rem;white-space:normal;max-width:26rem}
+.build-selection-tools {position:fixed;z-index:105;max-width:calc(100vw - 12px);color:var(--ui-text-primary);background:var(--ui-background-chrome);border-radius:6px;padding:4px}
+.build-selection-tools button {color:var(--ui-text-primary);padding:.3rem .45rem}
+.workspace-frame[data-build-compact] .build-surface-shell {margin-top:0}
+.workspace-frame[data-build-compact] .build-surface-shell:not(.build-empty-landing) {min-height:calc(100svh - 2 * var(--build-row))}
+@media(max-width:1060px) {
+ .build-compact .build-process-strip > .build-source-mode-toggle {display:none}
+ .build-compact .build-inline-types,.build-compact .build-type-only {display:block}
+ .app-chrome-header .build-compact [data-testid=build-document-create-open] span {display:none}
+ .app-chrome-header .build-compact [data-testid=build-document-create-open]{padding-inline:0;width:2rem}
+}
+@media(max-width:850px) {
+ .app-chrome-header .build-compact .build-title-slot {flex-basis:4rem}
+}
+@media(max-width:700px) {
+ .build-compact .build-title-slot {display:none}
+ .build-compact .build-mobile-title {display:block}
+ .app-chrome-header .build-compact .build-surface-context__row {gap:3px}
+ .app-chrome-header .build-compact .surface-navbar-icon:not([role=dialog] *) {width:26px;min-width:26px;flex-basis:26px;padding:0}
+ .app-chrome-header .build-compact .build-source-actions > summary {padding:0 4px}
+ .build-compact .build-process-strip .surface-context-popover > button span {max-width:22vw}
+}
+
+.app-chrome-header .surface-context-host .build-compact .build-document-create--context > .surface-context-popover:first-child {order:0}
+.build-compact .build-process-strip > button .short-process {display:none}
+.workspace-frame[data-build-compact] .conversation-dock.has-reader:not(.is-expanded) .conversation-dock__reader {margin:0;block-size:100%}
+@media(max-width:600px){
+ .build-compact .build-process-strip > button .short-process {display:inline}
+ .build-compact .build-process-strip > button .full-process {display:none}
+ [data-build-compact] > .app-chrome-header .surface-context-host:has(.build-compact){padding-inline:3px;gap:2px}
+ .app-chrome-header .build-compact .build-process-strip {gap:2px}
+ .app-chrome-header .build-compact .build-process-strip .surface-context-action {padding-inline:4px}
+ .app-chrome-header .build-compact .build-source-actions > summary {min-width:24px}
+}
+@media(max-width:370px){
+ .app-chrome-header .build-compact .build-surface-context__row {gap:1px}
+ .build-compact .build-process-strip .surface-context-popover > button span {max-width:19vw}
+}
+
+
+.workspace-frame[data-build-compact] .build-workspace-projection .conversation-dock__launcher {
+  position:absolute;
+  margin:0;
+}
+.workspace-frame[data-build-compact] .conversation-dock__reader {scroll-padding-bottom:6rem}
+.workspace-frame[data-build-compact] .ProseMirror {padding-bottom:6rem}
+
+.build-compact .build-history-short {display:none}
+@media(max-width:700px) {
+ .build-compact .build-history-short {display:inline;font-weight:inherit}
+ .build-compact .build-process-strip .surface-context-popover > button span.build-history-full {display:none}
+ .build-compact .build-process-strip:has(.build-history-short) .build-target-menu > button span {max-width:12vw}
+}
+@media(max-width:355px) {
+ .build-compact .build-process-strip:has(.build-history-short) .build-target-menu > button span {max-width:7vw}
+}
+
+/* The World Remembers — keep two quiet rows above the reading surface. */
+[data-build-compact] > .app-chrome-header {
+  --build-highlight: color-mix(in srgb, var(--ui-accent-action) 72%, white);
+  --build-title-font: var(--ui-font-document, Georgia, serif);
+  background: var(--ui-background-chrome);
+  box-shadow: none;
+}
+[data-build-compact] > .app-chrome-header :is(.build-compact .surface-navbar-icon,
+  .build-compact .build-document-selector--context button
+):not(:hover, :focus-visible, [aria-expanded=true], [role=dialog] *, dialog *) {
+  border-color: transparent;
+  background: transparent;
+}
+.app-chrome-header .build-compact .build-title-slot input:is(:hover,:focus-visible) {
+  background: var(--ui-background-app);
+}
+.app-chrome-header .build-compact [data-testid="build-document-create-open"] {
+  color: var(--build-highlight);
+  font-weight: 600;
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button {
+  border-color: transparent;
+  border-radius: 0;
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button[aria-pressed=true] {
+  color: var(--ui-text-primary);
+  box-shadow: inset 0 -2px var(--build-highlight);
+}
+.build-compact .build-process-strip > .build-source-mode-toggle > button:hover {
+  background: var(--ui-border-subtle);
+}
+.app-chrome-header .build-compact :is(.build-process-strip > button.surface-context-action,
+  .build-receipt-menu > button.surface-context-action:not(:has(.build-history-short))) {
+  background: var(--build-highlight);
+  border-color: transparent;
+  color: var(--ui-background-app);
+  font-weight: 600;
+  border-radius: var(--ui-radius-sm);
+}
+.build-compact .build-receipt-menu > button [role=status] {color: inherit}
+.app-chrome-header .build-compact :is(.build-process-strip > button, .build-receipt-menu > button):enabled:hover {
+  filter: brightness(1.08);
+}
+.build-compact .surface-context-popover__panel .surface-context-popover__title {
+  color: var(--build-highlight);
+  letter-spacing: .105em;
+  margin-bottom: .65rem;
+}
+.build-compact .build-receipt-menu .build-processing-receipt {
+  color: var(--ui-text-secondary);
+  padding: .25rem 0;
+  line-height: 1.55;
+}
+.build-compact .build-processing-receipt :is([role=status],li) {
+  flex-direction: column;
+  gap: .28rem;
+}
+.build-compact .build-processing-receipt [role=status] > strong:last-of-type {
+  color: var(--ui-text-primary);
+  font: 500 1.25rem/1.25 var(--build-title-font);
+  margin-bottom: .25rem;
+}
+.build-compact .build-processing-receipt a {color: var(--build-highlight)}
+.build-compact .build-processing-receipt details {margin-top: .65rem}
+.build-compact .build-processing-receipt li {
+  position: relative;
+  margin-left: .3rem;
+  border-inline-start: 1px solid var(--ui-border-strong);
+  padding: .35rem 0 .8rem 1rem;
+}
+.build-compact .build-processing-receipt li::before {
+  content: "";
+  position: absolute;
+  inset: .75rem auto auto -.28rem;
+  width: .5rem;
+  height: .5rem;
+  background: var(--build-highlight);
+  border-radius: 50%;
+}
+.build-compact .build-processing-receipt li strong {color: var(--ui-text-primary)}
+.build-compact .build-processing-receipt time {font-size: .8rem}
+
+.workspace-frame[data-build-compact] .build-workspace-projection .build-surface-shell {
+  border-color: color-mix(in srgb, var(--ui-border-paper) 55%, var(--ui-background-paper));
+  border-radius: var(--ui-radius-sm);
+  box-shadow: inset 0 0 1.5rem color-mix(in srgb, var(--ui-border-paper) 10%, transparent);
+}
+.workspace-frame[data-build-compact] .build-surface-editor .ProseMirror > p:not([data-md-theme], [data-md-theme] *) {
+  line-height: 1.59;
+  margin-block-end: .94em;
+}
+
+
+/* The shell owns both rows before the lazy editor and its portals mount. */
+[data-build-compact] > .app-chrome-header .workspace-loading-status__message {
+  line-height:var(--build-row);
+  margin:0;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  pointer-events:none;
+}
+[data-build-compact] > .app-chrome-header:has(.surface-context-host) .workspace-loading-status__message {
+  position:absolute;
+  clip-path:inset(50%);
+}

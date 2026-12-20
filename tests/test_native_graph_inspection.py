@@ -23,6 +23,7 @@ from tests.test_native_recap_preparation import lane as recap_lane, TOKEN  # noq
 
 @pytest.fixture
 def inspection(request, monkeypatch):
+    monkeypatch.setattr(service, "_last_overview", None)
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     lane = request.getfixturevalue("recap_lane")
@@ -129,6 +130,9 @@ def read(lane, pin, selection):
 @pytest.mark.parametrize("campaign", [False, True])
 def test_object_index_matches_admitted_catalog_without_serializing_records(inspection, monkeypatch, campaign):
     scope = {"scope_mode": "campaign", "campaign_id": inspection.lane.run.campaign_id} if campaign else {}
+    if campaign:
+        world = catalog(inspection, view="objects")
+        assert inspection.objects["other-campaign"] in {row["id"] for row in world["objects"]}
     full = catalog(inspection, **scope)
     names = {entity["entity_id"]: [] for entity in full["catalogue"]["entities"]}
     for claim in full["assertions"]:
@@ -232,19 +236,48 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
 
     graph = inspect()
     assert all("evidence_groups" not in assertion["metadata"] for assertion in graph["entity"]["assertions"])
-    calls = []
+    from unittest.mock import MagicMock
+    from uuid import uuid4
+    from application_state.graph_depictions import visual_region_id
+
     entries = [{"document_id": "00000000-0000-4000-8000-000000000001", "title": "GM notes"}]
+    transaction = MagicMock()
+    conn = transaction.return_value.__enter__.return_value
+    monkeypatch.setattr(service, "unit_of_work", transaction)
+    rows = [
+        (entries[0]["document_id"], "GM notes", f"[Here](#dmb-ref:graph-node:{target})"),
+        ("ignored", "Code", f"`[Here](#dmb-ref:graph-node:{target})`"),
+    ]
+    conn.execute.return_value.fetchall.return_value = rows
+    check_link = tagged_document_context.has_graph_reference
 
-    def read_context(world_id, entity_id):
-        calls.append((world_id, entity_id))
-        return entries
+    def check_after_close(markdown, hrefs):
+        transaction.return_value.__exit__.assert_called_once()
+        return check_link(markdown, hrefs)
 
-    monkeypatch.setattr(tagged_document_context, "read_tagged_document_context", read_context)
+    monkeypatch.setattr(tagged_document_context, "has_graph_reference", check_after_close)
     selection["include_tagged_documents"] = True
     assert inspect() == {**graph, "tagged_documents": entries}
     for entity in [x.objects["other-campaign"], "ent:deleted"]:
         with pytest.raises(service.InspectionUnavailable, match="native_inspection_entity_unavailable"):
             inspect(entity_id=entity)
+    transaction.assert_called_once_with()
+    transaction.reset_mock()
+    asset = uuid4()
+    region = {"label": "Bridge"}
+    region_id = visual_region_id(asset, "a" * 64, 30, 30, region)
+    cursor = conn.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = [dict(
+        asset_id=asset, content_sha256="a" * 64, media_type="image/png", width=30, height=30,
+        visual_width=30, visual_height=30, visual_regions=[region],
+    )]
+    conn.execute.return_value.fetchall.side_effect = [rows, [("visible", region_id), ("other", "unrelated")]]
+    combined = inspect(include_depictions=True)
+    transaction.assert_called_once_with()
+    assert combined["tagged_documents"] == entries
+    assert combined["map_evidence_regions"] == {"visible": region_id}
+    assert combined["depictions"][0]["visual_regions"][0]["region_id"] == region_id
+    transaction.reset_mock()
     runtime = transport.runtime(x.lane.repo, x.lane.domain, x.lane.profile,
                                 now=datetime.now(UTC), operation_id="advance-tagged-context-head")
     runtime.commit_prepared_change(
@@ -254,7 +287,31 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
         confirmed_by="local_operator",
     )
     assert inspect() == graph
-    assert calls == [("managed", target)]
+    transaction.assert_not_called()
+
+
+@pytest.mark.parametrize("field", ["space_id", "revision_id", "entity_id", "record"])
+def test_entity_inspection_rejects_mismatched_identity_before_context(inspection, monkeypatch, field):
+    from apps.live_control_server.services import tagged_document_context
+
+    pin = catalog(inspection, scope_mode="campaign", campaign_id=inspection.lane.run.campaign_id)["scope"]
+    reader = service.EntityReadService
+    original = reader.get_complete_entity
+
+    def mismatched(instance, context, entity_id):
+        result = original(instance, context, entity_id)
+        if field == "record":
+            return replace(result, entity=replace(result.entity, entity_id=inspection.objects["endpoint"]))
+        return replace(result, identity=replace(result.identity, **{field: "other"}))
+
+    monkeypatch.setattr(reader, "get_complete_entity", mismatched)
+    monkeypatch.setattr(tagged_document_context, "tagged_document_candidates",
+                        lambda *_: pytest.fail("read documents for a mismatched entity"))
+    response = read(inspection, pin, {
+        "kind": "entity", "entity_id": inspection.objects["object:0"], "include_tagged_documents": True,
+    })
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "native_inspection_entity_unavailable"
 
 
 def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, monkeypatch):
@@ -273,10 +330,16 @@ def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, m
     reader = service.EntityReadService
     exact_read = reader.get_complete_entity
     exact_ids = []
+    expected = {}
 
     def record_exact(instance, context, entity_id):
         exact_ids.append(entity_id)
-        return exact_read(instance, context, entity_id)
+        result = exact_read(instance, context, entity_id)
+        packet = service.jsonable_encoder(result, sqlalchemy_safe=False)
+        for assertion in packet["assertions"]:
+            assertion["metadata"].pop("evidence_groups", None)
+        expected[entity_id] = packet
+        return result
 
     monkeypatch.setattr(reader, "get_complete_entity", record_exact)
     monkeypatch.setattr(reader, "list_entities", lambda *_: pytest.fail("enumerated the World catalog"))
@@ -287,6 +350,7 @@ def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, m
         assert response.status_code == 200, response.text
         packet = response.json()
         assert packet["scope"] == pin
+        assert packet["entity"] == expected[entity_id]
         assert packet["entity"]["entity"]["entity_id"] == entity_id
         assert packet["entity"]["assertions"]
 
@@ -481,6 +545,22 @@ def test_historical_valid_support_survives_later_source_epoch(inspection):
     assert (
         r.json()["scope"] == p["scope"]
         and r.json()["source"]["text"] == x.lane.text.splitlines(keepends=True)[0]
+    )
+
+
+@pytest.mark.parametrize("missing_head", [True, False])
+def test_object_index_distinguishes_missing_head_from_unavailable_revision(inspection, monkeypatch, missing_head):
+    repo = inspection.lane.repo
+    monkeypatch.setattr(repo, "get_head_revision_for_native_read", lambda *_: (None, None), raising=False)
+    if missing_head:
+        monkeypatch.setattr(repo, "get_head", lambda *_: None)
+    response = inspection.client.post(
+        "/api/live/native-graph-inspection/catalog",
+        json={"managed_world_id": "managed", "view": "named-classes"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == (
+        "native_inspection_head_unavailable" if missing_head else "knowledge_read_context_integrity_error"
     )
 
 
@@ -1927,13 +2007,10 @@ def test_native_recap_pages_reauthorize_exact_span_after_withdrawal(inspection):
     }).status_code == 401
 
 
-def _shared_anchor_reuse_fixture(x, monkeypatch):
+def _count_graph_reads(x, monkeypatch):
     from dungeonmind.application.vnext import native_source_access
     from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
-    from apps.live_control_server.routes.world_graph_retrieval import router
 
-    monkeypatch.delenv("DMB_NATIVE_NEIGHBORHOOD_WORLD", raising=False)
-    x.app.include_router(router)
     monkeypatch.setattr(service, "_shared_parsed_cache", NativeParsedRevisionCache())
     counts = {"parse": 0, "revision": 0, "source": 0}
     parse = native_source_access._parse_revision
@@ -1955,6 +2032,15 @@ def _shared_anchor_reuse_fixture(x, monkeypatch):
     monkeypatch.setattr(native_source_access, "_parse_revision", counted_parse)
     monkeypatch.setattr(x.lane.repo, "get_revision", counted_revision)
     monkeypatch.setattr(x.lane.repo, "open_native_source_view", counted_source)
+    return counts
+
+
+def _shared_anchor_reuse_fixture(x, monkeypatch):
+    from apps.live_control_server.routes.world_graph_retrieval import router
+
+    monkeypatch.delenv("DMB_NATIVE_NEIGHBORHOOD_WORLD", raising=False)
+    x.app.include_router(router)
+    counts = _count_graph_reads(x, monkeypatch)
     space = x.lane.bound["native_world_id"]
     query = {
         "schema": "dmb_world_graph_neighborhood_request_v1",
@@ -2135,6 +2221,92 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
     assert after["scope"] == before["scope"]
     assert after["objects"] == []
     assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2
+
+
+@pytest.mark.parametrize("campaign", [False, True])
+def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch, campaign):
+    from unittest.mock import Mock
+
+    x = inspection
+    meta = replace(x.meta, temporal_scope=wk.TemporalScope(kind="unknown"))
+    operations = [
+        wk.CreateObject(label, (
+            wk.CreateFact(f"class:{label}", "dnd5e:classification", wk.TermRefFactValue(term), meta),
+        ))
+        for label, term in (("start", "dungeonbuddy:event"), ("end", "dungeonbuddy:event"),
+                            ("place", "dnd5e:location"))
+    ]
+    operations.append(wk.CreateRelationship(
+        "order", wk.ResultOf("start"), "dungeonbuddy.custom:precedes", wk.ResultOf("end"), meta,
+    ))
+    runtime = transport.runtime(
+        x.lane.repo, x.lane.domain, x.lane.profile,
+        now=datetime.now(UTC), operation_id="inspection-order",
+    )
+    result = runtime.commit_prepared_change(runtime.prepare_change(
+        wk.WorldChangeIntent(x.lane.bound["native_world_id"], "fixture", tuple(operations)),
+    ), confirmed_by="local_operator")
+    ids = {row.client_op_id: row.durable_assertion_id for row in result.assertion_results}
+    listing = Mock(wraps=service.EntityReadService().list_entities_with_assertions)
+    monkeypatch.setattr(service.EntityReadService, "list_entities_with_assertions", listing)
+    scope = {"scope_mode": "campaign", "campaign_id": x.lane.run.campaign_id} if campaign else {}
+    pin = catalog(x, view="objects", **scope)["scope"]
+    converted = []
+    contract = service.native.assertion_contract
+
+    def track(row):
+        converted.append(row.assertion_id)
+        return contract(row)
+
+    monkeypatch.setattr(service.native, "assertion_contract", track)
+    response = read(x, pin, {"kind": "chronology"})
+    assert response.status_code == 200, response.text
+    rows = response.json()["assertions"]
+    assert {row["assertion_id"] for row in rows} == {ids["class:start"], ids["class:end"], ids["order"]}
+    assert converted == [row["assertion_id"] for row in rows]
+    assert listing.call_count == 1
+
+    x.lane.repo.withdraw_native_source(
+        space_id=pin["native_world_id"],
+        source_artifact_id=x.lane.receipt.source_artifact_id,
+        source_revision_id=x.lane.receipt.source_revision_id,
+    )
+    refreshed = read(x, pin, {"kind": "chronology"})
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["assertions"] == []
+    assert listing.call_count == 2
+
+
+def test_details_reuse_their_parse_across_chronology_but_recheck_sources(inspection, monkeypatch):
+    x = inspection
+    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    owners = []
+
+    def repository(*, verification_cache=None):
+        owners.append(verification_cache)
+        return x.lane.repo
+
+    monkeypatch.setattr(service.native, "read_repository", repository)
+    counts = _count_graph_reads(x, monkeypatch)
+    entity = {"kind": "entity", "entity_id": x.objects["object:0"]}
+    before = read(x, pin, entity)
+    assert before.status_code == 200, before.text
+    chronology = read(x, pin, {"kind": "chronology"})
+    assert chronology.status_code == 200, chronology.text
+    assert chronology.json()["scope"] == pin
+    assert read(x, pin, entity).json() == before.json()
+    x.lane.repo.withdraw_native_source(
+        space_id=pin["native_world_id"],
+        source_artifact_id=x.lane.receipt.source_artifact_id,
+        source_revision_id=x.lane.receipt.source_revision_id,
+    )
+    after = read(x, pin, entity)
+    assert after.status_code == 409, after.text
+    assert "Object 0" not in after.text
+    assert counts == {"parse": 1, "revision": 4, "source": 4}
+    assert owners == [service.native.source_verification_caches.for_scope(
+        pin["native_world_id"], pin["revision_id"],
+    )] * 4
 
 
 def test_standalone_inspection_does_not_inject_source_verification_cache(inspection, monkeypatch):

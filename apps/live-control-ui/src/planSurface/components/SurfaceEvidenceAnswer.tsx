@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import {sessionSummaryMarkdown} from "../../shared/sessionEvidenceCitation";
+import {AdventureIdeas} from "./AdventureIdeas";
 import {SourceCitationEvidence} from './SourceCitationEvidence';
-import {passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
+import {bodyCitationTitle,passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
 import {canonical} from '../../shared/sourcePassageProtocol';
 import type {SurfaceEvidenceCompletion,SurfaceNativeCompletionV1} from "../../api/types";
 import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./WorldPlanAgentAnswer";
@@ -9,8 +10,9 @@ import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./W
 
 type Composition = {text:string;ranges:{domain:string;base_segment_index:number|null;text_start:number;text_end:number}[]};
 /** Same visible authority and exact passage selector in Plan, Play and Rules compositions. */
-export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,citationsOnly=false,hasClarification=false}:{
-  hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
+export function SurfaceEvidenceAnswer({completion,revealQuoteSource=false,composition,worldId,turnId,buildSourceBasis,nativeScope,evidenceScope,warmFirst,citationsOnly=false,hasClarification=false}:{
+  revealQuoteSource?: boolean;
+  evidenceScope?:string;warmFirst?:boolean;hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
 }) {
   const [citationsOpen, setCitationsOpen] = useState(false);
   // Number visible citations across this answer, independent of transport indexes.
@@ -33,9 +35,13 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
     if(s.kind === 'authored_quote' || s.kind === 'authored_excerpt') {
       const sessionUrl=s.source_kind === 'session' && worldId
         ? `/play?${new URLSearchParams({world:worldId,run:s.object_id,evidence_revision:s.revision})}` : null;
-      return <figure key={key}><figcaption>{sessionUrl
-        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</figcaption>
-        <blockquote><WorldPlanAgentAnswer answer={s.text}/></blockquote></figure>;
+      const source = <span>{sessionUrl
+        ? <a href={sessionUrl}>{s.source_name}</a> : s.source_name} · quoted excerpt</span>;
+      return <figure key={key}>
+        <blockquote><WorldPlanAgentAnswer answer={s.text}/></blockquote>
+        <figcaption>{revealQuoteSource ? source :
+          <details><summary>Show citation</summary>{source}</details>}</figcaption>
+      </figure>;
     }
     const graph=s.kind === 'graph_claim'||s.kind==='native_assertion_claim', source=s.kind === 'source_passage_claim',saved=s.kind==='saved_source_claim';
     const selected=('source_citations' in completion ? completion.source_citations : []).filter(c=>c.segment_index === index);
@@ -43,13 +49,13 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
       {graph ? <small>{s.kind==='native_assertion_claim'?'Reviewed World Graph':selected.length ? 'World Graph' : 'World Graph · source passage not opened'}</small> : null}
       {saved?<small>Saved authored page</small>:null}
       {s.kind === 'proposal' ? <small>Proposed idea</small> : null}
-      {choicesBySegment[index]!.length ? <SourceCitationEvidence identity={canonical([completion,worldId,turnId,index])}
+      {choicesBySegment[index]!.length ? <SourceCitationEvidence evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([completion,worldId,turnId,index])}
         statements={[{text:s.text,choices:choicesBySegment[index]!}]}/> : <WorldPlanAgentAnswer answer={s.text}/>}
       {!worldId || !turnId ? <>{selected.map((c,i)=><cite key={i}>{c.source_name}</cite>)}
         {'native_source_citations' in completion ? completion.native_source_citations.filter(c=>c.segment_index===index)
           .map((c,i)=><cite key={`native-${i}`}>{c.source_name} · {c.section_title}</cite>):null}
         {'native_body_citations' in completion ? completion.native_body_citations.filter(c=>c.segment_index===index)
-          .map((c,i)=><cite key={`body-${i}`}>{c.source_name} · {c.section_title}</cite>):null}</>:null}
+          .map((c,i)=><cite key={`body-${i}`}>{c.source_name} · {bodyCitationTitle(c)}</cite>):null}</>:null}
     </section>;
   };
   const chars=composition ? Array.from(composition.text) : [];
@@ -67,6 +73,12 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
               return {...choice, buttonText: `${choice.number}. ${choice.title || choice.label}`};
             })}]}/>)}</section>}
     </details> : null;
+  }
+  const segments = completion.answer_segments;
+  if (!composition && (completion.surface_id === "plan" || completion.surface_id === "play")
+      && segments.length && segments.every(segment => segment.kind === "proposal")
+      && choicesBySegment.every(choices => !choices.length)) {
+    return <AdventureIdeas segments={segments}/>;
   }
   return <div aria-label="Evidence-grounded answer">{composition ? composition.ranges.map((r,i)=>
     r.domain === 'base' && r.base_segment_index !== null

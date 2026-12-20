@@ -522,3 +522,205 @@ def test_mixed_cited_answer_keeps_generic_gap_on_reopen(application_state_dsn, p
     assert finish(case) == completed
     assert AgentConversationService().inspect_turn(world_id=case.turn.world_id,
         turn_id=case.turn.turn_id) == completed
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_opening_validation_reuses_terminal_failure_only(application_state_dsn, monkeypatch, interrupted):
+    from application_state.agent_conversation import repository as repo
+    from application_state.agent_conversation.types import TurnFailure
+
+    case = completed_input(application_state_dsn)
+    turn = case.turn
+    scope = turn.world_id, turn.conversation_id
+    cache = repo._validated_opening_turn
+    cache.cache_clear()
+    try:
+        case.service.list_turns(*scope, opening=True)
+        assert cache.cache_info().misses == 0
+        failed = case.service.fail_turn(TurnFailure(
+            world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+            expected_revision=turn.revision, failure_code="delivery_failed"), interrupted=interrupted)
+        first, = case.service.list_turns(*scope, opening=True)
+        assert first == failed and cache.cache_info().misses == 1
+        assert case.service.opening_context(*scope) == ([], None, None)
+        assert cache.cache_info().hits == 1
+        first.graph_context_execution.events.clear()
+        assert case.service.list_turns(*scope, opening=True) == [failed]
+        assert cache.cache_info().hits == 2
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["failure_code"] = "different_failure"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        updated, = case.service.list_turns(*scope, opening=True)
+        assert updated.failure_code == "different_failure"
+        assert cache.cache_info().misses == 2
+    finally:
+        cache.cache_clear()
+
+
+def test_opening_validation_reuses_only_exact_native_inputs(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import repository as repo
+
+    case = completed_input(application_state_dsn)
+    completed = finish(case)
+    service = AgentConversationService()
+    read = service.list_turns
+    scope = completed.world_id, completed.conversation_id
+    cache = repo._validated_opening_turn
+    cache.cache_clear()
+    try:
+        first, = read(*scope, opening=True)
+        assert first == completed and cache.cache_info().misses == 1
+        hits = cache.cache_info().hits
+        from application_state.agent_conversation.service import reuse_turn_connection
+        from application_state.storage_observation import observe_storage
+        def reject_turn_copy(self, **kwargs):
+            pytest.fail("Dialogue projection copied a complete Turn")
+
+        with monkeypatch.context() as patch, reuse_turn_connection(), observe_storage() as metrics:
+            patch.setattr(type(completed), "model_copy", reject_turn_copy)
+            dialogue = service.list_build_dialogue(*scope)
+        assert metrics["connection"].count == 1
+        assert metrics["commit"].count == 1
+        assert dialogue[0]["assistant"] == completed.assistant_text
+        assert cache.cache_info().hits == hits + 1
+        first.completion.answer_segments.clear()
+        again, = read(*scope, opening=True)
+        assert again == completed and cache.cache_info().hits == 2
+        again.graph_context_execution.events.clear()
+        assert read(*scope, opening=True) == [completed]
+        before = cache.cache_info()
+        assert read(*scope) == [completed]
+        assert cache.cache_info() == before
+        # Valid JSON whitespace changes wire size without changing the turn.
+        encode = repo.to_json
+        for size in (80 * 1024, 80 * 1024 + 1):
+            def padded(value, *, width=size, **kwargs):
+                wire = encode(value, **kwargs)
+                if isinstance(value, dict) and "provenance" in value and "completion" in value:
+                    assert len(wire) < width
+                    return wire.ljust(width)
+                return wire
+
+            with monkeypatch.context() as patch:
+                patch.setattr(repo, "to_json", padded)
+                assert read(*scope, opening=True) == [completed]
+                assert read(*scope, opening=True) == [completed]
+            if size == 80 * 1024:
+                assert cache.cache_info().misses == before.misses + 1
+                assert cache.cache_info().hits == before.hits + 1
+                before = cache.cache_info()
+            else:
+                assert cache.cache_info() == before
+
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["assistant_text"] = "Mismatched answer"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        with pytest.raises(ApplicationStateIntegrityError):
+            read(*scope, opening=True)
+        assert cache.cache_info().misses == before.misses + 1
+    finally:
+        cache.cache_clear()
+
+
+@pytest.mark.parametrize("used, pending", [(False, False), (True, False), (False, True)])
+def test_resolved_preview_uses_saved_excerpt_only_for_ordered_answers(
+    application_state_dsn, monkeypatch, used, pending,
+):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.native_rules_runtime import NativeRulesRuntime
+    from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
+
+    case = completed_input(application_state_dsn, used=used)
+    events = []
+    runtime = object.__new__(NativeRulesRuntime)
+    runtime.record = case.rules
+    runtime.graph_enabled = False
+    runtime.last_provider = {"providerAttemptId": str(case.auth.provider_attempt_id)}
+    runtime.last_prepared_json = case.proof.prepared_request_json
+    runtime.adapter = SimpleNamespace(
+        producing_provider_attempt_id=case.auth.provider_attempt_id,
+        context_capture=SimpleNamespace(
+            trace=SimpleNamespace(model_dump=lambda **kw: case.trace),
+            answer_context=lambda text: events.append(("context", text)),
+        ),
+        service=case.service,
+    )
+    owner = object.__new__(PlanRulesRuntime)
+    owner.authoring = None
+    owner.adapter = runtime.adapter
+    owner._initialize = lambda: runtime
+    if pending:
+        from application_state.agent_conversation import native_execution, native_rules_output, revision_output
+
+        # Isolate the publication gate after normalization and before current access.
+        turn = case.turn.model_copy(update={
+            "graph_context_execution": native_execution.BuildPendingExecutionV1.model_construct(),
+        })
+        monkeypatch.setattr(revision_output, "eligible", lambda execution: False)
+        monkeypatch.setattr(native_rules_output, "normalize_unused_native_output", lambda *args, **kw: (
+            case.normalized.base_completion, {}, case.normalized.assistant_text, None,
+        ))
+
+        def deny():
+            events.append(("access", "denied"))
+            raise PermissionError("source access revoked")
+
+        def settle(result, *, authorize_current_access, **kwargs):
+            authorize_current_access()
+
+        runtime.adapter.pending_build_access = deny
+        monkeypatch.setattr(case.service, "complete_pending_native_base_turn", settle)
+        with pytest.raises(PermissionError, match="source access revoked"):
+            owner.complete(turn, case.capture, work_proof=case.work_proof,
+                           preview=lambda text: events.append(("preview", text)))
+        assert events == [("context", case.normalized.assistant_text), ("access", "denied")]
+        return
+    result = owner.complete(case.turn, case.capture, work_proof=case.work_proof,
+                            preview=lambda text: events.append(("preview", text)))
+    assert result.assistant_text == case.normalized.assistant_text
+    assert events == [(kind, result.assistant_text) for kind in (["context"] if used else ["context", "preview"])]
+
+
+@pytest.mark.parametrize("used", [False, True])
+def test_projected_opening_matches_history_without_lending_turns(application_state_dsn, monkeypatch, used):
+    from application_state.agent_conversation import repository as repo
+    from application_state.agent_conversation.dialogue_projection import opening_dialogue
+    from application_state.agent_conversation.native_plan_opening import prior_graph_save
+    from application_state.errors import ApplicationStateNotFoundError
+
+    case = completed_input(application_state_dsn, used=used)
+    finish(case)
+    service = AgentConversationService()
+    scope = case.turn.world_id, case.turn.conversation_id
+    turns = service.list_turns(*scope, opening=True)
+    expected = (*opening_dialogue(turns, world_id=scope[0], conversation_id=scope[1]), prior_graph_save(turns))
+    result = service.opening_context(*scope)
+    assert result == expected
+    result[0][0]["content"] = "caller change"
+    assert service.opening_context(*scope) == expected
+    assert service.list_turns(*scope, opening=True) == turns
+    assert service.opening_context(*scope, before_sequence=1) == ([], None, None)
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.opening_context(scope[0], uuid4())
+
+    if not used:
+        page = repo._turn_page_inputs
+
+        def changed(*args, **kwargs):
+            rows, refs, proposals, more = page(*args, **kwargs)
+            rows[0]["assistant_text"] = "Mismatched answer"
+            return rows, refs, proposals, more
+
+        monkeypatch.setattr(repo, "_turn_page_inputs", changed)
+        with pytest.raises(ApplicationStateIntegrityError):
+            service.opening_context(*scope)

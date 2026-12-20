@@ -192,6 +192,13 @@
   font-size: 0.82rem;
 }
 
+.world-plan-agent-conversation__source-actions > a[target="_blank"] {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .world-plan-agent-conversation__source-actions-label {
   color: var(--ui-text-secondary, #b8c0ce);
 }
@@ -825,9 +832,7 @@
   line-height: 1.2;
 }
 
-/* Only the primary submit shares the input row in docked layouts. */
 .world-plan-agent-conversation__evidence-actions {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;
@@ -1031,6 +1036,12 @@
   border-color: transparent;
   background: transparent;
   font-size: .8rem;
+}
+
+/* Native expansion precedes React's toggle handler. Reserve the full tab
+   row immediately, before the saved-reply shortcut unmounts. */
+.world-plan-agent-conversation__turn-debug > :is(button, p[role="status"], p[role="alert"]):has(~ .world-plan-agent-conversation__turn-details[open]) {
+  display: none;
 }
 
 .world-plan-agent-conversation__turn-details[open] {
@@ -1308,3 +1319,20 @@
 .world-plan-agent-conversation__turn-details[open]:has(.buddy-evidence-viewer) {
   inline-size: 100%;
 }
+
+.conversation-history-loading {
+  color: var(--ui-text-primary);
+  background: var(--ui-background-chrome);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  max-width: min(26rem, 90vw);
+}
+
+fieldset.conversation-workbook { min-inline-size: 0; margin-inline: 0; overflow-wrap: anywhere; }
+.conversation-workbook legend { font-weight: 600; padding-inline: .3rem; }
+.conversation-workbook__match { display: flex; gap: .5rem; align-items: center; margin-block: .45rem; }
+.conversation-workbook__match button { display: grid; gap: .15rem; text-align: left; flex: 1; min-width: 0; white-space: normal; }
+.conversation-workbook__match span { font-size: .875rem; }
+.conversation-workbook__match a { padding-block: .45rem; color: #b6dcff; white-space: nowrap; }
+.conversation-workbook :is(button,a,textarea):focus-visible { outline: 2px solid #ffd584; outline-offset: 2px; }
+.conversation-workbook > button + button { margin-inline-start: .5rem; }

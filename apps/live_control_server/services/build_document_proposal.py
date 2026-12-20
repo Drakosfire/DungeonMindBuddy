@@ -14,7 +14,9 @@ from .plan_jev_writer import CapturedWriterProvider
 from generationengine.text_dispatch import TextDispatchGate
 
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.dialogue_projection import project_dialogue, expand_dialogue, dialogue_rule
+from application_state.agent_conversation.dialogue_projection import (
+    completed_pair, dialogue_rule, expand_dialogue, project_dialogue, semantic_pair,
+)
 from application_state.errors import ApplicationStateNotFoundError
 from application_state.build_proposal.service import BuildProposalService, admit_native_prose_boundary
 from application_state.build_proposal.types import (
@@ -430,10 +432,12 @@ def _writer_request(request, snapshot, model, *, frozen_history=None, related_au
     world = reservation.basis.world_id
     if frozen_history is None:
         history = AgentConversationService().list_turns(world, reservation.conversation_id, limit=6)
-        messages = [{"user": turn.user_text, "assistant": turn.assistant_text} for turn in history if turn.status == "completed"]
+        scope = (world, reservation.conversation_id)
+        messages = [semantic_pair(pair) for turn in history
+                    if (pair := completed_pair(turn, scope=scope)) is not None]
     else:
         frozen_history = expand_dialogue(list(frozen_history))
-        messages = [{"user": item["user"], "assistant": item["assistant"]} for item in frozen_history]
+        messages = [semantic_pair(item) for item in frozen_history]
     messages = project_dialogue(messages)
     body = {"schema": "dmb_build_compose_input_v1", "recent_dialogue": messages,
         **({"related_authored_pages":related_authored_pages} if related_authored_pages is not None else {}),

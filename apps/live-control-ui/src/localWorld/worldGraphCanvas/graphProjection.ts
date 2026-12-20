@@ -138,6 +138,29 @@ export interface GraphFallbackOptions {
   readonly savedPositions?: Readonly<Record<string, Readonly<{ x: number; y: number }>>>;
 }
 
+/** Packing uses undirected adjacency, distinct relationship counts and saved coordinates.
+ * Keep only those inputs, so comparisons never retain an old snapshot or serialize edges.
+ */
+export type PackingInputs = Pick<LocalWorldGraphIndex, "neighbors" | "relationshipCounts"> & {
+  worldId: LocalWorldRecord["snapshot"]["worldId"];
+  pins: LocalWorldRecord["layout"]["positions"];
+};
+
+export function samePackingInputs(a: PackingInputs, b: PackingInputs): boolean {
+  if (a.worldId !== b.worldId || a.relationshipCounts.size !== b.relationshipCounts.size) return false;
+  for (const [id, count] of a.relationshipCounts) {
+    if (b.relationshipCounts.get(id) !== count) return false;
+    if (a.pins !== b.pins && (a.pins[id]?.x !== b.pins[id]?.x || a.pins[id]?.y !== b.pins[id]?.y)) return false;
+    const left = a.neighbors.get(id), right = b.neighbors.get(id);
+    if (left === right) continue;
+    if (!left || !right || left.length !== right.length) return false;
+    if (left.every((neighbor, i) => neighbor === right[i])) continue;
+    const sorted = lexicographicNeighbors(right);
+    if (!lexicographicNeighbors(left).every((neighbor, i) => neighbor === sorted[i])) return false;
+  }
+  return true;
+}
+
 /**
  * Deterministic, one-shot packing around real hubs. Pins are fixed obstacles;
  * unpinned objects adapt to topology/radius/pin changes, not previous animation
@@ -194,10 +217,15 @@ export function createGraphFallbackPositions(
     list.push({ ...point, radius: radius(id), id });
     buckets.set(k, list);
   }
-  function available(point: Point, r: number): boolean {
+  // A short phrase needs 40 units plus endpoint padding. Taper the extra
+  // clearance as connected graphs grow, keeping large overviews compact.
+  const connectedCount = ids.length - isolated.length;
+  const edgeGap = 4 + Math.min(60, Math.max(0, 32 - connectedCount) * 3);
+  function available(point: Point, r: number, id?: Id): boolean {
     if (point.x < 0 || point.y < 0 || point.x > MAX_GRAPH_COORDINATE || point.y > MAX_GRAPH_COORDINATE) return false;
     // Only buckets reachable by the two radii and their separation gap can collide.
-    const reach = r + maximumRadius + 4;
+    const neighbors = id !== undefined && edgeGap > 4 ? adjacency.get(id) : undefined;
+    const reach = r + maximumRadius + (neighbors ? edgeGap : 4);
     const minX = Math.floor(Math.max(0, point.x - reach) / cell);
     const maxX = Math.floor(Math.min(MAX_GRAPH_COORDINATE, point.x + reach) / cell);
     const minY = Math.floor(Math.max(0, point.y - reach) / cell);
@@ -207,7 +235,8 @@ export function createGraphFallbackPositions(
         const nearby = buckets.get(key(x, y));
         if (!nearby) continue;
         for (const other of nearby) {
-          if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + 4) ** 2 - 1e-7) return false;
+          const gap = neighbors?.includes(other.id) ? edgeGap : 4;
+          if ((point.x - other.x) ** 2 + (point.y - other.y) ** 2 < (r + other.radius + gap) ** 2 - 1e-7) return false;
         }
       }
     }
@@ -231,7 +260,8 @@ export function createGraphFallbackPositions(
     Math.max(origin.x, MAX_GRAPH_COORDINATE - origin.x),
     Math.max(origin.y, MAX_GRAPH_COORDINATE - origin.y),
   );
-  function placeRoot(r: number): Point {
+  function placeRoot(id: Id): Point {
+    const r = radius(id);
     for (let attempt = 0; attempt < 2048; attempt += 1) {
       const slot = rootCursor++;
       const distance = 70 * Math.sqrt(slot);
@@ -240,7 +270,7 @@ export function createGraphFallbackPositions(
       if (distance > maximumRootDistance + 1) break;
       const angle = slot * 2.399963229728653;
       const point = { x: origin.x + distance * Math.cos(angle), y: origin.y + distance * Math.sin(angle) };
-      if (available(point, r)) return point;
+      if (available(point, r, id)) return point;
     }
     return emergency();
   }
@@ -248,7 +278,7 @@ export function createGraphFallbackPositions(
   const sine = new Float64Array(48);
   for (const group of groups) {
     const rootId = group[0];
-    if (!result.has(rootId)) occupy(rootId, placeRoot(radius(rootId)));
+    if (!result.has(rootId)) occupy(rootId, placeRoot(rootId));
     const root = result.get(rootId)!;
     for (const id of group.slice(1)) {
       if (result.has(id)) continue;
@@ -261,7 +291,7 @@ export function createGraphFallbackPositions(
       const outward = Math.atan2(anchor.y - root.y, anchor.x - root.x);
       let chosen: Point | undefined;
       for (let shell = 0; shell < 16 && !chosen; shell += 1) {
-        const distance = r + anchorRadius + 4.1 + shell * 12;
+        const distance = r + anchorRadius + (edgeGap + 0.1) + shell * 12;
         let best = Infinity;
         for (let step = 0; step < 48; step += 1) {
           if (shell === 0) {
@@ -270,7 +300,7 @@ export function createGraphFallbackPositions(
             sine[step] = Math.sin(angle);
           }
           const point = { x: anchor.x + distance * cosine[step], y: anchor.y + distance * sine[step] };
-          if (!available(point, r)) continue;
+          if (!available(point, r, id)) continue;
           // All admitted neighbors contribute, with bounded work for dense hubs.
           let score = 0;
           for (const other of scoringPoints) {
@@ -280,7 +310,7 @@ export function createGraphFallbackPositions(
           if (score < best) { best = score; chosen = point; }
         }
       }
-      occupy(id, chosen ?? placeRoot(r));
+      occupy(id, chosen ?? placeRoot(id));
     }
   }
   // Bounded settling pulls each real component inward without moving pins or
@@ -301,7 +331,7 @@ export function createGraphFallbackPositions(
         for (const step of [32, 16, 8, 4]) {
           if (step >= distance) continue;
           const candidate = { x: point.x + (root.x - point.x) * step / distance, y: point.y + (root.y - point.y) * step / distance };
-          if (available(candidate, radius(id))) { settled = candidate; moved = true; break; }
+          if (available(candidate, radius(id), id)) { settled = candidate; moved = true; break; }
         }
         occupy(id, settled);
       }
@@ -310,22 +340,42 @@ export function createGraphFallbackPositions(
   }
   // Isolates do not set connected-component spacing or placement. Their own
   // revealable band follows the connected bubbles; extreme counts shrink it.
-  let connectedBottom = 0;
+  if (!isolated.length) return result;
+  let connectedBottom = 0, left = Infinity, right = -Infinity;
+  let remaining = isolated.length;
   for (const [id, point] of result) {
-    if (degree(id) > 0) connectedBottom = Math.max(connectedBottom, point.y + radius(id));
+    if (!degree(id)) {
+      remaining--;
+      continue;
+    }
+    const r = radius(id);
+    connectedBottom = Math.max(connectedBottom, point.y + r);
+    left = Math.min(left, point.x - r);
+    right = Math.max(right, point.x + r);
   }
-  const top = Math.min(5700, connectedBottom + 100);
+  if (!remaining) return result;
+  const top = connectedBottom ? Math.min(5700, connectedBottom + 56) : 100;
   const height = MAX_GRAPH_COORDINATE - top - 40;
-  const columns = Math.max(1, Math.ceil(Math.sqrt(isolated.length * 5920 / height)));
-  const rows = Math.max(1, Math.ceil(isolated.length / columns));
+  const count = connectedBottom ? remaining : isolated.length;
+  // The connected graph already occupies the upper part of the viewport.
+  // Prefer a wide band below it, but never shrink spacing to gain width.
+  const domainColumns = Math.ceil(Math.sqrt(count * 5920 / height));
+  const bandColumns = connectedBottom ? Math.min(Math.floor(5920 / 42), Math.ceil(Math.sqrt(count * 3))) : 0;
+  const columns = Math.min(count, Math.max(domainColumns, bandColumns));
+  const rows = Math.ceil(count / columns);
   const spacing = Math.min(42, 5920 / columns, height / rows);
+  // Align the band with the connected graph while retaining the canvas margins.
+  const width = (columns - 1) * spacing;
+  const startX = connectedBottom
+    ? Math.max(40, Math.min(MAX_GRAPH_COORDINATE - 40 - width, (left + right - width) / 2))
+    : 40;
   let isolateCursor = 0;
   for (const id of isolated) {
     if (result.has(id)) continue;
     let point: Point = emergency();
     for (let attempt = 0; attempt < 64; attempt += 1) {
       const slot = isolateCursor++;
-      const candidate = { x: 40 + (slot % columns) * spacing, y: top + Math.floor(slot / columns) * spacing };
+      const candidate = { x: startX + (slot % columns) * spacing, y: top + Math.floor(slot / columns) * spacing };
       if (candidate.y > MAX_GRAPH_COORDINATE) break;
       point = candidate;
       if (spacing < 40 || available(candidate, radius(id))) break;

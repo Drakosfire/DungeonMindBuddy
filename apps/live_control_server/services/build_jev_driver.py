@@ -111,19 +111,12 @@ def wire_questions(intent: DecisionIntent) -> dict:
 
 def freeze_interaction(adapter):
     capability = adapter.request.build_write_capability
-    pointer = adapter.service.get_world_pointer(adapter.world_id)
+    pointer = adapter.request._admission.pointer
     pending = getattr(adapter, 'pending_build_source_observation', None) is not None
     if pending:
         from application_state.agent_conversation.build_source_free import capture_pending_conversation
         if pointer.active_conversation_id is None:
-            if (getattr(adapter, 'pending_build_conversation_observation', None) is not None
-                    or adapter.turn is not None or adapter.expected_conversation_id is not None
-                    or any(getattr(adapter.request, name, None) is not None for name in (
-                        'build_draft_context', 'build_write_capability', 'build_image_move_capture'))):
-                raise ValueError('Captured pending Build lost its active conversation; cannot create a replacement')
-            from .agent_turn_service import _active_or_create_conversation
-            _active_or_create_conversation(adapter.service, world_id=adapter.world_id, turn_id=adapter.request.turn_id)
-            pointer = adapter.service.get_world_pointer(adapter.world_id)
+            raise ValueError("Pending Build requires its admitted conversation")
         captured = capture_pending_conversation(pointer, world_id=adapter.world_id,
             conversation_id=pointer.active_conversation_id)
         observed = getattr(adapter, 'pending_build_conversation_observation', None)
@@ -166,7 +159,12 @@ def freeze_interaction(adapter):
         trace = getattr(adapter, "trace", None)
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         with measure_storage("turn_opening_build_dialogue"):
-            dialogue = adapter.service.list_build_dialogue(adapter.world_id, conversation_id)
+            retry = getattr(adapter.request, "retry_of", None)
+            capability = getattr(adapter.request, "build_write_capability", None)
+            retry_scope = ({"prose_retry_id": retry.turn_id}
+                           if retry and capability and capability.boundary_editor_json else {})
+            dialogue, adapter.revision_objective = adapter.service.list_build_dialogue(
+                adapter.world_id, conversation_id, with_objective=True, **retry_scope)
     history = project_dialogue(dialogue)
     from application_state.agent_conversation.authored_graph_references import provider_references
     related=(adapter.budget.get("buildJevActions") or {}).get("related_page_catalog")
@@ -542,10 +540,9 @@ class BuildJevDriver:
         from application_state.agent_conversation.build_intentional_response import POLICY, MENU_DIGEST, SCOPED_BUILD_MENU_DIGEST, opening_work_question
         a = self._adapter
         fresh = a.submitted_intent.reviewed_step is None
-        work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST if fresh else MENU_DIGEST)
+
         self._interaction = freeze_interaction(a)
-        state = dict(user_question=a.request.message, interaction=self._interaction,
-            rules=work_question['instructions'], requested_work_policy=POLICY)
+
         from application_state.build_proposal.prose_catalog import catalog_for_build_capability
         from application_state.build_proposal.prose_decision import build_boundary_opening
 
@@ -559,27 +556,42 @@ class BuildJevDriver:
         from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
 
         shared_explicit = a.budget.get("buildJevActions", {}).get("shared_saved_page_ballot") is True
+        from .conversation_opening import available
+        has_access_owner = callable(getattr(a, "build_intent_access", None))
+        capabilities = available(a) if fresh and has_access_owner else ()
         split_reference = (
-            callable(getattr(a, "build_intent_access", None))
+            has_access_owner
             and self._boundary_catalog is not None
             and (shared_explicit or has_explicit_build_graph_reference(a.request.build_authored_references))
         )
-        split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
-        self.split_opening = fresh and (pending or split_reference or split_image)
-        contextual_followup = False
+        split_image = capture is not None and has_access_owner
+        focus = getattr(a, "revision_objective", None) if fresh else None
+        # Dispatch needs a retained intent even when Build already loaded its page catalog.
+        self.split_opening = fresh and (bool(capabilities) or pending or split_reference or split_image or focus is not None)
+        from application_state.agent_conversation.build_intentional_response import build_menu
+        menu = build_menu(capabilities)[0] if fresh else MENU_DIGEST
+        work_question = opening_work_question(menu)
+        state = dict(user_question=a.request.message, interaction=self._interaction,
+            rules=work_question['instructions'], requested_work_policy=POLICY)
         if fresh:
             from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
             from .build_contextual_reasoning import contextual_opening_eligible
 
+            if focus is not None:
+                self._interaction["pending_revision"] = focus.pending_prompt()
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)
-            contextual_followup = (pending
+            contextual_followup = (pending and focus is None
                 and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
                 and contextual_opening_eligible(a.request, self._interaction["history"]))
             if contextual_followup and contextual_opening_state(state):
-                work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
+                work_question = opening_work_question(menu, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
+        if fresh and focus is not None:
+            from application_state.agent_conversation.revision_objective import reply_questions
+            questions += tuple(DecisionQuestion(name=name, kind="choice", question=question, options=options)
+                               for name, question, options in reply_questions(focus.pending_prompt()))
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
             from .agent_turn_service import AgentTurnServiceError
@@ -603,15 +615,19 @@ class BuildJevDriver:
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
         mounted_draft_scope = shared_explicit and a.request.build_draft_context is not None
-        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
+        opening_discussion_scope = ((self.split_opening and shared_explicit) or (pending
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
-                opening_discussion_source_question, read_only_source_need_question, source_need_question,
+                current_page_discussion_question, opening_discussion_source_question, read_only_source_need_question, source_need_question,
             )
 
-            if opening_discussion_scope:
-                source_question = opening_discussion_source_question(saved_page_scope=mounted_draft_scope)
+            if (opening_discussion_scope and pending and a.request.build_draft_context is not None
+                    and not shared_explicit and a.request.build_authored_references is None):
+                source_question = current_page_discussion_question()
+            elif opening_discussion_scope:
+                source_question = opening_discussion_source_question(
+                    saved_page_scope=mounted_draft_scope, menu_digest=menu)
             elif mounted_draft_scope and a.request.build_write_capability is None and capture is None:
                 source_question = read_only_source_need_question()
             else:
@@ -1180,6 +1196,23 @@ class BuildJevDriver:
         self._pending = projection
         return projection
 
+    def claim_opening(self, prepared, plan):
+        """Bind this prepared opening to its own claim before classifying a reply."""
+        from dataclasses import replace
+        from .build_jev_dispatch import prepared_driver_view
+
+        a = self._adapter
+        if plan is not self._pending or a.fence is not None or plan.event_sequence != 0:
+            raise ValueError("Expected an unclaimed opening")
+        view = prepared_driver_view(prepared, plan, accounting=a._build_jev_accounting)
+        a.claim_build_opening(view, plan, prepared.attempt_id)
+        events = a._broker_execution().events
+        if events:
+            if (len(events) != 1 or not isinstance(events[0], ledger.BuildDraftContextCapturedV1)
+                    or events[0].record != a.build_draft_record):
+                raise ValueError("Unexpected events during opening claim")
+            self._pending = replace(plan, event_sequence=1)
+
     def authorize(self, prepared) -> bool:
         from .build_jev_dispatch import prepared_driver_view
 
@@ -1365,7 +1398,7 @@ class BuildJevDriver:
                 )
 
                 expected_answers = {question.name for question in self._selection_intent.questions
-                                    if question.name in {"requested_work", "source_need", GRAPH_REFERENCE_OPENING.name}
+                                    if question.name in {"requested_work", "source_need", "revision_reply", "revision_source", GRAPH_REFERENCE_OPENING.name}
                                     or question.name.startswith(OPENING_QUESTION_PREFIX)}
                 if self.image_move is not None and split_proof is None:
                     expected_answers.update(q.name for q in self.image_move.questions())

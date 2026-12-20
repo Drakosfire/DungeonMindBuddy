@@ -19,9 +19,51 @@ export function authoredTraceLabel(event:BuddyAuthoredTraceEvent):string {
  }
 }
 
+export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_action'}>): string {
+  if (event.tool === 'ask_user') return 'Buddy asked which record to use'
+  if (event.tool === 'graph_create_and_connect') {
+    switch (event.stage) {
+      case 'selected': return 'Jev chose to add and connect an object'
+      case 'invoked': return 'Pi requested the object and connection together'
+      case 'committed': return 'Graph saved the object and connection together'
+      case 'already_exists': return 'The object already exists'
+    }
+  }
+  if (!['graph_add', 'graph_create_and_connect', 'graph_connect'].includes(event.tool)) {
+    return {
+      unbound: 'Buddy could not identify the target',
+      selected: 'Buddy identified the requested change',
+      clarify: 'Buddy asked for clarification',
+      discuss: 'Buddy discussed the request without making a change',
+      invoked: 'Buddy requested the change',
+      committed: 'Buddy verified the saved change',
+      recovered: 'Buddy verified the earlier save',
+      already_exists: 'The requested change was already present',
+      unknown: 'Buddy could not verify the result',
+      rejected: 'The requested change was declined',
+      committed_hidden: 'Buddy verified a save outside the current view',
+    }[event.stage]
+  }
+  const add = event.tool === 'graph_add'
+  return {
+    unbound: add ? 'Buddy could not verify a new object' : 'Buddy could not verify one exact connection',
+    selected: add ? 'Jev chose to add a Graph object' : 'Buddy resolved the directed connection',
+    clarify: 'Jev asked for clarification',
+    discuss: 'Jev chose discussion without a change',
+    invoked: add ? 'Pi requested the object' : 'Pi requested the connection',
+    committed: add ? 'Graph saved the object' : 'Graph saved the connection',
+    recovered: 'Graph verified the earlier save',
+    already_exists: add ? 'The object already exists' : 'The connection already exists',
+    unknown: 'Buddy could not verify the Graph result',
+    rejected: add ? 'Graph declined the addition' : 'Graph declined the connection',
+    committed_hidden: 'Graph confirmed a save outside the current view',
+  }[event.stage]
+}
+
 function describe(event: BuddyTraceObservation): string {
   switch (event.kind) {
     case 'authored_graph_reference_v1': return `${authoredTraceLabel(event.execution_event)}\n   Recorded APP event: ${event.execution_event.event_id}${'node_id' in event.execution_event?` · ${event.execution_event.node_id}`:''}`;
+    case 'pi_action': return `${piActionLabel(event)} · ${event.tool} · ${event.operation_id}${event.node_id ? ' · ' + event.node_id : ''}${event.assertion_id ? ' · ' + event.assertion_id : ''}`
     case 'failure': return `${event.phase === 'trace_capture' ? 'Trace capture incomplete' : 'Execution failed'} · ${event.code}\n   Stage: ${event.stage ?? event.phase}${event.exception_type ? ` · ${event.exception_type}` : ''}${event.diagnostic_id ? `\n   Private diagnostic: ${event.diagnostic_id}` : ''}`
     case 'provider_call': {
       const cost = traceCostEstimate(event)

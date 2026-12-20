@@ -2,7 +2,10 @@
 
 from uuid import UUID
 
-from application_state.errors import ApplicationStateNotFoundError
+from dungeonmind.domain.canonical import canonical_sha256
+from psycopg.types.json import Jsonb
+
+from application_state.errors import ApplicationStateIntegrityError, ApplicationStateNotFoundError
 from application_state.unit_of_work import checked_unit_of_work
 
 
@@ -32,3 +35,20 @@ def pin_receipt_sha256(
             (digest, operation_id),
         )
         return digest
+
+
+def store_verified_receipt(*, actor_subject: str, operation_id: UUID, purge_id: str, receipt: dict | None) -> None:
+    """Store only independently read evidence matching the previously pinned digest."""
+    if receipt is None:
+        raise ApplicationStateIntegrityError("Missing verified native receipt.")
+    with checked_unit_of_work() as conn:
+        pinned = conn.execute("""
+            SELECT acknowledgement_sha256, receipt FROM workspace.purge_operation
+            WHERE operation_id=%s AND owner_subject=%s AND purge_id=%s FOR UPDATE
+        """, (operation_id, actor_subject, purge_id)).fetchone()
+        if pinned is None or pinned[0] != canonical_sha256(receipt) or (
+                pinned[1] is not None and canonical_sha256(pinned[1]) != pinned[0]):
+            raise ApplicationStateIntegrityError("Native receipt differs from its acknowledgement.")
+        if pinned[1] is None:
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))

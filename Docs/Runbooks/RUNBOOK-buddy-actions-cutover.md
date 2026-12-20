@@ -22,14 +22,96 @@ state, dependencies that affect deployment, permissions, proxy, or recovery
 compatibility. Record pending evidence and its owner at the delivery gate
 where it applies.
 
+## Publish and activate in one run
+
+For an approved compatible image-only change, dispatch the publisher on main
+with `activate=true`. Keep the current guest settings and authorized document
+digest. Use the exact healthy predecessor from its receipt. This example is
+for the full guest Build proposals mode only. Verify the intended guest mode,
+serving revision, image, schema compatibility and release holds before dispatch.
+
+```bash
+gh workflow run publish-buddy-image.yml --ref main \
+  -f revision="${revision:?}" -f serving_parent="${rollback_revision:?}" \
+  -f hosted_guest_graph=true -f hosted_guest_build=true -f hosted_guest_plan=true \
+  -f hosted_guest_play=true -f hosted_guest_media=true -f hosted_guest_buddy=true \
+  -f hosted_guest_play_buddy=true -f hosted_guest_build_proposals=true \
+  -f activate=true -f rollback_revision="$rollback_revision" \
+  -f rollback_id="${rollback_image_id:?}" -f document_digest="${document_digest:?}" \
+  -f release_mode=guest-build-proposals-documents-serving
+```
+
+Publication still defaults to build and publish only. The publisher records
+the manifest digest and verifies its config digest against the local image ID.
+Activation uses these outputs in the existing protected production queue.
+Keep BUDDY_DEPLOY_KEY in buddy-production only. The activation call explicitly
+passes that secret by name and the called job binds the production environment.
+Omitting the mapping left the key empty in run 50090694198. Never put the key
+in the build environment or inherit unrelated secrets.
+Require a successful activation job, staged and live receipts, public checks
+and the affected signed-in smoke check. If activation fails, reconcile receipts
+and the healthy serving identity before using the separate deployment dispatch
+below with the published digest and candidate ID. Do not rebuild just to retry.
+Use the existing separate procedures for forward-only changes and App fences.
+
+## Observe an Actions run
+
+Use one observer for each run. Run `python3 scripts/watch_buddy_run.py RUN_ID`
+with the numeric ID from the Actions URL. For frequent use supply a read-only
+Actions token via GH_TOKEN or GITHUB_TOKEN in the environment. Public requests
+share a limited anonymous quota. The observer reads only the selected Buddy run
+and never dispatches work. It reports the attempt, UTC and conclusion. A 502
+here identifies the GitHub API read path. Compare its request ID and time with
+the deployment logs before attributing any outage to Buddy.
+
+Exit 0 means GitHub reported success, 1 means a completed non-success, and 2
+means unknown. Recheck the same run after an unknown outcome. Consecutive
+transient errors get up to four retries with jitter and server delay hints
+within a 20-minute observation window. Start another observation for a longer
+migration. Never use a polling failure as permission to retry a release.
+
 ## Submit parallel release work
 
-Agents can review, test, and publish candidates in parallel. Submit each
-approved candidate to the deployment workflow below with its immutable registry
-digest, exact image ID, expected serving revision and image ID, and release
-mode. Use the published run's digest and check the current serving receipt
-before dispatch. Track the candidate SHA in the [deployment workflow's run
-list](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/deploy-buddy.yml).
+### Combine compatible work before dispatch
+
+Release a lone eligible change immediately. When several approved changes
+are waiting, or when an active release finishes, check the live receipt
+once and group compatible changes **before publication**. The agent making
+the dispatch owns the run through verification. Other owners follow that
+run and verify their affected workflows. Use the existing PR threads for
+coordination. No new queue or periodic delay is required.
+
+1. Pick the newest already-approved candidate containing the waiting changes
+   on the same release line. Compare the full range from the verified live
+   revision. Include intervening changes in the review. For main, inspect
+   `git log --first-parent --oneline "$rollback_revision..$revision"` and
+   `git diff --stat "$rollback_revision" "$revision"`. Verify ancestry with
+   `git merge-base --is-ancestor "$rollback_revision" "$revision"` and check
+   that each included merge is on that first-parent line and still effective.
+2. Require the same healthy parent SHA and image, guest configuration,
+   document digest, schema and recovery compatibility. Respect each owner's
+   release authority, holds and first-release assignments. A pending approval,
+   migration, data fence, incompatible writer, overlay or uncertain range
+   ends the group. Release only an eligible prefix. Never deploy an arbitrary
+   main tip or skip an intervening change by omitting it from the record.
+3. Record included PRs, exact destination and parent, and per-change smoke
+   checks in the dispatch owner's PR. Recheck for an existing matching run
+   before dispatch. Use [one compatible activation](#publish-and-activate-in-one-run).
+   Link its run and receipt to each included PR. Verify each changed behavior
+   before closing its release obligation. If a qualified image already exists,
+   use the separate digest dispatch instead of rebuilding.
+4. Leave dispatched and running requests alone. On unknown status, observe
+   the existing run and reconcile receipts. If the parent changed, reassess
+   eligibility against the new live identity before publishing anything.
+
+For example, two approved UI fixes with the same release settings followed
+by a migration can ship together at the second fix's SHA. The migration keeps
+its own fence. If the second fix has a release hold, only the first can ship.
+If the first is held, neither can ship on that line.
+
+Track [combined publications](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/publish-buddy-image.yml)
+and [standalone deployments](https://github.com/Drakosfire/DungeonMindBuddy/actions/workflows/deploy-buddy.yml)
+by run ID. For a combined publication check the activation job explicitly.
 
 GitHub runs one deployment at a time and allows up to 100 pending runs. It
 orders the queue by when requests start waiting for the concurrency group.
@@ -330,16 +412,13 @@ The apply mode recalculates eligibility under the lock. Check the
 `BUDDY_COMPLETED_ELIGIBLE`, `BUDDY_IMAGE_RETIRED`, `BUDDY_APPROVAL_RETIRED`,
 and `BUDDY_IMAGE_RETAINED` output and disk free space. Neither mode prunes volumes.
 
-## Retire obsolete build cache
+## Build cache ownership
 
-For the shared default BuildKit builder, the operator can add a root-owned
-`/etc/buddy-deploy/retire-cache` file under the same lock. Put one approved
-full cache ID per line. Use the builder's disk-usage report to confirm each
-record belongs to Buddy and is obsolete. The activator only prunes approved
-records that still match the Buddy Hermes setup or patch instructions and
-report as non-shared and reclaimable. It verifies each ID is gone afterward.
-An absent list disables cache removal. Cache failure leaves the healthy
-release serving and can be retried through the same activation.
+The release image uses the locked Python environment directly. The current
+activator leaves BuildKit retention to the builder operator. Image activation
+does not update an installed host helper. Older helpers may still consult
+a legacy cache list. Do not add entries during normal releases. See the
+[production retention policy](RUNBOOK-buddy-production-deployment.md).
 
 ## Reusable App reader-fence operator
 

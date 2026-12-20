@@ -21,6 +21,7 @@ export function buildDocumentSelectionSearch(
 ): string {
   const base = workspaceDocumentSelectionSearch(currentSearch, documentId);
   const params = new URLSearchParams(base.startsWith("?") ? base.slice(1) : base);
+  if (new URLSearchParams(currentSearch ?? "").get("documentId") !== documentId) params.delete("savedPassage");
   params.delete(BUILD_LOCAL_DRAFT_PARAM);
   const trimmedCampaign = campaignId?.trim() ?? "";
   if (trimmedCampaign) {

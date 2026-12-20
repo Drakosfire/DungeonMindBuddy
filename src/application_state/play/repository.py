@@ -40,24 +40,37 @@ def _manifest_from_row(row: dict) -> PlayRunManifest:
     return PlayRunManifest.model_validate(row)
 
 
+def _guard_revision(conn, revision_id):
+    from application_state.media_deletion import guard_links
+
+    source = conn.execute(
+        "SELECT markdown FROM content.work_revision WHERE work_revision_id=%s", (revision_id,)
+    ).fetchone()
+    if source:
+        guard_links(conn, source[0])
+
+
 def insert_run(conn: psycopg.Connection, run: PlayRun) -> PlayRun:
-    conn.execute(
-        f"""
-        INSERT INTO play.run ({_RUN_COLUMNS})
-        VALUES (
-            %(run_id)s, %(campaign_id)s, %(world_id)s, %(playable_work_object_id)s,
-            %(playable_revision_n)s, %(playable_work_revision_id)s,
-            %(playable_content_sha256)s, %(run_revision)s, %(progress)s,
-            %(rebased_from_run_revision)s, %(created_at)s, %(updated_at)s,
-            %(lifecycle_status)s
+    _guard_revision(conn, run.playable_work_revision_id)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            INSERT INTO play.run ({_RUN_COLUMNS})
+            VALUES (
+                %(run_id)s, %(campaign_id)s, %(world_id)s, %(playable_work_object_id)s,
+                %(playable_revision_n)s, %(playable_work_revision_id)s,
+                %(playable_content_sha256)s, %(run_revision)s, %(progress)s,
+                %(rebased_from_run_revision)s, %(created_at)s, %(updated_at)s,
+                %(lifecycle_status)s
+            )
+            RETURNING {_RUN_COLUMNS}
+            """,
+            {**run.model_dump(), "progress": Jsonb(run.progress)},
         )
-        """,
-        {**run.model_dump(), "progress": Jsonb(run.progress)},
-    )
-    loaded = get_run(conn, run.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run insert did not persist")
-    return loaded
+    return _run_from_row(row)
 
 
 def get_run(conn: psycopg.Connection, run_id: UUID) -> PlayRun | None:
@@ -92,6 +105,26 @@ def lock_run(
     return run
 
 
+def guest_example(conn: psycopg.Connection, world_id: str, title: str) -> tuple[UUID, int] | None:
+    """An existing session or ambiguous title suppresses the optional example."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT work_object_id, object_revision FROM content.work_object
+               WHERE world_id = %s AND campaign_id IS NULL AND kind = 'plan'
+                 AND status = 'active' AND current_revision_id IS NOT NULL AND title = %s
+                 AND NOT EXISTS (
+                     SELECT 1 FROM play.run
+                     WHERE world_id = %s AND campaign_id IS NULL AND lifecycle_status = 'active'
+                 )
+               LIMIT 2""",
+            (world_id, title, world_id),
+        )
+        rows = cur.fetchall()
+    if len(rows) != 1:
+        return None
+    return rows[0]["work_object_id"], rows[0]["object_revision"]
+
+
 def list_runs(
     conn: psycopg.Connection,
     *,
@@ -100,6 +133,8 @@ def list_runs(
     owner: str = "campaign",
     playable_work_object_id: UUID | None = None,
     latest_only: bool = False,
+    before: tuple[datetime, UUID] | None = None,
+    limit: int | None = None,
 ) -> list[PlayRun]:
     if owner not in {"campaign", "world"}:
         raise ValueError("owner must be campaign or world")
@@ -121,8 +156,14 @@ def list_runs(
         clauses.append("playable_work_object_id = %s")
         params.append(playable_work_object_id)
     clauses.append("lifecycle_status = 'active'")
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    if before is not None:
+        clauses.append("(created_at < %s OR (created_at = %s AND run_id > %s))")
+        params.extend((before[0], before[0], before[1]))
+    where = "WHERE " + " AND ".join(clauses)
     order = "updated_at DESC, run_id ASC LIMIT 1" if latest_only else "created_at DESC, run_id ASC"
+    if limit is not None:
+        order += " LIMIT %s"
+        params.append(limit)
     sql = f"""
         SELECT {_RUN_COLUMNS}
         FROM play.run
@@ -136,21 +177,40 @@ def list_runs(
 
 
 def insert_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> PlayRunManifest:
-    conn.execute(
-        f"""
-        INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
-        VALUES (
-            %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
-            %(playable_work_revision_id)s, %(playable_content_sha256)s,
-            %(manifest)s, %(sealed_at)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
+            VALUES (
+                %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
+                %(playable_work_revision_id)s, %(playable_content_sha256)s,
+                %(manifest)s, %(sealed_at)s
+            )
+            RETURNING {_MANIFEST_COLUMNS}
+            """,
+            {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
         )
-        """,
-        {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
-    )
-    loaded = get_manifest(conn, manifest.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run_manifest insert did not persist")
-    return loaded
+    return _manifest_from_row(row)
+
+
+def ended_run_ids(conn: psycopg.Connection, run_ids: list[UUID]) -> set[UUID]:
+    """Read only the latest review status for each scoped chooser candidate."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT candidate.run_id FROM unnest(%s::uuid[]) AS candidate(run_id)
+            WHERE (
+                SELECT payload->>'status' FROM play.session_review_revision AS review
+                WHERE review.run_id = candidate.run_id
+                ORDER BY revision_n DESC LIMIT 1
+            ) = 'ended'
+            """,
+            (run_ids,),
+        )
+        return {row["run_id"] for row in cur}
 
 
 def list_manifests(conn: psycopg.Connection, run_ids: list[UUID]) -> dict[UUID, PlayRunManifest]:
@@ -175,28 +235,25 @@ def get_manifest(conn: psycopg.Connection, run_id: UUID) -> PlayRunManifest | No
 
 
 def replace_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> PlayRunManifest:
-    conn.execute(
-        f"""
-        INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
-        VALUES (
-            %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
-            %(playable_work_revision_id)s, %(playable_content_sha256)s,
-            %(manifest)s, %(sealed_at)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            UPDATE play.run_manifest
+            SET playable_work_object_id = %(playable_work_object_id)s,
+                playable_revision_n = %(playable_revision_n)s,
+                playable_work_revision_id = %(playable_work_revision_id)s,
+                playable_content_sha256 = %(playable_content_sha256)s,
+                manifest = %(manifest)s,
+                sealed_at = %(sealed_at)s
+            WHERE run_id = %(run_id)s
+            RETURNING {_MANIFEST_COLUMNS}
+            """,
+            {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
         )
-        ON CONFLICT (run_id) DO UPDATE SET
-            playable_work_object_id = EXCLUDED.playable_work_object_id,
-            playable_revision_n = EXCLUDED.playable_revision_n,
-            playable_work_revision_id = EXCLUDED.playable_work_revision_id,
-            playable_content_sha256 = EXCLUDED.playable_content_sha256,
-            manifest = EXCLUDED.manifest,
-            sealed_at = EXCLUDED.sealed_at
-        """,
-        {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
-    )
-    loaded = get_manifest(conn, manifest.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run_manifest replace did not persist")
-    return loaded
+    return _manifest_from_row(row)
 
 
 def cas_replace_progress(
@@ -310,6 +367,7 @@ def update_run_binding(
     rebased_from_run_revision: int,
     updated_at: datetime,
 ) -> PlayRun | None:
+    _guard_revision(conn, playable_work_revision_id)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""

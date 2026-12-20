@@ -12,17 +12,13 @@ from apps.live_control_server.integrations.dungeonmind_statblocks.client import 
 from apps.live_control_server.integrations.dungeonmind_statblocks.definition_digest import matches_accepted_definition_digest, source_definition_digest_from_body
 from apps.live_control_server.integrations.dungeonmind_statblocks.mechanics_locator import locator_from_exact_revision,same_mechanics_locator
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
-from apps.live_control_server.services.threat_draft_store import get_threat_draft, saved_mechanics_draft_ids, verify_statblock_purge_owner
+from apps.live_control_server.services.threat_draft_store import get_threat_draft, saved_mechanics_refs, verify_statblock_purge_owner
 from apps.live_control_server.services.statblock_acceptance_reconciliation import list_acceptance_operations_for_draft
 from apps.live_control_server.services.statblock_definition_validation import validate_definition
 
 
-def _origin_with_proof(root,world_id,draft_id):
-    draft=get_threat_draft(root,str(draft_id))
-    if draft.schema_name!='dmb_threat_draft_v2' or draft.world_id!=world_id or draft.workflow_state!='mechanics_saved' or draft.accepted_mechanics_ref is None:
-        raise ApplicationStateConflictError('Select saved mechanics from this World')
-    ref=draft.accepted_mechanics_ref
-    matches=[op for op in list_acceptance_operations_for_draft(root,draft_id=draft.draft_id) if (
+def matches_origin(op, ref):
+    return (
         op.authority_state=='reconciled' and op.materialization.draft_ref=='attached' and op.locator is not None
         and same_mechanics_locator(op.locator,ref.to_mechanics_locator())
         and op.source_draft_version==ref.accepted_from_draft_version
@@ -30,13 +26,22 @@ def _origin_with_proof(root,world_id,draft_id):
         and matches_accepted_definition_digest(
             op.request_body["definition"], validation_digest=op.validation_receipt_digest,
             accepted_digest=ref.definition_digest,
-        ))]
+        )
+    )
+
+
+def _verified_origin(root, draft_id, ref):
+    matches = [op for op in list_acceptance_operations_for_draft(root, draft_id=draft_id)
+               if matches_origin(op, ref)]
     if len(matches)!=1:raise ApplicationStateIntegrityError('Original mechanics have no unique acceptance proof')
-    return draft,MechanicsLocator.model_validate(ref.to_mechanics_locator().model_dump()),matches[0]
+    return MechanicsLocator.model_validate(ref.to_mechanics_locator().model_dump()), matches[0]
 
 
 def _origin(root, world_id, draft_id):
-    draft, locator, proof = _origin_with_proof(root, world_id, draft_id)
+    draft=get_threat_draft(root,str(draft_id))
+    if draft.schema_name!='dmb_threat_draft_v2' or draft.world_id!=world_id or draft.workflow_state!='mechanics_saved' or draft.accepted_mechanics_ref is None:
+        raise ApplicationStateConflictError('Select saved mechanics from this World')
+    locator, proof = _verified_origin(root, draft.draft_id, draft.accepted_mechanics_ref)
     return draft, locator, proof.operation_id
 
 
@@ -58,22 +63,31 @@ def plan_statblock_purge(root, *, world_id, draft_id, expected_version):
     )
     if operations.unresolved(world_id=world_id, draft_id=draft_id):
         raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
+
+    def history():
+        offset = 0
+        while True:
+            page = operations.list_operations(world_id=world_id, draft_id=draft_id, limit=100, offset=offset)
+            yield from page
+            if len(page) < 100:
+                return
+            offset += len(page)
+
+    return verified_purge_plan(world_id, draft.draft_id, expected_version, origin, acceptance, history())
+
+
+def verified_purge_plan(world_id, draft_id, expected_version, origin, acceptance, rows):
+    """Trace the unique committed chain from verified acceptance to the provider CAS target."""
     successors = {}
-    offset = 0
-    while True:
-        page = operations.list_operations(world_id=world_id, draft_id=draft_id, limit=100, offset=offset)
-        for row in page:
-            if row.origin != origin or row.origin_acceptance_operation_id != acceptance:
-                raise ApplicationStateIntegrityError("Revision history has changed origin proof")
-            if row.state in {"prepared", "outcome_unknown"}:
-                raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
-            if row.result is not None:
-                if row.base in successors:
-                    raise ApplicationStateIntegrityError("Saved revision history has multiple successors")
-                successors[row.base] = row.result
-        if len(page) < 100:
-            break
-        offset += len(page)
+    for row in rows:
+        if row.origin != origin or row.origin_acceptance_operation_id != acceptance:
+            raise ApplicationStateIntegrityError("Revision history has changed origin proof")
+        if row.state in {"prepared", "outcome_unknown"}:
+            raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
+        if row.result is not None:
+            if row.base in successors:
+                raise ApplicationStateIntegrityError("Saved revision history has multiple successors")
+            successors[row.base] = row.result
 
     lineage = [origin]
     seen_revision_ids = {origin.revision_id}
@@ -85,7 +99,7 @@ def plan_statblock_purge(root, *, world_id, draft_id, expected_version):
         lineage.append(next_revision)
     if successors:
         raise ApplicationStateIntegrityError("Saved revision history is disconnected")
-    return StatblockPurgePreflight(world_id, draft.draft_id, expected_version, acceptance, tuple(lineage))
+    return StatblockPurgePreflight(world_id, draft_id, expected_version, acceptance, tuple(lineage))
 
 
 def _selected(root,world_id,draft_id,revision_id):
@@ -113,13 +127,14 @@ def summary(record):
 
 def list_versions(root,*,world_id,draft_id,limit=50,offset=0):
     draft,origin,anchor=_origin(root,world_id,draft_id)
-    rows=operations.list_operations(world_id=world_id,draft_id=draft_id,limit=limit,offset=offset)
+    rows, pending, has_more = operations.history_page(
+        world_id=world_id, draft_id=draft_id, limit=limit, offset=offset,
+    )
     if any(row.origin!=origin or row.origin_acceptance_operation_id!=anchor for row in rows):
         raise ApplicationStateIntegrityError('Revision history has changed origin proof')
-    pending=operations.unresolved(world_id=world_id,draft_id=draft_id)
     return dict(world_id=world_id,draft_id=draft.draft_id,name=draft.name,original=origin.model_dump(mode='json'),
         operations=[summary(row) for row in rows],pending=summary(pending) if pending else None,
-        next_offset=offset+limit if len(rows)==limit else None)
+        next_offset=offset+limit if has_more else None)
 
 
 def open_version(root,*,world_id,draft_id,revision_id,client=None):
@@ -138,9 +153,9 @@ def open_version(root,*,world_id,draft_id,revision_id,client=None):
 
 def iter_saved_mechanics(root, *, world_id):
     """Yield verified names and exact saved locators without opening mechanics."""
-    for draft_id in saved_mechanics_draft_ids(root, world_id=world_id):
-        draft, locator, proof = _origin_with_proof(root, world_id, draft_id)
-        yield proof.request_body["definition"]["identity"]["name"], draft.draft_id, locator
+    for draft_id, ref in saved_mechanics_refs(root, world_id=world_id):
+        locator, proof = _verified_origin(root, draft_id, ref)
+        yield proof.request_body["definition"]["identity"]["name"], draft_id, locator
 
 
 def find_saved_version(root, *, world_id, name, client=None):

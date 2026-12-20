@@ -8,7 +8,7 @@ import {SourceCitation} from "./SourceCitation";
 
 type MarkdownNode = Root | RootContent | { type: string; value?: string; children?: MarkdownNode[]; position?: { start: { offset?: number }; end: { offset?: number } } };
 
-export type InlineAnswerCitation = { segmentIndex: number; label: string; title: string; onOpen: () => void; ariaLabel?: string; expanded?: boolean; controls?: string };
+export type InlineAnswerCitation = { segmentIndex: number; label: string; title: string; onOpen: () => void; onIntent?: () => void; ariaLabel?: string; expanded?: boolean; controls?: string };
 
 /** Conversation is read-only: editor round-trip admission must not flatten replies. */
 function renderMarkdown(root: Root, source: string, allowedInternalLinks: ReadonlySet<string>, citations: readonly (InlineAnswerCitation & { offset: number })[]): ReactNode {
@@ -18,7 +18,7 @@ function renderMarkdown(root: Root, source: string, allowedInternalLinks: Readon
     placed.add(index);
     const item = citations[index];
     return <SourceCitation key={`citation-${index}`} number={item.label} title={item.title}
-      label={item.ariaLabel} expanded={item.expanded} controls={item.controls} onOpen={item.onOpen}/>;
+      label={item.ariaLabel} expanded={item.expanded} controls={item.controls} onOpen={item.onOpen} onIntent={item.onIntent}/>;
   }
   function literal(node: MarkdownNode): string {
     const start = node.position?.start.offset;

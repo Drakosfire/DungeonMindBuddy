@@ -60,6 +60,8 @@ it("reads local marks only for the matching current turn with Diagnostics open",
   const publication = refresh.publication("active-messages");
   refresh.finish("completed");
   timing.recordSavedPublication(publication, performance.now());
+  timing.mark("preparation-shown");
+  timing.mark("preparation-ended");
   timing.mark("saved-reply-render", undefined, "saved");
   const turn = {
     turn_id: "saved", idempotency_key: "correlation",
@@ -78,6 +80,9 @@ it("reads local marks only for the matching current turn with Diagnostics open",
     expect(screen.queryByRole("region", {name:"Browser reply timing"})).not.toBeInTheDocument();
     rerender(panel(true));
     expect(screen.getByRole("region", {name:"Browser reply timing"})).toHaveTextContent("Saved reply rendered");
+    for (const label of ["Getting things ready first shown", "Getting things ready first cleared"]) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(/ms$/);
+    }
     const sendWork = screen.getByRole("table", {name:"Browser Send preparation"});
     expect(sendWork).toHaveTextContent("Save recovery request");
     expect(sendWork).not.toHaveTextContent("Unobserved");

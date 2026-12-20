@@ -1,4 +1,8 @@
-import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
+import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../combat/CombatDuplicate';
+import {CombatReference} from "../../players/CombatReference";
+import { createPortal } from "react-dom";
+import {useCombatAutosave} from '../../combat/useCombatAutosave';
+import {isCombatantInAction, rollEnemyInitiative, rollsEnemyInitiative, stepCombatTurn} from "../../combat/combatTurn";
 import {CombatSamplePreview} from "../../combat/CombatSamplePreview";
 import {combatEncounterHref} from "../../combat/combatEncounterLocation";
 import type {SavedConversationVariantTarget} from '../../statblocks/savedStatblockLocation';
@@ -24,7 +28,8 @@ import {ManualCombatProfileForm} from "../../combat/ManualCombatProfileForm";
 import {isManualCombatRecord,type AnyCombatRecord,type ManualCombatRecord} from "../../combat/ManualCombatTypes";
 import type { CombatEncounterDraft, CombatEncounterRecord, CombatEntity } from "../../combat/combatTypes";
 import { CombatMechanicsAdoption } from '../../combat/CombatMechanicsAdoption';
-import { CombatEncounterAssembly } from "../../combat/CombatEncounterAssembly";
+import {CombatPickerPanel} from '../../combat/CombatPicker';
+import {handoff} from '../../players/CombatPlayers';
 import {CombatRosterWorkspace, type CombatProjectionControl} from '../../combat/CombatRosterWorkspace';
 import "../../combat/combatRoster.css";
 import {CombatRecoverySession, combatDraftEqual, combatSelectionKey, type CombatRecovery} from "../../combat/combatRecovery";
@@ -66,36 +71,39 @@ function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
 }
 
 function RosterRow({
+  worldId,
   entity,
   active,
-  next,
-  hidden,
   disabled,
   onChange,
   onSetActive,
   onRemove,
+  onDuplicate,
   projection,
   onMove,
   canMoveEarlier,
   canMoveLater,
 }: {
   entity: CombatEntity;
+  worldId: string | null;
   active: boolean;
-  next: boolean;
-  hidden: boolean;
   disabled: boolean;
-  onChange: (entity: CombatEntity) => void;
+  onChange: (entity: CombatEntity) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
+  onDuplicate: (unlinked:boolean) => string|void;
   projection: CombatProjectionControl;
   onMove: (direction: 'earlier' | 'later') => void;
   canMoveEarlier: boolean;
   canMoveLater: boolean;
 }) {
+  const [menu,setMenu]=useState<MenuPosition|null>(null);
   const [damage, setDamage] = useState("1");
   const [heal, setHeal] = useState("1");
   const [error, setError] = useState<string | null>(null);
+  const [nameInput, setNameInput] = useState<string | null>(null);
   const [conditionsInput, setConditionsInput] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const editor = useRef<HTMLDialogElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
 
@@ -107,7 +115,7 @@ function RosterRow({
 
   function update(patch: Partial<CombatEntity>) {
     setError(null);
-    onChange({ ...entity, ...patch });
+    return onChange({ ...entity, ...patch });
   }
 
   function applyDelta(action: "damage" | "heal", amount: number) {
@@ -134,51 +142,97 @@ function RosterRow({
   const maximum = numericValue(entity.max_hp);
   const meterValue = hp !== null && maximum !== null && Number.isSafeInteger(maximum) && maximum > 0 && hp >= 0
     ? Math.min(hp, maximum) : null;
-  const notePreview = entity.notes.length > 180
-    ? entity.notes.trimStart().slice(0, 145).replace(/\s+\S*$/, "").trimEnd() : null;
-  const healthLabel = entity.hp === null ? "Unrecorded"
-    : entity.max_hp === null ? String(entity.hp) : `${entity.hp} / ${entity.max_hp}`;
-
   return (
-    <tr role="row" hidden={hidden} className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
-      <td role="cell" className="combat-roster-init" data-column="Initiative">{entity.init ?? "—"}</td>
+    <tr hidden={projection.hidden} role="row" onContextMenu={event=>{
+      const trigger=event.target as HTMLElement;
+      if(disabled||trigger.closest('dialog')||event.shiftKey)return;
+      event.preventDefault();
+      const rect=trigger.getBoundingClientRect();
+      setMenu({x:event.clientX||rect.left,y:event.clientY||rect.bottom,trigger});
+    }} onKeyDown={event=>{
+      const trigger=event.target as HTMLElement;
+      if(disabled||trigger.closest('dialog')||!(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')))return;
+      event.preventDefault();
+      const rect=trigger.getBoundingClientRect();
+      setMenu({x:rect.left,y:rect.bottom,trigger});
+    }} className={active ? "combat-roster-active-row" : entity.defeated ? "combat-roster-defeated-row" : undefined}>
+      <td role="cell" className="combat-order">
+        <button type="button" aria-label={`Move ${entity.name} earlier`} disabled={disabled || !canMoveEarlier} onClick={() => onMove("earlier")}>↑</button>
+        <button type="button" aria-label={`Move ${entity.name} later`} disabled={disabled || !canMoveLater} onClick={() => onMove("later")}>↓</button>
+      </td>
+      <td role="cell" className="combat-roster-init" data-column="Init">
+        <input aria-label={`Initiative for ${entity.name}`} type="number" disabled={disabled} placeholder="—" value={asInput(entity.init)}
+          onChange={event => update({init: numberOrNull(event.target.value)})}/>
+      </td>
       <th role="rowheader" scope="row" className="combat-roster-participant">
-        <strong>{entity.name}</strong>
-        <span className="combat-roster-team-label">{entity.team === "pc" ? "PC" : entity.team}</span>
-        {active ? <span className="combat-roster-now">Now</span> : next && <span className="combat-roster-next">Next</span>}
-        {entity.defeated && <span className="combat-roster-out">Defeated</span>}
-        {entity.waiting_to_enter && <span className="combat-roster-out">Waiting to enter</span>}
-      </th>
-      <td role="cell" className="combat-roster-defense" data-column="AC">{entity.ac ?? "—"}</td>
-      <td role="cell" className="combat-roster-health" data-column="HP">
-        <div className="combat-roster-health-label">
-          <span>{healthLabel}</span>
-          {entity.temp_hp > 0 && <span className="combat-roster-temp-label">+{entity.temp_hp} temp</span>}
+        <div className="combat-inline-actor">
+        <input aria-label={`Name for ${entity.name}`} maxLength={160} value={nameInput ?? entity.name} disabled={disabled}
+          onBlur={() => setNameInput(null)}
+          onChange={event => {
+            const text = event.target.value;
+            const name = text.trim();
+            setNameInput(!name || name === entity.name || update({name}) ? text : null);
+          }}/>
+        <select disabled={disabled} aria-label={`Team for ${entity.name}`} value={entity.team}
+              onChange={event => update({team: event.target.value as CombatEntity["team"]})}>
+              <option value="pc">PC</option><option value="ally">Ally</option>
+              <option value="enemy">Enemy</option><option value="neutral">Neutral</option>
+            </select>
+        {entity.waiting_to_enter && <span className="combat-roster-out">Waiting</span>}
         </div>
+      </th>
+      <td role="cell" className="combat-roster-defense" data-column="AC">
+        <input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} disabled={disabled} placeholder="—" maxLength={64}
+          onChange={event => update({ac: manualStatValue(event.target.value)})}/>
+      </td>
+      <td role="cell" className="combat-roster-health" data-column="HP">
+        <div className="combat-inline-hp">
+          <input aria-label={`HP for ${entity.name}`} value={asInput(entity.hp)} maxLength={64} disabled={disabled} placeholder="—"
+            onChange={event => update({hp: manualStatValue(event.target.value)})}/>
+          <button ref={editTrigger} type="button" className="combat-hp-divider"
+            aria-label={`Turn and HP for ${entity.name}`} aria-haspopup="dialog" disabled={disabled}
+            title="Turn, damage and healing" onClick={() => { setEditing(true); editor.current?.showModal(); }}>/</button>
+          <input aria-label={`Maximum HP for ${entity.name}`} value={asInput(entity.max_hp)} disabled={disabled} placeholder="Max" maxLength={64}
+            onChange={event => update({max_hp: manualStatValue(event.target.value)})}/>
+        </div>
+        <label className="combat-inline-hp">Temp
+          <input aria-label={`Temp HP for ${entity.name}`} type="number" min={0} value={entity.temp_hp} disabled={disabled}
+            onChange={event => update({temp_hp: Math.max(0, numberOrNull(event.target.value) ?? 0)})}/>
+        </label>
         {meterValue !== null && maximum !== null && <meter className="combat-roster-hp-meter" min={0} max={maximum} value={meterValue} aria-label={`Recorded HP for ${entity.name}`}/>}
       </td>
-      <td role="cell" className="combat-roster-quick-adjust" data-column="Adjust HP">
-        <button type="button" aria-label={`Deal 1 damage to ${entity.name}`} disabled={disabled || hp === null} onClick={() => applyDelta("damage", 1)}>−</button>
-        <button type="button" aria-label={`Heal ${entity.name} by 1`} disabled={disabled || hp === null} onClick={() => applyDelta("heal", 1)}>+</button>
+      <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
+        <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
+              value={conditionsInput ?? entity.conditions.join(", ")}
+              onBlur={() => setConditionsInput(null)}
+              onChange={event => {
+                const value = event.target.value;
+                const conditions = value.split(",").map(item => item.trim()).filter(Boolean);
+                setConditionsInput(update({conditions}) ? value : null);
+              }}/>
       </td>
-      <td role="cell" className="combat-roster-condition-list" data-empty={entity.conditions.length === 0 || undefined} data-column="Conditions">
-        {entity.conditions.length === 0 ? "—" : entity.conditions.map((condition, index) =>
-          <span key={`${index}:${condition}`} className="combat-roster-condition">{condition}</span>)}
-      </td>
-      <td role="cell" className="combat-roster-note-preview" data-empty={!entity.notes || undefined} data-column="Notes">
-        {notePreview ? <details className="combat-roster-long-note">
-          <summary aria-label={`Full note for ${entity.name}`}><span>{notePreview}…</span></summary>
-          <p>{entity.notes}</p>
-        </details> : entity.notes || "—"}
+      <td role="cell" className="combat-roster-note-preview" data-column="Notes">
+        <textarea rows={1} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
+          value={entity.notes} onChange={event => update({notes: event.target.value})}/>
       </td>
       <td role="cell" className="combat-roster-row-actions">
-        {entity.deleted_mechanics && <span>Statblock deleted</span>}
-        {projection.available && <button type="button" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
+        <button type="button" className="combat-icon" aria-label={entity.defeated ? `Restore ${entity.name}` : `Defeated: ${entity.name}`} aria-pressed={entity.defeated}
+          title={entity.defeated ? "Return to action" : "Mark defeated"} disabled={disabled}
+          onClick={() => update({defeated: !entity.defeated})}>{entity.defeated ? 'Restore' : '☠︎'}</button>
+        <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
+          title="Remove from encounter" disabled={disabled} onClick={onRemove}>×</button>
+        {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
+        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
           aria-pressed={projection.selected} aria-controls={projection.selected ? projection.regionId : undefined}
-          onClick={event => projection.open(event.currentTarget)}>Sheet</button>}
-        <button ref={editTrigger} type="button" aria-label={`Edit ${entity.name}`} aria-haspopup="dialog" disabled={disabled} onClick={() => editor.current?.showModal()}>Edit</button>
+          onClick={event => projection.open(event.currentTarget)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+            <path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h6"/>
+          </svg>
+        </button>}
+        {menu&&!disabled&&<CombatDuplicateMenu actor={entity} position={menu} close={()=>setMenu(null)} duplicate={onDuplicate}/>}
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
+            setEditing(false);
             setConditionsInput(null);
             requestAnimationFrame(() => editTrigger.current?.focus({preventScroll: true}));
           }}
@@ -187,50 +241,20 @@ function RosterRow({
             <strong>{entity.name}</strong>
             <button type="button" onClick={() => editor.current?.close()}>Done</button>
           </header>
+          {entity.player_sheet && <p className="module-muted">Player sheet v{entity.player_sheet.revision} · Initiative bonus {entity.player_sheet.initiative_bonus??"—"}</p>}
+          {editing && worldId && entity.player_sheet && <CombatReference world={worldId} pin={entity.player_sheet}/>}
           {(entity.world_identity || entity.statblock_title || entity.statblock_artifact_id) &&
             <p className="module-muted">{entity.world_identity ? `World: ${entity.world_identity.label} · Manual stats` : entity.statblock_title ?? entity.statblock_artifact_id}</p>}
           <fieldset disabled={disabled} className="combat-roster-edit-fields">
             <legend>Tracked values</legend>
-            <label>Initiative<input aria-label={`Initiative for ${entity.name}`} value={asInput(entity.init)}
-              onChange={event => update({init: numberOrNull(event.target.value)})}/></label>
-            <label>AC<input aria-label={`AC for ${entity.name}`} value={asInput(entity.ac)} maxLength={64}
-              onChange={event => update({ac: manualStatValue(event.target.value)})}/></label>
-            <label>HP<input aria-label={`HP for ${entity.name}`} value={asInput(entity.hp)}
-              onChange={event => {
-                const value = event.target.value;
-                update({hp: numberOrNull(value) ?? (value.trim() ? value : null)});
-              }}/></label>
-            <label>Max HP<input aria-label={`Maximum HP for ${entity.name}`} value={asInput(entity.max_hp)} maxLength={64}
-              title="Whole numbers cap healing. Text values are tracked manually."
-              onChange={event => update({max_hp: manualStatValue(event.target.value)})}/></label>
-            <label>Temp HP<input aria-label={`Temp HP for ${entity.name}`} value={asInput(entity.temp_hp)}
-              onChange={event => update({temp_hp: Math.max(0, numberOrNull(event.target.value) ?? 0)})}/></label>
-            <label>Team<select aria-label={`Team for ${entity.name}`} value={entity.team}
-              onChange={event => update({team: event.target.value as CombatEntity["team"]})}>
-              <option value="pc">PC</option><option value="ally">Ally</option>
-              <option value="enemy">Enemy</option><option value="neutral">Neutral</option>
-            </select></label>
             <div className="combat-roster-edit-deltas">
               <input aria-label={`Damage for ${entity.name}`} type="number" min="0" value={damage} onChange={event => setDamage(event.target.value)}/>
               <button type="button" disabled={!Number.isFinite(damageAmount) || damageAmount <= 0} onClick={() => applyDelta("damage", damageAmount)}>Damage</button>
               <input aria-label={`Healing for ${entity.name}`} type="number" min="0" value={heal} onChange={event => setHeal(event.target.value)}/>
               <button type="button" disabled={!Number.isFinite(healAmount) || healAmount <= 0} onClick={() => applyDelta("heal", healAmount)}>Heal</button>
             </div>
-            <label className="combat-roster-edit-text">Conditions<textarea rows={2} aria-label={`Conditions for ${entity.name}`}
-              value={conditionsInput ?? entity.conditions.join(", ")}
-              onBlur={() => setConditionsInput(null)}
-              onChange={event => {
-                const value = event.target.value;
-                setConditionsInput(value);
-                update({conditions: value.split(",").map(item => item.trim()).filter(Boolean)});
-              }}/></label>
-            <label className="combat-roster-edit-text">Notes<textarea rows={3}
-              aria-label={`Notes for ${entity.name}`} value={entity.notes} onChange={event => update({notes: event.target.value})}/></label>
             <div className="combat-roster-edit-options">
               <button type="button" aria-label={`Set ${entity.name} as current actor`} onClick={onSetActive} disabled={!isCombatantInAction(entity)}>Set current</button>
-              <button type="button" aria-label={`Move ${entity.name} earlier`} disabled={!canMoveEarlier} onClick={() => {editor.current?.close(); onMove("earlier");}}>↑</button>
-              <button type="button" aria-label={`Move ${entity.name} later`} disabled={!canMoveLater} onClick={() => {editor.current?.close(); onMove("later");}}>↓</button>
-              <label><input type="checkbox" checked={entity.defeated} onChange={event => {editor.current?.close(); update({defeated: event.target.checked});}}/> Defeated</label>
               <button type="button" onClick={() => {
                 editor.current?.close();
                 if (entity.waiting_to_enter) {
@@ -240,9 +264,6 @@ function RosterRow({
                   update({ waiting_to_enter: true });
                 }
               }}>{entity.waiting_to_enter ? "Enter encounter" : "Wait to enter"}</button>
-              <button type="button" aria-label={`Remove ${entity.name} from encounter draft`}
-                title="Remove from the draft. Revert restores the saved roster before Save."
-                onClick={() => {editor.current?.close(); onRemove();}}>Remove</button>
             </div>
           </fieldset>
           {error && <p className="module-error" role="alert">{error}</p>}
@@ -258,7 +279,8 @@ function cloneDraft(draft: CombatEncounterDraft): CombatEncounterDraft {
 
 export interface PreparedCombatOwnerReading {record:AnyCombatRecord|null;blocked:boolean;error:string|null;acknowledged:{dispatchScope:TourDispatchScope|null;scope:TourEncounterScope;before:CombatEncounterRecord;saved:CombatEncounterRecord}|null}
 export type CombatHostScope = {worldId:string;encounterId:string;label:string;initialRecord?:AnyCombatRecord;onPreparedState?:(reading:PreparedCombatOwnerReading|null)=>void;runScope?:import("../../combat/runEncountersApi").RunEncounterScope};
-export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:CombatHostScope;variant?:SavedConversationVariantTarget;encounterListHref?:string} = {}) {
+export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resumeLast=false}:{resumeLast?:boolean;toolbar?:HTMLDivElement|null;scope?:CombatHostScope;variant?:SavedConversationVariantTarget;encounterListHref?:string} = {}) {
+  const [manualActions, setManualActions] = useState<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const turnRailRef = useRef<HTMLElement>(null);
   const tourRun=useTourRun(),tour=useGuidedTour(),tourEncounter=useTourEncounter();
@@ -280,6 +302,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
   const [manualRecord,setManualRecord]=useState<ManualCombatRecord|null>(null);
   const [manualBlocked,setManualBlocked]=useState(false);
   const [draft, setDraft] = useState<CombatEncounterDraft | null>(null);
+  const [defeatUndo, setDefeatUndo] = useState<{before: CombatEncounterDraft; after: CombatEncounterDraft; id: string; name: string; trigger: Element | null} | null>(null);
   const [sampleWorld, setSampleWorld] = useState<string | null>(null);
   const sampleTarget = useRef<CombatEncounterRecord | null>(null);
   const [setupSystem, setSetupSystem] = useState<"dnd5e" | "custom">("dnd5e");
@@ -297,7 +320,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       worldRequestGeneration.current += 1;
       recoverySession.current.close();
     };
-  }, [worldId, scope?.encounterId]);
+  }, [worldId, scope?.encounterId, resumeLast]);
 
   useEffect(() => {
     let alive = true;
@@ -329,12 +352,23 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       return ()=>{alive=false;};
     }
     void listWorldCombatEncounterPicker(worldId)
-      .then((items) => {
+      .then(async (items) => {
         if (alive && generation === worldRequestGeneration.current) {
           setEncounters(items);
           setLoadedWorldId(worldId);
           const selected = localStorage.getItem(combatSelectionKey(worldId));
-          if (items.some(item => item.world_id === worldId && item.encounter_id === selected)) setSelectedEncounterId(selected!);
+          if (!selected || !items.some(item => item.world_id === worldId && item.encounter_id === selected)) return;
+          setSelectedEncounterId(selected);
+          if (!resumeLast) return;
+          setBusy("open");
+          try {
+            const opened = await getAnyWorldCombatEncounter(worldId, selected);
+            if (alive && generation === worldRequestGeneration.current) {
+              await adoptRecord(opened, worldId, selected, generation);
+            }
+          } finally {
+            if (alive && generation === worldRequestGeneration.current) setBusy(null);
+          }
         }
       })
       .catch((caught) => {
@@ -347,23 +381,23 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
         if (alive && generation === worldRequestGeneration.current) setLoading(false);
       });
     return () => { alive = false; };
-  }, [worldId, scope?.encounterId]);
+  }, [worldId, scope?.encounterId, resumeLast]);
 
   const visibleRecord = record?.world_id === worldId ? record : null;
   const visibleDraft = visibleRecord ? draft : null;
   const livingOrder = visibleDraft?.entities.filter(isCombatantInAction).map(entity => entity.id) ?? [];
   useLayoutEffect(() => {
     const rail = turnRailRef.current, panel = panelRef.current;
-    if (!rail || !panel) return;
+    if (toolbar || !rail || !panel) return;
     const measure = () => panel.style.setProperty('--combat-turn-rail-height', `${rail.getBoundingClientRect().height}px`);
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(rail);
     return () => {observer?.disconnect(); panel.style.removeProperty('--combat-turn-rail-height');};
-  }, [visibleRecord?.encounter_id, worldId]);
+  }, [visibleRecord?.encounter_id, worldId, toolbar]);
   const visibleEncounters = encounters.filter((item) => item.world_id === worldId);
   const worldListLoading = worldId !== null && (loading || loadedWorldId !== worldId);
-  const dirty = Boolean(visibleRecord && visibleDraft && JSON.stringify(visibleRecord.draft) !== JSON.stringify(visibleDraft));
+  const dirty = Boolean(visibleRecord && visibleDraft && !combatDraftEqual(visibleRecord.draft, visibleDraft));
   const active = useMemo(() => activeActor(visibleDraft), [visibleDraft]);
   const next = useMemo(() => nextActor(visibleDraft), [visibleDraft]);
 
@@ -376,7 +410,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
       const nextDraft = update(current);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
-      draftRef.current = nextDraft; setDraft(nextDraft); return true;
+      draftRef.current = nextDraft; setDraft(nextDraft); setError(null); return true;
     } catch (caught) {setError(String(caught)); return false;}
   }
 
@@ -417,16 +451,23 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
   }
 
   function updateEntity(entityId: string, replacement: CombatEntity) {
-    updateDraft((current) => {
-      const entities = current.entities.map((entity) => entity.id === entityId ? replacement : entity);
-      const index = entities.findIndex(entity => entity.id === entityId);
-      const successor = [...entities.slice(index + 1), ...entities.slice(0, index)]
-        .find(isCombatantInAction)?.id ?? null;
-      return {...current, entities,
-        active_turn_entity_id: !isCombatantInAction(replacement) && current.active_turn_entity_id === entityId
-          ? successor : current.active_turn_entity_id,
-      };
+    const before = draftRef.current;
+    const actor = before?.entities.find(item => item.id === entityId);
+    const defeated = actor && !actor.defeated && replacement.defeated;
+    const applied = updateDraft(current => {
+      const entities = current.entities.map(entity => entity.id === entityId ? replacement : entity);
+      if (current.active_turn_entity_id !== entityId || isCombatantInAction(replacement)) {
+        return {...current, entities};
+      }
+      if (!entities.some(isCombatantInAction)) return {...current, entities, active_turn_entity_id: null};
+      // Step with the original round anchor before removing the current actor.
+      const next = stepCombatTurn(current, 'next');
+      return {...next, round: defeated ? next.round : current.round, entities};
     });
+    if (applied && before && defeated && draftRef.current) {
+      setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
+    }
+    return applied;
   }
 
   async function createEncounter(sample?: CombatEncounterDraft) {
@@ -463,10 +504,9 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
     setSampleWorld(null);
   }
 
-  async function openEncounter() {
-    if (!worldId || !selectedEncounterId || dirty) return;
+  async function openEncounter(requestedEncounterId = selectedEncounterId) {
+    if (!worldId || !requestedEncounterId || dirty || operationsBlocked || availableRecovery || pendingSave.current) return;
     const requestedWorldId = worldId;
-    const requestedEncounterId = selectedEncounterId;
     const generation = worldRequestGeneration.current;
     setBusy("open");
     setError(null);
@@ -481,7 +521,21 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
     }
   }
 
+  const validDraft = useMemo(() => {
+    const validName = (name: string) => name.length > 0 && name === name.trim() && [...name].length <= 160;
+    const validStat = (value: number | string | null) => value === null ||
+      (typeof value === 'string' ? [...value].length <= 64 : Number.isInteger(value) && Math.abs(value) <= 999999);
+    return visibleDraft && visibleDraft.round <= 9999 && validName(visibleDraft.title) && visibleDraft.entities.every(entity =>
+      (entity.init === null || Number.isInteger(entity.init) && Math.abs(entity.init) <= 999)
+      && Number.isInteger(entity.temp_hp) && entity.temp_hp >= 0 && entity.temp_hp <= 999999
+      && [entity.ac, entity.hp, entity.max_hp].every(validStat)
+      && validName(entity.name) && [...entity.notes].length <= 4096 && entity.conditions.length <= 32
+      && new Set(entity.conditions).size === entity.conditions.length
+      && entity.conditions.every(condition => condition.trim() && [...condition].length <= 80));
+  }, [visibleDraft]);
+
   async function saveEncounter() {
+    if (!pendingSave.current && !validDraft) return;
     if (!worldId || !visibleRecord || !visibleDraft || (!dirty && !pendingSave.current)) return;
     const requestedWorldId = worldId;
     const submittedRecord = visibleRecord;
@@ -499,8 +553,9 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
           || saved.revision !== submittedRecord.revision + 1 || !combatDraftEqual(saved.draft, submittedDraft)) {
         throw new Error('Save acknowledgement did not match the submitted encounter; recovery is retained.');
       }
-      const laterDraft = draftRef.current ?? submittedDraft;
-      const nextDraft = combatDraftEqual(laterDraft, submittedDraft) ? cloneDraft(saved.draft) : laterDraft;
+      // The acknowledgement verifies the submitted content above. Keep the live
+      // editor object, including edits made during the request.
+      const nextDraft = draftRef.current ?? submittedDraft;
       if (combatDraftEqual(nextDraft, saved.draft)) recoverySession.current.clear();
       else recoverySession.current.write(saved, nextDraft);
       pendingSave.current = null; recordRef.current = saved; draftRef.current = nextDraft;
@@ -514,6 +569,9 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       if (generation === worldRequestGeneration.current) setBusy(null);
     }
   }
+
+  useCombatAutosave(visibleDraft, dirty && !!validDraft && !operationsBlocked
+    && !availableRecovery && !pendingSave.current && !error && !worldListLoading, saveEncounter);
 
   async function reloadEncounter() {
     if (!worldId || !visibleRecord) return;
@@ -582,10 +640,10 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
     updateDraft(current => stepCombatTurn(current, direction));
   }
 
-  function sortInitiative() {
-    updateDraft((current) => ({
+  function sortInitiative(rollEnemies = false) {
+    return updateDraft((current) => ({
       ...current,
-      entities: [...current.entities]
+      entities: (rollEnemies ? rollEnemyInitiative(current.entities) : [...current.entities])
         .sort((left, right) => {
           const leftInit = numericValue(left.init);
           const rightInit = numericValue(right.init);
@@ -639,13 +697,15 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
 
   const disclosureGroup = useId();
   const running = !showSample && visibleRecord !== null && visibleDraft !== null;
+  const encounterLink = !scope && preparedRecord && !preparedBlocked && !showSample && <a href={combatEncounterHref({
+    worldId: preparedRecord.world_id, encounterId: preparedRecord.encounter_id,
+  })}>Encounter link</a>;
   const encounterSetup = running && (
-    <details className="combat-roster-setup" name={disclosureGroup} open={adoptionBlocked ? true : undefined}><summary>Setup</summary>
-      <div className="combat-toolbar-panel">
+    <>
         <header className="combat-encounter-heading">
           <label>
             <span className="eyebrow">Encounter title</span>
-            <input aria-label="Encounter title" value={visibleDraft.title} disabled={replacingDraft} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
+            <input aria-label="Encounter title" maxLength={160} value={visibleDraft.title} disabled={replacingDraft} onChange={(event) => updateDraft((current) => ({ ...current, title: event.target.value }))} />
           </label>
           <span className="module-muted">
             {visibleRecord.ruleset.config_id === DND5E_RULESET_ID
@@ -654,6 +714,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
           </span>
         </header>
 
+        {toolbar && encounterLink}
         <CombatMechanicsAdoption key={`adoption:${worldId}:${visibleRecord.encounter_id}`}
           scope={scope?.runScope} record={visibleRecord} disabled={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current}
           onLockChange={setAdoptionBlocked} onReconciled={current=>{
@@ -666,94 +727,140 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
             setRecord(current);setDraft(draftRef.current);setAvailableRecovery(null);setRecoveryMessage(null);
             setEncounters(items=>[combatEncounterPickerRecord(current),...items.filter(item=>item.encounter_id!==current.encounter_id)]);
           }}/>
-      </div>
-    </details>
+    </>
   );
-  const assembly = running && worldId && (
-    <CombatEncounterAssembly key={`${worldId}:${worldRequestGeneration.current}:${visibleRecord.encounter_id}`}
-      worldId={worldId} variant={variant} disclosureGroup={disclosureGroup} disabled={operationsBlocked || availableRecovery !== null} remainingSlots={100 - visibleDraft.entities.length}
-      onAdd={(entities, group) => {
-        const proposed = {...visibleDraft,
-          entities: [...visibleDraft.entities, ...entities].map((entity, index) => ({...entity, order: index + 1})),
-          groups: group ? [...visibleDraft.groups, group] : visibleDraft.groups,
-        };
-        // Mirror the owning APP draft limit over the complete UTF-8 payload.
-        if (new TextEncoder().encode(JSON.stringify(proposed)).byteLength > 700 * 1024) {
-          return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
-        }
-        if (!updateDraft(() => proposed)) return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
-      }} />
+  const [anchor,setAnchor]=useState<HTMLElement|null>(null);
+  const addTrigger=useRef<HTMLButtonElement>(null);
+  useLayoutEffect(()=>{
+    setAnchor(worldId && handoff(worldId) ? addTrigger.current : null);
+  },[worldId,visibleRecord?.encounter_id]);
+  function togglePicker(trigger:HTMLElement){
+    setAnchor(current=>current===trigger?null:trigger);
+  }
+  function appendEntities(entities:CombatEntity[]){
+    const current=draftRef.current;
+    if(!current||replacingDraft)return 'Encounter is unavailable.';
+    if(current.entities.length+entities.length>100)return 'This encounter holds up to 100 combatants.';
+    const proposed = {...current,
+      entities:[...current.entities,...entities].map((entity,index)=>({...entity,order:index+1})),
+    };
+    if(new TextEncoder().encode(JSON.stringify(proposed)).byteLength>700*1024)
+      return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
+    if(!updateDraft(()=>proposed))return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
+  }
+  const assembly = running && worldId && anchor && <CombatPickerPanel key={JSON.stringify([worldId,visibleRecord.encounter_id,variant])}
+      anchor={anchor} close={()=>setAnchor(null)} entities={visibleDraft.entities}
+      worldId={worldId} variant={variant} disabled={replacingDraft} remainingSlots={100-visibleDraft.entities.length}
+      onAdd={appendEntities}/>;
+
+  const saveWarning = pendingSave.current
+    ? busy === "save" ? null : "Save outcome unconfirmed · exact request retained"
+    : dirty && !validDraft ? "Autosave paused. Check names, stat limits and duplicate conditions." : null;
+  const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
+    : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
+  const guideToolbar = running || Boolean(toolbar);
+  const controls = (
+    <section ref={!toolbar && visibleRecord && visibleDraft ? turnRailRef : undefined}
+      onKeyDown={toolbar ? event => {
+        if (event.key !== "Escape" || event.defaultPrevented || adoptionBlocked) return;
+        const panel = event.currentTarget.querySelector<HTMLDetailsElement>(":scope > details[open]");
+        if (!panel || event.currentTarget.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        panel.open = false;
+        panel.querySelector("summary")?.focus();
+      } : undefined}
+      className={`combat-roster-save-rail${toolbar ? " combat-command-row" : ""}${visibleRecord && visibleDraft ? " combat-roster-active-toolbar" : ""}`} aria-label="Encounter selection and save" data-guided-control={guideToolbar ? "combat" : undefined} data-guided-control-group={guideToolbar ? "true" : undefined} tabIndex={guideToolbar ? -1 : undefined}>
+      {encounterListHref && <a href={encounterListHref}>All encounters</a>}
+      {scope ? <span className="combat-toolbar-scope" title={preparedRecord?.draft.title ?? scope.label}>{running ? visibleDraft.title : preparedRecord?.draft.title ?? scope.label}</span> : <>
+      <label>
+        {!running && !toolbar && <span className="eyebrow">Encounter</span>}
+        <select
+          aria-label="Encounter"
+          value={resumeLast ? (visibleRecord?.encounter_id ?? manualRecord?.encounter_id ?? "") : selectedEncounterId}
+          onChange={(event) => {
+            if (resumeLast) void openEncounter(event.target.value);
+            else setSelectedEncounterId(event.target.value);
+          }}
+          disabled={showSample || availableRecovery !== null || (resumeLast
+            ? operationsBlocked || dirty || !!pendingSave.current
+            : operationsBlocked && busy !== "save")}
+        >
+          <option value="" disabled={resumeLast}>Choose an encounter…</option>
+          {visibleEncounters.map((item) => (
+            <option key={item.encounter_id} value={item.encounter_id} aria-label={`${item.draft.title} · rev ${item.revision}`}>
+              {item.draft.title}{!toolbar && ` · rev ${item.revision}`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {resumeLast && busy === "open" && <span role="status">Opening…</span>}
+      {!resumeLast && <button type="button" disabled={showSample || operationsBlocked || manualRecord?.encounter_id===selectedEncounterId || !visibleEncounters.some((item) => item.encounter_id === selectedEncounterId) || dirty} onClick={() => void openEncounter()}>
+        Open
+      </button>}
+      {!toolbar && encounterLink}
+      {!showSetup && !running && (!toolbar || !worldListLoading) && (toolbar ?
+        <details name={disclosureGroup}>{manualRecord ? <summary aria-label="Encounter options" title="Encounter options">…</summary> : <summary>New encounter</summary>}
+          <div className="combat-toolbar-panel">{encounterLink}{dndSetup}{customSetup}</div>
+        </details> : dndSetup)}
+      </>}
+      {running && <>
+        {!toolbar && <span className="combat-toolbar-system">
+          {visibleRecord.ruleset.config_id === DND5E_RULESET_ID
+            ? "D&D 5e" : `${visibleRecord.ruleset.system_id} · ${visibleRecord.ruleset.edition_id}`}
+        </span>}
+        <div className="combat-roster-turn-rail" role="group" aria-label="Combat turn controls">
+          <span className="combat-toolbar-turn" title={[active?.name ?? "No active actor", next?.name].filter(Boolean).join(" → ")}>
+            <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
+            {next && <> <span aria-label="Next">→</span> {next.name}</>}
+          </span>
+          <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
+          <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0}>Next turn</button>
+        </div>
+      </>}
+      {toolbar && manualRecord && <div className="combat-manual-actions" ref={setManualActions} />}
+      {!manualRecord && (!toolbar || running) && <>
+        <button type="button" disabled={operationsBlocked || ((!dirty || !validDraft) && !pendingSave.current)} onClick={() => void saveEncounter()}>
+          {toolbar && pendingSave.current && busy !== "save" ? "Retry Save" : "Save"}
+        </button>
+        {running ? (
+          <details className="combat-toolbar-more" name={disclosureGroup} open={adoptionBlocked ? true : undefined}>
+            <summary aria-label="Encounter options" title="Encounter options">…</summary>
+            <div className="combat-toolbar-panel">
+              <button type="button" disabled={replacingDraft || !visibleDraft.entities.some(rollsEnemyInitiative)}
+                title="Replace active enemy rolls and sort. Uses d20 plus initiative bonus or Dexterity modifier, +0 without a sheet."
+                onClick={event => {
+                  const panel = event.currentTarget.closest("details");
+                  if (sortInitiative(true) && panel) {
+                    panel.open = false;
+                    panel.querySelector("summary")?.focus();
+                  }
+                }}>Roll enemy initiative</button>
+              <button type="button" onClick={() => sortInitiative()} disabled={replacingDraft || visibleDraft.entities.length < 2}>Sort initiative</button>
+              <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>
+              {encounterSetup}
+              {!scope && <>{dndSetup}{customSetup}</>}
+              <p className="module-muted">Durable encounter · {visibleRecord.encounter_id} · revision {visibleRecord.revision}</p>
+            </div>
+          </details>
+        ) : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
+        {visibleRecord && <span className={saveWarning ? "module-muted" : "sr-only"} role="status" aria-live={saveWarning ? "polite" : "off"} title={saveWarning ?? undefined}>
+          {toolbar ? saveStatus : saveWarning ?? (dirty ? "Unsaved changes" : "Saved · rev " + visibleRecord.revision)}
+        </span>}
+      </>}
+    </section>
   );
 
   return (
     <div ref={panelRef} className="module-panel combat-roster" data-module-id="combat_roster">
       <CombatTourObservation record={visibleRecord} runScope={scope?.runScope??null} acknowledged={tourAcknowledged} blocked={busy!==null||dirty||availableRecovery!==null||!!pendingSave.current||adoptionBlocked} error={error}/>
-      <h2 className={running ? "sr-only" : "module-title"} data-guided-control={running ? undefined : "combat"} data-guided-control-group={running ? undefined : "true"} tabIndex={running ? undefined : -1}>Combat</h2>
+      <h2 className={guideToolbar ? "sr-only" : "module-title"} data-guided-control={guideToolbar ? undefined : "combat"} data-guided-control-group={guideToolbar ? undefined : "true"} tabIndex={guideToolbar ? undefined : -1}>Combat</h2>
       {worldMessage ? <p className="module-muted">{worldMessage}</p> : null}
       {error ? <p className="module-error" role="alert">Combat: {error}</p> : null}
       {worldId ? (
         <>
-          <section ref={visibleRecord && visibleDraft ? turnRailRef : undefined} className={`combat-roster-save-rail${visibleRecord && visibleDraft ? " combat-roster-active-toolbar" : ""}`} aria-label="Encounter selection and save" data-guided-control={running ? "combat" : undefined} data-guided-control-group={running ? "true" : undefined} tabIndex={running ? -1 : undefined}>
-            {encounterListHref && <a href={encounterListHref}>All encounters</a>}
-            {scope ? <span className="combat-toolbar-scope" title={scope.label}>{running ? visibleDraft.title : scope.label}</span> : <>
-            <label>
-              {!running && <span className="eyebrow">Encounter</span>}
-              <select
-                aria-label="Encounter"
-                value={selectedEncounterId}
-                onChange={(event) => setSelectedEncounterId(event.target.value)}
-                disabled={showSample || operationsBlocked || availableRecovery !== null}
-              >
-                <option value="">Choose an encounter…</option>
-                {visibleEncounters.map((item) => (
-                  <option key={item.encounter_id} value={item.encounter_id}>
-                    {item.draft.title} · rev {item.revision}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="button" disabled={showSample || operationsBlocked || manualRecord?.encounter_id===selectedEncounterId || !visibleEncounters.some((item) => item.encounter_id === selectedEncounterId) || dirty} onClick={() => void openEncounter()}>
-              Open
-            </button>
-            {preparedRecord && !preparedBlocked && !showSample && <a href={combatEncounterHref({
-              worldId: preparedRecord.world_id, encounterId: preparedRecord.encounter_id,
-            })}>Encounter link</a>}
-            {!showSetup && !running && dndSetup}
-            </>}
-            {running && <>
-              <span className="combat-toolbar-system">
-                {visibleRecord.ruleset.config_id === DND5E_RULESET_ID
-                  ? "D&D 5e" : `${visibleRecord.ruleset.system_id} · ${visibleRecord.ruleset.edition_id}`}
-              </span>
-              <div className="combat-roster-turn-rail" role="group" aria-label="Combat turn controls">
-                <span className="combat-toolbar-turn">
-                  <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
-                  {next && <> <span aria-label="Next">→</span> {next.name}</>}
-                </span>
-                <button type="button" onClick={() => advance("previous")} disabled={operationsBlocked || livingOrder.length === 0}>Back</button>
-                <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={operationsBlocked || livingOrder.length === 0}>Next turn</button>
-              </div>
-              {assembly}
-            </>}
-            {!manualRecord && <>
-              <button type="button" disabled={operationsBlocked || (!dirty && !pendingSave.current)} onClick={() => void saveEncounter()}>
-                {busy === "save" ? "Saving…" : "Save"}
-              </button>
-              {running ? <>
-                {encounterSetup}
-                <details className="combat-toolbar-more" name={disclosureGroup}>
-                  <summary>More</summary>
-                  <div className="combat-toolbar-panel">
-                    <button type="button" onClick={sortInitiative} disabled={operationsBlocked || visibleDraft.entities.length < 2}>Sort initiative</button>
-                    <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>
-                    {!scope && <>{dndSetup}{customSetup}</>}
-                    <p className="module-muted">Durable encounter · {visibleRecord.encounter_id} · revision {visibleRecord.revision}</p>
-                  </div>
-                </details>
-              </> : <button type="button" disabled={busy !== null || (!dirty && !pendingSave.current)} onClick={revertDraft}>Revert</button>}
-              {pendingSave.current ? <span className="module-muted" role="status">{busy === 'save' ? 'Saving exact request…' : 'Save outcome unconfirmed · exact request retained'}</span> : dirty ? <span className="module-muted" role="status">Unsaved changes</span> : visibleRecord ? <span className="sr-only" role="status">Saved · rev {visibleRecord.revision}</span> : null}
-            </>}
-          </section>
+          {toolbar ? createPortal(controls, toolbar) : controls}
+          {toolbar && saveWarning && <p role="status">{saveWarning}</p>}
           {!scope && (showSetup ? (
             <section className="combat-start-workspace" aria-label="Empty Combat workspace">
               {showSample ? <CombatSamplePreview
@@ -784,8 +891,12 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                 <p>Open a participant’s sheet here or in a pop-up.</p>
               </aside>
             </section>
-          ) : !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
+          ) : !toolbar && !running && customSetup)}
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor onOpenError={resumeLast ? message => {
+            setManualRecord(null);
+            setManualBlocked(false);
+            setError(message);
+          } : undefined} toolbar={manualActions} key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
           {availableRecovery && <section aria-label="Combat draft recovery">
             <p>Local Combat draft available from revision {availableRecovery.base.revision}. Current committed revision: {visibleRecord?.revision}. Recover explicitly; newer server state is never overwritten automatically.</p>
             <button type="button" disabled={busy !== null} onClick={recoverDraft}>Recover local Combat draft</button>
@@ -798,22 +909,28 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
           ) : null}
           {!showSample && visibleRecord && visibleDraft ? (
             <>
-              {visibleDraft.entities.length === 0 ? (
-                <p className="module-muted">Add combatants to assemble this encounter.</p>
-              ) : (
+                {assembly}
                 <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
-                  draft={visibleDraft} disabled={replacingDraft}
+                  draft={visibleDraft}
+                  visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
+                  undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
+                    autoFocus={defeatUndo.trigger?.matches(':focus-visible')}
+                    onClick={() => {
+                      const trigger = defeatUndo.trigger;
+                      if (updateDraft(current => current === defeatUndo.after ? defeatUndo.before : current)
+                          && trigger instanceof HTMLButtonElement) requestAnimationFrame(() => trigger.focus());
+                    }}>
+                    Undo defeat of {defeatUndo.name}
+                  </button>}
+                  footer={<button ref={addTrigger} className="combat-add-row" type="button" disabled={replacingDraft}
+                    aria-haspopup="dialog" aria-expanded={!!anchor} onClick={event=>togglePicker(event.currentTarget)}>＋ Add combatant</button>}
                   corpusScope={scope?.runScope ? undefined : {worldId, encounterId: visibleRecord.encounter_id}}
-                  onToggleGroup={key => updateDraft(current => ({...current,
-                    groups: current.groups.map(group => group.group_key === key ? {...group, collapsed: !group.collapsed} : group),
-                  }))}
-                  renderRow={(entity, hidden, projection) => (
+                  renderRow={(entity, projection) => (
                         <RosterRow
+                          worldId={worldId}
                           key={entity.id}
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
-                          next={entity.id === next?.id}
-                          hidden={hidden}
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
@@ -821,10 +938,10 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                           disabled={replacingDraft}
                           onChange={(updated) => updateEntity(entity.id, updated)}
                           onSetActive={() => setActive(entity.id)}
+                          onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
                           onRemove={() => removeEntity(entity.id)}
                         />
                       )}/>
-              )}
               {error?.includes("changed since it was opened") ? (
                 <button type="button" disabled={operationsBlocked} onClick={() => void reloadEncounter()}>Reload latest revision</button>
               ) : null}

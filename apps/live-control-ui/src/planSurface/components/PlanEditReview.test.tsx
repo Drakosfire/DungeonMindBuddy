@@ -30,9 +30,9 @@ describe("PlanEditReview",()=>{
     expect(screen.queryByRole("button",{name:"Apply to draft"})).toBeNull();
     expect(screen.queryByRole("button",{name:"Discard proposal"})).toBeNull();
     view.rerender(<PlanEditReview {...props} status="applied" saveAction={{onSave:save}}/>);
-    expect(screen.getByText("Applied to your draft. Save Plan keeps this change.")).toBeVisible();expect(save).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button",{name:"Save Plan"}));expect(save).toHaveBeenCalledTimes(1);
-    view.rerender(<PlanEditReview {...props} status="saved"/>);expect(screen.getByText("Saved to your Plan.")).toBeVisible();expect(screen.queryByRole("button",{name:"Save Plan"})).toBeNull();
+    expect(screen.getByText("Applied to your draft. Save Adventure keeps this change.")).toBeVisible();expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Save Adventure"}));expect(save).toHaveBeenCalledTimes(1);
+    view.rerender(<PlanEditReview {...props} status="saved"/>);expect(screen.getByText("Saved to your Adventure.")).toBeVisible();expect(screen.queryByRole("button",{name:"Save Adventure"})).toBeNull();
   });
 });
 

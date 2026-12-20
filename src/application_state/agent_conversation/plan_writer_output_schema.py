@@ -264,7 +264,7 @@ def _answer_schema(variants, policy, rules, prose, *, proposal_labels=("invented
 
 def native_output_format(frame, rules, work_frame, *, build_local=False, format_version=2, execution=None):
     from .native_writer import SCHEMA, LEGACY_SCHEMA
-    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}:
+    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}:
         raise ValueError('Unknown native writer output format version')
     if (frame.get('schema') not in {SCHEMA, LEGACY_SCHEMA} or frame.get('answer_policy') != ASSERTION_POLICY
             or not isinstance(rules, (PlanRulesEvidenceFrameV1, ModelRulesFrame))):
@@ -285,29 +285,54 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
     from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
     from .build_primary_context import NATIVE_WORK_SCHEMA as BUILD_WORK_SCHEMA
     if work_frame.get('schema') == PLAN_WORK_SCHEMA:
+        from .native_plan_opening import graph_save_readback
+        if not rules.lookups and graph_save_readback(execution, work_frame):
+            variants.append(_object({"kind": _literal("prior_graph_save")}))
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))
+    if work_frame.get('schema') in (PLAN_WORK_SCHEMA, "dmb_world_discussion_v1"):
         related = work_frame.get('related_authored_pages', {}).get('pages', [])
         if related:
             variants.append(_object({'kind': _literal('related_page_claim'), 'text': prose,
                 'read_id': _enum(_values(related, 'read_id')),
                 'supporting_quotes': _array(prose, nonempty=True)}))
+        if work_frame.get("schema") == "dmb_world_discussion_v1":
+            passages = [p for record in work_frame.get("completed_sessions", {}).get("records", [])
+                        for p in record["passages"]]
+            if passages:
+                variants.append(_object({"kind": _literal("session_record_claim"), "text": prose,
+                    "selection_id": _enum(_values(passages, "selection_id")), "supporting_quote": prose}))
+            variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     elif work_frame.get('schema') == 'dmb_native_play_work_v1':
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))
     elif work_frame.get('schema') == BUILD_WORK_SCHEMA:
         from .build_draft_answer import native_variants
         variants.extend(native_variants(work_frame,prose,local=build_local))
-    elif work_frame.get("schema") == "dmb_world_discussion_v1":
-        variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     else:
         raise ValueError('Shared output requires its actual supported work frame')
+    if format_version in (12, 13):
+        from .revision_offer import RevisionOffer, enabled, verified_plan_dialogue
+        if verified_plan_dialogue(f"surface_native_evidence_selectors_v{format_version}", work_frame, execution):
+            variants.append(_object({"kind": _literal("discussion"), "text": prose}))
+        if not enabled(work_frame, rules, frame, execution, history=build_local):
+            raise ValueError("Revision offers require ordinary discussion")
+        variants.append(RevisionOffer.model_json_schema())
     schema=_answer_schema(variants,ASSERTION_POLICY,rules,prose,
         proposal_labels=("invented_idea", "image_prompt") if format_version == 1 else ("invented_idea",))
+    if format_version == 12 and build_local and not has_native_citable_evidence(frame):
+        from .build_intentional_response import is_anchored_discussion
+        if any(is_anchored_discussion(event) for event in execution.events):
+            schema["properties"]["answer_segments"]["items"] = {"anyOf": [
+                _object({"kind": _literal("discussion"), "text": prose}), RevisionOffer.model_json_schema()]}
+    from .revision_objective import adventure_revision_discussion
+    revision_discussion = not rules.lookups and adventure_revision_discussion(execution)
     if format_version == 7:
         if work_frame.get("schema") != BUILD_WORK_SCHEMA or not build_local or rules.lookups:
             raise ValueError("Discussion-only format requires Build discussion without Rules lookups")
-        schema["properties"]["answer_segments"]["items"] = _object({
-            "kind": _literal("discussion"), "text": prose,
-        })
+    if format_version == 7 or revision_discussion:
+        discussion = _object({"kind": _literal("discussion"), "text": prose})
+        schema["properties"]["answer_segments"]["items"] = (
+            {"anyOf": [discussion, RevisionOffer.model_json_schema()]} if format_version in (12, 13) else discussion
+        )
     if work_frame.get('schema')==BUILD_WORK_SCHEMA:
         from .build_intentional_response import native_review_enabled, native_review_schema
         if native_review_enabled(work_frame):

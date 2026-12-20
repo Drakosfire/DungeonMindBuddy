@@ -9,13 +9,17 @@ from threading import Lock
 from time import monotonic
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from application_state.agent_conversation import library
+from application_state.agent_conversation.offer_lineage import BUILD_HISTORY_LIMIT, WORLD_HISTORY_LIMIT
 from application_state.errors import ApplicationStateError
 from application_state.agent_conversation.retry import AuthoringRetryRequiredError
+from apps.live_control_server.services import conversation_warmup
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 from apps.live_control_server.routes.agent import _verified_world_id, _conversation_service
+from apps.live_control_server.services.conversation_connection import turn_connection
 from apps.live_control_server.services.agent_turn_http_timing import AgentReadHttpTiming
 from application_state.agent_conversation.types import (
     ArchiveCommand, ConversationCommandReceipt, ConversationDeleteCommand, ConversationTrashCommand, ReopenCommand,
@@ -53,6 +57,25 @@ def call(function, *args, **kwargs):
         raise HTTPException(exc.status_code, detail=str(exc)) from exc
 
 
+async def _no_inverse_arguments(request: Request):
+    if await request.body():
+        raise HTTPException(422, detail="Undo accepts only the saved turn")
+
+
+@router.post("/{conversation_id}/turns/{turn_id}/undo", dependencies=[Depends(_no_inverse_arguments)])
+def undo_saved_action(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+    from apps.live_control_server.services.conversation_opening import undo_action
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    world = _saved_turn_scope(request, world_id, set())
+    principal = conversation_graph_principal(request, world, authorize_local=enforce_native_graph_gm)
+    if principal.role != "gm" or principal.auth_method != "hosted_owner":
+        raise HTTPException(403, detail="Only the World owner can undo a saved action")
+    receipt = call(undo_action, world, conversation_id, turn_id, principal)
+    require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+    return {"turn_id": turn_id, "undo": receipt}
+
+
 @router.get("")
 def list_conversations(
     world_id: str,
@@ -71,18 +94,22 @@ _DIALOGUE_WARMUP_SNAPSHOT_LIMIT = 16
 _dialogue_warmup_logger = logging.getLogger("uvicorn.error")
 
 
-def _warm_build_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
+def _warm_measured_dialogue(service, world, conversation, pointer_revision, slots, timing: AgentReadHttpTiming | None):
     measure = timing.measure_storage if timing is not None else nullcontext
-    with measure("build_dialogue_warmup"):
-        outcome = _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
+    surface = "adventure" if slots is None else "build"
+    with measure(f"{surface}_dialogue_warmup"):
+        outcome = _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots)
     if timing is not None:
-        timing.warmup = outcome
+        timing.warmup[surface] = outcome
 
 
-def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
+def _warm_dialogue_snapshot(service, world, conversation, pointer_revision, slots):
     if not _dialogue_warmup_lock.acquire(blocking=False):
         return "lock_busy"
     started = monotonic()
+    # Build projections depend on the latest slots. Adventure only primes
+    # exact validation once per selection, never once per reply.
+    kind = "adventure" if slots is None else "build"
     key = (world, conversation, pointer_revision, slots)
     try:
         if key in _dialogue_warmup_snapshots:
@@ -90,18 +117,21 @@ def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision
         pointer = service.get_world_pointer(world)
         if (pointer.active_conversation_id, pointer.revision) != (conversation, pointer_revision):
             return "pointer_changed"
-        service.list_build_dialogue(world, conversation)
+        if slots is None:
+            service.opening_context(world, conversation)
+        else:
+            service.list_build_dialogue(world, conversation)
         _dialogue_warmup_snapshots[key] = None
         if len(_dialogue_warmup_snapshots) > _DIALOGUE_WARMUP_SNAPSHOT_LIMIT:
             _dialogue_warmup_snapshots.popitem(last=False)
         _dialogue_warmup_logger.info(
-            "buddy_build_dialogue_warmup status=ready elapsed_ms=%.1f",
+            f"buddy_{kind}_dialogue_warmup status=ready elapsed_ms=%.1f",
             (monotonic() - started) * 1000,
         )
         return "ready"
     except Exception as exc:
         _dialogue_warmup_logger.warning(
-            "buddy_build_dialogue_warmup status=error error_type=%s elapsed_ms=%.1f",
+            f"buddy_{kind}_dialogue_warmup status=error error_type=%s elapsed_ms=%.1f",
             type(exc).__name__, (monotonic() - started) * 1000,
         )
         return "error"
@@ -115,19 +145,23 @@ def turn_outcome(
     request: Request,
     response: Response,
     client_turn_id: str = Query(),
+    view: Literal["status"] | None = Query(None),
     expected_conversation_id: UUID | None = Query(None),
 ):
     from application_state.agent_conversation.types import world_turn_key
 
-    world = _saved_turn_scope(request, world_id, {"client_turn_id", "expected_conversation_id"})
+    world = _saved_turn_scope(request, world_id, {"client_turn_id", "expected_conversation_id", "view"})
     client_turn_id = client_turn_id.strip()
     if not 1 <= len(client_turn_id) <= 128:
         raise HTTPException(422, detail="Invalid client turn identity")
+    response.headers["Cache-Control"] = "no-store"
+    if view == "status":
+        return call(library.read_turn_status, world, client_turn_id,
+                    expected_conversation_id=expected_conversation_id)
     outcome = call(
         library.read_saved_outcome, world, world_turn_key(world, client_turn_id),
         expected_conversation_id=expected_conversation_id,
     )
-    response.headers["Cache-Control"] = "no-store"
     if outcome is None:
         return {"status": "unseen"}
     return {"status": "found", "saved_turn": outcome}
@@ -141,27 +175,61 @@ def active_messages(
     limit: int = Query(50, ge=1, le=100),
     before_sequence: int | None = Query(None, gt=0),
     retry_lineage: bool = Query(False),
+    warm_conversation: UUID | None = Query(None),
+    warm_revision: int | None = Query(None, ge=0),
+    warm_surface: Literal["build", "adventure"] | None = Query(None),
+    view: Literal["selection"] | None = Query(None),
+    first_turn_id: str | None = Query(None, pattern=r"^[a-zA-Z0-9_-]{1,128}$"),
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
-    with measure("route_scope"):
-        world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
-    options = {"limit": limit, "before_sequence": before_sequence}
-    if retry_lineage:
-        options["retry_lineage"] = True
-    with measure("active_message_app_read"):
-        page = call(library.read_active_messages, world, **options)
+    # Separate transactions on one session. Release before background work.
+    with turn_connection(request, history=True):
+        with measure("route_scope"):
+            if view == "selection":
+                world = _saved_turn_scope(request, world_id, {"view", "first_turn_id"})
+                selectors = {"first_turn_id": first_turn_id} if first_turn_id is not None else {}
+                return JSONResponse(call(library.read_active_selection, world, **selectors),
+                                    headers={"Cache-Control": "no-store"})
+            if warm_conversation is not None or warm_revision is not None or warm_surface is not None:
+                world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision", "warm_surface"})
+                if warm_conversation is None or warm_revision is None:
+                    raise HTTPException(422, detail="Conversation warming requires the exact selection")
+                # An empty slot tuple primes Build once per selection. Normal
+                # history refreshes retain their exact nonempty slot keys.
+                slots = () if warm_surface == "build" else None
+                background_tasks.add_task(
+                    _warm_measured_dialogue, _conversation_service(request), world,
+                    warm_conversation, warm_revision, slots, timing,
+                )
+                return Response(status_code=204, headers={"Cache-Control": "no-store"})
+            world = scope(request, world_id, {"limit", "before_sequence", "retry_lineage"})
+        options = {"limit": limit, "before_sequence": before_sequence}
+        if retry_lineage:
+            options["retry_lineage"] = True
+        with measure("active_message_app_read"):
+            page = call(library.read_active_messages, world, **options)
     if timing is not None:
         timing.rows = len(page["messages"])
 
-    if before_sequence is None and limit >= 6 and page.get("active_conversation_id"):
-        rows = page["messages"][-6:]
+    if before_sequence is None and limit >= BUILD_HISTORY_LIMIT and page.get("active_conversation_id"):
+        rows = page["messages"][-BUILD_HISTORY_LIMIT:]
+        # A Build reply can be newest when reopening a shared Adventure chat.
+        # Prime its longer opening once per pointer, even after six Build turns.
+        if (rows and rows[-1]["status"] == "completed"
+                and rows[-1]["provenance"]["surface_id"] in {"plan", "build"}
+                and any(row["status"] == "completed" and row["provenance"]["surface_id"] == "plan"
+                        for row in page["messages"][-WORLD_HISTORY_LIMIT:])):
+            background_tasks.add_task(
+                _warm_measured_dialogue, _conversation_service(request), world,
+                UUID(page["active_conversation_id"]), page["pointer_revision"], None, timing,
+            )
         if rows and rows[-1]["status"] not in {"accepted", "running"} and any(
             row["status"] == "completed" and row["provenance"]["surface_id"] == "build"
             for row in rows
         ):
             background_tasks.add_task(
-                _warm_build_dialogue,
+                _warm_measured_dialogue,
                 _conversation_service(request),
                 world,
                 UUID(page["active_conversation_id"]),
@@ -169,8 +237,9 @@ def active_messages(
                 tuple((row["turn_id"], row["revision"], row["status"]) for row in rows),
                 timing,
             )
-            if timing is not None:
-                timing.warmup = "scheduled"
+    if before_sequence is None and limit >= BUILD_HISTORY_LIMIT:
+        conversation_warmup.schedule(background_tasks)
+
     if timing is not None:
         timing.mark("handler_return")
     return page

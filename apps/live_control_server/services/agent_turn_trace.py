@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Literal
 
 from apps.live_control_server.services.agent_turn_http_timing import trace_log_phase
-from apps.live_control_server.services.hermes_graph_agent_contract import MAX_ID_CHARS
+from apps.live_control_server.services.provider_diagnostics import MAX_ID_CHARS
 from application_state.storage_observation import STORAGE_METRIC_NAMES, StorageIntervals, observe_storage
 from llm.planner_pricing import usage_cost_usd
 
@@ -36,11 +36,12 @@ CostStatus = Literal["estimated", "partial", "reported", "no_provider_fee", "una
 CallStatus = Literal["ok", "error"]
 SpanStatus = Literal["ok", "error", "unavailable"]
 JevTransportMilestone = Literal[
-    "dispatch", "response_headers", "response_acknowledged", "response_body",
+    "dispatch", "tcp_connected", "tls_ready", "body_sent", "response_headers", "response_acknowledged", "response_body",
     "sdk_result", "transport_interrupted", "response_body_interrupted",
 ]
 WriterTimingMilestone = Literal[
-    "ready", "dispatch", "response_headers", "first_preview", "sdk_result",
+    "ready", "dispatch", "tcp_connected", "tls_ready", "body_sent",
+    "response_headers", "first_preview", "sdk_result",
     "reply_captured", "completion", "failed",
 ]
 MAX_JEV_TRANSPORT_ATTEMPTS = 32
@@ -178,16 +179,38 @@ def _measure_claim_lock(lock, observe, operation):
         # Record after releasing this acquisition.
         if acquired is not None and acquired - started >= CLAIM_LOCK_WAIT_RESOLUTION_SECONDS:
             observe(operation, started, acquired)
+
+
+async def send_with_wire_timing(transport, request, observe):
+    """Keep only completed milestones. Trace info may contain headers or sockets."""
+    async def hook(name, info):
+        if name == "connection.connect_tcp.complete":
+            observe("tcp_connected")
+        elif name == "connection.start_tls.complete":
+            observe("tls_ready")
+        elif name in ("http11.send_request_body.complete", "http2.send_request_body.complete"):
+            observe("body_sent")
+
+    request.extensions.setdefault("trace", hook)
+    try:
+        return await transport.handle_async_request(request)
+    finally:
+        if request.extensions.get("trace") is hook:
+            del request.extensions["trace"]
+
+
 _WORK_INTERVAL_KEYS = ("operation", "start_offset_ms", "end_offset_ms", "failed")
 
 _JEV_TRANSPORT_KEYS = (
-    "provider_attempt_id", "dispatch_offset_ms", "response_headers_offset_ms",
+    "provider_attempt_id", "dispatch_offset_ms", "tcp_connected_offset_ms",
+    "tls_ready_offset_ms", "body_sent_offset_ms", "response_headers_offset_ms",
     "response_acknowledged_offset_ms", "response_body_offset_ms", "sdk_result_offset_ms",
     "transport_interrupted_offset_ms", "response_body_interrupted_offset_ms",
 )
 _WRITER_TIMING_KEYS = (
     "provider_attempt_id", "authorization_event_id", "streaming", "ready_offset_ms",
-    "dispatch_offset_ms", "response_headers_offset_ms", "first_preview_offset_ms",
+    "dispatch_offset_ms", "tcp_connected_offset_ms", "tls_ready_offset_ms",
+    "body_sent_offset_ms", "response_headers_offset_ms", "first_preview_offset_ms",
     "sdk_result_offset_ms", "reply_captured_offset_ms", "completion_offset_ms", "failed_offset_ms",
 )
 

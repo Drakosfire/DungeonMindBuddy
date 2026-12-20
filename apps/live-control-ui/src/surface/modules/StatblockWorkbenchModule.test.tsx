@@ -1,3 +1,4 @@
+import { writeCandidateWorkingCopy } from "../../statblocks/revision/statblockRevisionAttempt";
 import type {ReactNode} from 'react';
 import {SavedStatblockProvider} from '../../statblocks/SavedStatblockSession';
 import {GuidedTourProvider} from '../../guidedTour/GuidedTour';
@@ -8,6 +9,7 @@ import { act, render as renderWithoutHost, screen, waitFor, within } from "@test
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import * as publicationApi from "../../api/threatPublicationApi";
 import * as liveApi from "../../api/liveApi";
 import * as selectedWorld from "../../selectedWorld/SelectedWorldContext";
 import * as interaction from "../../agentInteraction/AgentInteractionProvider";
@@ -114,6 +116,10 @@ function successValidate(
     definition_digest: validation_receipt.definition_digest,
     validation_receipt,
   };
+}
+
+function watchNetwork() {
+  return vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
 }
 
 afterEach(() => {
@@ -281,6 +287,7 @@ describe("World-scoped mounted Workbench", () => {
     expect(screen.queryByRole("region",{name:"Associate World creature"})).toBeNull();
     expect(screen.queryByRole("region",{name:"Create World creature"})).toBeNull();
     const open=await screen.findByRole("button",{name:"Open statblock"});
+    expect(h.getDraft).toHaveBeenCalledExactlyOnceWith("draft-a");
     expect(screen.queryByRole("region",{name:"Associate World creature"})).toBeNull();
     await userEvent.click(open);
     const association=await screen.findByRole("region",{name:"Associate World creature"});
@@ -312,11 +319,22 @@ describe("World-scoped mounted Workbench", () => {
     expect(h.create).not.toHaveBeenCalled();expect(h.generate).not.toHaveBeenCalled();
   });
 
+  it("restores a draft without a candidate from one read", async () => {
+    const h = harness();
+    localStorage.setItem(scopedWorkbenchJoinKey(a), JSON.stringify({ draft_id: "draft-a", version: 1 }));
+    render(<StatblockWorkbenchModule />);
+    expect(await screen.findByTestId("refresh-proposal-history")).toBeEnabled();
+    expect(h.getDraft).toHaveBeenCalledExactlyOnceWith("draft-a");
+    expect(h.getCandidate).not.toHaveBeenCalled();
+  });
+
   it("shows a read-only retry when saved draft refresh fails without an active candidate",async()=>{
     const h=harness(),saved={...draft(),workflow_state:"mechanics_saved" as const};h.drafts.set("draft-a",saved);
     h.getDraft.mockResolvedValueOnce(saved).mockRejectedValueOnce(new Error("Saved draft refresh unavailable"));
     localStorage.setItem(scopedWorkbenchJoinKey(a),JSON.stringify({draft_id:"draft-a",version:1,candidate_id:"cand_expired"}));
     render(<StatblockWorkbenchModule/>);
+    expect(await screen.findByRole("button", { name: "Open statblock" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh proposal history" }));
     expect(await screen.findByTestId("draft-snapshot-unavailable")).toHaveTextContent("Saved draft refresh unavailable");
     expect(screen.getByTestId("create-and-generate-submit")).toBeDisabled();
     expect(screen.queryByRole("button",{name:"Open statblock"})).toBeNull();
@@ -599,7 +617,7 @@ describe("World-scoped mounted Workbench", () => {
     const request = { expected_draft_version: 1, client_request_id: "fixture-only" };
     h.complete("draft-a", request);
     h.drafts.set("draft-a", { ...h.drafts.get("draft-a")!, workflow_state: "mechanics_saved" });
-    const begin = vi.spyOn(liveApi, "beginThreatPublicationOperation");
+    const network = watchNetwork();
     const user = userEvent.setup();
     render(<StatblockWorkbenchModule />);
     await user.type(screen.getByPlaceholderText("cand_…"), "cand_fixture1");
@@ -607,7 +625,7 @@ describe("World-scoped mounted Workbench", () => {
     await waitFor(() => expect(screen.getByTestId("world-publication-unavailable")).toBeTruthy());
     expect(screen.queryByTestId("threat-publication-panel")).toBeNull();
     expect(h.project).not.toHaveBeenCalled();
-    expect(begin).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
   });
 
   it.each(["foreign", "orphan"])("quarantines previously admitted actions when a %s candidate fails ownership", async (kind) => {
@@ -1176,6 +1194,109 @@ describe("StatblockWorkbenchModule", () => {
     });
     expect(screen.queryByDisplayValue("Ironhide Brute")).toBeNull();
     expect(screen.getByPlaceholderText("cand_…")).toHaveProperty("value", "cand_fixture2");
+  });
+
+  it.each([
+    { method: "fixed" as const, fixed_value: 55, formula: null, displayed_average: 55 },
+    { method: "formula" as const, fixed_value: null, formula: { count: 5, die: 10, modifier: 10 }, displayed_average: null },
+  ])("preserves $method HP without adding a derived average", async (hp) => {
+    const proposal = structuredClone(candidate);
+    proposal.definition.vitality.hit_points = structuredClone(hp);
+    vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+    const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    await user.click(await screen.findByRole("button", { name: "Validate working copy" }));
+    expect(validate.mock.calls[0][0].definition.vitality.hit_points).toEqual(hp);
+  });
+
+  it.each(["generated", "restored", "phase", "missing", "automated"])(
+    "resolves only an unambiguous manual trait mistaken for a save phase (%s)", async (scenario) => {
+      const proposal = structuredClone(candidate);
+      const key = "lure";
+      const charm = { kind: "condition" as const, condition: "charmed" };
+      const transition = { kind: "enter_phase" as const, phase_key: key };
+      const trait = {
+        ...proposal.definition.rule_elements[0], key, name: "Lure", section: "trait" as const,
+        automation_support: "manual" as const, rules_text: "Draw the target closer.",
+        mechanic: { kind: "human_adjudicated" as const },
+      };
+      const action = {
+        ...proposal.definition.rule_elements[0], automation_support: "partial" as const,
+        mechanic: { kind: "save_effect" as const, save: { ability: "wisdom" as const, dc: 13 },
+          target: { kind: "creature" as const }, failure_effects: [charm, transition] },
+      };
+      proposal.definition.rule_elements = scenario === "missing" ? [action] : [action, trait];
+      if (scenario === "automated") proposal.definition.rule_elements[1].automation_support = "full";
+      if (scenario === "phase") proposal.definition.phases = [{ key, name: "Lure", default: true }];
+      const original = structuredClone(proposal.definition);
+      if (scenario === "restored") {
+        const restored = structuredClone(proposal.definition);
+        restored.rule_elements[1].rules_text = "Follow the scent.";
+        writeCandidateWorkingCopy("td_fixture", proposal.candidate_id, restored);
+      }
+      vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+      const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+      const user = await loadId("cand_fixture1");
+      if (scenario === "generated") {
+        const rules = await screen.findByLabelText("Rule element rules text lure");
+        await user.clear(rules);
+        await user.type(rules, "Edited lure.");
+      }
+      await user.click(await screen.findByRole("button", { name: "Validate working copy" }));
+      const sent = validate.mock.calls[0][0].definition;
+      const expected = scenario === "generated" || scenario === "restored"
+        ? { kind: "human_adjudicated", adjudication_text: 'Apply the rules of the trait keyed "lure".' }
+        : transition;
+      expect(sent.rule_elements[0].mechanic).toEqual({ ...action.mechanic, failure_effects: [charm, expected] });
+      if (scenario === "generated") expect(sent.rule_elements[1].rules_text).toBe("Edited lure.");
+      if (scenario === "restored") expect(sent.rule_elements[1].rules_text).toBe("Follow the scent.");
+      expect(proposal.definition).toEqual(original);
+    },
+  );
+
+  it("revalidates the Homebrew working copy after a rejected proposal", async () => {
+    const proposal = structuredClone(candidate);
+    proposal.definition.challenge = {rating:"37",proficiency_bonus:9};
+    const root = proposal.definition.rule_elements[0];
+    const combo = (key:string, target:string) => ({
+      ...root,key,mechanic:{kind:"multiattack" as const,sequences:[{count:2,element_key:target}]},
+    });
+    proposal.definition.rule_elements.push(combo("pair",root.key),combo("extra","pair"));
+    vi.spyOn(liveApi,"getStatblockCandidate").mockResolvedValue({...activeResponse,candidate:proposal});
+    const validate = vi.spyOn(liveApi,"validateStatblockDefinition")
+      .mockResolvedValueOnce(successValidate("invalid")).mockResolvedValueOnce(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    const button = await screen.findByRole("button",{name:"Validate working copy"});
+    await user.click(button);
+    await waitFor(()=>expect(screen.getByTestId("editor-ui-status")).toHaveTextContent("validated_with_errors"));
+    await user.click(screen.getByRole("switch",{name:"Homebrew"}));
+    expect(screen.getByTestId("editor-ui-status")).toHaveTextContent("dirty_unvalidated");
+    await user.click(button);
+    const sent = validate.mock.calls[1][0].definition;
+    expect(sent.challenge.rating).toBe("30");
+    expect(sent.rule_elements.find(e=>e.key==="extra")?.mechanic.kind).toBe("human_adjudicated");
+    expect(sent.rule_elements.find(e=>e.key==="buddy_homebrew_cr")?.rules_text).toBe("37");
+    expect(proposal.definition.challenge.rating).toBe("37");
+  });
+
+  it.each(["generated", "restored"])("validates the visible HP average for a %s proposal", async (origin) => {
+    const proposal = structuredClone(candidate);
+    const formula = { count: 5, die: 10, modifier: 10 };
+    proposal.definition.vitality.hit_points = { method: "formula", formula, displayed_average: 38, fixed_value: null };
+    if (origin === "restored") {
+      const copy = structuredClone(proposal.definition);
+      copy.identity.name = "Restored scout";
+      writeCandidateWorkingCopy("td_fixture", proposal.candidate_id, copy);
+    }
+    vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue({ ...activeResponse, candidate: proposal });
+    const validate = vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
+    const user = await loadId("cand_fixture1");
+    expect(await screen.findByLabelText("Hit points")).toHaveProperty("value", "37");
+    await user.click(screen.getByRole("button", { name: "Validate working copy" }));
+    const sent = validate.mock.calls[0][0].definition;
+    expect(sent.vitality.hit_points).toEqual({ method: "formula", formula, displayed_average: 37, fixed_value: null });
+    if (origin === "restored") expect(sent.identity.name).toBe("Restored scout");
+    expect(proposal.definition.vitality.hit_points.displayed_average).toBe(38);
   });
 
   it("maps clean valid receipt to validated UI status", async () => {
@@ -5195,12 +5316,6 @@ describe("StatblockWorkbenchModule", () => {
             draft_version: 2, accepted_mechanics_ref: mechanicsSavedRef()},
           state, stale_reasons: [], created_by: "gm", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z"}};
     }
-    function forbidClassicWrites() {
-      return ["beginThreatPublicationOperation", "refreshThreatPublicationOperation", "cancelThreatPublicationOperation",
-        "retryThreatPublicationOperation", "prepareThreatIdentityCandidates", "createThreatIdentityResolution",
-        "prepareThreatPublicationProposal", "confirmThreatPublicationCommit"].map(name =>
-          vi.spyOn(liveApi, name as "beginThreatPublicationOperation").mockRejectedValue(new Error("Retired write dispatched")));
-    }
     async function loadHistoricalDraft(overrides: Partial<ThreatDraftV1> = {}) {
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue(activeWithDraft());
       vi.spyOn(liveApi, "getThreatDraft").mockResolvedValue(threatDraftFixture({
@@ -5216,7 +5331,7 @@ describe("StatblockWorkbenchModule", () => {
     }
 
     it("keeps saved mechanics and historical inspection available without any head lookup", async () => {
-      const classic = forbidClassicWrites();
+      const network = watchNetwork();
       const head = vi.spyOn(liveApi, "postWorldGraphProjection").mockRejectedValue(new Error("No current head"));
       const nativeHead = vi.spyOn(liveApi, "postManagedWorldGraphProjection").mockRejectedValue(new Error("No native head"));
       await loadHistoricalDraft();
@@ -5227,11 +5342,11 @@ describe("StatblockWorkbenchModule", () => {
       expect(within(screen.getByTestId("workbench-edit-dock")).getByRole("button", {name: "Re-read history"})).toBeTruthy();
       expect(screen.queryByTestId("publish")).toBeNull();
       expect(head).not.toHaveBeenCalled(); expect(nativeHead).not.toHaveBeenCalled();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("preserves V1 Accept/Save mechanics and refreshes its draft without creating publication", async () => {
-      const classic = forbidClassicWrites();
+      const network = watchNetwork();
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue(activeWithDraft());
       const getDraft = vi.spyOn(liveApi, "getThreatDraft").mockResolvedValue(threatDraftFixture());
       vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
@@ -5251,12 +5366,12 @@ describe("StatblockWorkbenchModule", () => {
       await screen.findByTestId("revise-mechanics-saved-boundary");
       expect(getDraft.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(screen.getByTestId("threat-publication-panel")).toBeTruthy();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("keeps old history reachable after the V1 draft leaves mechanics_saved", async () => {
-      const raw = retainPointer(), reads = vi.spyOn(liveApi, "getThreatPublicationOperation").mockResolvedValue(recordedOperation());
-      const classic = forbidClassicWrites();
+      const raw = retainPointer(), reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockResolvedValue(recordedOperation());
+      const network = watchNetwork();
       await loadHistoricalDraft({version: 8, workflow_state: "candidate_ready", accepted_mechanics_ref: null});
       await screen.findByTestId("publication-history-records");
       expect(screen.getByText(/Retained draft version: 2/)).toBeTruthy();
@@ -5265,14 +5380,14 @@ describe("StatblockWorkbenchModule", () => {
       expect(reads).toHaveBeenCalledExactlyOnceWith(DRAFT_ID, OPERATION_ID);
       expect(sessionStorage.getItem(pointerKey())).toBe(raw);
       expect(screen.queryByTestId("publish")).toBeNull();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it.each(["recorded", "cancelled", "missing", "outage"])("preserves the pointer and editor for %s history with no head", async (state) => {
-      const raw = retainPointer(), classic = forbidClassicWrites();
+      const raw = retainPointer(), network = watchNetwork();
       const accept = vi.spyOn(liveApi, "acceptThreatDraftMechanics").mockRejectedValue(new Error("Saved mechanics must not be accepted again"));
       const head = vi.spyOn(liveApi, "postWorldGraphProjection").mockResolvedValue(legacyProjectionFixture(null));
-      const reads = vi.spyOn(liveApi, "getThreatPublicationOperation");
+      const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation");
       if (state === "outage") reads.mockRejectedValue(new Error("Historical storage unavailable"));
       else if (state === "missing") reads.mockResolvedValue({...recordedOperation(), result_label: "publication_not_found", operation: null});
       else reads.mockResolvedValue(recordedOperation(threatDraftFixture(), state === "cancelled" ? "cancelled" : "ready"));
@@ -5287,13 +5402,13 @@ describe("StatblockWorkbenchModule", () => {
       expect(accept).not.toHaveBeenCalled();
       expect(screen.queryByTestId("publication-head-unavailable")).toBeNull();
       expect(head).not.toHaveBeenCalled();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("switches retained draft scope without erasing old history or displaying a delayed old record", async () => {
-      const rawA = retainPointer(), rawB = retainPointer(DRAFT_B_ID), classic = forbidClassicWrites();
+      const rawA = retainPointer(), rawB = retainPointer(DRAFT_B_ID), network = watchNetwork();
       let finish!: (value: import("../../api/types").ThreatPublicationOperationResponseV1) => void;
-      const reads = vi.spyOn(liveApi, "getThreatPublicationOperation").mockReturnValueOnce(new Promise(resolve => {finish = resolve;}))
+      const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockReturnValueOnce(new Promise(resolve => {finish = resolve;}))
         .mockResolvedValueOnce(recordedOperation(threatDraftFixture({draft_id: DRAFT_B_ID, name: "Draft B"})));
       const user = await loadHistoricalDraft();
       await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
@@ -5315,7 +5430,7 @@ describe("StatblockWorkbenchModule", () => {
       expect(sessionStorage.getItem(pointerKey())).toBe(rawA);
       expect(sessionStorage.getItem(pointerKey(DRAFT_B_ID))).toBe(rawB);
       expect(screen.getByTestId("threat-publication-panel")).toBeTruthy();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
   });
 });

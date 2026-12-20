@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import pytest
+from application_state.pdf_statblock_review import LockedPdfInventory
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.pdf_statblock_review import read_review, save_review
@@ -39,8 +40,8 @@ def test_inventory_is_exact_and_excludes_overlapping_review_saves(application_st
     selected = create("world", "one", "one", "two")
     sibling = create("world", "two")
     with psycopg.connect(application_state_dsn) as conn:
-        assert locked_review_inventory(conn, world_id="world", source_revision_id="one") == [(selected, 1)]
-        assert locked_review_inventory(conn, world_id="world") == sorted([(selected, 1), (sibling, 1)])
+        assert locked_review_inventory(LockedPdfInventory(conn, "world", "one")) == [(selected, 1)]
+        assert locked_review_inventory(LockedPdfInventory(conn, "world")) == sorted([(selected, 1), (sibling, 1)])
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             create("world", "one")
         create("other", "one")
@@ -54,9 +55,9 @@ def test_save_prevents_inventory_until_commit(application_state_dsn):
     with psycopg.connect(application_state_dsn) as writer, psycopg.connect(application_state_dsn) as reader:
         require_writable_reviews(writer, "world", [{"source_revision_id": "one"}])
         with pytest.raises(ApplicationStateConflictError, match="busy"):
-            locked_review_inventory(reader, world_id="world")
+            locked_review_inventory(LockedPdfInventory(reader, "world"))
         writer.commit()
-        assert locked_review_inventory(reader, world_id="world") == []
+        assert locked_review_inventory(LockedPdfInventory(reader, "world")) == []
 
 
 @pytest.mark.parametrize("kind", ["world", "pdf_revision"])
@@ -93,11 +94,11 @@ def test_review_inventory_refuses_unresolved_or_stale_snapshots(application_stat
     save_review(world_id="w", review_id=uuid4(), expected_revision=0, definition={}, regions=[])
     with psycopg.connect(application_state_dsn) as conn:
         with pytest.raises(ApplicationStateIntegrityError, match="Unresolved"):
-            locked_review_inventory(conn, world_id="w")
+            locked_review_inventory(LockedPdfInventory(conn, "w"))
         conn.commit()
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         with pytest.raises(ApplicationStateIntegrityError, match="read committed"):
-            locked_review_inventory(conn, world_id="w")
+            locked_review_inventory(LockedPdfInventory(conn, "w"))
 
 
 @pytest.mark.parametrize("invalid", ["one ", " one", "on\x1ce"])
@@ -114,4 +115,41 @@ def test_review_reference_requires_exact_ids(application_state_dsn, invalid):
         conn.execute("""INSERT INTO public.pdf_statblock_review (world_id,review_id,revision,payload)
                         VALUES ('w',%s,1,%s)""", (uuid4(), Jsonb({"regions": regions})))
         with pytest.raises(ApplicationStateIntegrityError):
-            locked_review_inventory(conn, world_id="w", source_revision_id="one")
+            locked_review_inventory(LockedPdfInventory(conn, "w", "one"))
+
+
+def test_picker_collapses_only_identical_revision_digest_pairs(application_state_dsn):
+    from application_state.pdf_statblock_review import list_reviews
+
+    key = {"world_id": "catalog", "review_id": uuid4()}
+    first = dict(source_revision_id="one", content_sha256="a"*64, page=1)
+    regions = [first, dict(first, page=2), dict(first, content_sha256="b"*64),
+               dict(first, source_revision_id="two")]
+    saved = save_review(**key, expected_revision=0, definition={"identity": {"name": "Draft"}},
+                        regions=regions)
+    assert list_reviews(world_id="other") == []
+    [(review_id, name, refs)] = list_reviews(world_id="catalog")
+    assert (review_id, name) == (key["review_id"], "Draft")
+    assert sorted(refs) == [["one", "a"*64], ["one", "b"*64], ["two", "a"*64]]
+    assert read_review(**key) == saved
+
+
+@pytest.mark.parametrize("regions", [
+    {"source_revision_id": "one"},
+    [{"source_revision_id": "one"}, None],
+    [{"source_revision_id": "one"}, {}],
+    [{"source_revision_id": "one"}, {"source_revision_id": 123}],
+    [{"source_revision_id": "one"}, {"source_revision_id": None}],
+])
+def test_inventory_rejects_malformed_regions_even_with_a_match(application_state_dsn, regions):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.pdf_statblock_review import locked_review_inventory
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO public.pdf_statblock_review (world_id,review_id,revision,payload)
+                        VALUES ('w',%s,1,%s)""", (uuid4(), Jsonb({"regions": regions})))
+        for target in ("one", "other", None):
+            with pytest.raises(ApplicationStateIntegrityError, match="Unresolved"):
+                locked_review_inventory(LockedPdfInventory(conn, "w", target))

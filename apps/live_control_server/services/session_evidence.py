@@ -1,22 +1,21 @@
 """Shared session-evidence context: not a recap and never native Graph authority."""
 import json
-from application_state.play.session_evidence import read_session_evidence,recent_session_evidence,digest
+from application_state.play.session_evidence import read_session_evidence_batch, recent_session_evidence, digest
 from application_state.errors import ApplicationStateConflictError,ApplicationStateValidationError
 
 REFERENCE_KIND="session_evidence_v1"
 MAX_CONTEXT_CHARS=24000
 
 
-def resolve_evidence_refs(world_id,refs):
-    if len(refs)>3:raise ApplicationStateValidationError("Select at most three session evidence sources")
-    packets=[];seen=set()
-    for ref in refs:
-        run_id=ref["run_id"];revision=ref["review_revision"]
-        if run_id in seen:raise ApplicationStateValidationError("Duplicate session evidence source")
-        seen.add(run_id);packet=read_session_evidence(world_id=world_id,run_id=run_id,revision=revision)
-        if ref.get("sha256") and ref["sha256"]!=packet["sha256"]:raise ApplicationStateConflictError("Session evidence digest changed")
-        packets.append(packet)
-    return {"schema_version":"dmb_session_evidence_bundle_v1","world_id":world_id,"sessions":packets,"sha256":digest(packets)}
+def resolve_evidence_refs(world_id, refs):
+    packets = read_session_evidence_batch(
+        world_id=world_id, pins=[(ref["run_id"], ref["review_revision"]) for ref in refs],
+    )
+    for ref, packet in zip(refs, packets, strict=True):
+        if ref.get("sha256") and ref["sha256"] != packet["sha256"]:
+            raise ApplicationStateConflictError("Session evidence digest changed")
+    return {"schema_version": "dmb_session_evidence_bundle_v1", "world_id": world_id,
+            "sessions": packets, "sha256": digest(packets)}
 
 
 def planning_session_evidence(world_id,provenance=None):
@@ -24,6 +23,38 @@ def planning_session_evidence(world_id,provenance=None):
         return {"schema_version":"dmb_session_evidence_bundle_v1","world_id":world_id,"sessions":recent_session_evidence(world_id=world_id,limit=3)}
     refs=[{"run_id":ref.object_id,"review_revision":int(ref.revision),"sha256":ref.content_sha256} for ref in provenance.supporting_work if ref.kind==REFERENCE_KIND]
     return resolve_evidence_refs(world_id,refs)
+
+
+def capture_plan_sessions(adapter):
+    """Freeze ended reviews alongside the admitted Plan catalog, once per opening."""
+    from dataclasses import replace
+    from application_state.agent_conversation.build_related_pages import PlanSessionPin
+
+    turn = adapter.fence.turn
+    if any(ref.kind == REFERENCE_KIND for ref in turn.provenance.supporting_work):
+        return ()  # Already frozen by the original admission.
+    bundle = planning_session_evidence(turn.provenance.world_id)
+    adapter.work = replace(adapter.work, session_evidence=bundle)
+    return tuple(PlanSessionPin(world_id=row["world_id"], run_id=row["run_id"],
+                               review_revision=row["review_revision"], sha256=row["sha256"])
+                 for row in bundle["sessions"])
+
+
+def plan_writer_sessions(adapter):
+    """On recovery reopen only the recorded reviews, never today's latest three."""
+    from application_state.agent_conversation.build_related_pages import plan_session_pins
+
+    sessions = (adapter.work.session_evidence or {}).get("sessions", [])
+    if sessions:
+        return sessions
+    turn = adapter.fence.turn
+    pins = plan_session_pins(turn.graph_context_execution)
+    if not pins:
+        return []
+    return resolve_evidence_refs(turn.provenance.world_id, [
+        dict(run_id=str(pin.run_id), review_revision=pin.review_revision, sha256=pin.sha256)
+        for pin in pins
+    ])["sessions"]
 
 
 def render_session_evidence(bundle):

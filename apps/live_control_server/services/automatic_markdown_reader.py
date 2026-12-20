@@ -7,12 +7,12 @@ from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from application_state.content.pages import committed_page
 from application_state.ingest.document_publication import read_publication_candidates
 from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
     complete_document_work,
+    current_markdown_reader_input,
     current_markdown_reader_work,
     pending_document_work,
 )
@@ -69,13 +69,11 @@ def _eligible(work: DocumentRevisionWork, markdown: str) -> bool:
 
 def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Path | None = None):
     """Describe the reader only while its saved revision owns the document."""
-    work = current_markdown_reader_work(world_id, document_id)
-    if work is None:
+    reader_input = current_markdown_reader_input(world_id, document_id)
+    if reader_input is None:
         return {"state": "none"}
-    saved = committed_page(str(document_id), world_id=world_id)
+    work, saved, _ = reader_input
     revision = saved.revision
-    if revision is None or revision.work_revision_id != work.revision_id:
-        return {"state": "none"}
     if work.is_recap:
         if root is None:
             from apps.live_control_server.config import repo_root
@@ -153,17 +151,109 @@ def _current(work: DocumentRevisionWork) -> bool:
     ) == [work]
 
 
+def _process_reserved(root, work, saved, operation):
+    """Only the winner of queued -> reading may enter the extraction path.
+
+    Every later lease holder may recover retained output and resume the
+    publication journal. Missing output cannot prove the provider never ran.
+    """
+    from graph_memory.extraction.processing_timing import span
+    from application_state.ingest import processing_operation as operations
+    from apps.live_control_server.services.automatic_markdown_publication import (
+        publish_markdown_run, publish_recap_run,
+    )
+    from apps.live_control_server.services.automatic_recap_reader import recap_reader_request_id
+    from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+    from apps.live_control_server.services.recap_ingest_context import (
+        recap_binding_token, resolve_verified_recap_campaign,
+    )
+
+    def current():
+        if operation["subject"] is not None:
+            from apps.live_control_server.services.hosted_native_graph_access import _owned_world
+            _owned_world(operation["subject"], work.world_id)
+        if work.is_recap:
+            target = resolve_verified_recap_campaign(
+                managed_world_id=work.world_id, campaign_id=work.campaign_id,
+            )
+        elif operation["binding"]:
+            target = resolve_managed_world_binding(work.world_id)
+        if operation["binding"] and recap_binding_token(target) != operation["binding"]:
+            return False
+        return _current(work)
+
+    from apps.live_control_server.services.document_readiness import processing_profile
+    from application_state.ingest.document_publication import read_publication_assessment
+    if operation["profile"] != processing_profile(work.is_recap):
+        return False
+    digest = operation["assessment_digest"]
+    if digest and read_publication_assessment(work.work_id, digest) is None:
+        operations.transition(work.work_id, "unknown")
+        return False
+    if operation["state"] in {"failed", "finished"} or not current():
+        return False
+    if work.is_recap:
+        binding_version = resolve_managed_world_binding(work.world_id).binding_version
+        attempt = recap_reader_request_id(work, binding_version, 1)
+        run = recover_recap_reader_run(root, work, binding_version, 1)
+    else:
+        attempt = markdown_reader_request_id(work, 1)
+        run = _recover(work, 1)
+    if operation["state"] == "queued" and run is None:
+        if not operations.begin(work.work_id, attempt):
+            return False
+        try:
+            if work.is_recap:
+                with span("extraction"):
+                    run = read_saved_recap_run(root, work, saved, is_current=current)
+            else:
+                body = BuildWorldbuildingLaunchRequest(
+                    request_id=attempt, document_id=work.source_id,
+                    managed_world_id=work.world_id, expected_revision=saved.page.object_revision,
+                    expected_content_sha256=work.content_sha256,
+                    profile_id=WORLDBUILDING_PROFILE_ID, profile_version=WORLDBUILDING_PROFILE_VERSION,
+                )
+                run, _ = reserve_build_worldbuilding(root, body, automatic=True)
+                if run.status == ExtractionRunStatus.DRAFT and current():
+                    run = execute_reserved_build_worldbuilding(root, body, run)
+        except Exception:
+            operations.transition(work.work_id, "unknown")
+            raise
+    if run is None or run.status != ExtractionRunStatus.REVIEWABLE:
+        failed = run is not None and run.status == ExtractionRunStatus.FAILED
+        operations.transition(work.work_id, "failed" if failed else "unknown", getattr(run, "run_id", None))
+        return False
+
+    operations.transition(work.work_id, "publishing", run.run_id)
+    if work.is_recap:
+        with span("publication"):
+            done = publish_recap_run(root, work, run, saved, is_current=current, settle_holds=True)
+    else:
+        done = publish_markdown_run(root, work, run, saved.page.object_revision, is_current=current, settle_holds=True)
+    if not done or not current():
+        return False
+    with span("settlement"):
+        return complete_document_work(work, lambda conn, _: operations.transition(
+            work.work_id, "finished", run.run_id, conn,
+        ))
+
+
 def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
     """Run at most one attempt for current work and fence completion to its revision."""
     with claim_markdown_import_work(work) as claimed:
-        if not claimed or not _current(work):
+        if not claimed:
             return False
-        saved = committed_page(str(work.source_id), world_id=work.world_id)
+        current = current_markdown_reader_input(work.world_id, work.source_id, pending=work)
+        if current is None:
+            return False
+        _, saved, operation = current
+        if operation is not None:
+            from graph_memory.extraction.processing_timing import worker_attempt
+            with worker_attempt(operation):
+                return _process_reserved(root, work, saved, operation)
+        if saved.require_processing_intent:
+            return False
         revision = saved.revision
-        if (saved.page.status != "active" or revision is None
-                or revision.work_revision_id != work.revision_id
-                or revision.content_sha256 != work.content_sha256):
-            return False
         if work.is_recap:
             from apps.live_control_server.services.automatic_markdown_publication import publish_recap_run
 
@@ -221,8 +311,56 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
         return complete_document_work(work, lambda *_: None)
 
 
-async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_seconds: float = 30) -> None:
-    """Drain a finite snapshot on each pass and revisit deferred imports."""
+class ReaderWake:
+    """Best effort, application-local hints. The database remains the queue."""
+
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.ready = asyncio.Event()
+        self.pending = {}
+
+    def notify(self, work: DocumentRevisionWork) -> None:
+        # FastAPI runs the synchronous POST in a thread pool.
+        try:
+            self.loop.call_soon_threadsafe(self._offer, work)
+        except RuntimeError:
+            # The application shut down after commit. Startup scans persisted work.
+            pass
+
+    def _offer(self, work):
+        if not work.completed and len(self.pending) < 128:
+            self.pending[work.work_id] = work
+            self.ready.set()
+
+    async def drain_until(self, root, stop, seconds):
+        deadline = self.loop.time() + seconds
+        while not stop.is_set() and (remaining := deadline - self.loop.time()) > 0:
+            if not self.pending:
+                self.ready.clear()
+                listeners = [asyncio.create_task(event.wait()) for event in (stop, self.ready)]
+                try:
+                    await asyncio.wait(listeners, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for listener in listeners:
+                        listener.cancel()
+                    await asyncio.gather(*listeners, return_exceptions=True)
+                continue
+            work = self.pending.pop(next(iter(self.pending)))
+            await _try_read(root, work)
+
+
+async def _try_read(root, work):
+    try:
+        await asyncio.to_thread(read_markdown_import, root, work)
+    except Exception as exc:
+        _LOG.warning("Markdown reader work %s deferred (%s)", work.work_id, type(exc).__name__)
+
+
+async def run_markdown_import_reader(
+    root: Path, stop: asyncio.Event, *, poll_seconds: float = 30, wake: ReaderWake | None = None,
+) -> None:
+    """Drain a finite snapshot, then accept explicit requests until the next scan."""
+    wake = wake or ReaderWake()
     while not stop.is_set():
         cursor = 0
         try:
@@ -241,13 +379,8 @@ async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_se
                     if stop.is_set():
                         return
                     cursor = work.work_id
-                    try:
-                        await asyncio.to_thread(read_markdown_import, root, work)
-                    except Exception as exc:
-                        _LOG.warning("Markdown reader work %s deferred (%s)", cursor, type(exc).__name__)
+                    wake.pending.pop(cursor, None)
+                    await _try_read(root, work)
         except Exception as exc:
             _LOG.warning("Markdown reader queue unavailable (%s)", type(exc).__name__)
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
-        except TimeoutError:
-            continue
+        await wake.drain_until(root, stop, poll_seconds)

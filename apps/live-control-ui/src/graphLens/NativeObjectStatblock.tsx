@@ -12,16 +12,16 @@ export function NativeObjectStatblock({pin,entityId,inlineHost,onInlineOpened}:{
  const [failure,setFailure]=useState<{key:string;text:string}|null>(null),[retry,setRetry]=useState(0);
  const key=JSON.stringify([pin,entityId]);
  useEffect(()=>{
-  let active=true;setResult(null);setFailure(null);
-  listWorldMechanicsAssociations(pin.managed_world_id).then(records=>{
-   if(active)setResult({key,records:records.filter(record=>{
+  const controller=new AbortController();setResult(null);setFailure(null);
+  listWorldMechanicsAssociations(pin.managed_world_id,entityId,controller.signal).then(records=>{
+   if(!controller.signal.aborted)setResult({key,records:records.filter(record=>{
     const t=record.request.target;
     return t.managed_world_id===pin.managed_world_id&&t.native_world_id===pin.native_world_id
      &&t.binding_version===pin.binding_version&&t.node_id===entityId
      &&(pin.scope_mode==='world'||t.campaign_scope===null||t.campaign_scope===pin.campaign_id);
    })});
-  }).catch(error=>{if(active)setFailure({key,text:error instanceof Error?error.message:'Linked statblocks could not be loaded.'});});
-  return()=>{active=false;};
+  }).catch(error=>{if(!controller.signal.aborted)setFailure({key,text:error instanceof Error?error.message:'Linked statblocks could not be loaded.'});});
+  return()=>controller.abort();
  },[key,retry]);
  const records=result?.key===key?result.records:null,error=failure?.key===key?failure.text:null;
  return <section aria-label="Linked statblocks">

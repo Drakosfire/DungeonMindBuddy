@@ -10,12 +10,12 @@ import {
   type RefObject,
 } from "react";
 
+type DocumentLauncher = { element: HTMLElement; surface: "plan" | "build" };
+
 interface AskPluginSlotValue {
   launcherFocus: RefObject<"build" | "play" | null>;
-  layoutOwner: "chrome" | "plan-workspace";
-  setLayoutOwner: (owner: "chrome" | "plan-workspace") => void;
-  launcherHost: HTMLElement | null;
-  setLauncherHost: (element: HTMLElement | null) => void;
+  launcher: DocumentLauncher | null;
+  registerLauncher: (launcher: DocumentLauncher) => () => void;
   menuHost: HTMLElement | null;
   setMenuHost: (element: HTMLElement | null) => void;
   hostElement: HTMLElement | null;
@@ -32,8 +32,11 @@ export function AskPluginSlotProvider({ children }: { children: ReactNode }) {
   const [menuHost, setMenuHost] = useState<HTMLElement | null>(null);
   const [hostElement, setHostElementState] = useState<HTMLElement | null>(null);
   const [askPluginPresent, setAskPluginPresent] = useState(false);
-  const [layoutOwner, setLayoutOwner] = useState<"chrome" | "plan-workspace">("chrome");
-  const [launcherHost, setLauncherHost] = useState<HTMLElement | null>(null);
+  const [launcher, setLauncher] = useState<DocumentLauncher | null>(null);
+  const registerLauncher = useCallback((next: DocumentLauncher) => {
+    setLauncher(next);
+    return () => setLauncher(current => current === next ? null : current);
+  }, []);
 
   const setHostElement = useCallback((element: HTMLElement | null) => {
     setHostElementState(element);
@@ -45,13 +48,13 @@ export function AskPluginSlotProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      layoutOwner, setLayoutOwner, launcherHost, setLauncherHost, launcherFocus,
+      launcher, registerLauncher, launcherFocus,
       menuHost, setMenuHost, hostElement,
       setHostElement, clearHostElement,
       askPluginPresent,
       setAskPluginPresent,
     }),
-    [askPluginPresent, menuHost, hostElement, setHostElement, clearHostElement, layoutOwner, launcherHost],
+    [askPluginPresent, menuHost, hostElement, setHostElement, clearHostElement, launcher, registerLauncher],
   );
 
   return (

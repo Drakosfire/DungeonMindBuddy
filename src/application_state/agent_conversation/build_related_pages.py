@@ -26,12 +26,41 @@ class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class PlanSessionPin(Frozen):
+    world_id: str = Field(min_length=1)
+    run_id: UUID
+    review_revision: int = Field(strict=True, ge=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PlanPageCatalogObservedV1(Frozen):
     kind: Literal["plan_page_catalog_observed_v1"] = "plan_page_catalog_observed_v1"
     event_id: UUID
     sequence: int = Field(strict=True, ge=0)
     source_decision_event_id: UUID
     pages: tuple[PagePointer, ...]
+    # Host-only review identities. Never offer a session as an editable page.
+    sessions: tuple[PlanSessionPin, ...] = Field(default=(), max_length=3, exclude_if=lambda pins: not pins)
+
+
+def plan_session_pins(execution):
+    return tuple(pin for event in execution.events if type(event) is PlanPageCatalogObservedV1
+                 for pin in event.sessions)
+
+
+def plan_session_references(execution, provenance):
+    """Use one set of exact references without changing the admission fingerprint."""
+    from .types import HistoricalReference
+
+    pins = plan_session_pins(execution)
+    existing = tuple(ref for ref in provenance.supporting_work if ref.kind == "session_evidence_v1")
+    if not pins:
+        return existing
+    if existing or any(pin.world_id != provenance.world_id for pin in pins):
+        raise ValueError("Plan session evidence has conflicting owners")
+    return tuple(HistoricalReference(resolution="resolved", kind="session_evidence_v1",
+                 object_id=str(pin.run_id), revision=str(pin.review_revision), content_sha256=pin.sha256)
+                 for pin in pins)
 
 
 class RelatedPagesSelection(Frozen):
@@ -103,6 +132,17 @@ class RelatedPageClaim(RelatedPageDraftClaim):
     page: PageReference
     passages: list[RelatedPagePassage] = Field(default_factory=list, exclude_if=lambda value: not value)
 
+    def account_texts(self, offer):
+        """Keep a paraphrase and its exact quoted basis on the same citation."""
+        yield self.text
+        if offer is None or offer.basis_quote in self.text:
+            return
+        quote = offer.basis_quote.encode("utf-8")
+        digest = sha256(quote).hexdigest()
+        if any(p.end_byte - p.start_byte == len(quote) and p.content_sha256 == digest
+               for p in self.passages):
+            yield offer.basis_quote
+
 
 def question_name(index):
     return f"related_page_{index}"
@@ -124,6 +164,15 @@ def catalog(policy):
     return policy.related_page_catalog
 
 
+def world_page_catalog(execution):
+    """Non-World actions never acquire a World page offer from the shared settlement."""
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+
+    if getattr(getattr(execution.policy, "action", None), "surface_id", None) == "world":
+        return next((e.world_pages for e in execution.events if type(e) is NativePlaySourceSettledV1), ())
+    return None
+
+
 def effective_catalog(execution):
     from .native_execution import BuildSourceScopeAuthorizedV1
 
@@ -131,6 +180,9 @@ def effective_catalog(execution):
         from .build_source_free import shared_build_page_catalog
 
         return shared_build_page_catalog(execution.events)
+    world_pages = world_page_catalog(execution)
+    if world_pages:
+        return world_pages
     discovered = [event.discovered_pages for event in execution.events
                   if type(event) is BuildSourceScopeAuthorizedV1 and event.discovered_pages is not None]
     if discovered:
@@ -146,11 +198,10 @@ def records(execution):
 
 
 def is_anchored_conversation_draft(execution, selection):
-    from .types import BuildDraftContextCapturedV1, BuildRequestedWorkResolutionV1
+    from .types import BuildDraftContextCapturedV1
+    from .build_intentional_response import is_anchored_chat_draft
 
-    return (isinstance(selection, BuildRequestedWorkResolutionV1)
-            and selection.requested_work == "draft_in_conversation"
-            and selection.resolution.get("source_scope") == "anchored"
+    return (is_anchored_chat_draft(selection)
             and any(isinstance(event, BuildDraftContextCapturedV1) for event in execution.events))
 
 
@@ -174,7 +225,7 @@ def project(execution):
         return None
     plan = is_plan_catalog(execution)
     if plan or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
-        if plan and not plan_read_enabled(execution):
+        if plan and not discussion_page_read_enabled(execution):
             return None
         acquired = {e.page.document_id for e in records(execution)}
         return {"policy": POLICY, "role": ROLE,
@@ -248,7 +299,9 @@ def is_plan_catalog(execution):
     return type(getattr(execution.policy,'action',None)) in (NativePlanActionV2, NativePlanActionV3)
 
 
-def plan_read_enabled(execution):
+def discussion_page_read_enabled(execution):
+    if world_page_catalog(execution):
+        return True
     from . import types as t
     choices = [e for e in execution.events if isinstance(e, t.PlanRequestedWorkSelectedV2)]
     from .plan_jev_decision import connected_page_review_enabled
@@ -259,7 +312,7 @@ def plan_read_enabled(execution):
 def plan_catalog_available(context, execution):
     """Conditional opening metadata does not grant a saved-page body read."""
     from .native_plan_opening import opening_metadata_available
-    return plan_read_enabled(execution) or opening_metadata_available(context, execution)
+    return discussion_page_read_enabled(execution) or opening_metadata_available(context, execution)
 
 
 def plan_handle(page):
@@ -271,8 +324,8 @@ def _validate_ballot_reads(execution):
     from .native_retrieval import NativeRetrievalSelectedV1
     from . import types as t
     offered = {p.document_id: p for p in (effective_catalog(execution) or ())}
-    if is_plan_catalog(execution):
-        can_read = plan_read_enabled(execution)
+    if is_plan_catalog(execution) or world_page_catalog(execution) is not None:
+        can_read = discussion_page_read_enabled(execution)
     else:
         from .build_source_free import shared_explicit_page_work
 
@@ -304,7 +357,8 @@ def _validate_ballot_reads(execution):
 
 
 def validate_events(execution):
-    if is_plan_catalog(execution) or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
+    if (is_plan_catalog(execution) or world_page_catalog(execution) is not None
+            or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False)):
         return _validate_ballot_reads(execution)
     from .types import (
         ProviderAttemptAuthorizedEventV3,
@@ -517,7 +571,7 @@ def validate_packet(packet, execution):
         raise ValueError("Related authored pages differ from exact admitted reads")
 
 
-def project_claim(segment, reads, *, passage_quotes=()):
+def project_claim(segment, reads, *, passage_quotes=(), locate=None):
     """Derive the existing page pin from one actual read, never model metadata."""
     selected = RelatedPageDraftClaim.model_validate(segment)
     rows = [read for read in reads if read.read_id == selected.read_id]
@@ -528,7 +582,7 @@ def project_claim(segment, reads, *, passage_quotes=()):
     read = rows[0]
     passages = {}
     for quote in passage_quotes:
-        span = unique_quote_span(read.markdown, quote)
+        span = locate(quote) if locate else unique_quote_span(read.markdown, quote)
         if span is None:
             passages.clear()
             break

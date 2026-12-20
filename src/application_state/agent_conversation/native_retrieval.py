@@ -13,8 +13,10 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator
 from . import types as t
+from .revision_objective import RevisionResponse, decide_response
+from .revision_destination import Destination
 from .jev_retrieval_contract import parse_native_retrieval_input
 
 
@@ -57,9 +59,24 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    draft_origin: t.WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
     eligible_offer_sha256: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda value: value is None)
+
+    @field_validator("world_action")
+    @classmethod
+    def registered_world_action(cls, value):
+        from .surface_action_catalog import CANCEL_CONNECT, CAPABILITIES
+        if value is not None and value != CANCEL_CONNECT and value not in CAPABILITIES:
+            raise ValueError("Unknown World action")
+        return value
 
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
@@ -92,6 +109,19 @@ def native_selection_types():
 def prospective_selection_types():
     from .native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
     return (NativeRetrievalSelectedV2, *NATIVE_PLAN_OPENING_SELECTION_TYPES)
+
+
+def readonly_batch_enabled(execution, *, before_sequence=None):
+    """Saved Prep admits work. World discussion must first settle actual discovery."""
+    from .native_corpus import initial_source_discovery_enabled
+    from .native_execution import SurfaceNativeExecutionV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+
+    if type(execution) is not SurfaceNativeExecutionV1:
+        return False
+    if execution.policy.action.surface_id == "world":
+        return any(type(event) is NativePlaySourceSettledV1 for event in execution.events[:before_sequence])
+    return initial_source_discovery_enabled(execution)
 
 
 def play_read_batch_enabled(execution, *, before_sequence=None):
@@ -325,6 +355,39 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
     from .native_execution import uses_build_source_observation
+    from .native_context import NativePlayWorldPendingV1
+    if execution.policy.action.surface_id == "world":
+        from .world_session_selection import require_offer
+        require_offer(execution.events[:auth.sequence], parent)
+    if saved_origin := getattr(parent, "saved_origin", None):
+        action = execution.policy.action
+        if (action.surface_id != "world" or saved_origin != turn.provenance.surface_id
+                or not action.intent.origin_work or action.intent.working_text is not None):
+            raise ValueError("Saved context requires the original World target")
+    draft_origin = getattr(parent, "draft_origin", None)
+    if (draft_origin or getattr(parent, "world_opening_version", None)) and (
+        execution.policy.action.surface_id != "world"
+        or type(receipt.native_query) is not NativePlayWorldPendingV1
+        or (draft_origin and (draft_origin != turn.provenance.surface_id
+                              or execution.policy.action.intent.working_text is not None))
+        or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])
+    ):
+        raise ValueError("Only the initial World decision may use the conversation opening or request the original draft")
+    objective = getattr(parent, "revision_objective", None)
+    if objective is not None:
+        objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+        from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
+        surface = execution.policy.action.surface_id
+        if (surface not in {"world", "play"} or type(receipt.native_query) is not NativePlayWorldPendingV1
+                or surface == "play" and type(parent) is not NativePlayIntentDecisionInputV1
+                or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])):
+            raise ValueError("Only the initial World or Run decision can respond to a revision")
+    if (execution.policy.action.surface_id == "world" and type(receipt.native_query) is NativePlayWorldPendingV1
+            and not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
+                        for event in execution.events[:auth.sequence])):
+        if (parent.candidates or parent.examined_candidates
+                or parent.allowed_operations != ("discover_more", "finish_retrieval")):
+            raise ValueError("Pending World discussion requires a source decision before discovery")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
         from .build_related_pages import plan_handle
         from .build_source_free import shared_build_page_catalog
@@ -345,9 +408,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
                             for event in execution.events[:auth.sequence]):
         raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
-        from .native_corpus import initial_source_discovery_enabled
-        if not initial_source_discovery_enabled(execution):
-            raise ValueError("Prospective read plans require current readonly Plan work")
+        if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
+            raise ValueError("Prospective read plans require readonly Plan work or settled World discovery")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.bounded_continuation:
         from .native_batch_completion import selected_read_closure
 
@@ -423,6 +485,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
     if (
         type(event) not in NATIVE_RETRIEVAL_SELECTION_TYPES
+        or event.revision_destination is not None
         or not isinstance(proof, dict)
         or set(proof) != {"parent_request_json", "request_json", "response_json"}
         or not all(isinstance(value, str) for value in proof.values())
@@ -467,42 +530,38 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or event.controller_response_sha256 != digest
     ):
         raise ValueError("Native selection lacks its acknowledged actual result")
-    if (
-        not isinstance(trace, dict)
-        or trace.get("world_id") != turn.world_id
-        or trace.get("conversation_id") != str(turn.conversation_id)
-        or trace.get("turn_id") != str(turn.turn_id)
-        or type(trace.get("attempt")) is not int
-        or trace["attempt"] != turn.attempt
-        or trace.get("capture_status") != "recording"
-    ):
-        raise ValueError("Native selection capture belongs to another request")
     from .context_trace import controller_response_item_id
     from .native_execution import uses_build_source_observation
 
     item_id = (controller_response_item_id(auth.provider_attempt_id, receipt.context_receipt_sha256)
                if uses_build_source_observation(execution)
                else f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}")
-    captures = [
-        m
-        for o in trace.get("observations", [])
-        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
-        for m in o.get("materials", [])
-        if m.get("item_id") == item_id
-    ]
-    if len(captures) != 1 or captures[0].get("text") != raw:
-        raise ValueError(
-            "Native selection differs from its exact protected SDK response"
-        )
+    verify_response_capture(turn, trace, item_id, raw)
     result = DecisionResult.model_validate(strict_json(raw))
     from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
     from .native_play_opening import decode_play_opening
 
     if (type(event) is NativePlayIntentSelectedV1) != (type(parent) is NativePlayIntentDecisionInputV1):
         raise ValueError("Play intent requires its exact versioned producer")
-    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
+    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(
+            result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
+    from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
+    from .surface_action_catalog import graph_guidance, preview_capability
+    work = result.answers.get("requested_work")
+    if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
+        raise ValueError("Preview differs from the World opening")
+    if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
+        raise ValueError("Graph guidance differs from the World opening")
+    if event.saved_origin != selected_saved_origin(parent, result):
+        raise ValueError("Saved read differs from the controller choice")
+    if event.draft_origin != selected_draft_origin(parent, result):
+        raise ValueError("Draft request differs from the controller choice")
+    if event.world_action != selected_world_action(parent, result):
+        raise ValueError("World action differs from the controller choice")
+    if event.revision_response != revision_response(parent, result):
+        raise ValueError("Revision response differs from the admitted controller decision")
     validate_eligible_offer(event, parent)
     if (type(event) is NativeRetrievalSelectedV2
             and event.exhausted_continuation_offer != exhausts_continuation_offer(parent, selected)):
@@ -710,6 +769,11 @@ def validate_decision_phases(execution):
                 if (type(native_action) is NativePlanActionV3 and type(intent) in (NativePlanOpeningSelectedV2, NativePlanOpeningSelectedV3)
                         and intent.requested_work == 'clarify'):
                     raise ValueError('Question-only Plan work cannot open factual retrieval')
+                from .revision_selection import RevisionBallot
+                if type(event) is RevisionBallot:
+                    if writer is not None or pending_sources or (retrieval_started and not retrieval_finished):
+                        raise ValueError("Revision comparison requires completed retrieval before writing")
+                    continue
                 if native_build and type(event) in (t.ProviderAttemptAuthorizedEventV5, BuildSourceScopeAuthorizedV1):
                     if (
                         writer is not None
@@ -767,8 +831,9 @@ def validate_decision_phases(execution):
             else:
                 from .native_plan_opening import anchored_discussion
 
-                anchored = native_plan and intent is None and anchored_discussion(
-                    execution, before_sequence=event.sequence) is not None
+                # The opening ends before the first writer. A confirmed empty
+                # wording pass cannot change the selected destination.
+                anchored = native_plan and intent is None and anchored_discussion(execution) is not None
                 if semantic_policy and not anchored and (
                     intent is None
                     or intent.requested_work == "write_current_page"
@@ -887,8 +952,7 @@ def validate_decision_phases(execution):
                 auth, outcome = None, None
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             if type(event) is NativeRetrievalSelectedV2:
-                from .native_corpus import initial_source_discovery_enabled
-                if not (pending_source or initial_source_discovery_enabled(execution)
+                if not (pending_source or readonly_batch_enabled(execution, before_sequence=event.sequence)
                         or play_read_batch_enabled(execution, before_sequence=event.sequence)):
                     raise ValueError("Prospective read plans require an eligible native source controller")
             if native_build and not (type(event) is NativeRetrievalSelectedV1
@@ -1012,3 +1076,34 @@ def validate_decision_phases(execution):
                 pending_sources.add(("related_recap", event.read_call_id))
             elif isinstance(event, t.ValidatedRelatedRecapContextEventV2):
                 pending_sources.discard(("related_recap", event.read_call_id))
+
+def revision_response(parent, result):
+    """Bind a validated Jev answer to the frozen offer without accepting a target from the model."""
+    objective = getattr(parent, "revision_objective", None)
+    if objective is not None:
+        return decide_response(objective, result)
+    return None
+
+
+def verify_response_capture(turn, trace, item_id, raw):
+    if (
+        not isinstance(trace, dict)
+        or trace.get("world_id") != turn.world_id
+        or trace.get("conversation_id") != str(turn.conversation_id)
+        or trace.get("turn_id") != str(turn.turn_id)
+        or type(trace.get("attempt")) is not int
+        or trace["attempt"] != turn.attempt
+        or trace.get("capture_status") != "recording"
+    ):
+        raise ValueError("Native selection capture belongs to another request")
+    captures = [
+        m
+        for o in trace.get("observations", [])
+        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
+        for m in o.get("materials", [])
+        if m.get("item_id") == item_id
+    ]
+    if len(captures) != 1 or captures[0].get("text") != raw:
+        raise ValueError(
+            "Native selection differs from its exact protected SDK response"
+        )

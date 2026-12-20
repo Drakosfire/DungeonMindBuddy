@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -18,7 +19,7 @@ from pydantic import (
 )
 
 if TYPE_CHECKING:
-    from application_state.play.types import WorldPlayRunAggregate
+    from application_state.play.service import WorldRunRead
 
 PLAY_RUN_RECORD_SCHEMA = "dmb_play_run_record_v1"
 PLAY_RUNS_LIST_SCHEMA = "dmb_play_runs_list_v1"
@@ -317,15 +318,49 @@ class WorldPlayRunRecord(BaseModel):
         return payload
 
 
+class SessionSummary(BaseModel):
+    world_id: str
+    run_id: str
+    run_revision: int
+    playable_artifact_id: str
+    created_at: str
+    title: str | None
+
+
+SESSION_PAGE_SIZE = 40
+
+
+class ResumeSession(BaseModel):
+    world_id: str
+    playable_artifact_id: uuid.UUID
+    run_id: uuid.UUID | None
+
+
+class GuestExample(BaseModel):
+    world_id: str
+    document_id: uuid.UUID | None
+    revision: int | None
+
+
+class SessionPage(BaseModel):
+    items: list[SessionSummary]
+    has_more: bool
+
+
 class WorldPlayRunsListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     schema_version: Literal["dmb_world_play_runs_list_v2"] = WORLD_PLAY_RUNS_LIST_SCHEMA
     records: list[WorldPlayRunRecord] = Field(default_factory=list)
     source_titles: dict[str, str] = Field(default_factory=dict)
+    ended_run_ids: list[str] = Field(default_factory=list)
 
 
 def _world_record_from_aggregate(aggregate: object) -> WorldPlayRunRecord:
+    return _world_record(aggregate, getattr(aggregate, "run").progress)
+
+
+def _world_record(aggregate: object, progress: PlayRunProgress | dict) -> WorldPlayRunRecord:
     run = getattr(aggregate, "run")
     world_id = getattr(aggregate, "world_id")
     if run.world_id != world_id or run.campaign_id is not None:
@@ -344,7 +379,7 @@ def _world_record_from_aggregate(aggregate: object) -> WorldPlayRunRecord:
         lifecycle_status=getattr(run, "lifecycle_status", "active"),
         created_at=_iso_z(run.created_at),
         updated_at=_iso_z(run.updated_at),
-        progress=PlayRunProgress.model_validate(run.progress),
+        progress=progress,
         rebased_from_run_revision=getattr(run, "rebased_from_run_revision", None),
     )
 
@@ -396,86 +431,41 @@ def _validate_expected_sha(expected_playable_content_sha256: str) -> str:
 
 
 def _canonicalize_progress(progress: PlayRunProgress) -> PlayRunProgress:
-    return PlayRunProgress(
-        current_scene_id=progress.current_scene_id,
-        current_beat_id=progress.current_beat_id,
-        resolved_beat_ids=sorted(set(progress.resolved_beat_ids)),
-        selections=dict(progress.selections),
-        notes_by_element_id=dict(progress.notes_by_element_id),
-        group_scene_ids=dict(progress.group_scene_ids),
-        active_group=progress.active_group,
-        party_positions=dict(progress.party_positions),
-        group_locations=dict(progress.group_locations),
-        session_forks=progress.session_forks,
-        active_fork_id=progress.active_fork_id,
-    )
+    """Reuse validated progress unless resolved beats need sorting or deduplication."""
+    beats = progress.resolved_beat_ids
+    if all(left < right for left, right in pairwise(beats)):
+        return progress
+    return progress.model_copy(update={"resolved_beat_ids": sorted(set(beats))})
 
 
 def _progress_is_empty(progress: PlayRunProgress) -> bool:
-    canonical = _canonicalize_progress(progress)
+    # Sorting and deduplicating resolved beats cannot change emptiness.
     return (
-        canonical.current_scene_id is None
-        and canonical.current_beat_id is None
-        and canonical.resolved_beat_ids == []
-        and canonical.selections == {}
-        and canonical.notes_by_element_id == {}
-        and not canonical.group_scene_ids
-        and canonical.active_group is None
-        and not canonical.party_positions
-        and not canonical.group_locations
-        and not canonical.session_forks
-        and canonical.active_fork_id is None
+        progress.current_scene_id is None
+        and progress.current_beat_id is None
+        and not progress.resolved_beat_ids
+        and not progress.selections
+        and not progress.notes_by_element_id
+        and not progress.group_scene_ids
+        and progress.active_group is None
+        and not progress.party_positions
+        and not progress.group_locations
+        and not progress.session_forks
+        and progress.active_fork_id is None
     )
 
 
 def derive_v2_opening_beat_id(markdown: str) -> str | None:
-    """First spine Beat in pinned document order, else first Beat, else None.
-
-    Manifest array order is not document-order authority. Opening Beat is taken
-    from BF1 fence/grammar-admitted markers in exact WorkRevision document
-    order — not a raw line scan that would treat fenced examples as Beats.
-    """
+    """First spine Beat in pinned document order, else first Beat, else None."""
     from apps.live_control_server.services.play_run_reference_manifest import (
         PlayRunReferenceManifestError,
-        V2_BEAT_MARKER_RE,
-        _closes_fence,
-        _opening_fence,
-        derive_play_run_reference_elements_v2,
+        scan_playable_v2,
     )
 
     try:
-        derived = derive_play_run_reference_elements_v2(markdown)
+        return scan_playable_v2(markdown).opening_beat_id
     except PlayRunReferenceManifestError:
         return None
-    admitted = {beat.beat_id: beat.beat_kind for beat in derived.beats}
-    if not admitted:
-        return None
-
-    normalized = markdown.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
-    fence_char: str | None = None
-    fence_length = 0
-    first_beat: str | None = None
-    for line in normalized.split("\n"):
-        if fence_char is not None:
-            if _closes_fence(line, fence_char, fence_length):
-                fence_char = None
-                fence_length = 0
-            continue
-        opening = _opening_fence(line)
-        if opening is not None:
-            fence_char, fence_length = opening
-            continue
-        match = V2_BEAT_MARKER_RE.fullmatch(line)
-        if match is None:
-            continue
-        beat_id = match.group(1)
-        if beat_id not in admitted:
-            continue
-        if first_beat is None:
-            first_beat = beat_id
-        if admitted[beat_id] == "spine":
-            return beat_id
-    return first_beat
 
 
 def compare_v2_sealed_structure(markdown: str, manifest: object) -> str | None:
@@ -844,14 +834,14 @@ def list_play_runs(
     return [_record_from_play_run(aggregate.run) for aggregate in aggregates]
 
 
-def read_world_play_run_aggregate(*, world_id: str, run_id: str) -> WorldPlayRunAggregate:
+def read_world_play_run(*, world_id: str, run_id: str) -> WorldRunRead:
     from application_state.errors import ApplicationStateError
-    from application_state.play.service import get_world_play_run_aggregate
+    from application_state.play.service import read_world_run
 
     canonical_run_id = _validate_run_id(run_id)
     canonical_world_id = _validate_world_id(world_id)
     try:
-        return get_world_play_run_aggregate(
+        return read_world_run(
             canonical_run_id, world_id=canonical_world_id
         )
     except ApplicationStateError as exc:
@@ -859,7 +849,8 @@ def read_world_play_run_aggregate(*, world_id: str, run_id: str) -> WorldPlayRun
 
 
 def get_world_play_run(*, world_id: str, run_id: str) -> WorldPlayRunRecord:
-    return _world_record_from_aggregate(read_world_play_run_aggregate(world_id=world_id, run_id=run_id))
+    read = read_world_play_run(world_id=world_id, run_id=run_id)
+    return _world_record(read.aggregate, read.progress)
 
 
 def list_world_play_runs(
@@ -867,9 +858,11 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-) -> WorldPlayRunsListResponse:
+    view: Literal["library", "guest-example", "chooser", "resume"] | None = None,
+    before: tuple[datetime, uuid.UUID] | None = None,
+) -> WorldPlayRunsListResponse | SessionPage | GuestExample | ResumeSession:
     from application_state.errors import ApplicationStateError
-    from application_state.play.service import list_world_play_run_aggregates
+    from application_state.play.service import guest_example, list_world_play_run_aggregates
 
     canonical_world_id = _validate_world_id(world_id)
     resolved_artifact_id = (
@@ -878,15 +871,46 @@ def list_world_play_runs(
         else _validate_playable_artifact_id(playable_artifact_id)
     )
     try:
+        if view == "guest-example":
+            document_id, revision = guest_example(canonical_world_id) or (None, None)
+            return GuestExample(world_id=canonical_world_id, document_id=document_id, revision=revision)
         aggregates = list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,
-            latest_only=latest_only,
+            latest_only=latest_only or view == "resume",
+            before=before,
+            include_review_status=view == "chooser",
+            limit=SESSION_PAGE_SIZE + 1 if view == "library" else None,
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
+    if view in {"library", "resume"}:
+        # The aggregate reader already verified ownership, source pins, manifests and progress.
+        visible = aggregates[:SESSION_PAGE_SIZE]
+        for item in visible:
+            run = item.run
+            if run.run_revision < 1 or (
+                run.rebased_from_run_revision is not None and run.rebased_from_run_revision < 1
+            ):
+                raise PlayRunRegistryError("Invalid saved session revision")
+        if view == "resume":
+            return ResumeSession(
+                world_id=canonical_world_id,
+                playable_artifact_id=uuid.UUID(resolved_artifact_id),
+                run_id=visible[0].run.run_id if visible else None,
+            )
+        summaries = []
+        for item in visible:
+            run = item.run
+            summaries.append(SessionSummary(
+                world_id=item.world_id, run_id=str(run.run_id), run_revision=run.run_revision,
+                playable_artifact_id=str(run.playable_work_object_id), created_at=_iso_z(run.created_at),
+                title=item.active_source_title or None,
+            ))
+        return SessionPage(items=summaries, has_more=len(aggregates) > SESSION_PAGE_SIZE)
     return WorldPlayRunsListResponse(
         records=[_world_record_from_aggregate(aggregate) for aggregate in aggregates],
+        ended_run_ids=[str(item.run.run_id) for item in aggregates if item.review_ended],
         source_titles={
             str(item.run.playable_work_object_id): item.active_source_title
             for item in aggregates

@@ -221,7 +221,18 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
         if type(event) is BuildAppPageCatalogObservedV1:
             if event.pending_context_receipt_sha256 != receipt.context_receipt_sha256:
                 raise ValueError("Pending App catalog differs from its captured receipt")
-            if any(page.world_id != policy.action.intent.world_id
+            if current_page_only(execution.events):
+                basis = work.source_basis
+                if (not event.shared_ballot or len(event.pages) != 1
+                        or event.pages[0].world_id != basis.world_id
+                        or str(event.pages[0].document_id) != basis.document_id
+                        or event.pages[0].registry_revision != basis.registry_revision
+                        or event.pages[0].visibility != basis.visibility):
+                    raise ValueError("Current-page catalog differs from the frozen Build page")
+                if any(type(row) is t.RelatedPageRead and row.page.content_sha256 != basis.content_sha256
+                       for row in execution.events):
+                    raise ValueError("Current-page evidence differs from the frozen Build content")
+            elif any(page.world_id != policy.action.intent.world_id
                    or str(page.document_id) == str(work.source_basis.document_id)
                    for page in event.pages):
                 raise ValueError("Pending App catalog contains a foreign World or current page")
@@ -393,11 +404,21 @@ def _join_build_request_identity(receipt, execution, turn, captured):
                 saved_basis=receipt.work_context.source_basis)
 
 
-def pending_source_work(execution, *, allow_missing_target=False):
+def current_page_only(events):
+    from . import types as t
+    from .build_intentional_response import CURRENT_PAGE_ONLY
+
+    return any(type(row) is t.BuildRequestedWorkResolutionV1 and row.requested_work == "discuss"
+               and row.resolution.get("source_scope") == CURRENT_PAGE_ONLY for row in events)
+
+
+def pending_source_work(execution, *, allow_missing_target=False, app_catalog=False):
     """Select acknowledged work only after App evidence requires further sources."""
     from . import types as t
     from .build_pending_app_coverage import BuildAppCoverageDecidedV1
     work = _pending_evidence_work(execution, allow_missing_target=allow_missing_target)
+    if current_page_only((work,)) and not app_catalog:
+        raise ValueError("Current-page discussion cannot prepare World sources")
     if any(type(event) is t.RelatedPageRead for event in execution.events):
         decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
         if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
@@ -410,7 +431,7 @@ def pending_work_requests_evidence(work, policy, *, allow_missing_target=False):
     from .build_intentional_response import OTHER_SOURCE_LOOKUP
 
     scope = work.resolution.get('source_scope')
-    if (scope not in {'source_lookup', OTHER_SOURCE_LOOKUP, 'uncertain'}
+    if ((not current_page_only((work,)) and scope not in {'source_lookup', OTHER_SOURCE_LOOKUP, 'uncertain'})
             or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
         return False
     barrier = work.resolution.get('barrier')
@@ -508,6 +529,21 @@ def shared_build_page_catalog(events):
                  if type(event) is BuildAppPageCatalogObservedV1 and event.shared_ballot is True), None)
 
 
+def direct_page_work(events):
+    """A current-page opening already chose the only permissible saved page."""
+    from . import types as t
+    from .native_retrieval import NativeRetrievalAuthorizedV1
+
+    if not current_page_only(events) or any(type(row) is NativeRetrievalAuthorizedV1 for row in events):
+        return None
+    work, = (row for row in events if type(row) is t.BuildRequestedWorkResolutionV1)
+    opening, = (row for row in events if type(row) is t.BuildOpeningIntentSelectedV1)
+    if (opening.discussion_scope != work.resolution["source_scope"]
+            or opening.controller_attempt_id != work.controller_attempt_id):
+        raise ValueError("Current-page read requires the acknowledged opening decision")
+    return work
+
+
 def shared_build_page_selection(events, document_id):
     from .build_related_pages import plan_handle
     from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
@@ -518,6 +554,10 @@ def shared_build_page_selection(events, document_id):
                           if type(event) is NativeRetrievalAuthorizedV1), None)
     selection = next((event for event in reversed(events)
                       if type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)), None)
+    if pointer is not None and authorization is None and selection is None:
+        work = direct_page_work(events)
+        if work is not None and len(pages) == 1:
+            return pointer, work
     if (pointer is None or authorization is None or selection is None
             or selection.controller_attempt_id != authorization.provider_attempt_id
             or selection.operation != 'select_candidates' or plan_handle(pointer) not in selection.selected_handles):
@@ -544,7 +584,7 @@ def pending_semantic_context(receipt, execution, initial_request_json):
     if (not isinstance(interaction, dict) or not isinstance(interaction.get('history'), list)
             or not isinstance(interaction.get('current_page_title'), str)):
         raise ValueError('App page selection requires captured dialogue and page navigation')
-    from .build_intentional_response import semantic_collaboration
+    from .dialogue_projection import semantic_collaboration
     history = []
     for row in interaction['history']:
         if (not isinstance(row, dict) or set(row) - {'user', 'assistant', 'proposed_work'}
@@ -556,7 +596,9 @@ def pending_semantic_context(receipt, execution, initial_request_json):
             # The opening already projected this card; it is not an original
             # full lore proposal and cannot be decoded as one a second time.
             if isinstance(card, dict) and card.get('kind') == 'lore_page':
-                if set(card) != {'kind', 'title'} or not isinstance(card['title'], str) or not card['title']:
+                if (set(card) - {'kind', 'title', 'open_questions'} or not isinstance(card.get('title'), str)
+                        or not card['title'] or not isinstance(card.get('open_questions', []), list)
+                        or any(not isinstance(q, str) or not q.strip() for q in card.get('open_questions', []))):
                     raise ValueError('App page selection requires the captured semantic lore proposal')
                 proposed = deepcopy(card)
             else:
@@ -603,15 +645,18 @@ def pending_source_free_terminal(execution):
     from . import types as t
     from .native_execution import (uses_build_source_observation, NativeBuildSourceSettledV1,
         BuildAppPageCatalogObservedV1, native_read_event_ids)
-    from .build_intentional_response import placement_question, validate_resolution_metadata
+    from .build_intentional_response import is_anchored_chat_draft, placement_question, validate_resolution_metadata
     if not uses_build_source_observation(execution):
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     if len(work) != 1 or work[0].requested_work not in {
-            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image'}:
+            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image',
+            'draft_in_conversation'}:
         return None
     work = work[0]
     validate_resolution_metadata(work, execution.policy)
+    if work.requested_work == 'draft_in_conversation' and not is_anchored_chat_draft(work):
+        return None
     if work.requested_work == 'prepare_image':
         barrier = work.resolution.get('barrier')
         can_prepare = (work.resolution.get('source_scope') == 'anchored'
@@ -775,8 +820,9 @@ def validate_pending_writer_authorization(execution, event):
     from .build_pending_app_coverage import pending_app_writer_terminal
     from . import types as t
     from .native_execution import NativeBuildWriterAuthorizedV2, NativeWriterEstimatedBudgetV1, native_read_event_ids
-    prefix = execution.events[:event.sequence]
-    sealed = execution.model_copy(update={'events': prefix})
+    from .revision_output import evidence_prefix
+    sealed = evidence_prefix(execution)
+    prefix = sealed.events
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
     budget = execution.policy.writer_context_budget
     direct = (not selected
@@ -793,7 +839,6 @@ def validate_pending_writer_authorization(execution, event):
                 or pending_native_terminal(sealed))
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
-            or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)
             or event.included_assertion_ids or event.included_relationship_ids or event.included_evidence_ref_ids
             or event.included_graph_event_ids or event.included_source_read_event_ids
             or getattr(event, 'included_source_reuse_event_ids', ())
@@ -803,14 +848,19 @@ def validate_pending_writer_authorization(execution, event):
 
 
 def validate_pending_completion_binding(execution, event):
+    if event.revision_replay is not None:
+        from .revision_replay import validate_binding
+        validate_binding(execution, event)
+        return
     from . import types as t
     from .native_execution import NativeBuildWriterAuthorizedV2
     prefix = execution.events[:event.sequence]
-    writers = [row for row in prefix if type(row) is NativeBuildWriterAuthorizedV2]
+    from .revision_output import producing_writer
+    writer = producing_writer(execution)
     responses = [row for row in prefix if type(row) is t.ProviderOutcomeEventV1
         and row.outcome == 'response_received' and row.provider_attempt_id == event.provider_attempt_id]
-    if (type(event) is not t.CompletionBindingEventV1 or len(writers) != 1 or len(responses) != 1
-            or event.provider_attempt_id != writers[0].provider_attempt_id or event.claim_graph_event_ids
+    if (type(event) is not t.CompletionBindingEventV1 or type(writer) is not NativeBuildWriterAuthorizedV2 or len(responses) != 1
+            or event.provider_attempt_id != writer.provider_attempt_id or event.claim_graph_event_ids
             or responses[0].sequence != event.sequence - 1
             or not responses[0].request_id or not responses[0].response_sha256
             or event.sequence != len(execution.events) - 1

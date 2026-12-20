@@ -1,6 +1,6 @@
 # Buddy corpus ingestion and the rules pilot
 
-Reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used `3586fe70d`. The shared extraction and ingestion services referenced here match across those revisions.
+Runner reference reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used `3586fe70d`. The shared extraction and ingestion services referenced here match across those revisions.
 
 ## Corpus ingestion
 
@@ -11,11 +11,31 @@ Reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used
 
 ## What the SRD experiment exercised
 
-### Model for future rules-ingestion experiments
+### Rules representation decision · 2026-12-14
 
-Use **DeepSeek V4.1 Flash** for the rules-ingestion pilot's object, edge, mechanics, and continuation extraction passes. Use the provider's explicit model mapping and record the requested ID and returned model in each receipt. Buddy's existing OpenRouter integration pins `deepseek/deepseek-v4.1-flash-1017`. The direct DeepSeek API uses `deepseek-flash`. If the configured provider or model is unavailable, stop the run and record the failure. Writer remains outside the ingestion experiment.
+Keep the existing Buddy graph and publication checks. The [representation study](https://github.com/Drakosfire/RulesIngestion/blob/918dd772e7c3826bc3155dd4ced39f2d9b716b2c/Docs/Research/Docling-SRD/REPRESENTATIONS.md) found that preserving evidence and recovering complete directed paths require separate tests. The [frozen identity comparison](https://github.com/Drakosfire/RulesIngestion/blob/449dd7e8b3078e46252d07f75e4d6c6982987673/Docs/Research/Docling-SRD/IDENTITY.md) recovered 12/27 independently inventoried targets versus Buddy’s 5/27, with 11 wrong destinations versus two. Keep normalized lookup and the source-local review gate. Treat document index matches as proposals only. A sole visible label can hide an unindexed local option, table cell or grant. Preserve physical alternatives and leave unsupported references pending. The [2G addressability experiment](https://github.com/Drakosfire/RulesIngestion/blob/10d709852fb3d5550a3275b9e550934167d533d6/Docs/Research/Docling-SRD/ADDRESSABILITY.md) exposed all 247 development targets. Independent review found 89 correct destinations out of 110, with 16 wrong bindings among 105 issued. Keep the index offline. A cell that mentions a definition must remain distinguishable from the definition itself, especially after withdrawal. Ask which entity, implementation or assertion is wanted and preserve its citation separately. See the [decision and next experiment](https://github.com/Drakosfire/DungeonOverMind/blob/1e43d5602ff1f440b9064e3484ddce5cb0d8b2ac/Docs/architecture/DECISION-rules-identity-addressability.md). No production schema, reader, predicate catalog or retrieval changes follow from this study.
 
-Before a paid run, record the provider, model, expected call count, price assumptions, and cumulative spending cap. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
+The [2H role experiment](https://github.com/Drakosfire/RulesIngestion/blob/f68c81d099e292aa770fdedeaafda9dfd11bdd2f/Docs/Research/Docling-SRD/ROLES.md) found the required passage in 83/108 four-passage packets, yet only 33 primary choices also had both the requested role and exact support. The simpler term-coverage comparison found 93/108 in its packets. Both accepted all twelve ambiguous or withdrawn targets. Use the simpler reader as an offline search comparison only. Require independent support for a proposed binding. Preserve alternatives and missing context. Keep grants, casting state and summoner relationships outside the document identity until the governing passage and caller facts establish them. The [roadmap decision](https://github.com/Drakosfire/DungeonOverMind/blob/cdd18e237cacf390c64c1ab88706afcc5a8bed6e/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#goal-2h--derive-rule-roles-from-saved-evidence) keeps automatic admission held.
+
+A consumer should request an entity, an individual assertion with its governing scope, or a directed dependency with supporting evidence. Return physical occurrences and unresolved alternatives. Keep conflicting selections visible alongside missing fields. Allow a qualified field to satisfy a direct question. Count a traversal only when the necessary links actually exist.
+
+Freeze ranking and measure delivered support separately from known-ID lookup. Require scoped identity, citable direction, no unsupported promotion and independent consumer review before considering changes. Preserve source retrieval when the graph is incomplete.
+
+### SRD qualification direction · 2026-12-13
+
+**Paused.** The [cross-repository roadmap proposal](https://github.com/Drakosfire/DungeonOverMind/blob/c581dd86889a77324ff332e30324a9833625fe25/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md) separates diagnostic scale, authoritative retrieval, execution and transfer. [RulesIngestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Workflows/WORKFLOW-Ingestion-Best-Practices.md) owns physical source preparation. Buddy owns the consumer comparison. Existing Rules authority and publication controls remain in force.
+
+The latest qualification used direct OpenAI Terra with low reasoning. Hold that comparison fixed and reuse saved receipts. The second blind panel gained 52 exact claims but delivered identical primary evidence on all 24 questions. Only 15 were complete.
+
+Freeze questions, source version, initial ranking, scoring and host. Compare structured source retrieval including headings, tables and continuations against the same path plus semantic graph follow-up. Keep Writer off and evaluator material outside runtime inputs. Inspect delivered packets for complete support, wrong owners and misleading extra passages. Report graph-only gains separately from delivered gains, losses, evidence tokens, cold and warm latency, review time and provider costs. Preserve source access when graph evidence is absent. Hold unsupported assertions.
+
+### Pilot runner reference
+
+These settings describe the existing runner. They do not select a new qualification model or start a run.
+
+The default **DeepSeek V4.1 Flash** route covers the rules-ingestion pilot's object, edge, mechanics, and continuation extraction passes. Use the provider's explicit model mapping and record the requested ID and returned model in each receipt. Buddy's existing OpenRouter integration pins `deepseek/deepseek-v4.1-flash-1017`. The direct DeepSeek API uses `deepseek-flash`. If the configured provider or model is unavailable, stop the run and record the failure. Writer remains outside the ingestion experiment.
+
+Before a paid run, record the provider, model, expected call count, price assumptions, and applicable budget mode. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
 
 The historical results below used OpenAI. The DeepSeek successor uses
 `python -m evals.rules_pilot_graph` for object and edge extraction and
@@ -73,4 +93,4 @@ The `--explicit-branches` receipt includes `source_branch_evidence` for literal 
 - Retain the source snapshot, stable span handles, run lineage and separate review/publication boundary. For rulebooks, map each retained span to its source version and original PDF page, including continuations.
 - Carry owner and table structure from source intake into mechanics extraction. The Water Walk audit preserved movement ownership in all nine trials while casting metadata was absent from the packets. On the Silver Dragon page, some stat fields were absent and some available actions were assigned a group owner.
 - Keep source recoverability, proposal correctness and executable behavior measurable at their respective stages. A valid citation can still support a proposal with the wrong subject or an incomplete branch.
-- Use the sequential SRD goal to establish whether the extra inference pass pays for itself, then qualify the reconstructed graph against the behavioral and fresh blind gates before expansion.
+- Require independent blind source review for retrieval qualification. Keep Mira, Sleep, invalid inputs and unseen behavioral cases as separate execution tests.

@@ -7,7 +7,7 @@ import type {
   LocalWorldRecord,
   WriteLayoutResult,
 } from "../localWorldRepository";
-import { graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
+import { samePackingInputs, type PackingInputs, graphBubbleRadius, createGraphFallbackPositions, indexLocalWorldGraph, projectLocalWorldGraph, type GraphProjectionOptions, type ProjectedGraphEdge, type ProjectedGraphNode } from "./graphProjection";
 import type { NewLocalGraphObject, NewLocalGraphRelationship } from "./localWorldGraphAdapter";
 import { SurfaceContextAction, SurfaceContextPopover } from "../../surfaceInteraction/contextHost";
 import { DEFAULT_GRAPH_TYPE_STYLES, graphTypeColor, type GraphTypeStyleRegistry } from "./graphTypeStyles";
@@ -15,6 +15,7 @@ import { focusedGraphLayout } from "./focusedGraphLayout";
 import { edgeCaption, intersectsCaption, overlaps, predicatePhrase, type CaptionBounds } from "./edgeCaption";
 import "./worldGraphCanvas.css";
 
+const RELATIONSHIP_ZOOM = 0.9;
 const WIDTH = 960;
 const HEIGHT = 520;
 const MIN_ZOOM = 0.15;
@@ -490,22 +491,17 @@ export function WorldGraphCanvas({
     ...(cameraFocusRequest?.nodeId ? [cameraFocusRequest.nodeId] : []),
     ...(revealObjectId ? [revealObjectId] : []),
   ])], [showUnconnected, useCompactLayout, selectedHiddenKey, projectionOptions?.revealObjectIds, cameraFocusRequest?.nodeId, revealObjectId]);
-  const fallbackRef = useRef<{ worldId: string; signature: string; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
+  const fallbackRef = useRef<{ inputs: PackingInputs; positions: ReturnType<typeof createGraphFallbackPositions> } | null>(null);
   const fallbackPositions = useMemo(() => {
     if (!fullCorpus || useCompactLayout) return undefined;
-    // Only geometry inputs settle the layout. Names, revisions and view state do not.
-    const signature = JSON.stringify([
-      [...index.objects.keys()].sort(),
-      index.validRelationships
-        .map((edge) => JSON.stringify([edge.id, edge.fromObjectId, edge.toObjectId]))
-        .sort((a, b) => a.localeCompare(b)),
-      Object.entries(record.layout.positions).filter(([id]) => index.objects.has(id as LocalObjectId))
-        .sort(([a], [b]) => a.localeCompare(b)).map(([id, point]) => [id, point.x, point.y]),
-    ]);
-    const previous = fallbackRef.current?.worldId === record.snapshot.worldId ? fallbackRef.current : undefined;
-    if (previous?.signature === signature) return previous.positions;
-    const positions = createGraphFallbackPositions(index, { savedPositions: record.layout.positions });
-    fallbackRef.current = { worldId: record.snapshot.worldId, signature, positions };
+    const inputs = {
+      worldId: record.snapshot.worldId, pins: record.layout.positions,
+      neighbors: index.neighbors, relationshipCounts: index.relationshipCounts,
+    };
+    const previous = fallbackRef.current;
+    const positions = previous && samePackingInputs(previous.inputs, inputs)
+      ? previous.positions : createGraphFallbackPositions(index, { savedPositions: inputs.pins });
+    fallbackRef.current = { inputs, positions };
     return positions;
   }, [fullCorpus, useCompactLayout, index, record.snapshot.worldId, record.layout.positions]);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<string>>(() => new Set());
@@ -744,9 +740,12 @@ export function WorldGraphCanvas({
     // their unrendered dimensions shrink the packed overview.
     const detailZoom = Math.min(1, viewport.width / graphBounds.detail.width, viewport.height / graphBounds.detail.height);
     const overviewZoom = Math.min(1, viewport.width / graphBounds.overview.width, viewport.height / graphBounds.overview.height);
-    const { left, top, width, height } = fullCorpus && detailZoom < 0.9 && overviewZoom < 0.9 && (clearingSelection || selectedIds.length === 0 || overviewZoom < 0.45) ? graphBounds.overview : graphBounds.detail;
-    // Fit includes every visible edge/plate even when the bounded graph needs a scale below manual zoom-out.
-    const initialZoom = Math.min(1, viewport.width / width, viewport.height / height);
+    const useOverview = fullCorpus && !focusedLayoutId && detailZoom < RELATIONSHIP_ZOOM
+      && (clearingSelection || selectedIds.length === 0 || overviewZoom < 0.45);
+    const { left, top, width, height } = useOverview ? graphBounds.overview : graphBounds.detail;
+    // A tighter layout can cross the label threshold even though the labels
+    // themselves still cannot fit. Stay just below it instead of zooming out.
+    const initialZoom = useOverview ? Math.min(overviewZoom, RELATIONSHIP_ZOOM - Number.EPSILON) : detailZoom;
     // Overview hub captions use screen-readable text; reserve room at the edges.
     const zoom = fullCorpus && initialZoom < 0.45 && importantNodeIds.size > 0
       ? Math.min(initialZoom, Math.max(1, viewport.width - 160) / width, Math.max(1, viewport.height - 64) / height)
@@ -1361,7 +1360,7 @@ export function WorldGraphCanvas({
     isConnectTarget={connectPreview !== null && connectTargetId === node.id} nodeShape={nodeShape}
     fullCorpus={fullCorpus} showLabels={showLabels} canConnect={Boolean(onConnectRequest)} handlersRef={handlersRef} suppressClickRef={suppressClickRef} />),
     [typeStyles, projection.nodes, selectedIds, positions, connectPreview !== null, connectTargetId, nodeShape, fullCorpus, showLabels, Boolean(onConnectRequest)]);
-  const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= .9 ? "all" : camera.zoom >= .45 ? "selected" : "none";
+  const edgeLabelDetail = focusedLayoutId || !fullCorpus || camera.zoom >= RELATIONSHIP_ZOOM ? "all" : camera.zoom >= .45 ? "selected" : "none";
   const edgeLabelScale = focusedLayoutId ? Math.min(2.5, Math.max(1, 1 / camera.zoom)) : 1;
   const edgeLayer = useMemo(() => {
     const occupied: CaptionBounds[] = [];
@@ -1378,19 +1377,13 @@ export function WorldGraphCanvas({
     // Selected connections take precedence; obscured captions remain in the full accessible record.
     captionEdges.sort((a, b) => Number(selected(b.edge)) - Number(selected(a.edge)));
     for (const { edge, geometry } of captionEdges) {
-      // Try the central span first, then slide the phrase along the same directed arrow.
-      // One blocked midpoint must not silence an otherwise spacious relationship.
-      for (const fraction of [.5, .35, .65, .2, .8]) {
-        const caption = edgeCaption(geometry.path, edge.kind, fraction, edgeLabelScale);
-        if (!caption || occupied.some(box => overlaps(box, caption.bounds))) continue;
-        const hitsNode = nodeShape === "circle"
-          ? nodeCircles.some(intersectsCaption(caption))
-          : nodeBounds.some(box => overlaps(box, caption.bounds));
-        if (hitsNode) continue;
-        occupied.push(caption.bounds);
-        captions.set(edge.id, caption);
-        break;
-      }
+      const caption = edgeCaption(geometry.path, edge.kind, edgeLabelScale, candidate =>
+        occupied.some(box => overlaps(box, candidate.bounds)) || (nodeShape === "circle"
+          ? nodeCircles.some(intersectsCaption(candidate))
+          : nodeBounds.some(box => overlaps(box, candidate.bounds))));
+      if (!caption) continue;
+      occupied.push(caption.bounds);
+      captions.set(edge.id, caption);
     }
     return renderedEdges.map(({ edge, geometry }) => {
       const label = edgeLabels.get(edge)!;
@@ -1531,7 +1524,7 @@ export function WorldGraphCanvas({
   </div>;
 
   return (
-    <section id={canvasId} tabIndex={canvasId ? -1 : undefined} className={`world-graph-canvas${externalControls ? " world-graph-canvas--external-controls" : ""}${fullCorpus ? " world-graph-canvas--full" : ""}`} aria-label="Local World graph canvas" aria-busy={busy}
+    <section className={`world-graph-canvas${externalControls ? " world-graph-canvas--external-controls" : ""}${fullCorpus ? " world-graph-canvas--full" : ""}`} aria-label="Local World graph canvas" aria-busy={busy}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         if (!palette && !gestureRef.current) return;
@@ -1581,6 +1574,7 @@ export function WorldGraphCanvas({
       <div className="world-graph-canvas__viewport">
         {inspectedEdgeId && projection.edges.some(edge => edge.id === inspectedEdgeId) ? <div className="world-graph-canvas__edge-disclosure" role="tooltip">{accessibleRelationshipLabel(projection.edges.find(edge => edge.id === inspectedEdgeId)!, nodeNames)}</div> : null}
         <svg
+          id={canvasId}
           ref={svgRef}
           className={`world-graph-canvas__svg${isPanning ? " is-panning" : ""}`}
           data-drag-mode={fullCorpus && !moveNodesMode ? "pan" : "move"}
@@ -1627,7 +1621,7 @@ export function WorldGraphCanvas({
               <path d="M0,0 L9,3.5 L0,7 z" fillOpacity=".12" />
             </marker>
           </defs>
-          <g className="world-graph-canvas__scene" data-testid="graph-scene" data-all-relationships={allRelationships} data-has-selection={selectedIds.length > 0} data-detail={focusedLayoutId || camera.zoom >= 0.9 ? "relationships" : camera.zoom >= 0.45 ? "names" : "overview"} transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
+          <g className="world-graph-canvas__scene" data-testid="graph-scene" data-all-relationships={allRelationships} data-has-selection={selectedIds.length > 0} data-detail={focusedLayoutId || camera.zoom >= RELATIONSHIP_ZOOM ? "relationships" : camera.zoom >= 0.45 ? "names" : "overview"} transform={`translate(${camera.x} ${camera.y}) scale(${camera.zoom})`}>
             {layoutMarkers}
           <g className="world-graph-canvas__edges" aria-label="Relationships">
             {edgeLayer}

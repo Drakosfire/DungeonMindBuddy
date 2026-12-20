@@ -722,3 +722,62 @@ def test_existing_world_preserves_profile_and_original_receipt(
     assert memory_repository.get_head(world.world_id) == head
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")
+
+
+@pytest.mark.parametrize("boundary", ["genesis", "admission", "automatic"])
+def test_world_removal_stops_source_writes(tmp_path, application_state_dsn, memory_repository, boundary):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    world, record = _committed_source(tmp_path, provisioned=True)
+    space = world.native_graph_binding.native_world_id
+    if boundary != "genesis":
+        native._ensure_native_source_space(memory_repository, world.world_id, space)
+    before = memory_repository.get_head(space)
+    if boundary == "automatic":
+        snapshot = native.get_committed_page_snapshot(tmp_path, record.document_id)
+        write = native.bind_native_source_write(
+            tmp_path, record.document_id, expected_revision=snapshot.loaded_revision,
+            expected_body_sha256=snapshot.content_sha256, expected_campaign_id=world.world_id,
+            authorize_world=lambda *_: None,
+        )
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world.world_id, space, target_kind="world")
+    with pytest.raises(native.NativeWorldSourceAdmissionError) as blocked:
+        if boundary == "automatic":
+            with write():
+                pytest.fail("published evidence after a World claim")
+        else:
+            _admit(tmp_path, record.document_id)
+    assert blocked.value.code == "world_removal_pending"
+    assert memory_repository.get_head(space) == before
+
+
+def test_world_removal_excluded_during_source_writes(tmp_path, application_state_dsn, memory_repository, monkeypatch):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    world, record = _committed_source(tmp_path, provisioned=True)
+    space = world.native_graph_binding.native_world_id
+    observed = []
+
+    def guarded(label, original):
+        def attempt(**kwargs):
+            with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+                for managed, native_id in ((world.world_id, "other"), ("other", space)):
+                    with pytest.raises(psycopg.errors.LockNotAvailable):
+                        _insert(conn, managed, native_id, target_kind="world")
+            observed.append(label)
+            return original(**kwargs)
+        return attempt
+
+    monkeypatch.setattr(native, "initialize_empty_knowledge_space",
+                        guarded("genesis", native.initialize_empty_knowledge_space))
+    monkeypatch.setattr(memory_repository, "publish_native_text_source_evidence",
+                        guarded("admission", memory_repository.publish_native_text_source_evidence))
+    result = _admit(tmp_path, record.document_id)
+    assert observed == ["genesis", "admission"]
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world.world_id, space, target_kind="world")
+    assert _admit(tmp_path, record.document_id) == result
+    assert observed == ["genesis", "admission"]

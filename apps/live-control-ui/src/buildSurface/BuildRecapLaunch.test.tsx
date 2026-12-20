@@ -143,3 +143,131 @@ it('recovers the original v1 request after the default profile changes without g
  await act(async()=>view.result.current.recoverRecap());
  expect(api.launchBuildRecap).not.toHaveBeenCalled();expect(view.result.current.run?.profile_id).toBe('recap_category_v1@1.0');
 });
+
+// R0 Session 31 regression.
+it('retains the Session 31 request across HTML failure and reports a read-only lookup',async()=>{
+  vi.mocked(api.launchBuildRecap).mockRestore();
+  vi.mocked(api.recoverBuildRecap).mockRestore();
+  let reply!:(value:Response)=>void;
+  const lookup=new Promise<Response>(resolve=>{reply=resolve;});
+  const transport=vi.spyOn(live,'authenticatedApiFetch').mockImplementation(async (_path,init)=>{
+    if(_path.includes('automatic-markdown-reader')){
+      const response=Response.json({state:'complete',document_revision:2,run_document_revision:2,
+        source_content_sha256:hash,run_id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'});
+      return {response,csrf:null,requestEpoch:0};
+    }
+    const response=init?.method==='POST'
+      ? new Response('<html>gateway failure</html>',{status:502})
+      : await lookup;
+    return {response,csrf:null,requestEpoch:0};
+  });
+  const first=mount();
+  first.rerender({worldId:'managed-a',recap:{...settings,campaignId:'2',session:31}});
+  await waitFor(()=>expect(first.result.current.canLaunch).toBe(true));
+  await act(async()=>first.result.current.launch());
+  expect(first.result.current.statusLabel).toMatch(/Recap outcome unknown/);
+  const saved=JSON.parse(localStorage.getItem(key)!);
+  expect(saved).toMatchObject({campaign_id:'2',session:31});
+  expect(first.result.current.error).toMatch(/HTTP 502/);
+  expect(first.result.current.error).not.toMatch(/JSON|Unexpected token|html/i);
+  first.unmount();
+
+  const next=mount();
+  await waitFor(()=>expect(next.result.current.pendingRecap).toBe(true));
+  let check!:Promise<void>;
+  act(()=>{check=next.result.current.recoverRecap();});
+  expect(next.result.current.statusLabel).toMatch(/Checking saved request/);
+  const prepared=status(saved);
+  prepared.run.status='prepared';
+  reply(Response.json(prepared));
+  await act(async()=>check);
+  expect(next.result.current.run?.run_id,next.result.current.error??"run").toBe(runId);
+  expect(next.result.current.pendingRecap).toBe(true);
+  vi.mocked(live.getExtractionRunStatus).mockResolvedValue(prepared);
+  await act(async()=>next.result.current.refresh());
+  expect(live.getExtractionRunStatus).toHaveBeenLastCalledWith(runId);
+  expect(next.result.current.statusLabel).toMatch(/Previous Recap run prepared/);
+  const calls=transport.mock.calls.filter(([path])=>path.includes('build-recap-launches'));
+  expect(calls.map(([,init])=>init?.method??'GET')).toEqual(['POST','GET']);
+  expect(calls[1][0]).toContain(saved.request_id);
+});
+
+it('keeps an interrupted request through a failed lookup and a subsequent successful read',async()=>{
+  vi.mocked(api.launchBuildRecap).mockImplementationOnce(async request=>{
+    const interrupted=status(request);
+    interrupted.run.status='incomplete';
+    return interrupted;
+  });
+  const view=mount();
+  await waitFor(()=>expect(view.result.current.canLaunch).toBe(true));
+  await act(async()=>view.result.current.launch());
+  expect(view.result.current.statusLabel).toContain('interrupted');
+  const saved=localStorage.getItem(key);
+  expect(saved).toBeTruthy();
+  vi.mocked(api.recoverBuildRecap).mockRejectedValueOnce(new Error('Connection lost'));
+  await act(async()=>view.result.current.recoverRecap());
+  expect(view.result.current.statusLabel).toContain('unknown');
+  expect(localStorage.getItem(key)).toBe(saved);
+  await act(async()=>view.result.current.recoverRecap());
+  expect(api.launchBuildRecap).toHaveBeenCalledOnce();
+  expect(api.recoverBuildRecap).toHaveBeenLastCalledWith(JSON.parse(saved!));
+  expect(view.result.current.statusLabel).toContain('Recap extraction complete');
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+it('marks completed automatic recap work as previous after session or campaign changes',async()=>{
+  const request={request_id:runId,document_id:doc,expected_revision:2,expected_content_sha256:hash,
+    managed_world_id:'managed-a',campaign_id:settings.campaignId,session:settings.session,session_evidence:[]};
+  vi.spyOn(live,'authenticatedApiFetch').mockResolvedValue({
+    response:Response.json({state:'complete',document_revision:2,run_document_revision:2,
+      source_content_sha256:hash,run_id:runId}),csrf:null,requestEpoch:0});
+  vi.mocked(live.getExtractionRunStatus).mockResolvedValue(status(request));
+  const view=mount();
+  await waitFor(()=>expect(view.result.current.statusLabel).toBe('Recap processing complete'));
+  for(const change of [{session:31},{campaignId:'winter'}]){
+    view.rerender({worldId:'managed-a',recap:{...settings,...change}});
+    expect(view.result.current.statusLabel).toMatch(/^Previous recap/);
+  }
+  expect(api.launchBuildRecap).not.toHaveBeenCalled();
+});
+
+it.each(['href','digest'])('retains the request and reports safe HTTP status on malformed %s',async field=>{
+  const request={request_id:runId,document_id:doc,expected_revision:2,expected_content_sha256:hash,
+    managed_world_id:'managed-a',campaign_id:settings.campaignId,session:settings.session,session_evidence:[]};
+  localStorage.setItem(key,JSON.stringify(request));
+  const body=status(request);
+  const malformed=field==='href' ? {...body,graph_review_handoff:{...body.graph_review_handoff,href:42}}
+    : {...body,source_content_sha256:42};
+  vi.mocked(api.recoverBuildRecap).mockRestore();
+  vi.spyOn(live,'authenticatedApiFetch').mockImplementation(async path=>({
+    response:Response.json(path.includes('automatic-markdown-reader')?{state:'none'}:malformed),
+    csrf:null,requestEpoch:0}));
+  const view=mount();
+  await act(async()=>view.result.current.recoverRecap());
+  expect(view.result.current.error).toContain('HTTP 200');
+  expect(view.result.current.error).not.toMatch(/trim|TypeError|function/);
+  expect(view.result.current.statusLabel).toContain('unknown');
+  expect(localStorage.getItem(key)).toBe(JSON.stringify(request));
+  expect(api.launchBuildRecap).not.toHaveBeenCalled();
+});
+
+it.each(["0", "1"])("notifies the selected receipt on lost launch and recovery only when enabled (%s)", async flag => {
+  vi.stubEnv("VITE_BUILD_RECEIPTS", flag);
+  const changes: unknown[] = [];
+  const observe = (event: Event) => changes.push((event as CustomEvent).detail);
+  window.addEventListener("dmb:build-processing-changed", observe);
+  try {
+    vi.mocked(api.launchBuildRecap).mockRejectedValueOnce(new Error("lost response"));
+    const view = mount();
+    await waitFor(() => expect(view.result.current.canLaunch).toBe(true));
+    await act(async () => view.result.current.launch());
+    const detail = {worldId: "managed-a", documentId: doc};
+    expect(changes).toEqual(flag === "1" ? [detail] : []);
+    await act(async () => view.result.current.recoverRecap());
+    expect(changes).toEqual(flag === "1" ? [detail, detail] : []);
+    expect(api.launchBuildRecap).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener("dmb:build-processing-changed", observe);
+    vi.unstubAllEnvs();
+  }
+});

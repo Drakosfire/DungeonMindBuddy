@@ -105,6 +105,8 @@ def request_body():
     return {
         "schema": "dmb_agent_turn_request_v1",
         "client_thread_id": "q01-native-answer-v1",
+        "conversation_baseline": {"expected_active_conversation_id": OWNED_CONVERSATION,
+                                  "expected_pointer_revision": 73, "observed_reply_id": None},
         "turn_id": CHECKPOINT + "-q01",
         "surface": {"surface_id": "plan", "instance_id": CHECKPOINT},
         "owner_scope": {"kind": "world", "world_id": fixture.WORLD},

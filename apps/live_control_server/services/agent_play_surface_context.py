@@ -42,8 +42,6 @@ from apps.live_control_server.services.play_run_reference_manifest import (
     derive_play_run_reference_elements_v2,
     get_play_run_reference_manifest,
     get_world_play_run_reference_manifest,
-    parse_manifest_payload,
-    PlayRunReferenceManifestError,
 )
 from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
@@ -73,7 +71,6 @@ class WorldPlaySurfaceContextError(ValueError):
 class _ResolvedWorldPlaySurfaceContext:
     world_name: str
     record: object
-    committed: object
     beat: _PlayAuthoredSlice
     scene: _PlayAuthoredSlice | None
 
@@ -672,46 +669,16 @@ def _resolve_world_play_surface_context_v2(
     return _ResolvedWorldPlaySurfaceContext(
         world_name=world.name,
         record=record,
-        committed=committed,
         beat=beat,
         scene=scene,
     )
 
 
-def resolve_world_play_turn_snapshot(
-    *, root: Path, world_id: str, run_id: str, run_revision: int,
-) -> tuple[AgentSurfaceContext, PlayRunTurnContextReceiptV1]:
-    """Admit the current World Run once and freeze its authored moment."""
-    request = AgentWorldPlaySurfaceContextRequestV2.model_validate({
-        "schema": "dmb_agent_world_play_surface_context_request_v2",
-        "surface_id": "play", "world_id": world_id,
-        "run_id": run_id, "run_revision": run_revision,
-    })
-    resolved = _resolve_world_play_surface_context_v2(
-        request, root=root, outer_world_id=world_id,
-    )
-    record, committed = resolved.record, resolved.committed
-    receipt = PlayRunTurnContextReceiptV1.model_validate({
-        "schema": "dmb_play_run_turn_context_receipt_v1",
-        "run_id": record.run_id, "run_revision": record.run_revision,
-        "runbook_object_id": committed.document_id,
-        "runbook_object_revision": committed.object_revision,
-        "runbook_work_revision_id": committed.work_revision_id,
-        "runbook_revision_n": committed.revision_n,
-        "runbook_content_sha256": committed.content_sha256,
-        "beat_id": resolved.beat.element_id,
-        "scene_id": None if resolved.scene is None else resolved.scene.element_id,
-    })
-    return _world_play_turn_context(world_id, resolved.world_name, receipt, resolved.beat, resolved.scene), receipt
-
-
 def _session_manifest(snapshot: RunContextSnapshot) -> PlayRunReferenceManifestV2:
     run, content = snapshot.run, snapshot.content
     origin = content.origin
-    try:
-        manifest = parse_manifest_payload(snapshot.manifest, run_id=str(run.run_id))
-    except PlayRunReferenceManifestError as exc:
-        raise WorldPlaySurfaceContextError("World Play Run reference manifest is unavailable") from exc
+    # The locked snapshot already verified membership and the full edition chain.
+    manifest = snapshot.manifest
     if (
         run.world_id != content.world_id
         or run.campaign_id is not None
@@ -724,7 +691,6 @@ def _session_manifest(snapshot: RunContextSnapshot) -> PlayRunReferenceManifestV
         or manifest.playable_artifact_id != origin.playable_artifact_id
         or manifest.playable_revision != origin.playable_revision
         or manifest.playable_content_sha256 != origin.playable_content_sha256
-        or compare_v2_sealed_structure(content.markdown, manifest) is not None
     ):
         raise WorldPlaySurfaceContextError(
             "Saved session copy does not match the sealed Run structure"

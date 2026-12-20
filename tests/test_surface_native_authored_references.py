@@ -477,7 +477,14 @@ def test_actual_sdk_human_support_normalizes_to_exact_reopenable_citation(lane, 
     _check_exact_reopenable_citation(lane, monkeypatch, statement=statement)
 
 
-def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None):
+def test_graph_destination_reuses_one_author_grant(application_state_dsn, tmp_path, monkeypatch):
+    from tests.test_source_statements import make_lane
+
+    lane = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True)
+    _check_exact_reopenable_citation(lane, monkeypatch, workspace=True)
+
+
+def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_region=None, workspace=False):
     """APP-read prefix plus actual SDK writer/citation owner, not ordinary Build delivery."""
     from application_state.agent_conversation.native_writer import model_frame
     from application_state.agent_conversation.native_completion import normalize_output
@@ -530,6 +537,22 @@ def _check_exact_reopenable_citation(lane, monkeypatch, *, statement=False, pdf_
     opened = (open_clause if statement else open_assertion_source)(world_id=turn.world_id,
         turn_id=turn.turn_id, citation_index=index, principal=GM, service=service)
     assert opened.citation == citations[index]
+    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
+    with monkeypatch.context() as probe:
+        calls = []
+        reader = native.read_authored_reference
+        def counted(*args, **kwargs):
+            calls.append(args[1].event_id)
+            return reader(*args, **kwargs)
+        probe.setattr(native, "read_authored_reference", counted)
+        destination = graph_workspace_claim(completed, citations, GM)
+        if workspace:
+            assert len({c.assertion_id for c in citations}) > 1
+            assert not isinstance(destination, str), destination
+            assert len(calls) == 1
+        else:
+            assert destination == "unsupported"
+            assert not calls
     if pdf_region is None:
         assert opened.content
     else:

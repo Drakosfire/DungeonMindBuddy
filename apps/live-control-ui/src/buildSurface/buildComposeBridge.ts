@@ -78,7 +78,11 @@ export interface ProposalInspection {
   state:'before'|'after'|'changed';
   savedProjection?:SavedProposalProjection;
 }
+/** An intact draft can still be discussed without a prose insertion point. */
+export class NoProsePlacement extends Error {}
+
 export interface BuildComposeBridge {
+  onSavedPassage?: (worldId: string, documentId: string) => void;
   captureImageMoves?: () => CapturedAgentImageMoves;
   applyImageMove?: (capture: CapturedAgentImageMoves, alias: string) => void;
   captureImageMoveTurn?: (conversationId: string, pointerRevision: number) => Promise<BuildImageMoveCapture | null>;
@@ -382,7 +386,7 @@ export function createBuildComposeBridge(getCurrent: () => BuildComposeEditorSta
       const selection = now.editor.state.selection;
       const selectedText = selection.empty ? '' : now.editor.state.doc.textBetween(selection.from,selection.to,'\n');
       if (!selection.empty && (!(selection instanceof TextSelection) || !selectedText.trim())) {
-        throw new Error('Select a text passage to revise, or place a caret to add something.');
+        throw new NoProsePlacement('Select a text passage to revise, or place a caret to add something.');
       }
       const editorJson = JSON.stringify(now.editor.getJSON());
       const draftMarkdown = tiptapJsonToSemanticMarkdown(now.editor.getJSON());

@@ -856,6 +856,58 @@ def test_retained_jev_transport_bounds_attempt_count_and_keeps_only_host_timings
     assert len(('dmb_agent_turn_trace ' + trace_json_bytes(saved)).encode()) <= module.MAX_LOG_BYTES
 
 
+def test_writer_transport_marks_only_completed_phases_and_preserves_existing_hook():
+    import asyncio
+    import httpx
+    from apps.live_control_server.services.plan_jev_writer import _ObservedWriterTransport
+
+    marks = []
+    existing = []
+
+    async def original(name, info):
+        existing.append(name)
+
+    async def send(request):
+        for event in ("connection.connect_tcp.complete", "connection.start_tls.complete",
+                      "http11.send_request_body.started", "http11.send_request_body.complete"):
+            await request.extensions["trace"](event, {"request": PRIVACY_SENTINEL})
+        return httpx.Response(200)
+
+    async def run():
+        transport = _ObservedWriterTransport(httpx.MockTransport(send), marks.append)
+        request = httpx.Request("POST", "https://example.invalid/")
+        await transport.handle_async_request(request)
+        assert "trace" not in request.extensions
+        assert marks == ["dispatch", "tcp_connected", "tls_ready", "body_sent", "response_headers"]
+        marks.clear()
+        request.extensions["trace"] = original
+        await transport.handle_async_request(request)
+        assert request.extensions["trace"] is original
+        assert len(existing) == 4
+        assert marks == ["dispatch", "response_headers"]
+
+    asyncio.run(run())
+
+
+def test_writer_transport_disconnect_keeps_only_completed_marks():
+    import asyncio
+    import httpx
+    import pytest
+    from apps.live_control_server.services.plan_jev_writer import _ObservedWriterTransport
+
+    async def interrupt(request):
+        await request.extensions["trace"]("connection.connect_tcp.complete", {})
+        raise httpx.ConnectError("disconnected")
+
+    marks = []
+    request = httpx.Request("POST", "https://example.invalid/")
+    transport = _ObservedWriterTransport(httpx.MockTransport(interrupt), marks.append)
+    with pytest.raises(httpx.ConnectError, match="disconnected"):
+        asyncio.run(transport.handle_async_request(request))
+    assert "trace" not in request.extensions
+    assert marks == ["dispatch", "tcp_connected"]
+
+
 def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as module
 
@@ -868,6 +920,8 @@ def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     trace.observe_writer_timing('dispatch', **writer)
     assert trace._writer_timing is None
     trace.observe_writer_timing('ready', **writer)
+    for mark in ('tcp_connected', 'tls_ready', 'body_sent'):
+        trace.observe_writer_timing(mark, **writer)
     trace.observe_writer_timing('first_preview', **writer)
     first = trace._writer_timing['first_preview_offset_ms']
     trace.observe_writer_timing('first_preview', **writer)
@@ -876,6 +930,8 @@ def test_writer_timing_is_log_only_and_stays_on_the_exact_attempt(monkeypatch):
     public = trace.finalize_and_log(status='error')
     assert 'writer_timing' not in public
     saved = logs[0]['writer_timing']
+    for key in ("tcp_connected_offset_ms", "tls_ready_offset_ms", "body_sent_offset_ms"):
+        assert saved.pop(key) <= first
     assert saved == {'provider_attempt_id': 'writer-attempt', 'authorization_event_id': 'writer-grant',
         'streaming': True, 'ready_offset_ms': saved['ready_offset_ms'], 'first_preview_offset_ms': first}
 
@@ -1082,8 +1138,6 @@ def test_uvicorn_launch_enables_only_trace_logger_and_is_idempotent(monkeypatch)
         from types import SimpleNamespace
         from apps.live_control_server import main
         monkeypatch.setattr("apps.live_control_server.services.build_jev_runtime.prepare_default_build_runtime", lambda: None)
-        monkeypatch.setattr(main, "get_hermes_graph_agent_host", lambda: None)
-        monkeypatch.setattr(main, "shutdown_hermes_graph_agent_host", lambda: None)
         async def startup():
             async with main.lifespan(SimpleNamespace(state=SimpleNamespace())):
                 pass

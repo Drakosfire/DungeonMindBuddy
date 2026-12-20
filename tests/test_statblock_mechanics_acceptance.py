@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from application_state.pdf_statblock_review import LockedPdfInventory
 
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import (
     StatblockIntegrationError,
@@ -1262,7 +1263,7 @@ def test_pdf_acceptance_inventory_and_late_claim(tmp_path, application_state_dsn
 
     assert accept(draft, request, review | {"world_id": "other"}).result_label == "acceptance_blocked"
     with psycopg.connect(application_state_dsn) as conn:
-        assert locked_pdf_acceptances(conn, tmp_path, world_id=world) == []
+        assert locked_pdf_acceptances(LockedPdfInventory(conn, world), tmp_path) == []
         assert accept(draft, request).result_label == "acceptance_blocked"
         assert not client.create_calls
         assert get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id) is None
@@ -1281,11 +1282,11 @@ def test_pdf_acceptance_inventory_and_late_claim(tmp_path, application_state_dsn
     ) as (_, _, counts):
         assert counts == PdfReferences("one", 0, 1, 0, 0)
     with psycopg.connect(application_state_dsn) as conn:
-        assert locked_pdf_acceptances(conn, tmp_path, world_id="other") == []
-        assert locked_pdf_acceptances(conn, tmp_path, world_id=world, source_revision_id="two") == []
+        assert locked_pdf_acceptances(LockedPdfInventory(conn, "other"), tmp_path) == []
+        assert locked_pdf_acceptances(LockedPdfInventory(conn, world, "two"), tmp_path) == []
         expected = [(draft.draft_id, request.operation_id, saved.create_request_digest)]
-        assert locked_pdf_acceptances(conn, tmp_path, world_id=world, source_revision_id="one") == expected
-        assert locked_pdf_acceptances(conn, tmp_path, world_id=world) == expected
+        assert locked_pdf_acceptances(LockedPdfInventory(conn, world, "one"), tmp_path) == expected
+        assert locked_pdf_acceptances(LockedPdfInventory(conn, world), tmp_path) == expected
         _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
     late = _create_draft(tmp_path)
     assert accept(late, _accept_request(late)).result_label == "acceptance_blocked"
@@ -1305,11 +1306,11 @@ def test_pdf_acceptance_inventory_rejects_hidden_or_damaged_claims(tmp_path, app
     with psycopg.connect(application_state_dsn) as conn:
         path.write_text("{}")
         with pytest.raises(AcceptanceReconciliationError):
-            locked_pdf_acceptances(conn, tmp_path, world_id="world_1")
+            locked_pdf_acceptances(LockedPdfInventory(conn, "world_1"), tmp_path)
         path.unlink()
         path.symlink_to(tmp_path / "absent")
         with pytest.raises(AcceptanceReconciliationError):
-            locked_pdf_acceptances(conn, tmp_path, world_id="world_1")
+            locked_pdf_acceptances(LockedPdfInventory(conn, "world_1"), tmp_path)
 
 
 def test_pdf_inventory_waits_for_file_after_writer_disconnect(tmp_path, application_state_dsn, monkeypatch):
@@ -1345,7 +1346,7 @@ def test_pdf_inventory_waits_for_file_after_writer_disconnect(tmp_path, applicat
 
     def scan():
         with psycopg.connect(application_state_dsn) as conn:
-            return journal.locked_pdf_acceptances(conn, tmp_path, world_id=draft.world_id)
+            return journal.locked_pdf_acceptances(LockedPdfInventory(conn, draft.world_id), tmp_path)
 
     monkeypatch.setattr(journal, "require_writable_reviews", disconnect)
     monkeypatch.setattr(journal, "_write_operation_unlocked", interrupt)

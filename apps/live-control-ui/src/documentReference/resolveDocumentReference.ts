@@ -40,10 +40,10 @@ export async function resolveDocumentReference(target: DocumentReference, worldI
       || revision.kind !== 'plan' || revision.world_id !== worldId || revision.campaign_id !== null || revision.status !== 'active'
       || (target.revisionN !== undefined && revision.revision_n !== target.revisionN)
       || (target.registryRevision !== undefined && revision.object_revision !== target.registryRevision)) {
-      throw new Error('The saved Plan revision does not match this reference.');
+      throw new Error('The saved Adventure revision does not match this reference.');
     }
     result = { title: revision.title, markdown: revision.markdown, digest: revision.content_sha256,
-      revisionLabel: `Saved Plan · ${target.revisionN !== undefined ? 'historical ' : ''}content revision ${revision.revision_n}` };
+      revisionLabel: `Saved Adventure · ${target.revisionN !== undefined ? 'historical ' : ''}content revision ${revision.revision_n}` };
   }
   if (typeof result.title !== 'string' || typeof result.markdown !== 'string' || !/^[0-9a-f]{64}$/.test(result.digest)) throw new Error('Saved document integrity could not be checked.');
   const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(result.markdown))))

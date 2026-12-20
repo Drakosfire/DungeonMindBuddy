@@ -5,7 +5,6 @@ from __future__ import annotations
 from tests.application_state.world_catalog_fixtures import world_snapshot
 
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import pytest
 
@@ -19,37 +18,30 @@ from apps.live_control_server.services.world_container_registry import (
 )
 
 
-@pytest.fixture
-def root(tmp_path: Path) -> Path:
-    return tmp_path
-
-
-def test_owner_has_normal_world_use_and_new_world_is_private(root: Path) -> None:
+def test_owner_has_normal_world_use_and_new_world_is_private() -> None:
     world = create_world_container(name="Owner Test", owner_subject="subject:owner")
 
     assert world.owner_subject == "subject:owner"
     assert world.access_grants == []
     for permission in WorldPermission:
         assert authorize_world_access(
-            root, world.world_id, subject="subject:owner", permission=permission
+            world.world_id, subject="subject:owner", permission=permission
         ) == world
     for subject in (None, "subject:other"):
         with pytest.raises(WorldAccessDenied) as denied:
             authorize_world_access(
-                root, world.world_id, subject=subject, permission=WorldPermission.READ
+                world.world_id, subject=subject, permission=WorldPermission.READ
             )
         assert denied.value.status_code == 404
         assert str(denied.value) == "World access denied"
     with pytest.raises(WorldAccessDenied) as missing:
         authorize_world_access(
-            root, "missing-world", subject="subject:other", permission="read"
+            "missing-world", subject="subject:other", permission="read"
         )
     assert str(missing.value) == "World access denied"
 
 
-def test_same_display_name_does_not_merge_creators_or_legacy_unowned_worlds(
-    root: Path,
-) -> None:
+def test_same_display_name_does_not_merge_creators_or_legacy_unowned_worlds() -> None:
     legacy = create_world_container(name="Test Realm")
     first = create_world_container(name="Test Realm", owner_subject="subject:one")
     second = create_world_container(name="Test Realm", owner_subject="subject:two")
@@ -65,11 +57,11 @@ def test_same_display_name_does_not_merge_creators_or_legacy_unowned_worlds(
     assert len({row.source_root_relpath for row in (legacy, first, second)}) == 3
     with pytest.raises(WorldAccessDenied):
         authorize_world_access(
-            root, legacy.world_id, subject="subject:one", permission="read"
+            legacy.world_id, subject="subject:one", permission="read"
         )
 
 
-def test_read_only_grant_cannot_write_manage_or_share(root: Path) -> None:
+def test_read_only_grant_cannot_write_manage_or_share() -> None:
     world = create_world_container(name="Read Only", owner_subject="subject:owner")
     grant_world_access(
         world.world_id,
@@ -79,16 +71,16 @@ def test_read_only_grant_cannot_write_manage_or_share(root: Path) -> None:
     )
 
     assert authorize_world_access(
-        root, world.world_id, subject="subject:reader", permission="read"
+        world.world_id, subject="subject:reader", permission="read"
     ).world_id == world.world_id
     for action in ("write", "manage", "share"):
         with pytest.raises(WorldAccessDenied):
             authorize_world_access(
-                root, world.world_id, subject="subject:reader", permission=action
+                world.world_id, subject="subject:reader", permission=action
             )
 
 
-def test_write_and_manage_grants_do_not_imply_other_actions(root: Path) -> None:
+def test_write_and_manage_grants_do_not_imply_other_actions() -> None:
     world = create_world_container(name="Independent Actions", owner_subject="subject:owner")
     grant_world_access(
         world.world_id,
@@ -104,10 +96,10 @@ def test_write_and_manage_grants_do_not_imply_other_actions(root: Path) -> None:
     )
 
     assert authorize_world_access(
-        root, world.world_id, subject="subject:writer", permission="write"
+        world.world_id, subject="subject:writer", permission="write"
     ).world_id == world.world_id
     assert authorize_world_access(
-        root, world.world_id, subject="subject:manager", permission="manage"
+        world.world_id, subject="subject:manager", permission="manage"
     ).world_id == world.world_id
     for subject, actions in (
         ("subject:writer", ("read", "manage", "share")),
@@ -116,15 +108,15 @@ def test_write_and_manage_grants_do_not_imply_other_actions(root: Path) -> None:
         for action in actions:
             with pytest.raises(WorldAccessDenied):
                 authorize_world_access(
-                    root, world.world_id, subject=subject, permission=action
+                    world.world_id, subject=subject, permission=action
                 )
 
 
-def test_permissions_are_explicit_and_unknown_values_deny(root: Path) -> None:
+def test_permissions_are_explicit_and_unknown_values_deny() -> None:
     world = create_world_container(name="Explicit Actions", owner_subject="subject:owner")
     with pytest.raises(WorldAccessDenied):
         authorize_world_access(
-            root, world.world_id, subject="subject:owner", permission="admin"
+            world.world_id, subject="subject:owner", permission="admin"
         )
     with pytest.raises(WorldAccessDenied):
         grant_world_access(
@@ -135,11 +127,11 @@ def test_permissions_are_explicit_and_unknown_values_deny(root: Path) -> None:
         )
     with pytest.raises(WorldAccessDenied):
         authorize_world_access(
-            root, world.world_id, subject="subject:guest", permission="read"
+            world.world_id, subject="subject:guest", permission="read"
         )
 
 
-def test_delegated_sharing_is_bounded_and_revocation_cascades(root: Path) -> None:
+def test_delegated_sharing_is_bounded_and_revocation_cascades() -> None:
     world = create_world_container(name="Sharing Boundaries", owner_subject="subject:owner")
     grant_world_access(
         world.world_id,
@@ -166,7 +158,7 @@ def test_delegated_sharing_is_bounded_and_revocation_cascades(root: Path) -> Non
         permissions=["read", "write"],
     )
     assert authorize_world_access(
-        root, world.world_id, subject="subject:delegate", permission="write"
+        world.world_id, subject="subject:delegate", permission="write"
     ).world_id == world.world_id
 
     with pytest.raises(WorldAccessDenied):
@@ -204,7 +196,7 @@ def test_delegated_sharing_is_bounded_and_revocation_cascades(root: Path) -> Non
     )
     with pytest.raises(WorldAccessDenied):
         authorize_world_access(
-            root, world.world_id, subject="subject:delegate", permission="read"
+            world.world_id, subject="subject:delegate", permission="read"
         )
 
     grant_world_access(
@@ -226,16 +218,16 @@ def test_delegated_sharing_is_bounded_and_revocation_cascades(root: Path) -> Non
     )
     for subject in ("subject:delegate", "subject:leaf"):
         with pytest.raises(WorldAccessDenied):
-            authorize_world_access(root, world.world_id, subject=subject, permission="read")
+            authorize_world_access(world.world_id, subject=subject, permission="read")
     assert authorize_world_access(
-        root, world.world_id, subject="subject:sharer", permission="read"
+        world.world_id, subject="subject:sharer", permission="read"
     ).world_id == world.world_id
     assert authorize_world_access(
-        root, world.world_id, subject="subject:direct-reader", permission="read"
+        world.world_id, subject="subject:direct-reader", permission="read"
     ).world_id == world.world_id
 
 
-def test_non_owner_can_only_revoke_grants_they_created(root: Path) -> None:
+def test_non_owner_can_only_revoke_grants_they_created() -> None:
     world = create_world_container(name="Grant Provenance", owner_subject="subject:owner")
     grant_world_access(
         world.world_id,
@@ -260,22 +252,19 @@ def test_non_owner_can_only_revoke_grants_they_created(root: Path) -> None:
         world.world_id, actor_subject="subject:sharer", subject="subject:reader"
     )
     with pytest.raises(WorldAccessDenied):
-        authorize_world_access(root, world.world_id, subject="subject:reader", permission="read")
+        authorize_world_access(world.world_id, subject="subject:reader", permission="read")
     with pytest.raises(WorldAccessDenied):
         revoke_world_access(
             world.world_id, actor_subject="subject:sharer", subject="subject:direct"
         )
 
 
-def test_resource_world_mismatch_denies_even_when_subject_owns_requested_world(
-    root: Path,
-) -> None:
+def test_resource_world_mismatch_denies_even_when_subject_owns_requested_world() -> None:
     owned = create_world_container(name="Owned Resource", owner_subject="subject:owner")
     other = create_world_container(name="Other Resource", owner_subject="subject:someone")
 
     with pytest.raises(WorldAccessDenied):
         authorize_world_access(
-            root,
             owned.world_id,
             subject="subject:owner",
             permission="read",
@@ -283,9 +272,7 @@ def test_resource_world_mismatch_denies_even_when_subject_owns_requested_world(
         )
 
 
-def test_owner_grants_serialize_as_v3_and_concurrent_updates_do_not_overwrite(
-    root: Path,
-) -> None:
+def test_owner_grants_serialize_as_v3_and_concurrent_updates_do_not_overwrite() -> None:
     world = create_world_container(name="Concurrent Grants", owner_subject="subject:owner")
     subjects = [f"subject:reader-{index}" for index in range(8)]
 
@@ -307,11 +294,11 @@ def test_owner_grants_serialize_as_v3_and_concurrent_updates_do_not_overwrite(
     assert all(grant.permissions == (WorldPermission.READ,) for grant in stored.record.access_grants)
     for subject in subjects:
         assert authorize_world_access(
-            root, world.world_id, subject=subject, permission="read"
+            world.world_id, subject=subject, permission="read"
         ).world_id == world.world_id
 
 
-def test_stale_world_cas_cannot_overwrite_serialized_access_state(root):
+def test_stale_world_cas_cannot_overwrite_serialized_access_state():
     from application_state.world_catalog import service as catalog
     from application_state.errors import ApplicationStateConflictError
     world = create_world_container(name="CAS Grant State", owner_subject="subject:owner")
@@ -322,6 +309,6 @@ def test_stale_world_cas_cannot_overwrite_serialized_access_state(root):
     with pytest.raises(ApplicationStateConflictError):
         catalog.save_world(initial.record, expected_revision=initial.revision)
     assert world_snapshot() == before
-    assert authorize_world_access(root, world.world_id, subject="subject:reader", permission="read").world_id == world.world_id
+    assert authorize_world_access(world.world_id, subject="subject:reader", permission="read").world_id == world.world_id
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")

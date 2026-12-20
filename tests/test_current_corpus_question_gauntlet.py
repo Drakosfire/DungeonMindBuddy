@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from graph_memory.retrieval.models import RETRIEVAL_RESULT_SCHEMA, RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA
+
 from evals.graph_benchmark.run_current_corpus_question_gauntlet import (
     AGENT_FORBIDDEN_KEYS,
     AGENT_STOPPED,
@@ -737,3 +739,273 @@ def test_extract_agent_runtime_from_trace() -> None:
     assert observed["api_mode"] == "chat_completions"
     assert observed["model_call_status_code"] == 400
     assert observed["model_call_error_type"] == "BadRequestError"
+
+
+def _sealed_packet(operation="search"):
+    return {
+        "schema": RETRIEVAL_RESULT_SCHEMA, "operation": operation, "outcome": "enough",
+        "snapshot": {
+            "worldId": WORLD_ID, "campaignId": CAMPAIGN_ID, "scopeMode": "campaign",
+            "admissibility": "gm", "focus": {"kind": "none"},
+            "revisionId": FIXTURE_REVISION, "headRevisionId": TERMINAL_HEAD, "isHead": False,
+        },
+    }
+
+
+@pytest.mark.parametrize("change", [
+    {"worldId": "another"}, {"campaignId": "longmont-c2"}, {"scopeMode": "world"},
+    {"revisionId": TERMINAL_HEAD}, {"revisionId": None}, {"isHead": True},
+    {"headRevisionId": "rev:other"}, {"admissibility": "player"}, {"focus": {"kind": "session"}},
+])
+def test_wrong_snapshot_stops_before_provider(monkeypatch, change):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    body = _sealed_packet()
+    body["snapshot"].update(change)
+    body["requestSummary"] = {"revisionPin": FIXTURE_REVISION}
+
+    def search(client, path, request):
+        assert path.endswith("/retrieval/search")
+        return 200, body
+
+    monkeypatch.setattr(runner, "_post_json", search)
+    readiness = runner.run_readiness(None, benchmark_revision=FIXTURE_REVISION)
+    assert not readiness["harness_ready"]
+    assert readiness["agent_smoke"]["skipped"]
+
+
+def test_oracle_never_grades_search_terms_or_diagnostics(monkeypatch):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    def search(client, path, request):
+        return 200, {
+            **_sealed_packet(), "requestSummary": {"query_text": request["queryText"]},
+            "diagnostics": [{"code": "note", "message": "extraplanar"}], "matchReasons": {"node": ["extraplanar"]},
+        }
+
+    monkeypatch.setattr(runner, "_post_json", search)
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert not result["oracle_answerable"]
+    assert result["coverage_vs_must_include"]["match_ratio"] == 0
+
+
+@pytest.mark.parametrize("fault", [None, "foreign_revision", "anchorId", "sourceArtifactId",
+                                   "evidenceRefId", "http_error", "foreign_snapshot"])
+def test_oracle_follows_only_verified_anchor_chain(monkeypatch, fault):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    identity = {"anchorId": "a", "sourceArtifactId": "s", "evidenceRefId": "e"}
+
+    def read(client, path, request):
+        assert request["revisionPin"] == FIXTURE_REVISION
+        if path.endswith("/read"):
+            assert fault != "foreign_revision"
+            result = {"schema": RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA, **identity, "outcome": "enough", "content": "extraplanar", "snapshot": None}
+            if fault in identity:
+                result[fault] = "foreign"
+            if fault == "foreign_snapshot":
+                result["snapshot"] = {"revisionId": TERMINAL_HEAD}
+            return (500 if fault == "http_error" else 200), result
+        operation = path.rsplit("/", 1)[1]
+        packet = _sealed_packet(operation)
+        if operation == "object":
+            revision = TERMINAL_HEAD if fault == "foreign_revision" else FIXTURE_REVISION
+            packet["sourceAnchors"] = [{**identity, "revisionId": revision, "sourceDomain": "recap",
+                                        "readable": True, "locatorKind": "source_span"}]
+        else:
+            packet["nodes"] = [{"nodeId": "n", "label": "Guardhouse", "kind": "location", "role": "seed"}]
+        return 200, packet
+
+    monkeypatch.setattr(runner, "_post_json", read)
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert result["oracle_answerable"] is (fault is None)
+    if fault:
+        assert result["stop_reason"] == "invalid_retrieval_response"
+        assert "coverage_vs_must_include" not in result
+    else:
+        assert result["opened_source_anchors"] == [{"anchor_id": "a", "status_code": 200}]
+
+@pytest.mark.parametrize("invalid", [
+    {"schema": "unknown"}, {"nodes": [{"label": "extraplanar"}]},
+    {"sourceAnchors": [None]},
+    {"diagnostics": [{"severity": "error", "code": "failure", "message": "extraplanar"}]},
+])
+def test_invalid_oracle_packet_preserved_without_scoring(monkeypatch, invalid):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    body = {**_sealed_packet(), **invalid}
+    monkeypatch.setattr(runner, "_post_json", lambda *_: (200, body))
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert result["stop_reason"] == "invalid_retrieval_response"
+    assert [op["response"] for op in result["operations"]] == [body]
+
+
+def test_node_kind_counts_but_unnamed_fallback_identifier_does_not():
+    from evals.graph_benchmark.run_current_corpus_question_gauntlet import flatten_retrieval_text
+
+    text = flatten_retrieval_text({"nodes": [
+        {"nodeId": "node:extraplanar", "label": "node:extraplanar", "kind": "object"},
+    ]})
+    assert "object" in text
+    assert "extraplanar" not in text
+
+
+def test_longmont_chain_requires_every_session_in_order():
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    parent = fixture.GENESIS
+    parents = {parent: None}
+    ledger = []
+    for ordinal in range(1, 45):
+        child = {10: FIXTURE_REVISION, 44: TERMINAL_HEAD}.get(ordinal, f"rev:{ordinal}")
+        parents[child] = parent
+        campaign, session = (1, ordinal) if ordinal <= 17 else (2, ordinal - 17)
+        ledger.append({
+            "ordinal": ordinal, "campaign_id": f"longmont-c{campaign}",
+            "session_id": f"session-{session}", "sealed_parent_revision": parent,
+            "receipt_child_revision": child,
+        })
+        parent = child
+    fixture.verify_chain(parents, ledger)
+    with pytest.raises(ValueError, match="lineage"):
+        fixture.verify_chain({**parents, "rev:11": "rev:9"}, ledger)
+    with pytest.raises(ValueError, match="lineage"):
+        fixture.verify_chain(parents, [dict(ledger[0], campaign_id="longmont-c2"), *ledger[1:]])
+    with pytest.raises(ValueError, match="44"):
+        fixture.verify_chain(parents, ledger[:-1])
+    with pytest.raises(ValueError, match="pins"):
+        changed = [dict(row) for row in ledger]
+        changed[9]["receipt_child_revision"] = changed[10]["sealed_parent_revision"] = "rev:other"
+        changed_parents = dict(parents)
+        changed_parents["rev:other"] = changed_parents.pop(FIXTURE_REVISION)
+        changed_parents["rev:11"] = "rev:other"
+        fixture.verify_chain(changed_parents, changed)
+
+
+@pytest.mark.parametrize("url", [
+    "", "postgresql://127.0.0.1:54329/another",
+    "postgresql://example.invalid:54329/dmb_current_corpus_acceptance_v1",
+    "postgresql://127.0.0.1:54329/dmb_current_corpus_acceptance_v1?hostaddr=192.0.2.1",
+    "postgresql://127.0.0.1:54329/dmb_current_corpus_acceptance_v1?service=unknown",
+])
+def test_longmont_authority_must_be_an_explicit_local_restore(monkeypatch, url):
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", url)
+    with pytest.raises(ValueError):
+        fixture.connection_options()
+
+
+def test_longmont_authority_uses_same_isolated_port_and_redacts_credentials(monkeypatch, tmp_path):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
+                       "postgresql://test:private@127.0.0.1:34567/dmb_current_corpus_acceptance_v1")
+    monkeypatch.setattr(runner.fixture, "inspect_fixture", lambda ledger: {"sessions": len(ledger)})
+    monkeypatch.setattr(runner, "resolve_agent_runtime_identity", lambda: {})
+    path = tmp_path / "ledger.json"
+    row = {"campaign_id": CAMPAIGN_ID, "session_id": "session-10", "receipt_child_revision": FIXTURE_REVISION}
+    path.write_text(json.dumps({"sessions": [row]}))
+    monkeypatch.setattr(runner, "SESSION_LEDGER_PATH", path)
+    record = runner.build_authority_record(
+        benchmark_revision=FIXTURE_REVISION, ledger_row=resolve_benchmark_revision(path), run_id="test",
+    )
+    assert record["acceptance_database"]["host_port"] == "127.0.0.1:34567"
+    assert "private" not in json.dumps(record)
+    assert record["historical_snapshot"]["sessions"] == 1
+
+def test_recomputed_revision_rejects_updated_digest_on_stale_id(monkeypatch):
+    from types import SimpleNamespace
+    from dungeonmind.domain.canonical import canonical_sha256
+    from dungeonmind.domain.revision_ids import compute_revision_id
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    payload = {"objects": []}
+    fields = dict(world_id=WORLD_ID, parent_revision_id="prior", operation_ids=["one"],
+                  graph_schema="dm_union_graph_v6", graph_payload_sha256=canonical_sha256(payload))
+    pin = compute_revision_id(**fields)
+    monkeypatch.setattr(fixture, "SESSION_TEN", pin)
+    revision = SimpleNamespace(**fields, revision_id=pin)
+    fixture.verify_revision(revision, payload, "prior")
+    with pytest.raises(ValueError, match="identity"):
+        fixture.verify_revision(revision, payload, "different")
+    payload["objects"].append({"label": "changed"})
+    revision.graph_payload_sha256 = canonical_sha256(payload)
+    with pytest.raises(ValueError, match="identity"):
+        fixture.verify_revision(revision, payload, "prior")
+
+
+def test_source_pairs_are_scoped_to_the_acceptance_world():
+    import sqlite3
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    class LocalConnection:
+        def execute(self, sql, values):
+            return db.execute(sql.replace("%s", "?"), values)
+
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript("""
+            ATTACH DATABASE ':memory:' AS dungeonmind;
+            CREATE TABLE dungeonmind.source_artifacts (source_artifact_id, world_id);
+            CREATE TABLE dungeonmind.source_revisions (source_artifact_id, source_revision_id);
+            INSERT INTO dungeonmind.source_revisions VALUES ('recap', 'exact'), ('registry', 'first');
+            INSERT INTO dungeonmind.source_artifacts VALUES ('recap', 'another');
+        """)
+        db.execute("INSERT INTO dungeonmind.source_artifacts VALUES ('registry', ?)", (WORLD_ID,))
+        assert fixture.recorded_sources(LocalConnection()) == {("registry", "first")}
+    finally:
+        db.close()
+
+
+def test_longmont_recap_bindings_verify_original_bytes_and_scope(tmp_path):
+    from hashlib import sha256
+    from evals.graph_benchmark.historical_fixture import recap_span_witness
+
+    directory = tmp_path / "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 1/Session Recaps"
+    directory.mkdir(parents=True)
+    rows, refs = [], []
+    for n in range(1, 11):
+        path = directory / f"{n}.md"
+        raw = f"# Recap {n}\r\n\r\nA hidden fête.\r\nNext morning.".encode()
+        path.write_bytes(raw)
+        digest = sha256(raw).hexdigest()
+        artifact = f"artifact:recap:longmont-c1:session-{n}:{digest[:12]}"
+        pair = dict(source_artifact_id=artifact, source_revision_id="sha256:" + digest)
+        rows.append(dict(original_path=str(path.relative_to(tmp_path)), original_sha256=digest,
+                         campaign_id=CAMPAIGN_ID, session_id=f"session-{n}", **pair))
+        binding = dict(schema_version="dm_evidence_ref_v1", source_domain="other",
+                       evidence_role="support", can_open_source=False, can_highlight_span=False,
+                       locator=None, uri=None, **pair)
+        suffix = sha256(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        key = f"evidence:{artifact}:{artifact}:span:{digest[:12]}:3-4:dmv1:{suffix}"
+        refs.append(dict(evidence_ref_id=key, **pair))
+
+    witness = recap_span_witness(rows, refs, tmp_path)
+    assert witness["recap_count"] == witness["paragraph_count"] == 10
+    assert set(witness) == {"recap_count", "paragraph_count", "witness_sha256"}
+    assert recap_span_witness(rows, refs[::-1], tmp_path) == witness
+    for changed in (
+        {"evidence_ref_id": key.replace(":3-4:", ":3-3:")},
+        {"evidence_ref_id": key[:-1] + "z"},
+        {"source_revision_id": refs[0]["source_revision_id"]},
+        {"source_artifact_id": refs[0]["source_artifact_id"]},
+    ):
+        with pytest.raises(ValueError, match="unique original paragraph"):
+            recap_span_witness(rows, refs[:-1] + [refs[-1] | changed], tmp_path)
+    with pytest.raises(ValueError, match="unique original paragraph"):
+        recap_span_witness(rows, refs + refs[:1], tmp_path)
+    with pytest.raises(ValueError, match="incomplete"):
+        recap_span_witness(rows, refs[:-1], tmp_path)
+    for changed in ({"campaign_id": "longmont-c2"}, {"original_path": "../outside.md"}):
+        with pytest.raises(ValueError, match="outside accepted scope"):
+            recap_span_witness(rows[:-1] + [rows[-1] | changed], refs, tmp_path)
+    path.write_bytes(raw.replace(b"\r\n", b"\n"))
+    with pytest.raises(ValueError, match="differs from accepted source"):
+        recap_span_witness(rows, refs, tmp_path)

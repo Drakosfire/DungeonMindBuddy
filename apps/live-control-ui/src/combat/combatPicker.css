@@ -1,0 +1,108 @@
+.combat-picker {
+  position: fixed;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  box-sizing: border-box;
+  width: min(30rem, calc(100vw - 16px));
+  padding: 0.65rem;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 0.6rem;
+  color: var(--ui-text-primary);
+  background: var(--ui-background-app);
+  box-shadow: 0 0.6rem 2rem #0005;
+  font-size: 0.875rem;
+}
+.combat-picker input,
+.combat-picker select,
+.combat-picker button,
+.combat-add-row {
+  font: inherit;
+  background: var(--ui-background-chrome);
+  color: inherit;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  min-height: 2rem;
+  min-width: 2rem;
+  box-sizing: border-box;
+}
+.combat-picker button,
+.combat-add-row {
+  cursor: pointer;
+}
+.combat-picker button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.combat-picker button:enabled:hover,
+.combat-add-row:hover {
+  border-color: var(--ui-accent-action);
+}
+.combat-picker-results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.combat-picker > small {
+  min-height: 1.3em;
+}
+.combat-choice {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.3rem 0.1rem;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.combat-choice > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.combat-choice small,
+.combat-picker h4,
+.combat-picker > small {
+  display: block;
+  color: var(--ui-text-secondary);
+}
+.combat-choice input {
+  width: 3.4rem;
+  padding: 0.2rem;
+}
+.combat-choice button {
+  display: grid;
+  place-items: center;
+}
+.combat-choice button[aria-label^='Add '] {
+  font-size: 1.15rem;
+  padding: 0;
+}
+.combat-picker h4 {
+  margin: 0.7rem 0 0.25rem;
+}
+.combat-picker .combat-assembly {
+  margin: 0.3rem 0 0;
+  border: 0;
+  padding: 0.4rem 0;
+}
+.combat-picker:has(.combat-assembly[open]) > :is(input, small) { display:none; }
+.combat-picker .combat-assembly input {max-width:100%;}
+.combat-picker .combat-assembly__fields label { min-width:0; }
+.combat-add-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px dashed var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
+}
+.combat-picker-results:has(> .combat-assembly[open]) > :not(.combat-assembly) {
+  display: none;
+}
+.combat-picker .combat-assembly summary {
+  color: var(--ui-text-secondary);
+  font-size: 0.81rem;
+}
+.combat-picker .combat-assembly__candidates {
+  max-height: 10rem;
+}

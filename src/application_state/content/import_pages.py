@@ -15,7 +15,7 @@ from application_state.content.types import (
 from application_state.errors import (
     ApplicationStateConflictError, ApplicationStateValidationError,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 class FrozenPage(BaseModel):
@@ -93,7 +93,7 @@ def adopt_pages(seeds: list[FrozenPage], *, dry_run: bool = True) -> PageAdoptio
     if len(set(ids)) != len(ids) or len(set(operations)) != len(operations):
         raise ApplicationStateValidationError("duplicate page identity or connected reservation")
     try:
-        with unit_of_work(pages._dsn()) as conn:
+        with checked_unit_of_work() as conn:
             # Acquire table intent before row locks, serialize competing adopters
             # and all Content writers; no second import ledger/lock authority.
             conn.execute("LOCK TABLE content.work_object IN SHARE ROW EXCLUSIVE MODE")

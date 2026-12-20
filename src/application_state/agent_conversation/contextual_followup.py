@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, Field, TypeAdapter, model_validator
 
-from .dialogue_projection import expand_dialogue
+from .dialogue_projection import DialogueProposal, expand_dialogue, semantic_collaboration
 from .native_statement_input import Strict
 from .rules_authority_types import canonical_sha256
 from .source_writer_output import strict_json
@@ -66,6 +66,19 @@ class HostFollowupMessageV1(Strict):
     turn_id: UUID
     role: Literal["user", "assistant"]
     text: str = Field(strict=True)
+    proposed_work: DialogueProposal | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def only_assistant_proposes(self):
+        if self.role != "assistant" and self.proposed_work is not None:
+            raise ValueError("A user message cannot carry assistant work")
+        return self
+
+    def provider_message(self):
+        message = {"role": self.role, "text": self.text}
+        if self.proposed_work is not None:
+            message["proposed_work"] = semantic_collaboration(self.proposed_work.model_dump(mode="json"))
+        return message
 
 
 class ContextualFollowupInputV1(Strict):
@@ -88,9 +101,9 @@ class ContextualFollowupInputV1(Strict):
             raise ValueError("Clarification history must identify distinct prior occurrences")
         return self
 
-    def provider_messages(self) -> tuple[dict[str, str], ...]:
+    def provider_messages(self) -> tuple[dict, ...]:
         """Only user-visible dialogue crosses the provider boundary."""
-        return tuple({"role": message.role, "text": message.text} for message in self.dialogue)
+        return tuple(message.provider_message() for message in self.dialogue)
 
     def bind_result(self, raw: str) -> "BoundContextualFollowupV1":
         result = decode_contextual_followup(raw, message_count=len(self.dialogue))
@@ -99,7 +112,8 @@ class ContextualFollowupInputV1(Strict):
 
     def require_prior_basis(self, result: ContextualFollowupV1) -> None:
         if isinstance(result, ContextualHandoffV1) and not any(
-            index < len(self.dialogue) and self.dialogue[index - 1].text.strip()
+            index < len(self.dialogue) and (self.dialogue[index - 1].text.strip()
+            or self.dialogue[index - 1].proposed_work is not None)
             for index in result.basis
         ):
             raise ValueError("A contextual handoff needs a nonblank prior message")
@@ -169,7 +183,8 @@ def build_followup_input(
 ) -> ContextualFollowupInputV1:
     """Use Build's frozen history, including compressed repeated dialogue."""
     dialogue = tuple(
-        HostFollowupMessageV1(turn_id=row["turn_id"], role=role, text=row[role])
+        HostFollowupMessageV1(turn_id=row["turn_id"], role=role, text=row[role],
+            proposed_work=row.get("collaboration") if role == "assistant" else None)
         for row in expand_dialogue(history)
         for role in ("user", "assistant")
     )

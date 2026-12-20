@@ -9,13 +9,9 @@
 }
 .native-combat-surface .combat-roster-turn-rail { top:var(--app-chrome-top); }
 .combat-roster-turn-rail > div:nth-child(2) { flex:1; min-width:10rem; }
-.combat-roster-setup { margin:.5rem 0; }
-.combat-roster-setup > summary { cursor:pointer; padding:.6rem 0; }
 .combat-roster-caption { text-align:left; padding:.7rem 0; }
 .combat-roster-table { min-width:60rem; }
 .combat-roster-table input:not([type=checkbox]), .combat-roster-table select { box-sizing:border-box; }
-.combat-roster-group th { background:var(--ui-background-chrome); }
-.combat-roster-group button { text-align:left; }
 .combat-roster-defeated-row .combat-roster-participant > strong { text-decoration:line-through; }
 .combat-mechanics-dialog {
   width:min(55rem, calc(100vw - 2rem)); max-height:calc(100dvh - 2rem);
@@ -236,7 +232,7 @@
   border-radius:var(--ui-radius-md);
   padding:.25rem .55rem;
 }
-.combat-roster-active-toolbar > details > :is(.combat-toolbar-panel, .combat-assembly-content) {
+:is(.combat-roster-active-toolbar, .combat-command-row) > details > :is(.combat-toolbar-panel, .combat-assembly-content) {
   position:absolute;
   inset-block-start:calc(100% + .25rem);
   inset-inline-end:0;
@@ -292,14 +288,14 @@
   vertical-align:middle;
   padding:.38rem .45rem;
 }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(1),
-.combat-roster-workspace .combat-roster-table thead th:nth-child(3) { width:5%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(2) { width:21%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(4) { width:11%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:8%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:14%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:24%; }
-.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:12%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(1) { width:4.6rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(2) { width:3rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(3) { width:30%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(4) { width:3rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(5) { width:11rem; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(6) { width:13%; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(7) { width:auto; }
+.combat-roster-workspace .combat-roster-table thead th:nth-child(8) { width:6rem; }
 .combat-roster-workspace .combat-roster-table tbody tr { background:var(--ui-background-chrome); }
 .combat-roster-workspace .combat-roster-table tbody .combat-roster-active-row {
   background:color-mix(in srgb, var(--ui-accent-action) 16%, var(--ui-background-app));
@@ -328,11 +324,11 @@
 .combat-roster-hp-meter::-webkit-meter-bar { background:var(--ui-background-app); border:0; height:.4rem; }
 .combat-roster-hp-meter::-webkit-meter-optimum-value { background:#60b972; border-radius:999px; }
 .combat-roster-hp-meter::-moz-meter-bar { background:#60b972; border-radius:999px; }
-.combat-roster-workspace :is(.combat-roster-quick-adjust,.combat-roster-row-actions) > button {
+.combat-roster-workspace .combat-roster-row-actions > button {
   padding:.15rem .38rem;
   margin:.1rem;
 }
-.combat-roster-actor-editor { width:min(37rem,calc(100vw - 2rem)); }
+.combat-roster-actor-editor { white-space:normal; width:min(37rem,calc(100vw - 2rem)); }
 .combat-roster-edit-fields { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.65rem; }
 .combat-roster-edit-fields label { display:grid; gap:.25rem; min-width:0; }
 .combat-roster-edit-fields :is(.combat-roster-edit-deltas,.combat-roster-edit-text,.combat-roster-edit-options) { grid-column:1 / -1; }
@@ -374,20 +370,19 @@
     display:grid;
     grid-template-columns:minmax(0,.65fr) minmax(0,.65fr) minmax(0,1.3fr) minmax(0,1.4fr);
     grid-template-areas:
-      "participant participant participant actions"
-      "initiative defense health adjust"
+      "order participant participant actions"
+      "initiative defense health health"
       "conditions conditions conditions conditions"
       "notes notes notes notes";
     border-radius:var(--ui-radius-md);
     margin:.3rem;
   }
-  .combat-roster-workspace .combat-roster-table .combat-roster-group:not([hidden]) { display:block; }
   .combat-roster-workspace .combat-roster-table :is(td,th) { min-width:0; }
+  .combat-order { grid-area:order; }
   .combat-roster-init { grid-area:initiative; }
   .combat-roster-participant { grid-area:participant; }
   .combat-roster-defense { grid-area:defense; }
   .combat-roster-health { grid-area:health; }
-  .combat-roster-quick-adjust { grid-area:adjust; }
   .combat-roster-condition-list { grid-area:conditions; }
   .combat-roster-note-preview { grid-area:notes; }
   .combat-roster-row-actions { grid-area:actions; }
@@ -412,3 +407,111 @@
 .combat-roster-long-note[open] summary span { display:none; }
 .combat-roster-long-note[open] summary::after { content:"Full note"; }
 .combat-roster-long-note p { margin:.35rem 0 0; }
+
+.combat-roster-workspace .combat-roster-table :is(td,th) > :is(input,textarea,select),
+.combat-roster-workspace .combat-inline-actor :is(input,select),
+.combat-roster-workspace .combat-inline-hp input {
+  box-sizing:border-box; width:100%; padding:.28rem; min-height:1.9rem; font:inherit;
+  color:inherit; background:transparent; border:1px solid transparent; border-radius:.3rem;
+}
+.combat-roster-workspace .combat-roster-table :is(td,th) > textarea { resize:vertical; display:block; }
+.combat-roster-workspace .combat-roster-table .combat-inline-actor > select { width:auto; font-size:.78rem; }
+.combat-roster-workspace .combat-roster-table tbody tr:is(:hover,:focus-within) :is(td,th) :is(input,textarea,select) {
+  border-color:var(--ui-border-subtle);
+}
+.combat-roster-workspace .combat-roster-table :is(input,textarea,select):focus-visible {
+  outline:2px solid var(--ui-accent-action);
+}
+.combat-roster-table input[type=number] { appearance:textfield; }
+.combat-roster-table input::-webkit-inner-spin-button { appearance:none; }
+.combat-roster-defeated-row .combat-inline-actor > input { text-decoration:line-through; }
+.combat-inline-hp { display:flex; align-items:center; gap:.1rem; font-variant-numeric:tabular-nums; }
+label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
+.combat-inline-hp input { flex:1; min-width:0; }
+.manual-combat-participant .combat-order { float:left; margin-right:.45rem; }
+.manual-combat-participant > .combat-order + label { display:block; overflow:hidden; }
+:is(.combat-roster-table,.manual-combat-table) .combat-order button,
+:is(.combat-roster-table,.manual-combat-table) button.combat-icon {
+  background:transparent; color:inherit; border:1px solid transparent; border-radius:.3rem;
+  min-height:1.85rem; width:1.85rem; padding:0; margin:0; font:inherit; font-size:1.15rem;
+}
+.combat-order button { display:block; }
+:is(.combat-roster-table,.manual-combat-table) :is(.combat-order button,button.combat-icon):enabled:hover {
+  border-color:var(--ui-border-subtle); background:var(--ui-background-ops);
+}
+:is(.combat-roster-table,.manual-combat-table) button.combat-icon:is([aria-pressed=true],:hover) { color:#ed8787; }
+@container (max-width:48rem) {
+  .combat-roster-workspace .combat-roster-table tbody tr:not([hidden]) {
+    grid-template-columns:2.8rem minmax(3.2rem,1fr) minmax(6.8rem,2fr) minmax(4.8rem,1fr);
+  }
+}
+
+.combat-inline-actor { display:flex; align-items:center; gap:.15rem; flex-wrap:wrap; }
+.combat-inline-actor input { flex:1 1 7rem; text-overflow:ellipsis; }
+.combat-roster-table .combat-inline-hp .combat-hp-divider {
+  background:transparent; color:inherit; border:0; padding:0; width:1.5rem; min-height:1.6rem;
+}
+.combat-roster-table .combat-hp-divider:is(:hover,:focus-visible) { background:var(--ui-border-subtle); }
+.combat-roster-table .combat-sheet svg { vertical-align:middle; }
+.combat-roster-workspace .combat-roster-table button.combat-sheet:is([aria-pressed=true],:hover) { color:var(--ui-accent-action); }
+@container (width > 48rem) {
+  .combat-roster-workspace .combat-roster-table { min-width:61rem; }
+  .combat-roster-workspace .combat-roster-table :is(th,td) { padding:.2rem; }
+  .combat-inline-actor { flex-wrap:nowrap; }
+  .combat-roster-workspace .combat-inline-actor > select { flex:none; }
+  .combat-roster-workspace .combat-roster-table .combat-order button { display:inline-block; width:2rem; }
+  .combat-roster-workspace .combat-roster-table :is(.combat-order,.combat-roster-row-actions) { white-space:nowrap; }
+  .combat-roster-workspace .combat-roster-table textarea { resize:none; height:1.95rem; }
+  .combat-roster-health .combat-inline-hp { display:inline-flex; width:55%; vertical-align:middle; }
+  .combat-roster-health label.combat-inline-hp { width:45%; box-sizing:border-box; padding:0; }
+  .combat-roster-workspace .combat-inline-hp input { padding-inline:.1rem; text-align:center; font-size:.875rem; }
+  .combat-roster-hp-meter { margin:0; height:.2rem; }
+}
+.combat-duplicate {
+  position:fixed; z-index:1500; padding:.25rem; max-width:min(18rem,90vw);
+  color:var(--ui-text-primary); background:var(--ui-background-app); font-size:.875rem;
+  border:1px solid var(--ui-border-subtle); border-radius:.45rem; box-shadow:0 6px 20px #0004;
+}
+.combat-duplicate button {
+  color:inherit; font:inherit; background:transparent; cursor:pointer; border:0;
+  padding:.4rem .8rem; border-radius:.3rem;
+}
+.combat-duplicate button:is(:hover,:focus-visible) { background:var(--ui-background-chrome); }
+
+:is(.combat-command-row, .combat-roster-active-toolbar) > details > summary[aria-label="Encounter options"] {
+  list-style:none;
+  min-inline-size:2rem;
+  text-align:center;
+}
+.combat-command-row > details > summary[aria-label="Encounter options"]::after { content:none; }
+
+:is(.combat-statblock-projection, .combat-mechanics-dialog):has(> .combat-sheet-nav:not([hidden])) { padding-top: 0; }
+.combat-sheet-nav:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  background: var(--ui-background-app);
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.combat-sheet-nav button { text-transform: capitalize; font-size: .82rem; }
+.combat-sheet-nav button[aria-current] { text-decoration: underline; text-underline-offset: .25em; }
+.combat-statblock-projection .statblock-renderer--campaign .statblock-campaign-grid { grid-template-columns: minmax(0, 1fr); }
+.combat-sheet-controls { display:flex; gap:.25rem; padding-right:.4rem; border-right:1px solid var(--ui-border-subtle); }
+.combat-roster-workspace .combat-roster-table tr.combat-defeated-heading td {
+  grid-column: 1 / -1;
+  padding: .35rem;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.combat-defeated-heading button { margin-right: .5rem; }
+.combat-roster-defeated-row .combat-roster-row-actions button[aria-pressed=true]:first-child { width:auto; }
+
+/* Play scrolls inside a drawer. Size the sheet against that scrollport so
+   the bottom of the grid cannot push its controls behind the turn rail. */
+.surface-projection-body:has(.combat-statblock-projection) { container-type: size; }
+.surface-projection-body .combat-statblock-projection {
+  max-height: min(70dvh, max(12rem, calc(100cqh - var(--combat-turn-rail-height, 0px) - .5rem)));
+}

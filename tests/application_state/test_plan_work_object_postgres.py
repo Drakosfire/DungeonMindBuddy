@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -73,7 +72,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, application_state_ds
         lambda: tmp_path,
         raising=False,
     )
-    return TestClient(create_app())
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    return TestClient(create_app(), base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
 
 def test_create_commit_reload_and_file_absent(
@@ -171,7 +172,7 @@ def test_divergent_working_copy_is_not_presented_as_committed(
 
 
 def test_current_world_plan_read_returns_immutable_basis_and_divergence(
-    application_state_dsn: str,
+    application_state_dsn: str, tmp_path: Path,
 ) -> None:
     from application_state.content.service import (
         autosave_plan,
@@ -186,12 +187,19 @@ def test_current_world_plan_read_returns_immutable_basis_and_divergence(
     committed_obj, committed = commit_plan(
         str(created.work_object_id), body, expected_world_id=world_id
     )
+    clean = get_workspace_document_snapshot(tmp_path, str(created.work_object_id))
+    assert clean.work_revision_id == committed.work_revision_id
+    assert clean.revision_n == committed.revision_n
+    assert clean.content_sha256 == committed.content_sha256
     draft_obj = autosave_plan(
         str(created.work_object_id),
         "# Uncommitted draft\n\nThis is not sent.\n",
         expected_world_id=world_id,
     )
 
+    draft = get_workspace_document_snapshot(tmp_path, str(created.work_object_id))
+    assert "work_revision_id" not in draft.model_dump(mode="json")
+    assert "revision_n" not in draft.model_dump(mode="json")
     result = read_current_world_plan_revision(
         str(created.work_object_id),
         expected_world_id=world_id,
@@ -555,16 +563,29 @@ def test_runbook_fails_closed_when_app_state_is_down(
 def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    world = create_workspace_document(
+    from apps.live_control_server.services.world_container_registry import create_world_container
+
+    world_id = create_world_container(name="Inventory outage").world_id
+    page = create_workspace_document(
         tmp_path,
         title="Visible lore",
-        campaign_id="eldyrwild",
+        world_id=world_id,
+        campaign_id=None,
         kind="worldbuilding_source",
         source_domain="worldbuilding",
         document_class="lore",
         authority_state="draft",
         visibility_state="internal",
     )
+    path = "/api/live/workspace-documents"
+    pages = {"kind": "worldbuilding_source", "world_id": world_id}
+    filters = ({}, {"kind": "plan"}, {"kind": "runbook"}, {"kind": "worldbuilding_source"}, pages)
+    for params in filters:
+        available = client.get(path, params=params)
+        assert available.status_code == 200, (params, available.text)
+        ids = {row["document_id"] for row in available.json()["records"]}
+        assert (page.document_id in ids) == (params.get("kind") in (None, "worldbuilding_source"))
+
     monkeypatch.setenv(
         "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL",
         "postgresql://dungeonmind:dungeonmind-dev@127.0.0.1:1/dungeonbuddy_app_state_down",
@@ -572,17 +593,10 @@ def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     with pytest.raises(WorkspaceDocumentRegistryError) as excinfo:
         list_workspace_documents(tmp_path)
     assert excinfo.value.status_code == 503
-    unfiltered = client.get("/api/live/workspace-documents")
-    assert unfiltered.status_code == 503, unfiltered.text
-    filtered = client.get("/api/live/workspace-documents", params={"kind": "runbook"})
-    assert filtered.status_code == 503, filtered.text
-    worldbuilding = client.get(
-        "/api/live/workspace-documents", params={"kind": "worldbuilding_source"}
-    )
-    assert worldbuilding.status_code == 200, worldbuilding.text
-    assert [row["document_id"] for row in worldbuilding.json()["records"]] == [
-        world.document_id
-    ]
+    for params in filters:
+        unavailable = client.get(path, params=params)
+        assert unavailable.status_code == 503, (params, unavailable.text)
+        assert page.document_id not in unavailable.text
 
 
 def test_authoring_canonicalizes_trailing_newlines_and_rejects_whitespace_only(
@@ -697,96 +711,6 @@ def test_behind_head_fails_closed_without_mutating_schema(
         with pytest.raises(ApplicationStateMigrationError):
             assert_at_head(dsn=dsn)
         assert _schema_fingerprint(dsn) == before == ((), (), False)
-
-
-def _measure_prepare_commit_load(
-    *,
-    root: Path,
-    document_id: str,
-    expected_revision: int,
-    markdown: str,
-) -> tuple[float, float, float, str]:
-    started = time.perf_counter()
-    prepared = prepare_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWritePrepareRequest(
-            document_id=document_id,
-            markdown=markdown,
-            expected_revision=expected_revision,
-        ),
-    )
-    autosave_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    commit_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWriteCommitRequest(
-            document_id=document_id,
-            markdown=markdown,
-            writer_confirm_token=prepared.writer_confirm_token or "",
-            expected_revision=expected_revision,
-        ),
-    )
-    commit_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    snapshot = get_workspace_document_snapshot(root, document_id)
-    load_ms = (time.perf_counter() - started) * 1000
-    return autosave_ms, commit_ms, load_ms, snapshot.markdown
-
-
-def test_plan_load_and_commit_latency(
-    tmp_path: Path, application_state_dsn: str
-) -> None:
-    markdown = "# latency witness\n"
-    baseline = create_workspace_document(
-        tmp_path,
-        title="latency baseline",
-        campaign_id="eldyrwild",
-        kind="worldbuilding_source",
-        source_domain="worldbuilding",
-        document_class="lore",
-        authority_state="draft",
-        visibility_state="internal",
-    )
-    head = create_workspace_document(
-        tmp_path, title="latency head", campaign_id="longmont-c2", kind="plan"
-    )
-    baseline_autosave_ms, baseline_commit_ms, baseline_load_ms, baseline_markdown = (
-        _measure_prepare_commit_load(
-            root=tmp_path,
-            document_id=baseline.document_id,
-            expected_revision=baseline.revision,
-            markdown=markdown,
-        )
-    )
-    head_autosave_ms, head_commit_ms, head_load_ms, head_markdown = (
-        _measure_prepare_commit_load(
-            root=tmp_path,
-            document_id=head.document_id,
-            expected_revision=head.revision,
-            markdown=markdown,
-        )
-    )
-    print(
-        "AS1 latency hypothesis capture "
-        "baseline_file_worldbuilding "
-        f"autosave_ms={baseline_autosave_ms:.1f} "
-        f"commit_ms={baseline_commit_ms:.1f} "
-        f"load_ms={baseline_load_ms:.1f} "
-        "head_postgres_plan "
-        f"autosave_ms={head_autosave_ms:.1f} "
-        f"commit_ms={head_commit_ms:.1f} "
-        f"load_ms={head_load_ms:.1f}"
-    )
-    assert baseline_markdown == markdown
-    assert head_markdown == markdown
-    assert (
-        baseline_autosave_ms >= 0
-        and baseline_commit_ms >= 0
-        and baseline_load_ms >= 0
-        and head_autosave_ms >= 0
-        and head_commit_ms >= 0
-        and head_load_ms >= 0
-    )
 
 
 def test_world_plan_revisions_keep_the_world_owner_after_later_commits(
@@ -925,3 +849,22 @@ def test_connection_owned_plan_commit_preserves_world_scope_refusal(
                 expected_revision=created.object_revision,
                 expected_world_id="another-world",
             )
+
+
+def test_one_checked_connection_per_world_plan_operation(application_state_dsn):
+    from application_state.content import service
+    from application_state.storage_observation import observe_storage
+
+    world = "world-transaction-count"
+    with observe_storage() as metrics:
+        created = service.create_world_plan(title="Adventure", world_id=world)
+        key = str(created.work_object_id)
+        draft = service.autosave_plan(key, "Arrival", expected_world_id=world)
+        committed, revision = service.commit_plan(
+            key, "Arrival", expected_revision=draft.object_revision, expected_world_id=world,
+        )
+        service.read_current_world_plan_revision(
+            key, expected_world_id=world, expected_revision=committed.object_revision,
+            expected_revision_n=revision.revision_n, expected_content_sha256=revision.content_sha256,
+        )
+    assert metrics["connection"].count == 4

@@ -13,6 +13,26 @@ import {markdownToTiptapDoc} from '../../tiptap/markdown/markdownToTiptap';
 import {SceneCard} from '../../shared/SceneCard';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
+it.each([[1,1,'Line 1'],[3,4,'Lines 3–4']] as const)(
+  'shows only the cited extent of a broad read (%i–%i)',async(start,end,label)=>{
+    const {preview,answer,body,citation}=await savedCitationPreviewFixture('build');
+    const turnId='00000000-0000-4000-8000-000000000001';
+    citation.line_start=start;
+    citation.line_end=end;
+    const content=start===end ? body+'\n' : body+'\n\n';
+    const documentText=(start===1 ? '' : 'Opening.\n\n')+content+'Another paragraph.';
+    citation.excerpt_sha256=createHash('sha256').update(content).digest('hex');
+    citation.content_sha256=createHash('sha256').update(documentText).digest('hex');
+    vi.spyOn(api,'getAgentNativeBodyExcerpt').mockResolvedValue({
+      schema:'dmb_agent_native_body_excerpt_read_v2',world_id:'world',turn_id:turnId,
+      citation_index:0,citation,content,display_label:'Bridge recap'});
+    render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    fireEvent.click(screen.getByRole('button',{name:`Read source · ${label}`}));
+    await screen.findByText(body);
+    expect(screen.getAllByText(`Bridge recap · ${label}`).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Full document/)).not.toBeInTheDocument();
+  });
+
 it('copies a verified text citation and reopens the exact saved excerpt from a World card',async()=>{
   const {preview,answer,body,citation}=await savedCitationPreviewFixture();
   const turnId='00000000-0000-4000-8000-000000000001';
@@ -103,7 +123,7 @@ it.each(['text','index','duplicate','surface','execution','missing'])('shows tex
 });
 
 
-async function relatedFixture(surface:'build'|'plan'='plan') {
+async function relatedFixture(surface:'build'|'plan'|'play'|'workspace'='plan') {
   const {preview}=await savedCitationPreviewFixture(surface);
   const body='Edge contains the old bath house.',answer='The saved Edge page describes the bath house.';
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body));
@@ -115,7 +135,7 @@ async function relatedFixture(surface:'build'|'plan'='plan') {
   return {preview,answer,body,claim,result};
 }
 
-it.each(['build','plan'] as const)('opens a saved authored citation on %s without Details',async surface=>{
+it.each(['build','plan','play','workspace'] as const)('opens a saved authored citation on %s without Details',async surface=>{
   const {preview,answer,body,claim,result}=await relatedFixture(surface);
   const parsed=readSavedCitationPreview(preview,'world',surface,answer);
   expect(parsed?.status).toBe('ready');
@@ -147,8 +167,8 @@ it.each(['world','turn','read','page','hash'])('refuses a changed related-page %
   expect(screen.queryByText('Changed source')).toBeNull();
 });
 
-it.each([true,false])('opens only the pinned saved passage when its digest is valid (%s)',async valid=>{
-  const {preview,answer,claim,result}=await relatedFixture();
+it.each(['valid','bytes','offset','revision'])('verifies the indexed saved passage (%s)',async mode=>{
+  const {preview,answer,claim}=await relatedFixture();
   const before='Préface\n\n', passage='The old bath house stands by the river.';
   const markdown=before+passage+'\n\nUnrelated notes.';
   const encoder=new TextEncoder();
@@ -157,16 +177,29 @@ it.each([true,false])('opens only the pinned saved passage when its digest is va
     return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
   }
   const page={...claim.page,content_sha256:await digest(markdown)};
-  preview.answer_segments=[{...claim,page,passages:[{
-    start_byte:encoder.encode(before).length,end_byte:encoder.encode(before+passage).length,
-    content_sha256:await digest(valid ? passage : 'wrong passage'),
-  }]}];
+  const span={start_byte:encoder.encode(before).length,end_byte:encoder.encode(before+passage).length,
+    content_sha256:await digest(passage)};
+  preview.answer_segments=[{...claim,page,passages:[span]}];
   const parsed=readSavedCitationPreview(preview,'world','plan',answer);
   expect(parsed?.status).toBe('ready');
-  vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({...result,page,markdown});
-  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'}));
-  if (valid) expect(await screen.findByText(passage)).toBeVisible();
+  const read=vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({
+    schema:'dmb_agent_related_page_passage_read_v1',world_id:'world',turn_id:'turn',read_id:claim.read_id,
+    segment_index:0,title:mode==='revision'?'Edge · saved revision 4':'Edge · saved revision 3',
+    passages:[mode==='offset'?{...span,start_byte:span.start_byte+1,end_byte:span.end_byte+1}:span],
+    excerpts:[mode==='bytes'?passage.replace('old','new'):passage],
+  });
+  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn" evidenceScope="alice/chat" warmFirst/>);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  expect(read).toHaveBeenCalledWith('world','turn',claim.read_id,0);
+  const marker=screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'});
+  fireEvent.click(marker);
+  if (mode==='valid') {
+    expect(await screen.findByText(passage)).toBeVisible();
+    fireEvent.click(marker);
+    fireEvent.click(marker);
+    expect(await screen.findByText(passage)).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+  }
   else expect(await screen.findByText(/exact cited passage is unavailable/)).toBeVisible();
   expect(screen.queryByText('Unrelated notes.')).toBeNull();
 });
@@ -180,7 +213,6 @@ it('copies a verified related-page excerpt and reopens it from a Plan or Play ca
     content_sha256: createHash('sha256').update(excerpt).digest('hex')}];
   preview.answer_segments = [{...claim, passages}];
   const source = vi.spyOn(api, 'getAgentRelatedPage')
-    .mockResolvedValueOnce({...result, turn_id: turnId})
     .mockResolvedValue({schema: 'dmb_agent_related_page_passage_read_v1', world_id: 'world',
       turn_id: turnId, read_id: claim.read_id, segment_index: 0, title: 'Edge · saved revision 3',
       passages, excerpts: [excerpt]});
@@ -213,7 +245,7 @@ it('copies a verified related-page excerpt and reopens it from a Plan or Play ca
     await screen.findByText(/exact cited passage is unavailable/);
     expect(screen.queryByText(excerpt)).not.toBeInTheDocument();
     expect(source.mock.calls).toEqual([
-      ['world', turnId, claim.read_id], ['world', turnId, claim.read_id, 0],
+      ['world', turnId, claim.read_id, 0], ['world', turnId, claim.read_id, 0],
       ['other-world', turnId, claim.read_id, 0],
     ]);
   } finally {
@@ -229,7 +261,7 @@ it.each(['world','surface','read','digest','extra'])('rejects malformed saved-pa
   if(change==='read')claim.read_id='invalid';
   if(change==='digest')claim.page.content_sha256='invalid';
   if(change==='extra')Object.assign(claim,{execution:{}});
-  expect(readSavedCitationPreview(preview,'world',preview.surface_id,answer)?.status).toBe('details_required');
+  expect(readSavedCitationPreview(preview,'world','plan',answer)?.status).toBe('details_required');
 });
 
 
@@ -309,4 +341,14 @@ it('keeps newer hydrated answer text when a summary preview is stale',async()=>{
   expect(screen.getByText('A newer hydrated answer.')).toBeInTheDocument();
   expect(screen.queryByRole('link')).toBeNull();
   expect(screen.queryByText(preview.answer_segments[0]!.text)).toBeNull();
+});
+
+it.each(['plan', 'play'] as const)('retains separate ideas when reopening %s', async surface_id => {
+  const {preview} = await savedCitationPreviewFixture();
+  const answer_segments = ['1. Hide the lantern.', '1. Break the chain.'].map(text => ({kind:'proposal',text}));
+  render(<SavedCitationAnswer preview={{...preview, surface_id, answer_segments, native_body_citations:[]}}
+    answer={answer_segments.map(s=>s.text).join('\n')} worldId="world" turnId="turn"/>);
+  const ideas = screen.getByLabelText('Proposed ideas');
+  expect(ideas.querySelectorAll('ol')).toHaveLength(1);
+  expect(ideas.querySelectorAll('ol > li')).toHaveLength(2);
 });

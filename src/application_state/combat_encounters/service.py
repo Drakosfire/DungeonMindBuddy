@@ -137,6 +137,7 @@ def save_encounter(
     *, world_id: str, encounter_id: UUID | str, request: AnySaveEncounterRequest,
     verified_world_identities: dict[str, CombatWorldIdentity] | None = None,
     verified_mechanics_snapshots: dict | None = None,
+    verified_player_world: str | None = None,
     scope=None,
     authorize=None,
 ) -> AnyCombatRecord:
@@ -179,6 +180,22 @@ def save_encounter(
         new_snapshots = []
         for entity in request.draft.entities:
             prior = existing.get(entity.id)
+            if not manual and prior is not None and entity.player_sheet != prior.player_sheet:
+                raise ApplicationStateValidationError("Saved player revision cannot be changed")
+            if not manual and prior is None and (pin := entity.player_sheet) is not None:
+                if (pin.native_world_id != verified_player_world or entity.team != "pc"
+                        or entity.source != "manual" or entity.world_identity or entity.mechanics_snapshot
+                        or entity.provenance or entity.statblock_path or entity.statblock_artifact_id
+                        or entity.statblock_title or entity.corpus_fingerprint):
+                    raise ApplicationStateValidationError("Invalid player sheet source")
+                row = conn.execute(
+                    "SELECT sheet->'initiative' FROM public.player_sheet_revision "
+                    "WHERE world_id=%s AND native_world_id=%s AND pc_id=%s "
+                    "AND revision=%s AND operation_id=%s",
+                    (canonical_world_id, pin.native_world_id, pin.pc_id, pin.revision, pin.operation_id),
+                ).fetchone()
+                if not row or row[0] != pin.initiative_bonus:
+                    raise ApplicationStateValidationError("Player revision could not be verified")
             if entity.deleted_mechanics != (prior.deleted_mechanics if prior is not None else None):
                 raise ApplicationStateValidationError("Deleted statblock references are managed by the server")
             if entity.mechanics_snapshot is not None and prior is None:

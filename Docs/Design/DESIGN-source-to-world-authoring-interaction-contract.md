@@ -192,6 +192,8 @@ When names are ambiguous, use an unambiguous existing name in a new command.
 Quoted examples and hypotheticals remain conversation. A retry keeps the
 original operation identity.
 
+Build and Adventure Prep use the [same Pi action](../../apps/live_control_server/services/pi_graph_connect.py) for this request. The host binds names from admitted assertions at one revision. A label generated to display an unnamed node cannot identify it. The sibling form accepts a unique given name for an existing person. A missing person, competing names, duplicate new object or unsupported predicate stops the whole change. Jev can select the combined operation, ask or decline. Only the native owner can attest the new node and edge, including when the new object is the target.
+
 ## Prepare, confirm, and result
 
 1. Buddy selects product source context and constructs one complete

@@ -63,8 +63,7 @@ function uniqueRuns(items: PdfRegionTextRun[]): PdfRegionTextRun[] {
   }).sort((a, b) => a.top - b.top || a.left - b.left);
 }
 
-function groupRows(items: PdfRegionTextRun[]): Row[] {
-  const rowTolerance = median(items.map(item => item.bottom - item.top)) * 0.55;
+function groupRows(items: PdfRegionTextRun[], rowTolerance: number): Row[] {
   const rows: Row[] = [];
   for (const item of items) {
     const centerY = (item.top + item.bottom) / 2;
@@ -79,12 +78,8 @@ function groupRows(items: PdfRegionTextRun[]): Row[] {
   return rows.sort((a, b) => a.centerY - b.centerY);
 }
 
-function rowCells(
-  row: Row,
-  gapLimit: number,
-  normalizeText: (value: string) => string = normalizeRepeatedText,
-): Cell[] {
-  const sorted = [...row.runs].sort((a, b) => a.left - b.left);
+function headerCells(row: Row, gapLimit: number): Cell[] {
+  const sorted = row.runs.sort((a, b) => a.left - b.left);
   const cells: Cell[] = [];
   for (const item of sorted) {
     const previous = cells.at(-1);
@@ -95,7 +90,7 @@ function rowCells(
       previous.right = Math.max(previous.right, item.right);
     }
   }
-  return cells.map(cell => ({ ...cell, text: normalizeText(cell.text) }));
+  return cells.map(cell => ({ ...cell, text: normalizeRepeatedHeader(cell.text) }));
 }
 
 function rollValue(value: string): boolean {
@@ -107,20 +102,20 @@ function isRollColumn(value: string): boolean {
 }
 
 function textInCell(runs: PdfRegionTextRun[]): string {
-  const text = [...runs].sort((a, b) => a.left - b.left)
+  const text = runs.sort((a, b) => a.left - b.left)
     .map(item => item.text.trim()).filter(Boolean).join(" ");
   return normalizeRepeatedText(text);
 }
 
-function rowValues(row: Row, anchors: number[]): string[] | undefined {
-  const boundaries = anchors.slice(1).map((anchor, index) => (anchors[index] + anchor) / 2);
-  const columns: PdfRegionTextRun[][] = anchors.map(() => []);
+function rowValues(row: Row, boundaries: number[]): string[] | undefined {
+  const columns: PdfRegionTextRun[][] = [[]];
+  for (let i = 0; i < boundaries.length; i++) columns.push([]);
   for (const item of row.runs) {
     const center = (item.left + item.right) / 2;
     const crossesBoundary = boundaries.some(boundary => item.left < boundary && item.right > boundary);
     if (crossesBoundary) return undefined;
     let column = boundaries.findIndex(boundary => center < boundary);
-    if (column < 0) column = anchors.length - 1;
+    if (column < 0) column = boundaries.length;
     columns[column].push(item);
   }
   return columns.map(textInCell);
@@ -131,25 +126,31 @@ export function parsePdfDiceTable(items: PdfRegionTextRun[]): PdfDiceTable | und
   if (runs.length < 6) return undefined;
   const typicalHeight = median(runs.map(item => item.bottom - item.top));
   if (!typicalHeight) return undefined;
-  const rows = groupRows(runs);
-  const headerIndex = rows.findIndex(row => {
-    const cells = rowCells(row, typicalHeight * 1.5, normalizeRepeatedHeader);
-    return cells.length >= 2 && isRollColumn(cells[0].text);
-  });
-  if (headerIndex < 1) return undefined;
+  const rows = groupRows(runs, typicalHeight * 0.55);
+  let headerIndex = 0;
+  let header: Cell[] | undefined;
+  for (const row of rows) {
+    const cells = headerCells(row, typicalHeight * 1.5);
+    if (cells.length >= 2 && isRollColumn(cells[0].text)) {
+      header = cells;
+      break;
+    }
+    headerIndex++;
+  }
+  if (!header || headerIndex === 0) return undefined;
 
-  const header = rowCells(rows[headerIndex], typicalHeight * 1.5, normalizeRepeatedHeader);
   const anchors = header.map(cell => (cell.left + cell.right) / 2);
-  if (anchors.length < 2 || anchors.some((anchor, index) => index > 0 && anchor <= anchors[index - 1])) {
+  if (anchors.some((anchor, index) => index > 0 && anchor <= anchors[index - 1])) {
     return undefined;
   }
   const columns = header.map(cell => cell.text);
   if (columns.some(column => !column)) return undefined;
 
+  const boundaries = anchors.slice(1).map((anchor, index) => (anchors[index] + anchor) / 2);
   const values: string[][] = [];
   const rollValues = new Set<string>();
   for (const row of rows.slice(headerIndex + 1)) {
-    const cells = rowValues(row, anchors);
+    const cells = rowValues(row, boundaries);
     if (!cells) return undefined;
     if (!rollValue(cells[0])) break;
     if (!cells[1]) return undefined;

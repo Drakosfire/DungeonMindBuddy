@@ -32,10 +32,58 @@ it('searches all returned sources and combines type, campaign and session filter
  expect(screen.getByText('1 matching sources')).toBeVisible();expect(screen.getByRole('button',{name:/Worldbuilding 8/})).toBeVisible();
  expect(readNativeSource).not.toHaveBeenCalled();
 });
+it('narrows source metadata once per catalog and preserves order across filter changes',async()=>{
+ const sources=[item(80),item(8,'c2'),item(8)];
+ const readLabel=vi.fn(()=>'Session 80 recap');
+ Object.defineProperty(sources[0].navigation,'label',{get:readLabel});
+ vi.mocked(getNativeSourceCatalog).mockResolvedValue(catalog(sources));
+ render(<NativeSourceInspection worldId="w"/>);
+ await screen.findByText('3 matching sources');
+ const search=screen.getByRole('searchbox');
+ fireEvent.change(search,{target:{value:'SESSION 8'}});
+ expect(screen.getAllByRole('button',{name:/Session 8/})[0]).toHaveTextContent('Session 80');
+ fireEvent.change(search,{target:{value:'Session 8 recap'}});
+ expect(screen.getByText('2 matching sources')).toBeVisible();
+ readLabel.mockClear();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:'c2'}});
+ expect(screen.getByText('1 matching sources')).toBeVisible();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:''}});
+ expect(screen.getByText('2 matching sources')).toBeVisible();
+ expect(readLabel).not.toHaveBeenCalled();
+ fireEvent.change(search,{target:{value:'sc180'}});
+ expect(screen.getByRole('button',{name:/Session 80/})).toBeVisible();
+ expect(getNativeSourceCatalog).toHaveBeenCalledTimes(1);
+ expect(readNativeSource).not.toHaveBeenCalled();
+});
+it('keeps source numbers stable across filters and out of saved references',async()=>{
+ const choose=vi.fn();
+ const sources=[item(1),item(2,'c2','worldbuilding'),item(3,'c2','worldbuilding')];
+ for(const s of sources.slice(1)){
+  s.navigation.label=null;
+  s.navigation.status='unavailable';
+  s.origin={namespace:'dungeonbuddy.native_graph_explorer',object_id:'operation',revision_id:'revision'};
+ }
+ vi.mocked(getNativeSourceCatalog).mockResolvedValue({...catalog(sources),navigation_complete:false});
+ vi.mocked(readNativeSource).mockResolvedValue(body(sources[2]));
+ render(<NativeSourceInspection worldId="w" onChoose={choose}/>);
+ expect(await screen.findByRole('button',{name:/Session 1 recap/})).toBeVisible();
+ fireEvent.change(screen.getByLabelText('Campaign'),{target:{value:'c2'}});
+ expect(screen.getByRole('button',{name:/Source 2 · Graph edit/})).toBeVisible();
+ fireEvent.change(screen.getByRole('searchbox'),{target:{value:'source 3'}});
+ expect(screen.getByText('1 matching sources')).toBeVisible();
+ expect(readNativeSource).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:/Source 3 · Graph edit/}));
+ expect(await screen.findByRole('heading',{name:'Source 3 · Graph edit'})).toBeVisible();
+ fireEvent.click(await screen.findByRole('button',{name:'Include source'}));
+ expect(choose).toHaveBeenCalledWith(expect.objectContaining({
+  label:'Unnamed source',source_artifact_id:'sc23-worldbuilding',source_revision_id:'src23-worldbuilding',
+ }));
+});
+
 it('keeps unnamed sources readable and reports incomplete label/filter coverage',async()=>{
  const s=item();s.navigation.label=null;s.navigation.status='unavailable';const c=catalog([s]);c.navigation_complete=false;c.catalogue.complete=false;
  vi.mocked(getNativeSourceCatalog).mockResolvedValue(c);render(<NativeSourceInspection worldId="w"/>);
- fireEvent.click(await screen.findByRole('button',{name:/Unnamed source/}));
+ fireEvent.click(await screen.findByRole('button',{name:/Source 1 · Recap/}));
  expect(screen.getByText(/filtered results may omit them/)).toBeVisible();expect(screen.getByText(/Partial source view/)).toBeVisible();
  expect(await screen.findByText('Exact retained source text')).toBeVisible();
 });
@@ -100,9 +148,10 @@ it('does not present whole-body exposure as a smaller passage',async()=>{
  expect(screen.getByRole('combobox',{name:'Read passage'})).toHaveValue('');
  expect(screen.queryByRole('option',{name:/Full source · lines/})).not.toBeInTheDocument();
 });
-it.each(['missing','overlap','duplicate','utf16','line-mismatch','line-overflow'] as const)('rejects %s passage descriptors without showing text',async problem=>{
+it.each(['missing','truncated','overlap','duplicate','utf16','line-mismatch','line-overflow'] as const)('rejects %s passage descriptors without showing text',async problem=>{
  const packet=passageBody();
  if(problem==='missing')delete (packet as Partial<NativeSourceBody>).section_catalog;
+ else if(problem==='truncated')packet.section_catalog!.sections.pop();
  else if(problem==='overlap')packet.section_catalog!.sections[1].char_start=16;
  else if(problem==='duplicate')packet.section_catalog!.sections[1].section_id='a'.repeat(64);
  else if(problem==='line-mismatch')packet.section_catalog!.sections[0].line_end=1;

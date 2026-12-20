@@ -21,7 +21,7 @@ it("offers native Plan links without carrying an old document selector",async()=
  window.history.replaceState({},"","/plan?documentId=b7e0d9da-37ad-444a-9a62-25f7c61bb32d");
  vi.mocked(listWorldContainers).mockResolvedValue({records:[{world_id:"world with spaces",name:"Elderwyld"}]} as never);
  render(<SurfaceWorldPicker surface="plan"/>);
- expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/adventure?world=world+with+spaces");
+ expect(await screen.findByRole("link",{name:/Elderwyld Open Adventures/})).toHaveAttribute("href","/adventure?world=world+with+spaces");
  expect(screen.queryByText("Open sessions →")).toBeNull();
  expect(listWorldContainers).toHaveBeenCalledOnce();
 });
@@ -47,4 +47,17 @@ it.each([
   window.removeEventListener("popstate",onNavigate);
   window.history.replaceState({}, "", "/");
  }
+});
+
+it("refreshes locally even when the browser denies cross-tab notifications", async () => {
+  vi.stubGlobal("BroadcastChannel", class { constructor() { throw new Error("disabled"); } });
+  try {
+    vi.mocked(listWorldContainers).mockResolvedValueOnce({records:[{world_id:"w", name:"Willow"}]} as never)
+      .mockResolvedValueOnce({records:[]} as never);
+    render(<SurfaceWorldPicker surface="plan" />);
+    await screen.findByRole("link", {name:/Willow/});
+    fireEvent(window, new Event("dmb:world-catalog-changed"));
+    expect(await screen.findByText(/No Worlds yet/)).toBeVisible();
+    expect(screen.queryByRole("link",{name:/Willow/})).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

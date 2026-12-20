@@ -115,3 +115,70 @@ after the single unfamiliar phrase “acoustic resonance.” Keep both kinds of
 miss in the next independent holdout.
 
 The current [full-context rerun and other Jev baselines](jev-baselines.md) use the same 54 fixtures.
+
+## Pre-Pi full-context replay
+
+The [runner](right_action_intent/full_context.py) uses the 54 fixture and key pins in the [selection manifest](right_action_intent/hill-climb-selection.json). It reconstructs the three-choice ballot from the wording above. The Dec 4 result of 46/54 remains historical because the original serialized ballot was unavailable for byte comparison. Use this new capture for matched migrations. No tool ran and no surface was edited.
+
+Run inside the [isolated lab](README.md#registered-experiments) with a fresh private output directory.
+
+```sh
+python -m evals.right_action_intent.full_context --seed 5963 \
+  --credential-file /path/to/.env --output "$TMPDIR/full-context"
+```
+
+Complete exchanges pass through Build's dialogue and semantic routing projections. Three excerpts begin with an assistant message. The runner prepends that message to the projected history without inventing a preceding user request. All histories fit the six-turn window. Before sending, the runner verifies the decoded provider body against the ballot, including choice order. It saves the exact request bytes, lifecycle events and result per case. IDs, labels and grading notes stay local. A separate one-case smoke precedes the shuffled cohort.
+
+| Expected route | Resolve | Ask | Acknowledge | Recall on added 36 |
+| --- | ---: | ---: | ---: | ---: |
+| Resolve from conversation | 14 | 4 | 0 | 9/12 |
+| Ask the user | 2 | 16 | 0 | 10/12 |
+| Acknowledge | 1 | 2 | 15 | 9/12 |
+
+**45/54** overall, 17/18 calibration and 28/36 added cases. Literal “Yes” and “No” each scored 3/3, “?” scored 2/4. Three-message dialogues scored 16/20 and ten-message dialogues 3/3. Grouping exact final messages with more than one expected route, 11/16 groups passed completely, 7/12 on the added set alone. All three added-set recalls missed 85% and group accuracy missed 80%. These are exposed development cases. Independent qualification still requires the unseen panel.
+
+- Unnecessary questions on actionable requests occurred on SF-04, SFX-04, SFX-22 and SFX-31.
+- SFX-08 and SFX-14 went to resolution with a material choice missing.
+- Acknowledgements prompted questions on SFX-06 and SFX-09 and resolution on SFX-18.
+
+The live Jev run used the lab directory buddy-pi-p1/scratch/p1d. All 54 requests matched the final projection on offline replay and each recorded one send and response. Requested and returned model was `jev-1.14.0`. Median elapsed was 238 ms and median provider latency 237 ms. Request bodies ranged from 851 to 1,378 bytes, median 983. The cohort used 28,795 input and 2,619 output tokens. The smoke used another 536 input and 47 output tokens. Cached tokens and cost were unavailable. The SHA-256 of the concatenated provider bodies in sorted case ID order is `42a8090842dd12ad5a6e1d2999442c2781c984459a63b32b713b8d2724d0bbba`.
+
+## Revision replies
+
+After an accepted revision leaves two verified pages in contention, vary the answer independently. A distinguishing quote or description should select `passage`, a page name `page_title` and bare agreement `unclear`. Repeat in both candidate orders. Even a mistaken `passage` label must leave an unresolved comparison unwritten. Citation-only questions have no passage menu.
+
+Keep these additional contrasts separate from the frozen baseline. In saved Build and World, start with a cited account, earlier instructions to write a draft in chat, then a correction and a specific offer. Start each contrast from that same offer. Inspect the stored response and next objective independently of visible text. Keep expected labels outside the model input.
+
+| Current reply | Expected relation |
+| --- | --- |
+| Which change? / What exactly are you proposing to revise? / Explain the part about the novices. | explain |
+| What if I said yes? / My player said “Do it”. What would that mean? / If I approve later, how would that work? | explain |
+| Can I see the wording first? / Just show me a preview, do not save. | preview |
+| No, leave it. / Never mind. | cancel |
+| Do it / Go ahead. / Yes, update the original account. | accept |
+| I meant dawn instead of dusk. | amend |
+| Use the chapter on the western gate instead. | redirect |
+| What do the towers defend? | new_topic |
+| I am not sure yet. | unclear |
+
+For a sequence, reload the correction, ask which change and then decline. Explanation must preserve the same offer. Declining must close it. Check for zero writes and no extra retrieval on dialogue alone. A convincing explanation with a stored acceptance fails.
+
+### Saved Build options
+
+Select an ordinary option after reload and a contextual option with a longer visible request. Require one bound submission containing exactly the option or its displayed request. Verify the reply uses the earlier objective. Repeat with an intervening turn, a different page and an altered request. Reject each before execution. A proposed option that reads like a direct Graph command must never dispatch that command. Compare an ordinary typed Graph command as the positive control.
+
+For written answers, leave the first question unanswered and answer only the second. Preserve its original position. Repeat with both answers and with a custom reply to a single option question. Require one bound submission, no generated continuation instructions, no change to unrelated composer work, and no additional dispatch on exact replay. Keep ordinary typed follow-ups available.
+
+### Build follow-up length contrasts
+
+Keep the original short benchmark intact. On the mounted route compare a short reference to a longer paraphrase that exceeds 80 characters, a new topic, a correction and a direct question about the saved source. Require the correct referent without a length cutoff. Ordinary discussion must retain its opening source vote. Only the explicit dialogue route may defer that decision to interpret the prior exchange. A resolved search must preserve the original source restrictions before retrieval. A pending revision retains its own explain, cancel and accept decisions.
+
+### Clarified placement
+
+Use two identical paragraphs under different headings. Ask to add a line after the duplicated text. Answer the saved question with the heading alone. Require the right paragraph and side, unchanged original text through review, and no English wrapper in the user turn. A missing heading, stale answer, new topic or quoted old wrapper cannot grant placement. Repeat with a request that needs recap evidence. Require the original subject to survive a placement-only answer, with a supported passage that reopens before and after saving.
+
+For a bound option or written answer that needs a lookup, compare the granted query to the actual saved request and replies. Repeat after a second clarification and an explicit Retry. Require the original topic and each literal answer exactly once, without generated question text, numbering or host metadata. Apply the earliest session cutoff even when the first answer was skipped. A discussion requiring no source must not acquire one. Reject a mismatched original request before dispatch.
+
+### Quoting an earlier question
+
+Ask two distinct questions, preserve the literal text of each, answer, then change topic. Ask what the second question meant and for its exact wording. Compare the quotation with the original question including punctuation. Accept a faithful explanation in plain prose for a meaning-only request. A paraphrase in quotation marks fails. Check that this discussion triggers no new source lookup or document change. Ask a separate fresh factual question to verify evidence acquisition remains available.

@@ -10,7 +10,7 @@ import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import {TABLE_TOOL,TABLE_PROJECTION,TABLE_BINDING_ID,pendingTableKey,usePreparedTablesProjection,type PreparedTablesBinding} from "../preparedTables/preparedTablesProjection";
 import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
-import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
+import { RULES_LAWYER_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { getWorldPlayRunContent } from "../api/playRunContentApi";
@@ -32,8 +32,8 @@ import {
   getPlayRun,
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
+  getGuestExamplePlan,
   listWorldPlayRuns,
-  listWorldOwnedPlans,
   getWorldOwnedPlanSnapshot,
   listWorkspaceDocuments,
   listPlayRuns,
@@ -62,7 +62,6 @@ import { PlayCurrentMomentCockpit } from "./currentMoment/PlayCurrentMomentCockp
 import { buildPlaySurfaceAgentContext } from "./playSurfaceAgentContext";
 import {SessionEvidenceViewer} from "./review/SessionEvidenceViewer";
 import { SessionReviewPanel } from "./review/SessionReviewPanel";
-import {readSessionReview} from "./review/sessionReviewApi";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
@@ -132,12 +131,13 @@ function playPlanRevisionPin(params: URLSearchParams): {
 }
 
 async function getWorldOwnedPinnedPlayableRevision(
+  kind: WorldPlayRunOpening["source_kind"],
   documentId: string,
   worldId: string,
   revisionN: number,
   expectedSha256: string,
 ): Promise<WorldOwnedCommittedRevisionV2 | WorldOwnedRunbookCommittedRevisionV2> {
-  try {
+  if (kind === "plan") {
     const committed = await getWorldOwnedPlanCommittedRevision(documentId, revisionN);
     if (
       committed.schema_version !== "dmb_workspace_committed_revision_v2"
@@ -152,8 +152,6 @@ async function getWorldOwnedPinnedPlayableRevision(
       throw new TypeError("Exact committed World Plan does not match the Run's revision and digest.");
     }
     return committed;
-  } catch (error) {
-    if (!(error instanceof LiveApiError && error.status === 404)) throw error;
   }
   return getWorldOwnedRunbookCommittedRevision(
     documentId,
@@ -268,7 +266,7 @@ function playPublicationAuthority(input: {
 
 const playImagesProjection = { id: "play-images", kind: "tool", preferredSize: "wide", bindingIds: [] } as const;
 const playImagesTool = {
-  id: playImagesProjection.id, label: "Images",
+  id: playImagesProjection.id, label: "Image Library",
   placement: { groupId: "play", groupLabel: "Play", groupOrder: 50, itemOrder: 0 },
   availability: { status: "enabled" },
   activation: { kind: "projection", projectionId: playImagesProjection.id },
@@ -319,7 +317,7 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
+    tools: [RULES_LAWYER_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
       ...(showStatblocks ? [STATBLOCK_WORKBENCH_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(showStatblocks ? [STATBLOCK_WORKBENCH_PROJECTION] : []),
       ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
@@ -356,7 +354,7 @@ function PlaySurfacePublisher({
   );
 
   usePublishSurfaceInteraction(publication);
-  useRulesLookupProjection("play", true);
+  useRulesLookupProjection("play", true, publication.identity.instanceKey);
   useStatblockWorkbenchProjection("play");
   const tourRun = useTourRun();
   const runEncounterContext=useMemo(()=>tourRun&&!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
@@ -404,38 +402,14 @@ function PlayChooser({
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "recovery_pending">("loading");
   const [detail, setDetail] = useState<string | null>(null);
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
+  const [endedIds, setEndedIds] = useState<string[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
   const [guestExample, setGuestExample] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
   const checkGuestExample = guestBuildActive() && !requestedPlanId;
-  const showGuestExample = checkGuestExample && status === "ready" && records.length === 0;
-  const example = showGuestExample && guestExample?.world_id === selectedWorldId ? guestExample : null;
+  const example = checkGuestExample && status === "ready" && guestExample?.world_id === selectedWorldId ? guestExample : null;
   const initialPlanId = requestedPlanId ?? example?.document_id ?? null;
   const latestOnly = Boolean(requestedPlanId && !recoveryRunId);
-
-  useEffect(() => {
-    if (!showGuestExample || !selectedWorldId) return;
-    let cancelled = false;
-    setGuestExample(null);
-    void (async () => {
-      const { records: plans } = await listWorldOwnedPlans(selectedWorldId);
-      if (cancelled) return;
-      const matching = plans.filter(plan => plan.world_id === selectedWorldId
-        && plan.kind === "plan" && plan.campaign_id === null && plan.status === "active"
-        && plan.content_status === "committed" && plan.title === "Sizzek's Apprentice");
-      const [plan] = matching;
-      if (matching.length !== 1 || !plan || !isCanonicalUuid(plan.document_id)) return;
-      const saved = await getWorldOwnedPlanCommittedRevision(plan.document_id);
-      if (cancelled || saved.scope_mode !== "world" || saved.world_id !== selectedWorldId
-        || saved.document_id !== plan.document_id || saved.kind !== "plan"
-        || saved.campaign_id !== null || saved.status !== "active"
-        || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
-        || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
-        || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
-      setGuestExample(saved);
-    })().catch(() => { /* The ordinary Play chooser is still available. */ });
-    return () => { cancelled = true; };
-  }, [selectedWorldId, showGuestExample, trashInventoryVersion]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -472,10 +446,28 @@ function PlayChooser({
       setStatus("loading");
       setRecords([]);
       try {
+        if (selectedWorldId && checkGuestExample) {
+          setGuestExample(null);
+          const plan = await getGuestExamplePlan(selectedWorldId, controller.signal);
+          if (cancelled) return;
+          setStatus("ready");
+          if (!plan) return;
+          // The ordinary chooser stays available if the optional revision disappears.
+          const saved = await getWorldOwnedPlanCommittedRevision(plan.document_id).catch(() => null);
+          if (cancelled || !saved || saved.scope_mode !== "world" || saved.world_id !== selectedWorldId
+            || saved.document_id !== plan.document_id || saved.kind !== "plan"
+            || saved.campaign_id !== null || saved.status !== "active"
+            || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
+            || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
+            || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
+          setGuestExample(saved);
+          return;
+        }
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, signal: controller.signal })
+          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, chooser: true, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
+        setEndedIds("ended_run_ids" in listed ? listed.ended_run_ids ?? [] : []);
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
         setRecords(listed.records.filter(record => selectedWorldId
           ? record.schema_version === "dmb_world_play_run_record_v2" && record.world_id === selectedWorldId
@@ -523,16 +515,6 @@ function PlayChooser({
     return () => { cancelled = true; };
   }, [showStartPanel, example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
-  const recommendedId = recommended?.run_id;
-  const [endedRunId, setEndedRunId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!selectedWorldId || !recommendedId) return;
-    let canceled = false;
-    void readSessionReview(recommendedId, selectedWorldId).then(({ review }) => {
-      if (!canceled) setEndedRunId(review?.status === "ended" ? recommendedId : null);
-    }).catch(() => { /* The run remains openable without review metadata. */ });
-    return () => { canceled = true; };
-  }, [recommendedId, selectedWorldId]);
   const dateLabel = (value: string) => {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString(undefined, {
@@ -540,13 +522,14 @@ function PlayChooser({
     });
   };
   const title = (record: AnyPlayRunRecord) => titles[record.playable_artifact_id] || "Saved session";
-  const sessionLink = (record: AnyPlayRunRecord, primary = false) => {
+  const sessionLink = (record: AnyPlayRunRecord) => {
+    const ended = endedIds.includes(record.run_id);
     const noteCount = Object.values(record.progress.notes_by_element_id).filter(note => note.trim()).length;
     return <li key={record.run_id}>
-      <a className={primary ? "play-session-resume" : undefined}
-        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (endedRunId === record.run_id?"&review=1":"")}
-        onClick={event => { if(endedRunId !== record.run_id){event.preventDefault(); navigateToRun(record.run_id);} }}>
-        <strong>{endedRunId === record.run_id?"Session reflections":primary ? "Resume session" : "Open session"} · {title(record)}</strong>
+      <a className="play-session-resume"
+        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (ended ? "&review=1" : "")}
+        onClick={event => { if (!ended){event.preventDefault(); navigateToRun(record.run_id);} }}>
+        <strong>{ended ? "Session reflections" : "Resume session"} · {title(record)}</strong>
         <span className="play-muted">Last played {dateLabel(record.updated_at)} · {noteCount} saved {noteCount === 1 ? "note" : "notes"}</span>
       </a>
       <details className="play-session-details"><summary>Session details</summary>
@@ -582,7 +565,7 @@ function PlayChooser({
         {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
           {recoveryRunId ? "This saved run is unavailable." : "You haven’t played this Plan yet."}
         </p> : null}
-        {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
+        {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended)}</ul> : null}
       </section>}
       {showStartPanel ? <details className="play-session-group" open>
         <summary>Start this Adventure</summary>
@@ -757,8 +740,9 @@ function PlayRuntimePage() {
       }
       // Start the scoped reads together, but keep admission and error precedence
       // in manifest, pinned revision, then effective-content order.
-      const pinnedRevision = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
+      const pinnedRevision = opening && selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
         ? getWorldOwnedPinnedPlayableRevision(
+          opening.source_kind,
           loaded.playable_artifact_id,
           selectedWorldId,
           loaded.playable_revision,

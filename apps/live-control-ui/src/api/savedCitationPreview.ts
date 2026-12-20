@@ -6,9 +6,12 @@ import {isNativeBodyCitation,isNativeSourceCitation} from '../shared/nativeSourc
 import {isNativeClauseCitationShape} from '../shared/nativeStatementAnswerProtocol';
 import {isNativeAssertionCitationShape} from '../shared/nativeAssertionProtocol';
 
+import {isSessionPreview,type SessionPreview} from "../shared/sessionRecordClaim";
+import {discussionSurfaces} from './types';
+
 export type SavedCitationPreview = {
-  schema:'dmb_saved_native_citation_preview_v1';status:'ready';surface_id:'build'|'plan'|'play';
-  answer_segments:({kind:string;text:string;content_sha256?:string}|Extract<import('./types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>|import('./types').SessionSummarySegment)[];
+  schema:'dmb_saved_native_citation_preview_v1';status:'ready';surface_id:import('./types').DiscussionSurface;
+  answer_segments:(SessionPreview|{kind:string;text:string;content_sha256?:string}|Extract<import('./types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>|import('./types').SessionSummarySegment)[];
   native_source_citations:SurfaceEvidenceCompletionV3['native_source_citations'];
   native_body_citations:SurfaceNativeCompletionV1['native_body_citations'];
   native_clause_citations:SurfaceNativeCompletionV1['native_clause_citations'];
@@ -24,13 +27,15 @@ export function readSavedCitationPreview(v:unknown,world:string,surface:string,a
   if(v===null)return null;
   if(exact(v,['status','reason'])&&v.status==='details_required'&&['mixed_rules','unsupported_completion','unsupported_sources','invalid_presentation'].includes(String(v.reason)))return v as Exclude<SavedCitationPreview,null>;
   if(!exact(v,['schema','status','surface_id','answer_segments','native_source_citations','native_body_citations','native_clause_citations','native_assertion_citations','saved_source_citations','source_basis'])
-    ||v.schema!=='dmb_saved_native_citation_preview_v1'||v.status!=='ready'||v.surface_id!==surface||!['build','plan','play'].includes(surface)
+    ||v.schema!=='dmb_saved_native_citation_preview_v1'||v.status!=='ready'||v.surface_id!==surface||!discussionSurfaces.some(value => value === surface)
     ||!Array.isArray(v.answer_segments)||!v.answer_segments.length||v.answer_segments.length>128)return unavailable();
   const segments=v.answer_segments;
   if(!segments.every(s=>s?.kind==='session_summary'
       ? surface==='plan'&&isSessionSummary(s)&&s.supports.every(support=>{try {sessionCitationTarget(world,support);return true;}catch{return false;}})
+      : s?.kind==='session_record_claim'
+      ? isSessionPreview(s,world)
       : s?.kind==='related_page_claim'
-      ? ['build','plan'].includes(surface)&&isRelatedPageClaim(s,world)
+      ? isRelatedPageClaim(s,world)
       : exact(s,s?.kind==='saved_source_claim'?['kind','text','content_sha256']:['kind','text'])
       &&['source_passage_claim','native_assertion_claim','saved_source_claim','proposal','limitation','discussion','draft_reference_claim'].includes(String(s.kind))
       &&typeof s.text==='string'&&!!s.text.trim()&&(s.kind!=='saved_source_claim'||hash(s.content_sha256)))

@@ -1,3 +1,4 @@
+import {rollEnemyInitiative} from '../../combat/combatTurn';
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {testCombatLocks} from "../../combat/combatRecovery.testSupport";
@@ -10,6 +11,7 @@ import type { WorldMechanicsAssociation } from "../../api/worldMechanicsTypes";
 import * as combatApi from "../../combat/combatApi";
 import type { CombatEncounterRecord } from "../../combat/combatTypes";
 import * as selectedWorld from "../../selectedWorld/SelectedWorldContext";
+import {duplicateCombatant} from '../../combat/CombatDuplicate';
 import { CombatRosterModule } from "./CombatRosterModule";
 import {manualCombatRecord} from '../../combat/ManualCombat.testSupport';
 import {TourRunProvider} from "../../guidedTour/RunScope";
@@ -86,7 +88,7 @@ function deferred<T>() {
 }
 
 describe("CombatRosterModule", () => {
-  beforeEach(() => {tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
+  beforeEach(() => {vi.spyOn(combatApi,'listAcceptedCombatMechanics').mockResolvedValue({choices:[],nextOffset:null});tourReadings.clear();localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:testCombatLocks()});});
   afterEach(() => vi.restoreAllMocks());
 
   function mockActorDialogs() {
@@ -109,12 +111,7 @@ describe("CombatRosterModule", () => {
   beforeEach(() => { restoreActorDialogs = mockActorDialogs(); });
   afterEach(() => restoreActorDialogs());
 
-  async function openActorEditor(name: string) {
-    await userEvent.click(await screen.findByRole("button", {name: `Edit ${name}`}));
-    return screen.getByRole("dialog", {name: `Edit ${name}`});
-  }
-
-  function mount() {
+  function mount(toolbar?: HTMLDivElement, resumeLast = false) {
     let worldId = "elderwyld";
     vi.spyOn(selectedWorld, "useSelectedWorld").mockImplementation(() => ({
       kind: "managed",
@@ -122,15 +119,244 @@ describe("CombatRosterModule", () => {
       name: worldId === "elderwyld" ? "Elderwyld" : "Conks and Cons",
       documentId: null,
     }));
-    const view = render(<CombatRosterModule />);
+    const view = render(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
     return {
       ...view,
       setWorld(nextWorldId: string) {
         worldId = nextWorldId;
-        view.rerender(<CombatRosterModule />);
+        view.rerender(<CombatRosterModule resumeLast={resumeLast} toolbar={toolbar} />);
       },
     };
   }
+
+  it('resumes the remembered encounter only in its World and skips stale selections', async () => {
+    const saved = record();
+    localStorage.setItem(combatSelectionKey(saved.world_id), saved.encounter_id);
+    localStorage.setItem(combatSelectionKey('another'), 'missing');
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([saved]);
+    const read = vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(saved);
+    const view = mount(undefined, true);
+    expect(await screen.findByLabelText('Encounter title')).toHaveValue(saved.draft.title);
+    view.setWorld('another');
+    await screen.findByLabelText('New encounter title');
+    expect(screen.queryByLabelText('Encounter title')).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens directly, keeps the loaded selection on failure and protects pending edits', async () => {
+    const first = record();
+    const second = {...first, encounter_id:'second', draft:{...first.draft, title:'Second'}};
+    localStorage.setItem(combatSelectionKey(first.world_id), first.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([first, second]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValueOnce(first)
+      .mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(second).mockResolvedValue(first);
+    mount(undefined,true);
+    await screen.findByLabelText('Encounter title');
+    const select = screen.getByLabelText('Encounter');
+    await userEvent.selectOptions(select,second.encounter_id);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable');
+    expect(select).toHaveValue(first.encounter_id);
+    await userEvent.selectOptions(select,second.encounter_id);
+    await waitFor(()=>expect(select).toHaveValue(second.encounter_id));
+    expect(screen.getByLabelText('Encounter title')).toHaveValue('Second');
+    await userEvent.selectOptions(select,first.encounter_id);
+    await waitFor(()=>expect(select).toHaveValue(first.encounter_id));
+    fireEvent.change(screen.getByLabelText('Encounter title'), {target:{value:''}});
+    expect(select).toBeDisabled();
+  });
+
+  it('keeps other encounters accessible when a remembered manual encounter is locked', async () => {
+    const manual = {...manualCombatRecord(), world_id: 'elderwyld', encounter_id: 'locked'};
+    const other = record();
+    localStorage.setItem(combatSelectionKey('elderwyld'), manual.encounter_id);
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([manual, other]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValueOnce(manual).mockResolvedValue(other);
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const lock = navigator.locks.request(combatRecoveryKey('elderwyld', manual.encounter_id), {ifAvailable:true}, () => held);
+    try {
+      mount(undefined, true);
+      expect(await screen.findByRole('alert')).toHaveTextContent('another view');
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'), other.encounter_id);
+      expect(screen.queryByRole('button', {name:'Open'})).toBeNull();
+      expect(await screen.findByLabelText('Encounter title')).toHaveValue(other.draft.title);
+    } finally { release(); await lock; }
+  });
+
+  it.each([false, true])("uses the standalone header without duplicating editor controls (custom=%s)", async custom => {
+    const initial = custom ? {...manualCombatRecord(), world_id: "elderwyld"} : record();
+    vi.spyOn(combatApi, "listWorldCombatEncounterPicker").mockResolvedValue([initial]);
+    vi.spyOn(combatApi, "getAnyWorldCombatEncounter").mockResolvedValue(initial);
+    const toolbar = document.createElement("div");
+    document.body.append(toolbar);
+    const header = within(toolbar);
+    const view = mount(toolbar);
+    try {
+      await header.findByRole("option", {name: /rev 1/});
+      expect(header.queryByRole("button", {name: "Save"})).toBeNull();
+      await userEvent.selectOptions(header.getByRole("combobox", {name:"Encounter"}), initial.encounter_id);
+      await userEvent.click(header.getByRole("button", {name:"Open"}));
+      const save = await header.findByRole("button", {name:"Save", exact:true});
+      expect(within(view.container).queryByRole("button", {name:"Save", exact:true})).toBeNull();
+      expect(save).toBeDisabled();
+      if (custom) {
+        await userEvent.click(await screen.findByRole("button", {name:"Start turns"}));
+      } else {
+        await userEvent.click(header.getByRole("button", {name:"Next turn"}));
+        expect(header.queryByRole("button", {name:/Add combatant/})).toBeNull();
+        expect(screen.getByRole("button", {name:"＋ Add combatant"})).toBeVisible();
+        const setup = header.getByLabelText("Encounter options");
+        await userEvent.click(setup);
+        expect(header.getByRole("button", {name:"Sort initiative"})).toBeVisible();
+        const title = header.getByLabelText("Encounter title");
+        fireEvent.keyDown(title, {key:"Escape"});
+        expect(setup).toHaveFocus();
+        expect(setup.closest("details")).not.toHaveAttribute("open");
+      }
+      await waitFor(() => expect(save).toBeEnabled());
+      if (custom) {
+        const manual = manualCombatRecord();
+        vi.spyOn(combatApi, "saveManualCombatEncounter").mockImplementation(async (world_id, encounter_id, revision, draft) =>
+          ({...manual, world_id, encounter_id, revision: revision + 1, draft}));
+        await userEvent.click(save);
+        await header.findByText("Saved");
+        fireEvent.change(screen.getByLabelText("Encounter title"), {target:{value:"Revised"}});
+        await header.findByText("Unsaved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
+        const pending = deferred<void>();
+        vi.mocked(combatApi.saveManualCombatEncounter).mockImplementationOnce(async (world_id, encounter_id, revision, draft) => {
+          await pending.promise;
+          return {...manual, world_id, encounter_id, revision: revision + 1, draft};
+        });
+        expect(await header.findByText("Saving…", {}, {timeout:2500})).toHaveClass('sr-only');
+        expect(save).toHaveTextContent('Save');
+        pending.resolve();
+        await header.findByText("Saved");
+        expect(screen.queryByText("Encounter saved.")).toBeNull();
+      }
+    } finally { view.unmount(); toolbar.remove(); }
+  });
+
+  it('keeps the roster stationary and editable across a background save', async () => {
+    const toolbar = document.createElement('div');
+    document.body.append(toolbar);
+    const initial = record();
+    const pending = deferred<CombatEncounterRecord>();
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    const read = vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi,'saveWorldCombatEncounter').mockReturnValueOnce(pending.promise);
+    const view = mount(toolbar);
+    try {
+      await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+      await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+      await userEvent.click(screen.getByRole('button',{name:'Open'}));
+      const notes = await screen.findByLabelText('Notes for Geomantic Drake') as HTMLTextAreaElement;
+      notes.focus();
+      fireEvent.change(notes,{target:{value:'Behind cover'}});
+      notes.setSelectionRange(3,3);
+      await waitFor(()=>expect(save).toHaveBeenCalledTimes(1),{timeout:2500});
+      expect(screen.queryByText('Saving exact request…')).toBeNull();
+      expect(within(toolbar).getByRole('button',{name:'Next turn'})).toBeEnabled();
+      expect(within(toolbar).getByRole('status')).toHaveClass('sr-only');
+      expect(notes).toHaveFocus();
+      pending.resolve({...initial,revision:2,draft:save.mock.calls[0][3]});
+      await screen.findByRole('option',{name:'Mireward Gate · rev 2'});
+      expect(notes).toHaveFocus();
+      expect(notes.selectionStart).toBe(3);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); toolbar.remove(); }
+  });
+
+  it('makes an independent custom copy of a pinned player without reusing the sheet or turn state',()=>{
+    const player={...entity,team:'pc' as const,waiting_to_enter:true,defeated:true,name:'M'.repeat(160),
+      player_sheet:{native_world_id:'native',pc_id:'pc1',revision:3,operation_id:'op',initiative_bonus:2}};
+    const copy=duplicateCombatant(player,[player]);
+    expect(copy.player_sheet).toBeUndefined();
+    expect(copy.waiting_to_enter).toBeUndefined();
+    expect(copy.name).toHaveLength(160);
+    expect(copy).toMatchObject({team:'pc',source:'manual',defeated:false,ac:15,hp:76});
+    expect(player.player_sheet.pc_id).toBe('pc1');
+  });
+
+  it.each(['sheet','World'])('does not append a stale %s link until the user explicitly chooses a custom copy',async(kind)=>{
+    const snapshot={origin:'world_accepted_mechanics_v1',managed_world_id:'elderwyld',draft_id:'old',draft_version:2} as CombatMechanicsSnapshot;
+    const world_identity={managed_world_id:'elderwyld',native_world_id:'native',binding_version:1,graph_revision_id:'rev',node_id:'a',label:'Original',kind:'npc',role:'',campaign_scope:null};
+    vi.spyOn(liveApi,'listWorldCreatures').mockResolvedValue({schema:'dmb_native_world_creatures_v1',managed_world_id:'elderwyld',native_world_id:'other',binding_version:2,revision_id:'rev2',completeness:'complete',targets:[]});
+    const initial=record({draft:{...record().draft,entities:[{...entity,...(kind==='sheet'?{mechanics_snapshot:snapshot}:{world_identity})}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'previewAcceptedCombatMechanics').mockRejectedValue(Error('revision changed'));
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    fireEvent.contextMenu(await screen.findByLabelText('Name for Geomantic Drake'));
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not verify');
+    expect(screen.queryByLabelText('Name for Geomantic Drake 2')).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate as custom'}));
+    await screen.findByText('Saved · rev 2',{},{timeout:2500});
+    expect(save.mock.calls[0][3].entities[1].mechanics_snapshot).toBeNull();
+  });
+
+  it('duplicates fresh rows without changing the active actor or original and supports keyboard dismissal',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,hp:2,temp_hp:3,conditions:['Prone']}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    const input=await screen.findByLabelText('Name for Geomantic Drake');
+    fireEvent.keyDown(input,{key:'F10',shiftKey:true});
+    await userEvent.keyboard('{Escape}');
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole('menu')).toBeNull();
+    for(const suffix of [2,3]){
+      fireEvent.contextMenu(input);
+      await userEvent.click(screen.getByRole('menuitem',{name:'Duplicate'}));
+      expect(screen.getByLabelText('Name for Geomantic Drake '+suffix)).toBeInTheDocument();
+    }
+    await screen.findByText('Saved · rev 2',{},{timeout:2500});
+    const submitted=save.mock.calls[0][3];
+    expect(submitted.active_turn_entity_id).toBe(entity.id);
+    expect(submitted.entities[0]).toEqual(initial.draft.entities[0]);
+    expect(submitted.entities[1]).toMatchObject({hp:76,max_hp:76,ac:15,temp_hp:0,conditions:[],notes:'',init:null});
+    expect(new Set(submitted.entities.map(e=>e.id)).size).toBe(3);
+  });
+
+  it('edits a complete roster row without a dialog and autosaves the same actor', async () => {
+    const initial = record();
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    mount();
+    await screen.findByRole('option', {name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'), initial.encounter_id);
+    await userEvent.click(screen.getByRole('button', {name:'Open'}));
+    const row = within(await screen.findByRole('row', {name:/Geomantic Drake/}));
+    const name = row.getByLabelText('Name for Geomantic Drake');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage quota exceeded'); });
+    fireEvent.change(name, {target:{value:'Rejected name'}});
+    expect(name).toHaveValue('Geomantic Drake');
+    expect(screen.getByRole('alert')).toHaveTextContent('Storage quota exceeded');
+    for (const [field, value] of Object.entries({
+      Initiative:'-2', Team:'ally', AC:'17', HP:'21', 'Maximum HP':'45', 'Temp HP':'5',
+      Conditions:'Prone, Stunned', Notes:'Behind cover', Name:'River Drake',
+    })) {
+      const input = row.getByLabelText(field + ' for Geomantic Drake');
+      expect(input).toBeVisible();
+      fireEvent.change(input, {target:{value}});
+    }
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await screen.findByText('Saved · rev 2', {}, {timeout:2500});
+    expect(save.mock.calls[0][3].entities[0]).toMatchObject({
+      id:entity.id, name:'River Drake', init:-2, team:'ally', ac:17, hp:21, max_hp:45, temp_hp:5,
+      conditions:['Prone','Stunned'], notes:'Behind cover',
+    });
+  });
 
   it("renders known zero separately from unrecorded HP and uses the existing draft for quick adjustments", async () => {
     const initial = record({draft: {...record().draft, entities: [
@@ -147,14 +373,21 @@ describe("CombatRosterModule", () => {
 
     const drake = within(await screen.findByRole("row", {name: /Geomantic Drake/}));
     const unknown = within(screen.getByRole("row", {name: /Uncharted Guardian/}));
-    expect(drake.getByText("0 / 76")).toBeVisible();
+    expect(drake.getByLabelText("HP for Geomantic Drake")).toHaveValue("0");
     expect(drake.getByRole("meter")).toHaveAttribute("value", "0");
-    expect(unknown.getByText("Unrecorded")).toBeVisible();
+    expect(unknown.getByLabelText("HP for Uncharted Guardian")).toHaveValue("");
     expect(unknown.queryByRole("meter")).not.toBeInTheDocument();
-    expect(unknown.getByRole("button", {name: "Heal Uncharted Guardian by 1"})).toBeDisabled();
+    await userEvent.click(unknown.getByRole('button',{name:'Turn and HP for Uncharted Guardian'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter numeric HP');
+    expect(unknown.getByLabelText('HP for Uncharted Guardian')).toHaveValue('');
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
+    expect(screen.queryByRole("columnheader", {name: "Adjust HP"})).not.toBeInTheDocument();
 
-    await userEvent.click(drake.getByRole("button", {name: "Heal Geomantic Drake by 1"}));
-    expect(drake.getByText("1 / 76")).toBeVisible();
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
+    expect(drake.getByLabelText("HP for Geomantic Drake")).toHaveValue("1");
     expect(drake.getByRole("meter")).toHaveAttribute("value", "1");
     expect(save).not.toHaveBeenCalled();
   });
@@ -216,7 +449,9 @@ describe("CombatRosterModule", () => {
     fireEvent.change(await screen.findByLabelText('AC for Geomantic Drake'),{target:{value:'21'}});
     fireEvent.change(screen.getByLabelText('Maximum HP for Geomantic Drake'),{target:{value:'30'}});
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
-    await userEvent.click(screen.getByRole('button',{name:'Heal Geomantic Drake by 1'}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
     await screen.findByText('Saved · rev 2');
@@ -225,7 +460,7 @@ describe("CombatRosterModule", () => {
     expect(projection).toBeInTheDocument();
     expect(within(projection).getByText('68 (8d10+24)')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('AC for Geomantic Drake'),{target:{value:'10'}});
-    await userEvent.click(screen.getByText("More", {selector: "summary"}));
+    await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.click(screen.getByRole('button',{name:'Revert',exact:true}));
     expect(screen.getByLabelText('AC for Geomantic Drake')).toHaveValue('21');
     expect(screen.getByLabelText('Maximum HP for Geomantic Drake')).toHaveValue('30');
@@ -240,7 +475,9 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
     fireEvent.change(await screen.findByLabelText('Maximum HP for Geomantic Drake'),{target:{value:'10.5'}});
-    await userEvent.click(screen.getByRole('button',{name:'Heal Geomantic Drake by 1'}));
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Geomantic Drake'}));
+    await userEvent.click(screen.getByRole('button',{name:'Heal',exact:true}));
+    await userEvent.click(screen.getByRole('button',{name:'Done',exact:true}));
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('11');
     expect(screen.getByLabelText('Maximum HP for Geomantic Drake')).toHaveValue('10.5');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -318,7 +555,7 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Encounter" }), current.encounter_id);
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
     const title = await screen.findByLabelText("Encounter title");
-    await userEvent.click(screen.getByText("More", {selector: "summary"}));
+    await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.clear(screen.getByRole("textbox", { name: "New encounter title" }));
     await userEvent.type(screen.getByRole("textbox", { name: "New encounter title" }), "New encounter");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -393,7 +630,7 @@ describe("CombatRosterModule", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "New encounter title" }), "Night ambush");
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
 
-    const setup = await screen.findByText("Setup", {selector: "summary"});
+    const setup = await screen.findByText("…", {selector: "summary"});
     expect(setup.closest("details")).not.toHaveAttribute("open");
     await userEvent.click(setup);
     expect(setup.closest("details")).toHaveAttribute("open");
@@ -482,7 +719,7 @@ describe("CombatRosterModule", () => {
     expect(await screen.findByLabelText("Encounter title")).toHaveValue("Current World A");
   });
 
-  it("keeps edits made while a save is pending after the submitted snapshot commits", async () => {
+  it("autosaves later edits against the acknowledged revision", async () => {
     const initial = record();
     const pendingSave = deferred<CombatEncounterRecord>();
     vi.spyOn(combatApi, "listWorldCombatEncounterPicker").mockResolvedValue([initial]);
@@ -496,13 +733,14 @@ describe("CombatRosterModule", () => {
     const title = await screen.findByLabelText("Encounter title");
     await userEvent.clear(title);
     await userEvent.type(title, "Submitted title");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
     await waitFor(() => expect(saveSpy).toHaveBeenCalledWith(
       "elderwyld", initial.encounter_id, 1, { ...initial.draft, title: "Submitted title" },
-    ));
+    ), {timeout: 2500});
 
     await userEvent.clear(title);
     await userEvent.type(title, "Newer edit while saving");
+    saveSpy.mockImplementation(async (_world, _id, revision, draft) => record({revision: revision + 1, draft}));
     pendingSave.resolve(record({
       revision: 2,
       draft: { ...initial.draft, title: "Submitted title" },
@@ -510,7 +748,10 @@ describe("CombatRosterModule", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Encounter title")).toHaveValue("Newer edit while saving"));
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    await screen.findByText("Saved · rev 3", {}, {timeout: 2500});
+    expect(saveSpy).toHaveBeenCalledTimes(2);
+    expect(saveSpy).toHaveBeenLastCalledWith("elderwyld", initial.encounter_id, 2,
+      {...initial.draft, title: "Newer edit while saving"});
   });
 
   it("ignores a stale World A reload after an A→B→A switch", async () => {
@@ -634,6 +875,7 @@ describe("CombatRosterModule", () => {
 
     const drakeRow = await screen.findByRole("row", { name: /Geomantic Drake/ });
     const guardRow = screen.getByRole("row", { name: /Longbow Guard/ });
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     const fallenRow = screen.getByRole("row", { name: /Fallen Guard/ });
     const roundValue = () => screen.getByText("Round").parentElement;
     await userEvent.click(screen.getByRole("button", { name: "Next turn" }));
@@ -671,11 +913,11 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole("combobox",{name:"Encounter"}),initial.encounter_id);
     await userEvent.click(screen.getByRole("button",{name:"Open"}));
     fireEvent.change(await screen.findByLabelText("Encounter title"),{target:{value:"Keep this edit"}});
-    fireEvent.click(screen.getByText("Add combatants"));
-    fireEvent.change(screen.getByLabelText("Combatant name"),{target:{value:"Overflow actor"}});
-    expect(screen.getByRole("button",{name:"Add to encounter draft"})).toBeDisabled();
-    const assembly = screen.getByText("Add combatants", {selector: "summary"}).closest("details")!;
-    expect(within(assembly).getByRole("status")).toHaveTextContent("encounter is full");
+    fireEvent.click(screen.getByText("＋ Add combatant"));
+    const picker=within(screen.getByRole('dialog',{name:'Add combatants'}));
+    fireEvent.change(picker.getByLabelText("Search combatants"),{target:{value:"Overflow actor"}});
+    expect(picker.getByRole("button",{name:"Add custom Overflow actor"})).toBeDisabled();
+    expect(picker.getByRole("status")).toHaveTextContent("encounter is full");
     await userEvent.click(screen.getByRole("button",{name:"Save"}));
     expect(save).toHaveBeenCalledOnce();expect(save.mock.calls[0][3].entities).toHaveLength(100);
     expect(save.mock.calls[0][3].title).toBe("Keep this edit");
@@ -697,22 +939,22 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
     const title=await screen.findByLabelText("Encounter title");
     await userEvent.clear(title);await userEvent.type(title,'Prior local edit');
-    await userEvent.click(screen.getByText('Add combatants'));
-    await userEvent.click(screen.getByRole('button',{name:'Find World creatures'}));
+    await userEvent.click(screen.getByText('＋ Add combatant'));
+    await userEvent.click(screen.getByText('Configure before adding'));
+    await userEvent.click(screen.getByRole('checkbox',{name:'Include other World creatures'}));
     await userEvent.click(await screen.findByRole('button',{name:'Keeper npc · World · keeper'}));
     await userEvent.click(screen.getByRole('button',{name:'Load associated mechanics'}));
-    await screen.findByText('Exact saved mechanics loaded. Tracker AC and HP stay manual.');
+    await screen.findByText('Exact saved mechanics loaded. You can edit AC and HP before adding.');
     await userEvent.clear(screen.getByLabelText('Combatant copies'));await userEvent.type(screen.getByLabelText('Combatant copies'),'20');
-    await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+    await userEvent.click(screen.getByRole('button',{name:'Add',exact:true}));
     expect(await screen.findByRole('alert')).toHaveTextContent('700 KiB');
     expect(title).toHaveValue('Prior local edit');expect(screen.getByLabelText('Combatant name')).toHaveValue('Keeper');
     expect(screen.getByLabelText('Combatant copies')).toHaveValue(20);
     expect(screen.queryByRole('textbox',{name:'Notes for Keeper 1'})).toBeNull();
-    await userEvent.click(screen.getByRole('button',{name:'Save'}));
-    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
+    await waitFor(()=>expect(save).toHaveBeenCalledTimes(1),{timeout:2500});
     expect(save.mock.calls[0][3].title).toBe('Prior local edit');expect(save.mock.calls[0][3].entities).toHaveLength(1);
     await userEvent.clear(screen.getByLabelText('Combatant copies'));await userEvent.type(screen.getByLabelText('Combatant copies'),'1');
-    await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
+    await userEvent.click(screen.getByRole('button',{name:'Add',exact:true}));
     expect(await screen.findByLabelText('Notes for Keeper')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -761,12 +1003,41 @@ describe("CombatRosterModule", () => {
     await userEvent.click(screen.getByRole('button',{name:'Save'}));await screen.findByText('Saved · rev 3');
     expect(save.mock.calls[1][2]).toBe(2);expect(save.mock.calls[1][3].title).toBe('Later edits');
   });
+  it('waits for valid initiative before autosaving the roster', async () => {
+    const initial = record({...record(), draft: {...record().draft, entities: [entity]}});
+    vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    mount();
+    await screen.findByRole('option', {name: 'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox', {name: 'Encounter'}), initial.encounter_id);
+    await userEvent.click(screen.getByRole('button', {name: 'Open'}));
+    const initiative = await screen.findByLabelText('Initiative for Geomantic Drake');
+    fireEvent.change(initiative, {target: {value: '1000'}});
+    expect(screen.getByRole('button', {name: 'Save'})).toBeDisabled();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(initiative, {target: {value: '18'}});
+    await screen.findByText('Saved · rev 2', {}, {timeout: 2500});
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses local changes when browser recovery storage fails",async()=>{
     const initial=record();vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    const title=await screen.findByLabelText('Encounter title');vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('Storage quota exceeded');});
+    const title=await screen.findByLabelText('Encounter title');vi.spyOn(Storage.prototype,'setItem').mockImplementationOnce(()=>{throw new Error('Storage quota exceeded');});
     await userEvent.type(title,'x');expect(await screen.findByRole('alert')).toHaveTextContent('Storage quota exceeded');expect(title).toHaveValue('Mireward Gate');
     expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
+    const save = vi.spyOn(combatApi, 'saveWorldCombatEncounter').mockImplementation(async (_world, _id, revision, draft) =>
+      record({revision: revision + 1, draft}));
+    fireEvent.change(title, {target: {value: 'Goblin '}});
+    expect(screen.queryByRole('alert')).toBeNull();
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(title, {target: {value: 'Goblin camp'}});
+    await screen.findByText('Saved · rev 2', {}, {timeout: 2500});
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second local editor and recovers only after the first view closes",async()=>{
@@ -784,23 +1055,27 @@ describe("CombatRosterModule", () => {
     expect(b.getByLabelText('Notes for Geomantic Drake')).toHaveValue('First view recovery');
   });
 
-  it("keeps an unconfirmed Save retryable when later local edits equal the original base",async()=>{
+  it.each([false,true])("keeps an unconfirmed Save retryable when later local edits equal the original base (standalone=%s)",async standalone=>{
+    const toolbar = standalone ? document.createElement("div") : undefined;
+    if (toolbar) document.body.append(toolbar);
+    try {
     const initial=record(),pending=deferred<CombatEncounterRecord>();
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
     const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockReturnValueOnce(pending.promise)
       .mockImplementation(async(_world,_id,_revision,draft)=>({...initial,revision:2,draft}));
-    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    mount(toolbar);await screen.findByRole('option',{name:'Mireward Gate · rev 1'});await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));
     const title=await screen.findByLabelText('Encounter title');await userEvent.clear(title);await userEvent.type(title,'Submitted edit');
     await userEvent.click(screen.getByRole('button',{name:'Save'}));await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
     const submitted=save.mock.calls[0][3];await userEvent.clear(title);await userEvent.type(title,initial.draft.title);
     pending.reject(new Error('Connection lost'));await screen.findByRole('alert');
     expect(screen.getByText('Save outcome unconfirmed · exact request retained')).toBeInTheDocument();
-    expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
-    await userEvent.click(screen.getByText('More', {selector: 'summary'}));
+    expect(screen.getByRole('button',{name:standalone?'Retry Save':'Save'})).toBeEnabled();
+    await userEvent.click(screen.getByText("…", {selector: 'summary'}));
     expect(screen.getByRole('button',{name:'Revert'})).toBeEnabled();
-    await userEvent.click(screen.getByRole('button',{name:'Save'}));await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole('button',{name:standalone?'Retry Save':'Save'}));await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1][2]).toBe(1);expect(save.mock.calls[1][3]).toEqual(submitted);
-    await screen.findByText('Unsaved changes');expect(title).toHaveValue(initial.draft.title);
+    await screen.findByText(standalone?'Unsaved':'Unsaved changes');expect(title).toHaveValue(initial.draft.title);
+    } finally { toolbar?.remove(); }
   });
 
   it("removes the active actor without advancing the round, skips defeated successors and cleans groups", async () => {
@@ -815,12 +1090,11 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Remove Geomantic Drake from encounter draft'}));
     expect(screen.queryByLabelText('HP for Geomantic Drake')).not.toBeInTheDocument();
     expect(screen.getByRole('row',{name:/Living guard/})).toHaveClass('combat-roster-active-row');
     expect(screen.getByText('Round').parentElement).toHaveTextContent('7');
-    await openActorEditor('Fallen guard');
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     await userEvent.click(screen.getByRole('button',{name:'Remove Fallen guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
@@ -829,7 +1103,6 @@ describe("CombatRosterModule", () => {
     expect(saved.groups).toEqual([initial.draft.groups[1]]);
     expect(saved).toMatchObject({round:7,active_turn_entity_id:guard.id,round_start_entity_id:null,provenance:initial.draft.provenance});
     await screen.findByText('Saved · rev 2');
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(2));
@@ -845,17 +1118,15 @@ describe("CombatRosterModule", () => {
     const first=mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     expect(screen.getByRole('row',{name:/Geomantic Drake/})).toHaveClass('combat-roster-active-row');
     first.unmount();mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
     await userEvent.click(await screen.findByRole('button',{name:'Recover local Combat draft'}));
     expect(screen.queryByLabelText('HP for Living guard')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByText("More", {selector: "summary"}));
+    await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.click(screen.getByRole('button',{name:'Revert'}));
     expect(screen.getByLabelText('HP for Living guard')).toHaveValue('76');
-    await openActorEditor('Living guard');
     await userEvent.click(screen.getByRole('button',{name:'Remove Living guard from encounter draft'}));
     await userEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
@@ -877,7 +1148,6 @@ describe("CombatRosterModule", () => {
       await userEvent.click(screen.getByRole('button',{name:'Save'}));
       await screen.findByRole('alert');
     }
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Remove Geomantic Drake from encounter draft'}));
     expect(await screen.findByRole('alert')).toHaveTextContent(mode==='storage'?'Storage quota exceeded':'previous Save outcome is unknown');
     expect(screen.getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
@@ -919,7 +1189,7 @@ describe("CombatRosterModule", () => {
       const adopt=vi.spyOn(combatApi,'adoptCombatMechanics').mockReturnValue(pending.promise);
       mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
       await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);await userEvent.click(screen.getByRole('button',{name:'Open'}));
-      await userEvent.click(screen.getByText('Setup', {selector: 'summary'}));
+      await userEvent.click(screen.getByText("…", {selector: 'summary'}));
       await userEvent.click(await screen.findByRole('button',{name:'Find saved creatures'}));await userEvent.click(await screen.findByRole('button',{name:'Drake source'}));
       await userEvent.click(await screen.findByRole('button',{name:'Preview exact version'}));await userEvent.click(await screen.findByLabelText('Select Geomantic Drake (1)'));
       await userEvent.click(screen.getByRole('button',{name:'Use version for selected actors'}));
@@ -968,6 +1238,40 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('HP for Geomantic Drake')).not.toBeInTheDocument();
   });
 
+  it.each([[7,8],[16,13]])('applies the pinned Dexterity score %i to a d20 roll', (dexterity,total) => {
+    const snapshot = {resource:{definition:{abilities:{dexterity}}}} as CombatMechanicsSnapshot;
+    const [rolled] = rollEnemyInitiative([{...entity,mechanics_snapshot:snapshot}], () => 10);
+    expect(rolled.init).toBe(total);
+  });
+
+  it('rolls active enemies separately, sorts and autosaves once without advancing', async () => {
+    const others = [
+      {...entity, team:'pc' as const}, {...entity, team:'ally' as const}, {...entity, team:'neutral' as const},
+      {...entity, defeated:true}, {...entity, waiting_to_enter:true},
+    ].map((row,i)=>({...row,id:'other'+i,name:'Other '+i,order:i+3}));
+    const initial = record({draft:{...record().draft, entities:[
+      entity, {...entity,id:'guard',name:'Guard',order:2,init:null}, ...others,
+    ]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save = vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async (_w,_id,revision,draft)=>
+      record({revision:revision+1,draft}));
+    mount(undefined,true);
+    await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    await userEvent.click(await screen.findByLabelText('Encounter options'));
+    const roll = screen.getByRole('button',{name:'Roll enemy initiative'});
+    const rng = vi.spyOn(Math,'random').mockReturnValueOnce(0).mockReturnValueOnce(.999);
+    try { fireEvent.click(roll); } finally { rng.mockRestore(); }
+    await screen.findByText('Saved · rev 2', {}, {timeout:2500});
+    expect(save).toHaveBeenCalledTimes(1);
+    const result = save.mock.calls[0][3];
+    expect(result.entities.map(e=>[e.id,e.init])).toEqual([
+      ['guard',20], ...others.map(e=>[e.id,14]), [entity.id,1],
+    ]);
+    expect(result).toMatchObject({active_turn_entity_id:entity.id,round_start_entity_id:entity.id,round:1});
+  });
+
   it('keeps the round boundary on its pinned actor when initiative order changes',async()=>{
     const guard={...entity,id:'guard',name:'Watch guard',order:2,init:25};
     const initial=record({draft:{...record().draft,round:4,entities:[entity,guard]}});
@@ -976,7 +1280,7 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await userEvent.click(screen.getByText("More", {selector: "summary"}));
+    await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.click(await screen.findByRole('button',{name:'Sort initiative'}));
     const round=()=>screen.getByText('Round').parentElement;
     await userEvent.click(screen.getByRole('button',{name:'Next turn'}));
@@ -1004,6 +1308,17 @@ describe("CombatRosterModule", () => {
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
+    expect(await screen.findByRole('button',{name:'Turn and HP for Watch guard'})).toHaveTextContent('/');
+    expect(screen.getByLabelText('Name for Watch guard').closest('table')?.querySelector('.combat-turn-control, .combat-roster-quick-adjust')).toBeNull();
+    expect(screen.getByLabelText('Notes for Watch guard')).toHaveAttribute('rows','1');
+    expect(screen.getByLabelText('Conditions for Watch guard')).toHaveAttribute('rows','1');
+    expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
+    expect(screen.queryByText('⋯')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Watch guard'}));
+    const panel = screen.getByRole('dialog',{name:'Edit Watch guard'});
+    expect(within(panel).getByLabelText('Damage for Watch guard')).toBeVisible();
+    expect(within(panel).getByRole('button',{name:'Wait to enter'})).toBeEnabled();
+    await userEvent.click(within(panel).getByRole('button',{name:'Done'}));
     const damage=await screen.findByLabelText('Damage for Geomantic Drake');fireEvent.change(damage,{target:{value:'7'}});
     await userEvent.click(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}));
     expect(await screen.findByRole('heading',{name:'Ironhide Brute'})).toBeInTheDocument();
@@ -1011,7 +1326,7 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('Move Watch guard later')).toBeDisabled();
     expect(screen.getByLabelText('Move Fallen guard earlier')).toBeDisabled();
     expect(screen.getByLabelText('Move Fallen guard later')).toBeDisabled();
-    const move=within(await openActorEditor('Geomantic Drake')).getByRole('button',{name:'Move Geomantic Drake later'});move.focus();await userEvent.keyboard('{Enter}');
+    const move=screen.getByRole('button',{name:'Move Geomantic Drake later'});move.focus();await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole("dialog", {name: "Edit Geomantic Drake"})).not.toBeInTheDocument();
     expect(screen.getByLabelText('Damage for Geomantic Drake')).toBe(damage);expect(damage).toHaveValue(7);
     expect(screen.getByRole('complementary',{name:'Projected statblock for Geomantic Drake'})).toBeInTheDocument();
@@ -1022,9 +1337,8 @@ describe("CombatRosterModule", () => {
     expect(moved.entities).toEqual([{...guard,order:1},fallen,{...first,order:3}]);
     expect(moved.groups).toEqual(initial.draft.groups);
     expect(moved).toMatchObject({active_turn_entity_id:'guard',round_start_entity_id:first.id,round:4});
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Move Geomantic Drake earlier'}));
-    await userEvent.click(screen.getByText("More", {selector: "summary"}));
+    await userEvent.click(screen.getByText("…", {selector: "summary"}));
     await userEvent.click(screen.getByRole('button',{name:'Revert',exact:true}));
     expect(screen.getByLabelText('Move Geomantic Drake later')).toBeDisabled();
     await userEvent.click(screen.getByRole('button',{name:'Next turn'}));
@@ -1041,7 +1355,6 @@ describe("CombatRosterModule", () => {
     const first=mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     await userEvent.click(screen.getByRole('button',{name:'Open'}));
-    await openActorEditor('Geomantic Drake');
     await userEvent.click(screen.getByRole('button',{name:'Move Geomantic Drake later'}));first.unmount();
     mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
@@ -1053,6 +1366,44 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('Move Geomantic Drake earlier')).toBeEnabled();
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));await screen.findByText('Saved · rev 2');
     expect(save.mock.calls[0][3].entities.map(actor=>actor.id)).toEqual(['guard',entity.id]);
+  });
+
+  it('wraps on defeat, undoes the turn change and clears the last actor without treating zero HP as defeat',async()=>{
+    const guard={...entity,id:'guard',name:'Watch guard',order:2,hp:0};
+    const initial=record({draft:{...record().draft,active_turn_entity_id:'guard',entities:[entity,guard]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();
+    await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>userEvent.click(screen.getByRole('button',{name}));
+    await click('Open');
+    await screen.findByRole('row',{name:/Watch guard/});
+    const trigger=screen.getByRole('button',{name:'Defeated: Watch guard'});
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button',{name:'Undo defeat of Watch guard'})).toHaveFocus();
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('2');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(()=>expect(trigger).toHaveFocus());
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('1');
+    expect(screen.getByRole('row',{name:/Watch guard/})).toHaveClass('combat-roster-active-row');
+    await click('Turn and HP for Watch guard');
+    await click('Wait to enter');
+    expect(screen.getByText('Round').parentElement).toHaveTextContent('1');
+    await click('Turn and HP for Watch guard');
+    await click('Enter encounter');
+    await click('Turn and HP for Watch guard');
+    await click('Set Watch guard as current actor');
+    await click('Done');
+    await click('Defeated: Watch guard');
+    screen.getByRole('button',{name:'Defeated: Geomantic Drake'}).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('button',{name:'Undo defeat of Geomantic Drake'})).toHaveFocus();
+    await click('Save');
+    await waitFor(()=>expect(save).toHaveBeenCalled());
+    expect(save.mock.calls.at(-1)![3]).toMatchObject({round:2,active_turn_entity_id:null});
   });
 
   it('retains defeated units and their notes, advances participation, and restores without healing',async()=>{
@@ -1069,19 +1420,19 @@ describe("CombatRosterModule", () => {
     fireEvent.change(drakeDamage,{target:{value:'8'}});
     const guardDamage=screen.getByLabelText('Damage for Watch guard');
     fireEvent.change(guardDamage,{target:{value:'9'}});
-    await openActorEditor('Geomantic Drake');
-    await userEvent.click(within(row).getByRole('checkbox',{name:'Defeated'}));
+    await userEvent.click(within(row).getByRole('button',{name:'Defeated: Geomantic Drake'}));
     expect(screen.getByLabelText('Damage for Watch guard')).toBe(guardDamage);
     expect(guardDamage).toHaveValue(9);
     expect(screen.getByRole('row',{name:/Watch guard/})).toHaveClass('combat-roster-active-row');
     expect(screen.getByText('Round').parentElement).toHaveTextContent('4');
+    expect(screen.queryByRole('row',{name:/Geomantic Drake/})).toBeNull();
+    await userEvent.click(screen.getByRole('button',{name:'Defeated (1)'}));
     const fallen=screen.getByRole('row',{name:/Geomantic Drake/});
     expect(screen.getByLabelText('Damage for Geomantic Drake')).toBe(drakeDamage);
     expect(drakeDamage).toHaveValue(8);
     expect(within(fallen).getByLabelText('Notes for Geomantic Drake')).toHaveValue('Guards the pass');
     expect(within(fallen).getByLabelText('HP for Geomantic Drake')).toHaveValue('76');
-    await openActorEditor('Geomantic Drake');
-    await userEvent.click(within(fallen).getByRole('checkbox',{name:'Defeated'}));
+    await userEvent.click(within(fallen).getByRole('button',{name:'Restore Geomantic Drake'}));
     await userEvent.click(screen.getByRole('button',{name:'Save',exact:true}));
     await waitFor(()=>expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][3]).toMatchObject({round:4,active_turn_entity_id:'guard',entities:[entity,guard]});

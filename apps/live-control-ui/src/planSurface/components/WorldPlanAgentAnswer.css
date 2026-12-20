@@ -19,3 +19,5 @@
 .world-plan-agent-answer__literal { white-space: pre-wrap; }
 
 .buddy-source-provenance { font-size: .8rem; overflow-wrap: anywhere; }
+
+.adventure-ideas > p { white-space: pre-line; }

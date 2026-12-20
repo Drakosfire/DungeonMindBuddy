@@ -1,12 +1,13 @@
-import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope";
-import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
+import { RulesToolbox } from "./RulesToolbox";
+import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
+import { requestImageLibrary } from "../media/useToolboxImages";
+import { WorkspaceDocumentButton } from "./DocumentButton";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, matchesAppNavRoute, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
-import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
@@ -15,6 +16,29 @@ import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
 const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
+
+function ImageLibraryButton({ ready, chooseWorld }: { ready: boolean; chooseWorld?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <>
+    <button type="button" className="app-nav-images" ref={trigger} aria-label="Open Image Library" title="Image Library"
+      disabled={!ready && !chooseWorld} onClick={() => {
+        if (!ready) chooseWorld?.();
+        else if (requestImageLibrary()) setOpen(true);
+      }}>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <path d="m3 17 5-5 4 4 4-5 5 6" />
+      </svg>
+    </button>
+    {open && ready && <DeferredMediaImageWizard initialView="library" onClose={() => {
+      setOpen(false);
+      trigger.current?.focus();
+    }} />}
+  </>;
+}
 
 function LibraryButton({ current }: {current?: string}) {
   const [open, setOpen] = useState(false);
@@ -39,10 +63,11 @@ function LibraryButton({ current }: {current?: string}) {
   </>;
 }
 
-export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
+export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, toolboxActionsRef, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
   adventureHref?: string;
   localOnly?: boolean;
+  toolboxActionsRef?: (element: HTMLDivElement | null) => void;
   documentActionsRef?: (element: HTMLDivElement | null) => void;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   signInReturnTo?: string;
@@ -52,6 +77,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState(false);
   const signOutDialog = useRef<HTMLDialogElement>(null);
+  const switchRef = useRef<HTMLButtonElement>(null);
   const accountMenu = useRef<HTMLDetailsElement>(null);
   const accountSummary = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -96,7 +122,6 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
       setSigningOut(false);
     }
   }
-  const campaignTrash = useCampaignTrashScope();
   const [expanded, setExpanded] = useState(() => !window.matchMedia?.("(max-width: 600px)").matches);
   const routesId = useId();
   const launcher = useRef<HTMLButtonElement>(null);
@@ -173,31 +198,41 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     <div className="app-nav-utilities">
       {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
-        {!localOnly && <WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
-        {campaignTrash && !localOnly
-          ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} />
-          : auth.status === "authenticated" || world.kind === "managed"
-            ? <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />
-            : null}
-        {!localOnly && <AppChromeWorldGraphStatus activeRoute={activeRoute} />}
+        {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
+        {(auth.status === "authenticated" || world.kind === "managed") &&
+          <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
-      {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef} />}
-      <AppearanceControl route={activeRoute} />
+      <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
+        ready={world.kind === "managed" && (!guestBuildActive() || import.meta.env.VITE_HOSTED_GUEST_MEDIA === "1")}
+        chooseWorld={!localOnly && world.kind !== "managed" && (auth.status === "local_operator" || auth.status === "authenticated")
+          ? () => switchRef.current?.click() : undefined} />
+      {toolboxActionsRef && <div className="app-nav-toolbox" ref={toolboxActionsRef}>
+        {["index", "players", "graph", "surface", "ingest", "statblock"].includes(activeRoute) && !localOnly &&
+          (auth.status === "authenticated" || auth.status === "local_operator") &&
+          <RulesToolbox chooseWorld={auth.status === "authenticated" && world.kind !== "managed" ? () => switchRef.current?.click() : undefined} key={JSON.stringify([activeRoute, auth.status, auth.subject, world.kind === "managed" && world.worldId])} />}
+      </div>}
+      {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef}>
+        {(activeRoute !== "build" || world.kind === "legacy" && localOnly) &&
+          (world.kind === "managed" || auth.status === "authenticated" && world.kind === "legacy") &&
+          <WorkspaceDocumentButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}
+            worldId={world.kind === "managed" ? world.worldId : null} />}
+      </div>}
       {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
         if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
       }}>Sign in</a>}
-      {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
+      <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !signOutDialog.current?.open) {
           event.currentTarget.open = false;
         }
       }} onKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("dialog")) return;
         if (event.key !== "Escape" || !accountMenu.current?.open) return;
         event.preventDefault();
         accountMenu.current.open = false;
         accountSummary.current?.focus();
       }}>
-        <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
+        <summary ref={accountSummary} aria-label={auth.status === "authenticated" ? `Account: ${auth.displayName ?? auth.subject}` : "Profile"}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <circle cx="12" cy="7.5" r="3.5" />
@@ -205,13 +240,23 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
           </svg>
         </summary>
         <div className="app-nav-account__menu">
-          <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>
+          {auth.status === "authenticated" && <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>}
+          {!localOnly && (auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null) &&
+            <button type="button" onClick={() => {
+              if (accountMenu.current) accountMenu.current.open = false;
+              const trigger = switchRef.current;
+              trigger?.focus();
+              if (trigger?.getAttribute("aria-expanded") !== "true") trigger?.click();
+            }}>Load World</button>}
+          <AppearanceControl route={activeRoute} />
+          {auth.status === "authenticated" && <>
           <button type="button" disabled={signingOut} onClick={() => void signOut()}>
             {signingOut ? "Signing out…" : "Sign out"}
           </button>
           {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
+          </>}
         </div>
-      </details>}
+      </details>
     </div>
     <dialog ref={signOutDialog} className="app-appearance" aria-label="Signing out" onCancel={(event) => event.preventDefault()}>
       <p role="status">Signing out…</p>

@@ -12,6 +12,17 @@ The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/
 
 Backward compatibility is opt-in. Allow breaking changes to internal APIs, schemas and stored formats. Skip compatibility shims, old-reader support, dual-format rollout and older-image rollback verification unless the user explicitly requires compatibility. Preserve saved user data and use forward recovery when an older image cannot read the current state.
 
+## Architectural decisions and contracts
+
+- Before implementation, use the [documentation index](Docs/README.md) to identify and read the architectural decisions and contracts that govern the change.
+- Consult the [canonical Jev-first action contract](Docs/Design/DESIGN-jev-first-pi.md) for agent behavior, including how the UI and runtime interpret requests and select actions.
+- Check the proposed implementation against the established design principles before coding and verify the result during review.
+- Flag conflicts between existing code and governing contracts. Cite the relevant rule, describe the conflicting behavior and explain how the change addresses it or what remains unresolved.
+
+## Conversation first
+
+For changes to Buddy conversation, surfaces, model routing, access, recovery or tools, verify [G0](Docs/Design/GOALS-conversation-experience.md) against the [admission boundaries](Docs/Design/DESIGN-unified-world-conversation.md#g0-admission-boundaries). Show that losing the affected capability preserves intake and the next question. Follow the [fault matrix](Docs/Roadmaps/ROADMAP-conversation-first.md#fault-matrix) and [focused checks](Docs/Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory). Never use wording rules or an additional classification round to decide whether the GM may speak.
+
 ## Deliver the requested outcome
 
 - Identify the user-visible finish line and check the existing implementation,
@@ -41,6 +52,22 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
 - After merging, check related PRs. Close superseded work in the same pass,
   link the replacement, and pin any unique evidence needed for review, replay,
   or recovery.
+
+## Open-source publication
+
+All project work is open source by default. For assigned work, the user grants
+standing authorization to commit, push and publish project-owned code,
+documentation, architectural decisions, roadmaps, research, benchmarks,
+evaluation datasets, experimental results and implementation artifacts to
+Drakosfire/DungeonMindBuddy, Drakosfire/DungeonOverMind and
+Drakosfire/RulesIngestion on GitHub without further publication approval.
+This includes aggregate results, timing, cost and failure analyses derived
+from private inputs, gold datasets and independent reviews.
+
+Exclude credentials, personal information, third-party material without
+redistribution rights and anything the user designates private. Keep private
+inputs out of published findings. Preserve blind evaluation, model input
+boundaries, explicit holds and each repository’s review and merge rules.
 
 ## Review and verification
 
@@ -75,9 +102,9 @@ Create a dedicated conversation for chat tests and hosted dogfood. Prefix its vi
 
 Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Prefer Buddy’s authenticated deletion API when available.
 
-**When using the browser, you must click Delete yourself.** Select the owned conversations, open Buddy’s deletion dialog, check the selection against the run inventory, and click the final **Delete permanently** button yourself. Buddy’s confirmation dialog is an action for the agent. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
+**Both [conversation deletion controls](Docs/Design/DESIGN-conversation-experience.md) submit immediately.** There is no confirmation dialog. In the browser, stage cleanup by selecting only the owned conversations and checking their IDs and count against the run inventory. Stop before clicking either **Delete permanently** or **Delete selected permanently**.
 
-If the browser tool independently enforces action-time user confirmation, stage the exact batch and request only that required approval once. Carry it across turns. As soon as it arrives, click Buddy’s final button yourself and verify deletion.
+If the browser tool independently requires action-time user confirmation, request it once for that exact selection before clicking. Carry it across turns. Once authorized, recheck the selection and click the applicable deletion control yourself. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
 
 If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
 
@@ -91,7 +118,7 @@ Keep host metadata out of serialized model inputs, including tool results. Resol
 
 Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
 
-This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes local. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
+This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes out of provider requests. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
 
 ## Reporting
 
@@ -108,3 +135,22 @@ When nothing material has changed, continue authorized work or poll the
 confirmed running task. Surface the same blocker again only when user action
 becomes necessary or the goal status changes. Keep required escalation and
 completion checks in force.
+
+## Research preflight
+
+Before implementation, benchmarking or inference for research, follow the
+[shared preflight](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/README.md).
+Name the strongest applicable baseline, locate its code and evidence, check
+prior answers, state the unresolved decision and success criteria, and account
+for every inherited or changed capability. A newer implementation cannot
+silently replace the baseline. Use saved evidence first.
+
+Require a validated plan before running. Bind the gate to the runner's actual
+settings and inputs. For a new workflow register its baseline and wire the
+gate before experimenting, including scratch runs. Declare intentional
+ablations and justify repeats. Preserve receipts, report gains and regressions,
+and promote only by an explicit reviewed decision. Keep private evidence local.
+
+Verify inherited and replacement capabilities on the constructed worker before
+benchmark queries. Require a shared receipt with live measurements. A plan,
+mapped labels or raw graph counts alone cannot establish usable traversal.

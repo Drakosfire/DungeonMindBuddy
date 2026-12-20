@@ -1,0 +1,325 @@
+"""Pi schedules local turns. Buddy authorizes inference, tools and durable results."""
+import atexit
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from contextlib import contextmanager, nullcontext
+from hashlib import sha256
+import json
+import logging
+import os
+from pathlib import Path
+from queue import Empty, Full, LifoQueue
+import shutil
+import socket
+import subprocess
+from time import monotonic
+
+_BUNDLE = Path(__file__).resolve().parents[2] / "pi-worker/dist/worker.mjs"
+_IDLE = LifoQueue(maxsize=2)
+_TIMEOUT = 3.0  # IPC only. GenerationEngine and the claim owner have their own deadlines.
+_LOG = logging.getLogger(__name__)
+
+
+class PiUnavailable(RuntimeError):
+    pass
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+class _Worker:
+    def __init__(self):
+        node = shutil.which("node")
+        if not node or not _BUNDLE.is_file():
+            raise PiUnavailable("Pi worker is not installed")
+        self.sequence = 0
+        self.channel, child = socket.socketpair()
+        try:
+            with child:
+                self.process = subprocess.Popen(
+                    [node, "--permission", f"--allow-fs-read={_BUNDLE}", str(_BUNDLE)],
+                    stdin=child, stdout=child, stderr=subprocess.DEVNULL, env={},
+                )
+        except BaseException:
+            self.channel.close()
+            raise
+
+    def close(self):
+        self.channel.close()
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+
+    def exchange(self, payload, expected, digest=None):
+        """Require the exact next event before any corresponding host action."""
+        self.channel.settimeout(_TIMEOUT)
+        self.channel.sendall(payload + b"\n")
+        self.sequence += 1
+        frame = {"event": expected, "sequence": self.sequence}
+        if digest is not None:
+            frame["digest"] = digest
+        # The worker emits canonical compact JSON. Exact bytes reject duplicate
+        # keys, unexpected arguments, excessive frames and out-of-order replies.
+        wanted = _encode(frame) + b"\n"
+        deadline = monotonic() + _TIMEOUT
+        received = b""
+        while len(received) < len(wanted):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise PiUnavailable("Pi worker timed out")
+            self.channel.settimeout(remaining)
+            chunk = self.channel.recv(256)
+            received += chunk
+            if not chunk or not wanted.startswith(received):
+                raise PiUnavailable("Pi worker lost or returned an invalid event")
+
+    def reply(self, result, expected, digest=None):
+        self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
+
+
+def _reset_after_fork():
+    global _IDLE
+    _IDLE = LifoQueue(maxsize=2)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
+@atexit.register
+def _shutdown():
+    while True:
+        try:
+            _IDLE.get_nowait().close()
+        except Empty:
+            return
+
+
+@contextmanager
+def _lease():
+    try:
+        worker = _IDLE.get_nowait()
+    except Empty:
+        worker = _Worker()
+    else:
+        if worker.process.poll() is not None:
+            worker.close()
+            worker = _Worker()
+    try:
+        yield worker
+    except BaseException:
+        worker.close()
+        raise
+    else:
+        if worker.channel.fileno() == -1:
+            return
+        try:
+            _IDLE.put_nowait(worker)
+        except Full:
+            worker.close()
+
+
+def prestart_worker():
+    """Let Node load the bundle without starting a turn or waiting for IPC."""
+    try:
+        with _lease():
+            pass
+    except (OSError, PiUnavailable):
+        _LOG.warning("Pi prestart unavailable; first turn will retry")
+
+
+async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None):
+    """Drive authorized retrieval or resume directly at the single writer handoff."""
+    rounds = None
+    if driver is not None:
+        rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round,
+                                       opening=opening)
+
+    from .revision_selection import compare, pending
+
+    async def resolve(opening):
+        if rounds is not None:
+            await rounds.close()
+        await compare(adapter, opening, transport=transport, api_key=api_key)
+
+    async def deliver():
+        if rounds is not None:
+            await rounds.close()
+        from application_state.agent_conversation.revision_replay import recalled
+        events = getattr(getattr(getattr(adapter, "turn", None), "graph_context_execution", None), "events", ())
+        if events and recalled(events[-1]):
+            from .revision_selection import complete_replay
+            return complete_replay(adapter)
+        return await write(driver.measured_proof() if driver is not None else None)
+
+    try:
+        if rounds is not None and (getattr(rounds, "pending_answer", False)
+                                   or getattr(getattr(rounds.current, "parent", None), "capabilities", ())):
+            # Resolve the opening before starting Pi, as for saved work. Keep
+            # the same rounds and client for any subsequent source decisions.
+            await rounds.decide()
+            event = rounds.current.selection_event
+            from .conversation_opening import selected
+            if selected(event):
+                return event
+            rounds.apply()
+        return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
+                              write=deliver, trace=getattr(adapter, "trace", None),
+                              revision=lambda: pending(adapter), resolve=resolve)
+    finally:
+        if rounds is not None:
+            await rounds.close()
+
+
+@dataclass(frozen=True)
+class RevisionReassessment:
+    """Host-only continuation after a verified no-effect wording response."""
+
+    resume: Callable[[], Awaitable[object]]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class ToolObservation:
+    """Only a successful read may replace the current offer without a commit."""
+    evidence: dict
+    offers: tuple[dict, ...]
+
+
+@dataclass(frozen=True)
+class AskUser:
+    """End this turn with a bound offer. No worker waits for a human answer."""
+    text: str
+    pending: object
+
+    @property
+    def offer(self):
+        card = self.pending.card()
+        fields = dict(gap=[self.pending.gap])
+        if card["choices"]:
+            fields["choices"] = [f"candidate_{i}" for i in range(len(card["choices"]))]
+        return dict(name="ask_user", description="Ask for the missing fact.", choices=fields)
+
+    def observation(self):
+        card = self.pending.card()
+        return ToolObservation(dict(preview=card["preview"], candidates=[
+            " · ".join(filter(None, (c["name"], c["kind"], c["detail"]))) for c in card["choices"]
+        ]), (self.offer,))
+
+
+async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
+    """Respond to Pi's requests only while the corresponding host step is legal."""
+    measure = getattr(trace, "measure_host_work", nullcontext)
+    messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
+    messages.append({"role": "user", "content": question})
+    pairs = [[item["role"], item["content"]] for item in messages]
+    digest = sha256(_encode(pairs)).hexdigest()
+    def next_step():
+        if rounds is not None and rounds.current is not None:
+            return "decide", None
+        opening = revision()
+        return ("decide", opening) if opening else ("write", None)
+
+    phase, opening = next_step()
+    if action is not None:
+        if rounds is not None or opening or write is not None:
+            raise ValueError("A named action owns its decision and result")
+        phase = "decide"
+    next_offer = getattr(action, "next_offer", None)
+    offers = (action.offer,) if action else ()
+    start = _encode({"phase": phase, "messages": messages, **({"offer": offers[0]} if action else {}),
+                     **({"nextOffer": next_offer} if next_offer else {})})
+    if len(start) > 1024 * 1024:
+        raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
+    with _lease() as worker:
+        with measure("pi_start"):
+            worker.exchange(start, phase, digest)
+        while phase == "decide":
+            try:
+                if action is not None:
+                    call = await action.choose(question)
+                    if call is None:
+                        worker.reply("declined", "complete")
+                        return action.declined
+                    if not isinstance(call, ToolCall) or call.name not in {o["name"] for o in offers}:
+                        raise PiUnavailable("Tool outside active offer")
+                    signature = sha256(_encode([call.name, call.arguments])).hexdigest()
+                    worker.reply({"name": call.name, "arguments": call.arguments}, "invoke", signature)
+                    with measure("pi_invoke_" + call.name):
+                        result = await action.invoke(call)
+                    if isinstance(result, ToolObservation):
+                        offers = result.offers
+                        update = dict(outcome="observed", observation=result.evidence, offers=offers)
+                        if not offers or next_offer or len(_encode(update)) > 1024 * 1024 - 128:
+                            raise PiUnavailable("Invalid continuation")
+                        bound = sha256(_encode([pairs, [result.evidence, offers]])).hexdigest()
+                        worker.reply(update, "decide", bound)
+                        continue
+                    outcome, completed = result
+                    if next_offer and outcome == "committed":
+                        following = action.following(completed)
+                        if following is not None:
+                            if following.offer != next_offer:
+                                raise PiUnavailable("Unbound dependent action")
+                            worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
+                            offers = (next_offer,)
+                            action, next_offer = following, None
+                            continue
+                        completed = action.incomplete(completed)
+                    break
+                if opening:
+                    await resolve(opening)
+                else:
+                    await rounds.decide()
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            with measure("pi_selection"):
+                worker.reply("selected", "apply")
+            try:
+                if not opening:
+                    rounds.apply()
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            phase, opening = ("write", None) if opening else next_step()
+            with measure("pi_next_turn"):
+                worker.reply(phase, phase, digest)
+        else:
+            try:
+                completed = await write()
+                if isinstance(completed, RevisionReassessment):
+                    with measure("pi_reassessment"):
+                        worker.reply("reassess", "apply")
+                        worker.reply("write", "write", digest)
+                    completed = await completed.resume()
+                    if isinstance(completed, RevisionReassessment):
+                        raise PiUnavailable("Repeated revision reassessment")
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+        # The owner has already returned. A lost Pi acknowledgement cannot undo the effect.
+        try:
+            with measure("pi_terminal"):
+                worker.reply({"outcome": outcome} if action else "written", "complete")
+        except (OSError, PiUnavailable):
+            worker.close()
+            _LOG.warning("Pi acknowledgement lost after owner result")
+        return completed
+
+
+def _stop(worker, exc):
+    try:
+        if isinstance(exc, asyncio.CancelledError):
+            worker.reply("cancel", "cancelled")
+        else:
+            worker.reply("failed", "failed")
+    except (OSError, PiUnavailable):
+        pass

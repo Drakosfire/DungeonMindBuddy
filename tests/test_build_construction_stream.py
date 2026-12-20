@@ -194,6 +194,8 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     def execute(body, request):
         calls.append(body.turn_id)
         stream.observe({'sequence':1})
+        if activity := stream.activity_sink.get():
+            activity()
         stream.observe_retrieval({'stage':'native_retrieval'})
         reply = stream.reply_sink.get()
         if reply is not None:
@@ -214,11 +216,11 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
             assert frames[-1]['kind']=='result' and calls==[payload['turn_id']]
             assert [frame["kind"] for frame in frames] == ["construction", "result"]
             enabled = await client.post('/agent/turn', json=payload,
-                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1'})
+                headers={'accept': 'text/event-stream', 'x-buddy-reply-stream': '1', 'x-buddy-retrieval-stream': '1', 'x-buddy-activity-stream': '1'})
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
             assert [frame["kind"] for frame in frames if frame["kind"] != "retrieval_trail"] == [
-                "construction", "reply_context_ready", "reply_text", "result",
+                "construction", "activity_available", "reply_context_ready", "reply_text", "result",
             ]
             assert [f["frames"] for f in frames if f["kind"] == "retrieval_trail"] == [[{"sequence": 1, "stage": "native_retrieval"}]]
             def deny(_):
@@ -262,6 +264,8 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
 
         def work():
             stream.observe({"sequence": 1})
+            if activity := stream.activity_sink.get():
+                activity(stream.DocumentActivity("plan", "world", "conversation", "document", "key", "durable"))
             reply = stream.reply_sink.get()
             if reply is not None:
                 reply(None)
@@ -276,10 +280,12 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
         old = [parse(frame) async for frame in stream.turn_stream(work, "turn").body_iterator]
         assert [frame["kind"] for frame in old] == ["construction", "result"]
 
-        reader = stream.turn_stream(work, "turn", include_reply=True).body_iterator
-        first = [parse(await asyncio.wait_for(anext(reader), 2)) for _ in range(3)]
-        assert [frame["kind"] for frame in first] == ["construction", "reply_context_ready", "reply_text"]
-        assert first[2]["sequence"] == 1 and first[2]["text"] == "A lantern"
+        reader = stream.turn_stream(work, "turn", include_reply=True, include_activity=True).body_iterator
+        first = [parse(await asyncio.wait_for(anext(reader), 2)) for _ in range(4)]
+        assert [frame["kind"] for frame in first] == ["construction", "activity_available", "reply_context_ready", "reply_text"]
+        assert first[1]["claim"] == dict(surface="plan", world_id="world", conversation_id="conversation",
+            document_id="document", idempotency_key="key", turn_id="durable")
+        assert first[3]["sequence"] == 1 and first[3]["text"] == "A lantern"
         release.set()
         rest = [parse(frame) async for frame in reader]
         assert [(frame["kind"], frame.get("sequence")) for frame in rest] == [
@@ -292,7 +298,8 @@ def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_resul
 
 
 @pytest.mark.parametrize("failed", [False, True])
-def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
+@pytest.mark.parametrize("phased", [False, True])
+def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed, phased):
     import httpx
     from generationengine import GenerationClient, GenerationEngineError, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
@@ -306,11 +313,13 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
                   phase="final_answer", content=[])
     comment = dict(type="message", role="assistant", id="comment", status="in_progress",
                    phase="commentary", content=[])
+    if not phased:
+        answer.pop("phase")
     output = [
         {**item, "status": "completed", "content": [
             {"type": "output_text", "text": text, "annotations": []},
         ]}
-        for item, text in [(comment, commentary), (answer, "".join(chunks))]
+        for item, text in ([(comment, commentary)] if phased else []) + [(answer, "".join(chunks))]
     ]
 
     async def run():
@@ -329,11 +338,13 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
                     *[("response.output_text.delta", dict(item_id="answer", output_index=1,
                                                          content_index=0, delta=text)) for text in chunks],
                 ]
+                if not phased:
+                    frames = frames[2:]
                 for index, (kind, fields) in enumerate(frames):
                     yield ("data: " + json.dumps(dict(type=kind, sequence_number=index, **fields))
                            + "\n\n").encode()
-                assert observed == ["The lantern", " lit the gate."]  # Before provider completion.
-                assert previews == [0]  # Before the first usable preview is sent, exactly once.
+                assert observed == (["The lantern", " lit the gate."] if phased else [])
+                assert previews == ([0] if phased else [])
                 if not failed:
                     result = dict(id="rsp", object="response", created_at=1, status="completed",
                                   model=model, output=output)
@@ -354,9 +365,10 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             requests.append(request)
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Events())
 
+        preview = BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed)))
         provider = PlanWriterProvider(api_key="synthetic", transport=httpx.MockTransport(handle),
             dispatch_gate=TextDispatchGate(authorize, record),
-            sdk_event_observer=BuildAnswerObserver(observed.append, first_preview=lambda: previews.append(len(observed))))
+            sdk_event_observer=preview)
         client = GenerationClient(text_providers={"openai": provider})
         schema = {
             "type": "object", "additionalProperties": False, "required": ["answer_segments"],
@@ -376,9 +388,14 @@ def test_guarded_sdk_projects_only_the_assistant_final_answer_item(failed):
             else:
                 result = await generate_build_reply(client, request)
                 assert result.text == "".join(chunks)
-                assert provider.consume_completed_text(provider.actual_response, model) == result.text
+                selected = provider.consume_completed_text(provider.actual_response, model)
+                assert selected == result.text
+                preview.normalized("The lantern lit the gate.")
+                preview.normalized("The lantern lit the gate.")
             assert len(requests) == 1 and lifecycle[:2] == ["authorized", "sending"]
-            assert observed == ["The lantern", " lit the gate."]
+            expected = [] if failed and not phased else ["The lantern lit the gate."]
+            assert observed == (["The lantern", " lit the gate."] if phased else expected)
+            assert previews == ([0] if observed else [])
         finally:
             await client.aclose()
 
@@ -461,6 +478,23 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
          'to_label': 'Entered the duel', 'predicate': 'dungeonbuddy:about', 'predicate_direction': 'incoming'},
         {'stage': 'hop', 'from_id': 'event', 'to_id': 'clerk', 'from_label': 'Entered the duel', 'to_label': 'Mossglade'},
     ]
+
+
+def test_world_discovery_starts_a_trail_only_for_recorded_hops():
+    from types import SimpleNamespace as Row
+
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_native_discovery(None, start_trail=True)
+        stream.observe_native_discovery(Row(discovery_hops=[]), start_trail=True)
+        assert not frames
+        query = Row(object_matches=[], matches=[], assertion_matches=[],
+                    discovery_hops=[Row(from_node_id='a', to_node_id='b')])
+        stream.observe_native_discovery(query, start_trail=True)
+    finally:
+        stream.retrieval_sink.reset(token)
+    assert [frame['stage'] for frame in frames] == ['native_retrieval', 'hop']
 
 
 def test_live_discovery_attaches_context_only_once_and_only_for_its_own_query():
@@ -609,7 +643,9 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
         calls.append(body.turn_id)
         stream.observe({'sequence': 1})
         stream.observe_retrieval({'stage': 'native_retrieval'})
-        assert stream.reply_sink.get() is None
+        assert (stream.reply_sink.get() is not None) == ('x-buddy-reply-stream' in request.headers)
+        if activity := stream.activity_sink.get():
+            activity()
         return {'answer': 'saved'}
 
     monkeypatch.setattr(agent, '_chat_turn_principal', authorize)
@@ -624,7 +660,7 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
 
     async def run():
         nonlocal authorized
-        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1'}
+        headers = {'accept': 'text/event-stream', 'x-buddy-retrieval-stream': '1', 'x-buddy-reply-stream': '1', 'x-buddy-activity-stream': '1'}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
             legacy = await client.post('/agent/turn', json=payload)
             assert legacy.json() == {'answer': 'saved'}
@@ -633,7 +669,8 @@ def test_world_retrieval_route_is_opt_in_and_conversation_authorized(monkeypatch
             enabled = await client.post('/agent/turn', json=payload, headers=headers)
             assert enabled.status_code == 200
             frames = [json.loads(line[6:]) for line in enabled.text.splitlines() if line.startswith('data: ')]
-            assert [frame['kind'] for frame in frames] == ['retrieval_trail', 'result']
+            assert [frame['kind'] for frame in frames if frame['kind'] != 'activity_available'] == ['retrieval_trail', 'result']
+            assert sum(frame['kind'] == 'activity_available' for frame in frames) == int(surface == 'plan')
             assert frames[-1]['response'] == legacy.json()
             authorized = False
             refused = await client.post('/agent/turn', json=payload, headers=headers)
@@ -679,9 +716,9 @@ def test_plan_trail_observes_only_the_admitted_fresh_graph_entry(monkeypatch, mo
         choice = 'no_graph' if mode == 'no_graph' else 'require_graph'
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+                settle_graph_need(adapter, Row(choice=choice, parent=Row(exclusion_guidance_version='v2')), prepare_graph=acquire)
         else:
-            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+            settle_graph_need(adapter, Row(choice=choice, parent=Row(exclusion_guidance_version='v2')), prepare_graph=acquire)
     finally:
         stream.retrieval_sink.reset(token)
 
@@ -717,16 +754,16 @@ def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
         assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
         return None, receipt.native_query, None, receipt.source_authority
 
-    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), prepare_deferred_play_query=acquire)
+    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), request=Row(world_question=False), prepare_deferred_discussion_query=acquire)
     intent = Row(event_id=uuid4(), requested_work='clarify_request' if mode == 'clarify_request' else 'read_source',
                  defers_source_reads=mode == 'clarify_request')
     token = stream.retrieval_sink.set(frames.append)
     try:
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+                PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent, ())
         else:
-            PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+            PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent, ())
     finally:
         stream.retrieval_sink.reset(token)
 
@@ -764,5 +801,105 @@ def test_quiet_stream_keeps_delivery_open_without_an_extra_turn(monkeypatch):
             release.set()
             await frames.aclose()
         assert executions == [True]
+
+    asyncio.run(run())
+
+
+def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_reply_writer import BuildAnswerObserver
+
+    seen = []
+    observer = BuildAnswerObserver(seen.append)
+    observer(SimpleNamespace(type="response.output_item.added", output_index=0,
+        item=SimpleNamespace(type="message", role="assistant", id="one", phase="final_answer")))
+    observer(SimpleNamespace(type="response.output_text.delta", item_id="one", output_index=0,
+        delta='{"answer_segments":[{"text":"Partial'))
+    observer.normalized("Partial answer")
+    assert seen == ["Partial"]
+
+    def disconnected(text):
+        seen.append(text)
+        raise RuntimeError("closed")
+
+    observer = BuildAnswerObserver(disconnected)
+    observer.normalized("Selected")
+    observer.normalized("Selected")
+    assert seen == ["Partial", "Selected"]
+
+
+@pytest.mark.parametrize("outcome", ["read", "missing", "disconnect"])
+def test_bound_draft_reply(monkeypatch, outcome):
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+    from uuid import uuid4
+    import httpx
+    from fastapi import FastAPI, Request
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services.discussion_draft import draft_sink
+    from tests.test_agent_turn_route import _payload
+
+    app = FastAPI()
+    app.include_router(agent.router, prefix="/api/live")
+    actor = SimpleNamespace(subject="owner", role="gm", auth_method="local_operator")
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda request: actor)
+    turn = uuid4()
+    received = Future()
+
+    def execute(body, request):
+        reply = Future()
+        draft_sink.get().call_soon_threadsafe(reply, "world-a", turn, 1, "plan", "original")
+        received.set_result(reply)
+        return {"answer": "saved" if reply.result(timeout=3) else "continued"}
+
+    monkeypatch.setattr(agent, "_execute_agent_turn", execute)
+    body = agent.AgentTurnRequest.model_validate({
+        **_payload(), "surface": {"surface_id": "plan", "instance_id": "original"},
+        "owner_scope": {"kind": "world", "world_id": "world-a"},
+        "graph_request": {"mode": "world", "world_id": "world-a", "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "campaign_id": None, "session_id": None}},
+    })
+    headers = [(b"accept", b"text/event-stream"), (b"x-buddy-retrieval-stream", b"1"),
+               (b"x-buddy-draft-stream", b"1")]
+    request = Request({"type": "http", "headers": headers, "app": app, "method": "POST",
+                       "path": "/api/live/agent/turn", "query_string": b""})
+
+    async def run():
+        response = await asyncio.to_thread(agent.post_agent_turn, body, request)
+        events = response.body_iterator
+        frame = json.loads((await anext(events)).removeprefix("data: "))
+        assert frame.pop("kind") == "draft_requested"
+        assert frame.pop("world_id") == "world-a"
+        assert frame.pop("schema") == "dmb_build_turn_stream_v1"
+        assert frame["turn_id"] == str(turn) and frame["client_turn_id"] == body.turn_id
+        frame["draft"] = None if outcome == "missing" else dict(
+            title="Private", text="Only this writer", selection="", truncated=False)
+        reply = received.result(timeout=1)
+        path = "/api/live/agent/worlds/world-a/conversation/draft-reply"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            if outcome == "disconnect":
+                await events.aclose()
+                assert reply.cancelled()
+            else:
+                for malformed in (True, "1", 1.0, 0):
+                    assert (await client.post(path, json=frame | {"attempt": malformed})).status_code == 422
+                for key, wrong in dict(client_turn_id="later", turn_id=str(uuid4()), attempt=2,
+                                       surface_id="play", instance_id="other", request_id=str(uuid4())).items():
+                    assert (await client.post(path, json=frame | {key: wrong})).status_code == 404
+                assert (await client.post(path.replace("world-a", "world-b"), json=frame)).status_code == 404
+                actor.subject = "other"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.subject, actor.auth_method = "owner", "hosted_guest"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.auth_method = "local_operator"
+                assert not reply.done()
+                result = await client.post(path, json=frame)
+                assert result.status_code == 204 and not result.content
+                if outcome == "read":
+                    assert reply.result().model_dump() == frame["draft"]
+                end, = [json.loads(row.removeprefix("data: ")) async for row in events]
+                assert end["kind"] == "result"
+                assert end["response"]["answer"] == ("saved" if outcome == "read" else "continued")
+            assert (await client.post(path, json=frame)).status_code == 404
 
     asyncio.run(run())

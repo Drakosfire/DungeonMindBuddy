@@ -117,7 +117,10 @@ def test_fingerprint_deterministic_on_empty_head(application_state_dsn: str) -> 
     assert first.alembic_current == first.alembic_head
     assert {d.name for d in first.domains} == {
         "workspace.purge_operation",
+        "workspace.world_cancellation",
         "agent.turn_graph_write",
+        "agent.capability_claim",
+        "agent.objective_transition",
         "ingest.document_revision_work",
         "content.work_object",
         "content.work_revision",

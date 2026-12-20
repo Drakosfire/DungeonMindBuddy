@@ -93,7 +93,7 @@ def inspect(request, principal):
         opened.body_text, source_artifact_id=opened.source_artifact_id,
         native_source_revision_id=opened.source_revision_id,
         content_sha256=opened.body_sha256,
-    ) if not request.include_recap_passages and opened.body_text.strip() else None
+    ) if request.include_sections and not request.include_recap_passages and opened.body_text.strip() else None
     # Core verifies the body and original evidence span; this is not an assertion claim.
     choices = {"authored_recap_passages": authored_recap_choices(context, opened)} if request.include_recap_passages else {}
     return _response(

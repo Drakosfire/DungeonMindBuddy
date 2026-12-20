@@ -340,7 +340,15 @@ def _strict_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES) -> bytes:
+async def _read_bounded_request_body(
+    request: Request, *, max_bytes: int = MAX_WORLD_SCOPE_BODY_BYTES,
+    report_size_limit: bool = False,
+) -> bytes:
+    def too_large():
+        if report_size_limit:
+            return HTTPException(413, "Upload exceeds the size limit.")
+        return _invalid_world_request_body()
+
     content_lengths = request.headers.getlist("content-length")
     if len(content_lengths) > 1:
         raise _invalid_world_request_body()
@@ -351,7 +359,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
             raise _invalid_world_request_body()
         declared_length = int(raw_length)
         if declared_length > max_bytes:
-            raise _invalid_world_request_body()
+            raise too_large()
 
     transfer_encodings = request.headers.getlist("transfer-encoding")
     if len(transfer_encodings) > 1 or (declared_length is not None and transfer_encodings):
@@ -363,7 +371,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
     try:
         async for chunk in request.stream():
             if len(body) + len(chunk) > max_bytes:
-                raise _invalid_world_request_body()
+                raise too_large()
             body.extend(chunk)
     except HTTPException:
         raise
@@ -378,6 +386,9 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
     return result
 
 
+PLAYERS_PATH = "/api/live/worlds/{world_id}/players"
+PLAYER_IMPORT_PATH = PLAYERS_PATH + "/extract"
+PLAYER_PREVIEW_PATH = PLAYERS_PATH + "/reading/upload"
 BUILD_PDF_SOURCES_PATH = "/api/live/agent/worlds/{world_id}/build-pdf-sources"
 IMAGE_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import"
 MAP_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import-map"
@@ -437,15 +448,16 @@ def authorize_world_access(
     world_ids: frozenset[str],
     *,
     access: Mapping[str, frozenset[str]],
-) -> None:
+) -> frozenset[str]:
+    """Authorize the entire scope and return only IDs verified as owned by this subject."""
     if not subject or not world_ids:
         raise HTTPException(
             status_code=403,
             detail={"code": "hosted_world_context_required"},
         )
-    missing = {world_id for world_id in world_ids if subject not in access.get(world_id, frozenset())}
-    if not missing:
-        return
+    dynamic_ids = {world_id for world_id in world_ids if subject not in access.get(world_id, frozenset())}
+    if not dynamic_ids:
+        return frozenset()
     # An explicit deployment capability gate protects existing installations;
     # shared DB policy remains the authoritative multiworker enable/revoke gate.
     if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") != "1":
@@ -453,19 +465,20 @@ def authorize_world_access(
     # The legacy static path does not depend on dynamic policy availability.
     # Dynamic admission is a separate, current, creator-and-owner-bound grant.
     from application_state.errors import ApplicationStateError
-    from application_state.world_catalog.hosted_creation import active_admitted_world_ids
+    from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        admitted = active_admitted_world_ids(subject)
+        admitted, _ = owner_admission(subject, requested_ids=dynamic_ids)
     except ApplicationStateError as exc:
         raise HTTPException(
             status_code=503, detail={"code": "world_authorization_unavailable"}
         ) from exc
-    if not missing.issubset(admitted):
+    if not dynamic_ids.issubset(admitted):
         raise HTTPException(
             status_code=403,
             detail={"code": "hosted_world_forbidden"},
         )
+    return frozenset(dynamic_ids)
 
 
 async def _resolve_authoritative_world_id(
@@ -527,13 +540,18 @@ def install_hosted_request_boundary(
     world_path_resolvers = [
         (method, path, compile_path(path)[0], resolver)
         for (method, path), resolver in route_resolvers.items()
-        if any(marker in path for marker in ("{world_id}", "{document_id}", "{run_id}", "{asset_id}", "{draft_id}", "{encounter_id}", "{operation_id}", "{action_id}", "{request_id}", "{citation_id}"))
+        if any(marker in path for marker in ("{candidate_id}", "{world_id}", "{document_id}", "{run_id}", "{asset_id}", "{draft_id}", "{encounter_id}", "{operation_id}", "{action_id}", "{request_id}", "{citation_id}"))
     ]
     collections = dict(collection_authorizers or {})
-    # These exact collection capabilities are code-owned; neither is a prefix
+    # These exact collection capabilities are code-owned; none is a prefix
     # exemption or permission to list arbitrary World data.
     if any(
-        key not in {("GET", "/api/live/world-containers"), ("POST", "/api/live/world-containers")} or not callable(authorizer)
+        key not in {
+            ("GET", "/api/live/world-containers"),
+            ("POST", "/api/live/world-containers"),
+            ("POST", "/api/live/world-containers/inventory"),
+            ("POST", "/api/live/world-containers/deletion"),
+        } or not callable(authorizer)
         for key, authorizer in collections.items()
     ) or set(collections) & set(route_resolvers):
         raise ValueError("hosted_collection_policy_invalid")
@@ -672,9 +690,9 @@ def install_hosted_request_boundary(
         collection = collections.get((request.method, request.url.path))
         if collection is not None:
             try:
-                # Reuse the bounded/strict body parser even for this GET. The
-                # collection policy itself rejects every selector/body/query.
-                await request_world_ids(request, max_bytes=4096 if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
+                # Validate transport before applying each exact collection policy.
+                limit = 16384 if request.url.path == "/api/live/world-containers/deletion" else 4096
+                await request_world_ids(request, max_bytes=limit if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
                 result = collection(request)
                 if inspect.isawaitable(result):
                     result = await result
@@ -705,6 +723,7 @@ def install_hosted_request_boundary(
                 request.state.hosted_route_world_id = params.get("world_id")
                 request.state.hosted_route_document_id = params.get("document_id")
                 request.state.hosted_route_run_id = params.get("run_id")
+                request.state.hosted_route_candidate_id = params.get("candidate_id")
                 request.state.hosted_route_draft_id = params.get("draft_id")
                 request.state.hosted_route_asset_id = params.get("asset_id")
         if resolver is None:
@@ -716,7 +735,7 @@ def install_hosted_request_boundary(
         try:
             # These upload handlers stream and bound opaque bytes after World
             # and Origin authorization.
-            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH, MAP_IMPORT_PATH}:
+            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH, MAP_IMPORT_PATH, PLAYERS_PATH, PLAYER_IMPORT_PATH, PLAYER_PREVIEW_PATH}:
                 requested_world_ids = _query_world_ids(request)
             else:
                 # Sealed Worldbuilding plans include both managed and native IDs.
@@ -735,19 +754,32 @@ def install_hosted_request_boundary(
                         status_code=403,
                         detail={"code": "hosted_world_context_mismatch"},
                     )
-                principal = getattr(request.state, "dms_principal", None)
-                await run_in_threadpool(
-                    authorize_world_access,
-                    principal.subject if principal is not None else "",
-                    frozenset({resolved_world_id}),
-                    access=hosted_world_access(),
-                )
+                # This exact resolver already authorized the resolved World and
+                # checked ownership. Alternate resolvers still need the grant.
+                if (method, route_path) == ("POST", "/api/live/agent/turn"):
+                    from .hosted_native_graph_access import resolve_hosted_chat_turn
+
+                    grant_checked = resolver is resolve_hosted_chat_turn
+                elif (method, route_path) == ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"):
+                    from .hosted_native_graph_access import resolve_hosted_conversation_world
+
+                    grant_checked = resolver is resolve_hosted_conversation_world
+                else:
+                    grant_checked = False
+                if not grant_checked:
+                    principal = getattr(request.state, "dms_principal", None)
+                    await run_in_threadpool(
+                        authorize_world_access,
+                        principal.subject if principal is not None else "",
+                        frozenset({resolved_world_id}),
+                        access=hosted_world_access(),
+                    )
         except HTTPException as exc:
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         response = await call_next(request)
         if any(hasattr(request.state, marker) for marker in (
             "hosted_native_graph_world", "hosted_build_pdf_world", "hosted_build_page_world",
-            "hosted_plan_context_world", "hosted_combat_encounter_world", "hosted_conversation_world",
+            "hosted_document_inventory_world", "hosted_plan_context_world", "hosted_combat_encounter_world", "hosted_conversation_world",
         )):
             response.headers["Cache-Control"] = "no-store"
         return response

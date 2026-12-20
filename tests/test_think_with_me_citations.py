@@ -1,0 +1,240 @@
+"""Check the actual route selector and exact saved revision without providers."""
+
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from evals.think_with_me.citations import ledger_coverage, retain_related_pages
+from evals.think_with_me.score import messages
+from evals.think_with_me.scorecard import audit_saved_pages
+from evals.think_with_me.fixture import SOURCES
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "revision",
+        "document",
+        "digest",
+        "range",
+        "read_path",
+        "blank",
+        "wrong_turn",
+        "wrong_read",
+        "wrong_world",
+        "wrong_segment",
+        "wrong_title",
+        "extra_body",
+        "extra_passage",
+        "extra_claim_passage",
+        "wrong_text",
+        "wrong_passage",
+        "timeout",
+        "missing",
+        "malformed",
+    ],
+)
+def test_related_readback(tmp_path, fault):
+    title = "Pump keeper’s ledger"
+    text = SOURCES[title]
+    turn_id, read_id = str(uuid4()), str(uuid4())
+    pin = dict(
+        document_id=str(uuid4()), revision=2, sha256=sha256(text.encode()).hexdigest()
+    )
+    record = dict(world="w", sources={title: pin})
+    page = dict(
+        title=title,
+        world_id="w",
+        document_id=pin["document_id"],
+        registry_revision=2,
+        content_sha256=pin["sha256"],
+    )
+    excerpts = text.split(". ")
+    excerpts[0] += "."
+    passages = []
+    for excerpt in excerpts:
+        start = text.index(excerpt)
+        passages.append(
+            dict(
+                start_byte=start,
+                end_byte=start + len(excerpt),
+                content_sha256=sha256(excerpt.encode()).hexdigest(),
+            )
+        )
+    claim = dict(
+        kind="related_page_claim", page=page, read_id=read_id, passages=passages
+    )
+    turn = dict(
+        turn_id=turn_id,
+        plan_context=dict(
+            completion=dict(answer_segments=[dict(kind="discussion"), claim])
+        ),
+    )
+    invalid = {
+        "revision": (page, "registry_revision", 3),
+        "document": (page, "document_id", str(uuid4())),
+        "digest": (passages[1], "content_sha256", "0" * 64),
+        "range": (passages[1], "end_byte", len(text) + 1),
+        "read_path": (claim, "read_id", "../../elsewhere"),
+        "extra_claim_passage": (passages[0], "extra", "unexpected"),
+        "blank": (claim, "passages", []),
+    }
+    if fault in invalid:
+        obj, key, value = invalid[fault]
+        obj[key] = value
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        assert request.method == "GET"
+        assert (
+            request.url.path == f"/conversation/turns/{turn_id}/related-pages/{read_id}"
+        )
+        assert request.url.query == b"segment_index=1"
+        if fault == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        if fault == "missing":
+            return httpx.Response(404)
+        if fault == "malformed":
+            return httpx.Response(200, content=b"invalid")
+        body = dict(
+            schema="dmb_agent_related_page_passage_read_v1",
+            world_id="w",
+            title=f"{title} · saved revision 2",
+            turn_id=turn_id,
+            read_id=read_id,
+            segment_index=1,
+            excerpts=excerpts,
+            passages=passages,
+        )
+        body.update(
+            {
+                "wrong_turn": dict(turn_id=str(uuid4())),
+                "wrong_read": dict(read_id=str(uuid4())),
+                "wrong_world": dict(world_id="other"),
+                "wrong_segment": dict(segment_index=True),
+                "wrong_title": dict(title=title),
+                "extra_body": dict(markdown=text),
+                "extra_passage": dict(
+                    passages=[dict(passages[0], extra=True), passages[1]]
+                ),
+                "wrong_text": dict(excerpts=excerpts[:1]),
+                "wrong_passage": dict(passages=passages[::-1]),
+            }.get(fault, {})
+        )
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(
+        transport=httpx.MockTransport(respond), base_url="http://test"
+    ) as client:
+        retain_related_pages(client, tmp_path, "/conversation", record, turn)
+    saved = json.loads((tmp_path / "related-citation-reopen.json").read_bytes())
+    assert saved["turn_id"] == turn_id
+    (citation,) = saved["citations"]
+    assert len(calls) == int(fault not in invalid)
+    if fault in invalid:
+        assert citation["status"] == "invalid_binding"
+    elif fault in ("timeout", "missing"):
+        assert citation["status"] == "unavailable"
+    else:
+        assert citation["status"] == ("invalid_response" if fault else "verified")
+
+    if fault is None:
+        assert ledger_coverage(record, turn, saved) == {"wheel": True, "gate": True}
+    else:
+        with pytest.raises((ValueError, KeyError)):
+            ledger_coverage(record, turn, saved)
+
+
+@pytest.mark.parametrize("case", ["A04", "B04"])
+def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
+    directory = tmp_path / "group-00" / case
+    directory.mkdir(parents=True)
+    title = "Pump keeper’s ledger"
+    text = SOURCES[title]
+    pin = dict(
+        document_id=str(uuid4()), revision=2, sha256=sha256(text.encode()).hexdigest()
+    )
+    record = dict(world="w", sources={title: pin})
+    (tmp_path / "recipe.json").write_text(json.dumps(dict(record=record)))
+    turn_id, read_id = str(uuid4()), str(uuid4())
+    page = dict(
+        title=title,
+        world_id="w",
+        document_id=pin["document_id"],
+        registry_revision=2,
+        content_sha256=pin["sha256"],
+    )
+    excerpt = text.split(". ")[0] + "."
+    passages = [
+        dict(
+            start_byte=0,
+            end_byte=len(excerpt),
+            content_sha256=sha256(excerpt.encode()).hexdigest(),
+        )
+    ]
+    claim = dict(
+        kind="related_page_claim", page=page, read_id=read_id, passages=passages
+    )
+    message = messages()[case]
+    turn = dict(
+        turn_id=turn_id,
+        user_text=message,
+        assistant_text=excerpt,
+        lifecycle_status="completed",
+        plan_context=dict(completion=dict(answer_segments=[claim])),
+    )
+    history = dict(world_id="w", active_conversation_id="original", turns=[turn])
+    (directory / "history-after.json").write_text(json.dumps(history))
+    body = dict(
+        schema="dmb_agent_related_page_passage_read_v1",
+        world_id="w",
+        turn_id=turn_id,
+        read_id=read_id,
+        segment_index=0,
+        title=title + " · saved revision 2",
+        passages=passages,
+        excerpts=[excerpt],
+    )
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body)),
+        base_url="http://test",
+    ) as client:
+        retain_related_pages(client, directory, "/conversation", record, turn)
+    capture = dict(
+        ledger_verified=True,
+        answer=excerpt,
+        message=message,
+        turn_id=turn_id,
+        conversation_id="original",
+    )
+    if case == "A04":
+        with pytest.raises(ValueError, match="insufficient"):
+            audit_saved_pages(tmp_path, {case: capture})
+    else:
+        assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"] == {
+            "wheel": True,
+            "gate": False,
+        }
+        annotated = dict(
+            capture, answer=f"{excerpt}1\nOpened citation: {title} — {excerpt}"
+        )
+        assert audit_saved_pages(tmp_path, {case: annotated})[case]["coverage"]["wheel"]
+        with pytest.raises(ValueError, match="answer mismatch"):
+            audit_saved_pages(
+                tmp_path, {case: dict(annotated, answer=annotated["answer"] + " extra")}
+            )
+    with pytest.raises(ValueError, match="answer mismatch"):
+        audit_saved_pages(tmp_path, {case: dict(capture, answer="A different reply")})
+    with pytest.raises(ValueError, match="conversation mismatch"):
+        audit_saved_pages(tmp_path, {case: dict(capture, conversation_id="other")})
+    path = directory / "related-citation-reopen.json"
+    saved = json.loads(path.read_bytes())
+    saved["citations"][0]["body"]["excerpts"] = [text]
+    path.write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match="Unverified"):
+        audit_saved_pages(tmp_path, {case: capture})

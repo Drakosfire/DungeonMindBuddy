@@ -406,6 +406,20 @@ def test_interrupted_command_kills_child_and_removes_worktree(sandbox, monkeypat
     assert report["cleanup_complete"] and report["error"] == "KeyboardInterrupt"
 
 
+@pytest.mark.parametrize("name", ["hosted-validation", "world-ownership-core", "agent-legacy-import", "rules-only-runtime"])
+def test_app_workstream_root_is_resolved_on_the_runner_step(name):
+    workflow = yaml.load((local.ROOT / ".github/workflows" / f"{name}.yml").read_text(), Loader=yaml.BaseLoader)
+    contracts = []
+    for job in workflow["jobs"].values():
+        assert "DMB_CI_WORKSTREAM_ROOT" not in job.get("env", {})
+        for step in job.get("steps", []):
+            if "scripts/ci_contract.py run " in step.get("run", ""):
+                contracts.append(step)
+    assert contracts
+    for step in contracts:
+        assert step["env"]["DMB_CI_WORKSTREAM_ROOT"] == "${{ runner.temp }}/buddy-ci-app"
+
+
 def test_long_workflows_manual_and_short_security_regressions_preserved():
     for name in ["hosted-validation.yml", "world-ownership-core.yml"]:
         workflow = yaml.load(
@@ -1010,3 +1024,77 @@ def test_validation_reads_each_evidence_artifact_once(sandbox, monkeypatch):
     monkeypatch.setattr(Path, "open", track_open)
     local.validate(report_path, args.sha, "discovered")
     assert sorted(reads) == sorted(artifacts)
+
+
+def test_inventory_frontend_scope(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/test-inventory.yml").read_text())
+    steps = workflow["jobs"]["frontend-discovery"]["steps"]
+    assert steps[0]["with"]["fetch-depth"] == 2
+    assert steps[1]["if"] == "github.event_name == 'pull_request'"
+    assert all(step["if"] == "steps.scope.outputs.skip != 'true'" for step in steps[2:])
+
+    def git(*args):
+        return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                        *args], cwd=tmp_path, text=True).strip()
+
+    git("init", "-q")
+    output = tmp_path / ".git" / "output"
+
+    def change(old, new, skip):
+        base = git("rev-parse", "HEAD")
+        if old:
+            (tmp_path / old).unlink()
+        if new:
+            path = tmp_path / new
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        git("add", "-A")
+        git("commit", "-qm", "fixture")
+        for pin, expected in [(base, skip), ("0" * 40, False)]:
+            output.write_text("")
+            subprocess.run(["bash", "-c", steps[1]["run"]], cwd=tmp_path, check=True,
+                           env=dict(os.environ, BASE=pin, GITHUB_OUTPUT=str(output)))
+            assert ("skip=true" in output.read_text()) == expected
+
+    git("commit", "--allow-empty", "-qm", "base")
+    change(None, "tests/test_server.py", True)
+    change("tests/test_server.py", "apps/live-control-ui/src/demo.test.ts", False)
+    change("apps/live-control-ui/src/demo.test.ts", "tests/unit/test_server.py", False)
+    change("tests/unit/test_server.py", None, True)
+    change(None, "ci/test-classification.json", False)
+    change("ci/test-classification.json", "tests/test_server.py", False)
+    change(None, "unknown", False)
+    change(None, ".github/workflows/deploy-buddy-new.yml", False)
+    change(None, ".github/workflows/deploy-buddy-app-fence.yml", True)
+    change(None, ".github/workflows/deploy-buddy.yml", True)
+
+
+def test_rules_scope_retains_fixture_and_runtime_changes():
+    from fnmatch import fnmatchcase
+
+    workflow = local.ROOT / ".github/workflows/rules-only-runtime.yml"
+    paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["pull_request"]["paths"]
+
+    def selected(path):
+        matched = [pattern for pattern in paths if fnmatchcase(path, pattern.removeprefix("!"))]
+        return bool(matched) and not matched[-1].startswith("!")
+
+    excluded = [pattern[1:] for pattern in paths if pattern.startswith("!")]
+    assert "tests/application_state/test_play_runtime_demolition.py" in excluded
+    for path in excluded:
+        assert path.startswith("tests/application_state/test_") and (local.ROOT / path).is_file()
+        assert not selected(path)
+    for path in (
+        "tests/application_state/test_new_suite.py",
+        "scripts/ci_contract.py",
+        "ci/contracts.json",
+        "tests/application_state/database_fixture.py",
+        "tests/application_state/play_runtime_helpers.py",
+        "tests/application_state/session_encounter_helpers.py",
+        "tests/test_agent_turn_route.py",
+        "tests/test_rules_only_parent.py",
+        "apps/live_control_server/services/rules_only_runtime.py",
+        "src/application_state/agent_conversation/rules_authority_reads.py",
+    ):
+        assert selected(path)

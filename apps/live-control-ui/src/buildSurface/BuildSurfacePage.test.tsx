@@ -1,3 +1,5 @@
+import { baseCandidateDefinition } from "../test/statblockEditorFixtures";
+import {BuildEmptyLanding} from "./BuildSurfaceShell";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { pdfRegionKey, retainedPdfKey, type RetainedPdf } from "../api/retainedPdfRegions";
 import type { ReactNode } from "react";
@@ -6,8 +8,8 @@ import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 vi.mock("./BuildPdfPreview", () => ({
   BuildPdfPreview: ({ initialFile, initialRetained, toolbarControls }: {
-    initialFile?: File; initialRetained?: RetainedPdf; toolbarControls?: ReactNode;
-  }) => <>{initialFile?.name ?? initialRetained?.name}{toolbarControls}</>,
+    initialFile?: File; initialRetained?: RetainedPdf | string; toolbarControls?: ReactNode;
+  }) => <>{initialFile?.name ?? (typeof initialRetained === "string" ? initialRetained : initialRetained?.name)}{toolbarControls}</>,
 }));
 import { fireEvent } from "@testing-library/react";
 import { StrictMode, useState } from "react";
@@ -16,6 +18,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
+import { WorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { AppChrome } from "../chrome/AppChrome";
 import type { MarkdownCanvasSessionValue } from "../markdownCanvas/markdownCanvasTypes";
 import * as markdownCanvasSessionModule from "../markdownCanvas/MarkdownCanvasSession";
@@ -45,7 +48,7 @@ function renderBuildPage({ withConversationDock = false, managedWorld = false, w
   const page = <>
     <SurfaceContextProvider>
       <PeekRegionProvider>
-        <BuildSurfacePage />
+        <WorkspacePrimaryNavigation route="build"><BuildSurfacePage /></WorkspacePrimaryNavigation>
         {withProjectionLauncher && <TestBuildLinkNode />}
         <LegacyProjectionHostAdapter />
       </PeekRegionProvider>
@@ -243,33 +246,22 @@ describe("BuildSurfacePage", () => {
     });
   });
 
-  it.each([["a", 1], ["b", 2], ["withdrawn", 3]] as const)(
-    "stops catalog reads at the first authorized match for %s", async (id, count) => {
-      window.history.replaceState({}, "", "/build?world=elderwyld&pdf=" + id);
-      vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
-        schema_version: "dmb_world_container_registry_v1",
-        records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld",
-          name: "Elderwyld", source_root_relpath: "", created_at: ""}],
-      });
-      const requests: string[] = [];
-      const catalog = vi.spyOn(liveApi, "authenticatedApiFetch").mockImplementation(async path => {
-        const after = path.split("?after=")[1];
-        requests.push(after);
-        const next = after === "" ? "a" : after === "a" ? "b" : null;
-        return {response: Response.json({next, documents: next ? [
-          {source_revision_id: next, content_sha256: next.repeat(64), created_at: "2026-12-12"}
-        ] : []})} as Awaited<ReturnType<typeof liveApi.authenticatedApiFetch>>;
-      });
-      try {
-        renderBuildPage({managedWorld:true});
-        await screen.findByText(id === "withdrawn" ? "This retained PDF could not be found."
-          : "PDF · 2026-12-12 · " + id.repeat(8));
-        expect(requests).toEqual(["", "a", "b"].slice(0, count));
-      } finally {
-        catalog.mockRestore();
-      }
-    },
-  );
+  it("passes the exact document revision straight to preview without paging the catalog", async () => {
+    window.history.replaceState({}, "", "/build?world=elderwyld&pdf=srev%3Alate");
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld",
+        name: "Elderwyld", source_root_relpath: "", created_at: ""}],
+    });
+    const catalog = vi.spyOn(liveApi, "authenticatedApiFetch");
+    try {
+      renderBuildPage({managedWorld:true});
+      expect(await screen.findByText("srev:late")).toBeVisible();
+      expect(catalog.mock.calls.some(([path]) => path.includes("build-pdf-sources"))).toBe(false);
+    } finally {
+      catalog.mockRestore();
+    }
+  });
 
   it("opens a retained PDF directly in Build from its saved document URL", async () => {
     const locator = { source_revision_id: "saved-pdf", content_sha256: "digest",
@@ -284,13 +276,44 @@ describe("BuildSurfacePage", () => {
     });
     try {
       renderBuildPage({ managedWorld: true });
-      expect(await screen.findByRole("region", { name: "PDF workspace" }))
-        .toHaveTextContent("MeatMindNode.pdf");
-      expect(within(screen.getByTestId("surface-context-host"))
-        .getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+      expect(await within(await screen.findByRole("region", { name: "PDF workspace" })).findByText("MeatMindNode.pdf")).toBeVisible();
+      expect(within(screen.getByRole("navigation", {name:"Command board navigation"}))
+        .getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(key);
     }
+  });
+
+  it("keeps dirty PDF review edits on cancel and opens a page in the same World on confirmation", async () => {
+    window.history.replaceState({}, "", "/build?world=elderwyld&pdfReview=review");
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld", name: "Elderwyld", source_root_relpath: "", created_at: ""}],
+    });
+    mockUntitledDraftCreate(DOC_ID, "elderwyld");
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    vi.mocked(liveApi.listWorkspacePageInventory).mockResolvedValue({
+      schema_version: "dmb_workspace_document_registry_v1", campaign_tags: [],
+      next_before_updated_at: null, next_before_document_id: null,
+      records: [{...snapshot.record, world_id: "elderwyld", title: "Warehouse"}],
+    });
+    const request = vi.spyOn(liveApi, "authenticatedApiFetch").mockImplementation(async () => ({
+      response: Response.json({revision: 4, definition: baseCandidateDefinition(), regions: []}), csrf: null, requestEpoch: 0,
+    }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      renderBuildPage({managedWorld:true});
+      const name = await screen.findByRole("textbox", {name:"Creature name"});
+      fireEvent.change(name, {target:{value:"Unsaved creature"}});
+      fireEvent.click(await screen.findByRole("button", {name:"Open document"}));
+      const page = await screen.findByRole("button", {name:"Warehouse"});
+      fireEvent.click(page);
+      expect(name).toHaveValue("Unsaved creature");
+      expect(window.location.search).toContain("pdfReview=review");
+      confirm.mockReturnValue(true);
+      fireEvent.click(page);
+      expect(window.location.search).toBe("?world=elderwyld&documentId=" + DOC_ID);
+    } finally { request.mockRestore(); confirm.mockRestore(); }
   });
 
   it("opens the PDF import viewer on a canvas file drop", async () => {
@@ -303,8 +326,10 @@ describe("BuildSurfacePage", () => {
     await screen.findByRole("button", {name: "Switch World: Elderwyld"});
     const canvas = await screen.findByRole("textbox", { name: "Page text" });
     fireEvent.drop(canvas, {dataTransfer: {files: [new File(["%PDF"], "creature.pdf", {type: "application/pdf"})]}});
-    expect(await screen.findByRole("region", {name: "PDF workspace"})).toHaveTextContent("creature.pdf");
+    expect(await within(screen.getByRole("region", {name: "PDF workspace"})).findByText("creature.pdf")).toBeVisible();
     expect(canvas).not.toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Command board navigation" }))
+      .getByRole("button", { name: "Open document" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", {name: "Close PDF"}));
     expect(screen.queryByText("creature.pdf")).not.toBeInTheDocument();
   });
@@ -323,16 +348,18 @@ describe("BuildSurfacePage", () => {
     expect(await within(landing).findByRole("textbox", { name: "Page text" })).toHaveAttribute("contenteditable", "true");
     expect(within(landing).queryByRole("button", { name: /save page|open (a saved page|document)|bring existing notes|import source|delete draft/i })).not.toBeInTheDocument();
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
-    expect(container.querySelector(".build-document-context-layout")).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", {name:"Document context"})).not.toBeInTheDocument();
     expect(screen.queryByText("Page details")).not.toBeInTheDocument();
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    expect(toolbar.getByRole("button", { name: "Save page" })).toBeEnabled();
+    expect(toolbar.getByRole("button", { name: "Save page" })).toBeDisabled();
+    expect(toolbar.getByRole("button", { name: "Use mill example" })).toBeEnabled();
+    expect(within(landing).getByRole("textbox", {name:"Page text"})).toHaveTextContent(/^$/);
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
-    expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
-    expect(toolbar.getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
+    expect(toolbar.queryByRole("button", { name: "Import a document" })).toBeNull();
+    expect(toolbar.queryByRole("button", { name: "Open Build document" })).toBeNull();
     expect(navigation.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
-    expect(navigation.queryByRole("button", { name: "Switch Build document" })).not.toBeInTheDocument();
+    expect(navigation.getByRole("button", { name: "Open Build document" })).toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(screen.queryByTestId("build-markdown-editor")).not.toBeInTheDocument();
   });
@@ -346,25 +373,27 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
-  it("opens the centered document and import dialogs from the Build toolbar", async () => {
+  it("opens documents from primary navigation and imports from New page", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     renderBuildPage();
     const toolbar = within(await screen.findByTestId("surface-context-host"));
-    const open = await toolbar.findByRole("button", { name: "Switch Build document" });
+    const open = await within(screen.getByRole("navigation", {name:"Command board navigation"})).findByRole("button", { name: "Open Build document" });
     await user.click(open);
     const picker = await screen.findByRole("dialog", { name: "Switch Build document" });
     expect(picker).toHaveClass("build-document-picker");
     await user.click(within(picker).getByRole("button", { name: "Close document picker" }));
     expect(open).toHaveFocus();
-    const importSource = toolbar.getByRole("button", { name: "Import source" });
+    const newPage = toolbar.getByRole("button", { name: "New page" });
+    await user.click(newPage);
+    const importSource = toolbar.getByRole("button", { name: "Import a document" });
     await user.click(importSource);
     const importer = await screen.findByRole("dialog", { name: "Import source" });
     expect(importer).toHaveClass("build-document-picker");
     expect(within(importer).getByRole("textbox", { name: "Markdown" })).toBeInTheDocument();
     await user.click(within(importer).getByRole("button", { name: "Close import source" }));
     expect(importer).not.toBeInTheDocument();
-    expect(importSource).toHaveFocus();
+    expect(newPage).toHaveFocus();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
   });
 
@@ -398,6 +427,7 @@ describe("BuildSurfacePage", () => {
 
     renderBuildPage();
     await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     expect(new URL(location.href).searchParams.get("localDraft")).toBeTruthy();
     expect(screen.queryByTestId("build-document-create-form")).not.toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
@@ -419,8 +449,8 @@ describe("BuildSurfacePage", () => {
       authority_state: "draft",
       visibility_state: "internal",
     });
-    await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The mill at dusk"));
-    expect(screen.getByTestId("build-navbar-save")).toBeEnabled();
+    expect(await screen.findByTestId("build-markdown-editor")).not.toHaveTextContent("The mill at dusk");
+    await waitFor(() => expect(screen.getByTestId("build-navbar-save")).toBeDisabled());
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
     // New starter drafts remain immediately editable.
     expect(await screen.findByTestId("build-markdown-editor")).toBeInTheDocument();
@@ -450,12 +480,30 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("opens with native image, table and !Blocks in the starter and keeps edits and removals", async () => {
+  it("inserts and undoes the example without changing a title or saving", async () => {
+    const user = userEvent.setup();
+    renderBuildPage();
+    const body = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+    const title = screen.getByRole("textbox",{name:"Page title"});
+    await user.type(title,"Old bridge");
+    await user.click(screen.getByRole("button",{name:"Use mill example"}));
+    expect(body).toHaveTextContent("The mill at dusk");
+    act(()=>{body.editor.commands.undo();});
+    expect(body).toHaveTextContent(/^$/);
+    expect(title).toHaveValue("Old bridge");
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+  });
+
+  it("loads the mill only on request with native image, table and !Blocks and keeps edits and removals", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     const { unmount } = renderBuildPage();
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
 
+    expect(editable).toHaveTextContent(/^$/);
+    await user.click(screen.getByRole("button", { name: "Use mill example" }));
+    expect(screen.queryByRole("button", { name: "Use mill example" })).toBeNull();
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(within(editable).getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
     expect(within(editable).getByRole("table")).toBeInTheDocument();
     expect(editable.querySelectorAll("details[data-md-callout][open]")).toHaveLength(4);
@@ -512,6 +560,7 @@ describe("BuildSurfacePage", () => {
     const priorUrl = window.location.href;
 
     await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     expect(window.location.href).not.toBe(priorUrl);
     expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: "Page title" })).toHaveFocus();
@@ -533,7 +582,7 @@ describe("BuildSurfacePage", () => {
         window.dispatchEvent(new PopStateEvent("popstate"));
       });
       expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
-      expect(screen.getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Page text" })).toHaveTextContent(/^$/);
       expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     } finally {
       confirm.mockRestore();
@@ -545,6 +594,7 @@ describe("BuildSurfacePage", () => {
     renderBuildPage();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     const draftUrl = window.location.href;
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
       throw new Error("Browser storage blocked");
@@ -553,6 +603,7 @@ describe("BuildSurfacePage", () => {
       fireEvent.change(screen.getByRole("textbox", { name: "Page title" }), { target: { value: "Retain this draft" } });
       expect(screen.getByText(/Browser draft recovery is unavailable/)).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
       expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
       act(() => {
         window.history.replaceState({}, "", draftUrl);
@@ -625,6 +676,7 @@ describe("BuildSurfacePage", () => {
 
     renderBuildPage();
     await user.click(screen.getByTestId("build-document-create-open"));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     const blankPage = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
     act(() => { blankPage.editor.commands.clearContent(); });
     await user.type(screen.getByRole("textbox", { name: "Page title" }), "First notes");
@@ -959,15 +1011,18 @@ describe("BuildSurfacePage", () => {
   });
 
   it.each([
-    ["Rules Lookup", "rules-lookup"],
+    ["Rules Lawyer", "rules-lookup"],
     ["Statblocks", "statblock-workbench"],
   ])("opens %s directly from blank Build", async (label, projection) => {
     const user = userEvent.setup();
     window.history.replaceState({}, "", "/build");
     renderBuildPage();
-    const toolbar = within(await screen.findByTestId("surface-context-host"));
+    const toolbar = within(await screen.findByRole("navigation", { name: "Command board navigation" }));
+    await user.click(await toolbar.findByRole("button", { name: "Toolbox" }));
     await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
     await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(toolbar.getByRole("button", {name:"Toolbox"})).toHaveFocus());
   });
 
   it("E5: Build Link node opens shared native inspection", async () => {
@@ -1002,6 +1057,7 @@ describe("BuildSurfacePage", () => {
     window.history.pushState({}, "", `/build?documentId=${DOC_ID}&campaign=longmont-c1`);
     renderBuildPage();
 
+    await user.click(await screen.findByRole("button", { name: "Toolbox" }));
     const linkNode = await screen.findByRole("button", { name: "Link existing node" });
     await waitFor(() => expect(linkNode).toBeEnabled());
     await user.click(linkNode);
@@ -1760,5 +1816,235 @@ describe("BuildSurfacePage", () => {
     await user.type(screen.getByRole("searchbox",{name:"Find an object"}), "glow");
     await user.click(screen.getByRole("button", { name: "ent:glowkindle", exact:true }));
     expect(await screen.findByRole("article",{name:"Reviewed object details"})).toHaveTextContent("ent:glowkindle");
+  });
+
+  it("isolates a saved page and its recovery copies by hosted account and World", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const {buildPageStorage,buildDraftScope} = await import("./buildStudioActions");
+    const user = vi.spyOn(auth,"useHostedAuthStatus");
+    const snapshot = buildLongmontSnapshot(DOC_ID,"Watch","# Watch posts");
+    const world = snapshot.record.world_id;
+    const owner = buildPageStorage(buildDraftScope("authenticated","first",world));
+    const foreign = buildPageStorage(buildDraftScope("authenticated","second",world));
+    const elsewhere = buildPageStorage(buildDraftScope("authenticated","first","elsewhere"));
+    const key = workspaceDocumentStorageKey(DOC_ID);
+    localStorage.setItem(key,"unassigned bytes");
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
+    const hostedWorld = vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({
+      schema_version:"dmb_world_container_record_v1",world_id:world,name:world,source_root_relpath:"",created_at:"",
+    });
+    async function open(subject:string) {
+      user.mockReturnValue({status:"authenticated",subject,displayName:null});
+      window.history.replaceState({}, "", "/build?world="+world+"&documentId="+DOC_ID);
+      const view = renderBuildPage({managedWorld:true});
+      const canvas = await screen.findByTestId("build-markdown-editor");
+      await waitFor(()=>expect(canvas).toHaveTextContent("Watch posts"));
+      return {view,canvas};
+    }
+    try {
+      const first = await open("first");
+      const editor = (first.canvas.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+      act(()=>{editor.commands.insertContentAt(1,"Private ");});
+      await waitFor(()=>expect(owner.getItem(key)).toContain("Private"));
+      first.view.unmount();
+      for (const suffix of [".protected-layout.v1",".recovery.v2",".conflict-copies.v1"]) {
+        owner.setItem(key+suffix,"Private");
+        foreign.removeItem(key+suffix);
+        expect(elsewhere.getItem(key+suffix)).toBeNull();
+        expect(foreign.getItem(key+suffix)).toBeNull();
+        expect(owner.getItem(key+suffix)).toBe("Private");
+        owner.removeItem(key+suffix);
+      }
+      const second = await open("second");
+      expect(second.canvas).not.toHaveTextContent("Private");
+      second.view.unmount();
+      expect((await open("first")).canvas).toHaveTextContent("Private");
+      expect(localStorage.getItem(key)).toBe("unassigned bytes");
+    } finally { user.mockRestore(); hostedWorld.mockRestore(); }
+  });
+
+  it("keeps a trailing line break in a Build draft across reload until typing resumes", async () => {
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    vi.stubEnv("VITE_BUILD_AUTHORING","1");
+    vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const open = () => render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
+      <BuildEmptyLanding authenticated worldId="elderwyld" draftScope="temporary-break" saving={false}
+        actionsHost={host} loadStatus="empty"/>
+    </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
+    try {
+      const target = vi.spyOn(await import("../agentInteraction/workingTarget"), "useWorkingTarget");
+      const first = open();
+      const body = async () => await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      const original = await body();
+      act(() => { original.editor.chain().insertContent("First line").setHardBreak().run(); });
+      expect(screen.getByText(/trailing hard break/)).toBeVisible();
+      expect(target.mock.calls.at(-1)?.[0].populated).toBe(true);
+      target.mockRestore();
+      first.unmount();
+      open();
+      const restored = await body();
+      expect(restored.editor.state.doc.lastChild?.lastChild?.type.name).toBe("hardBreak");
+      expect(screen.getByRole("button",{name:"Create page"})).toBeDisabled();
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+      act(() => { restored.editor.commands.insertContentAt(restored.editor.state.doc.content.size - 1, "Next line"); });
+      expect(screen.queryByText(/trailing hard break/)).toBeNull();
+      expect(restored).toHaveTextContent("Next line");
+    } finally { host.remove(); vi.unstubAllEnvs(); }
+  });
+
+  it.each(["empty","error"] as const)("offers explicit creation for a restored draft without replay (%s)", async status => {
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    vi.stubEnv("VITE_BUILD_AUTHORING","1");
+    vi.stubEnv("VITE_BUILD_RECEIPTS","1");
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const open = () => render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
+      <BuildEmptyLanding authenticated worldId="elderwyld" draftScope={"restore-"+status} saving={false}
+        actionsHost={host} loadStatus={status}/>
+    </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
+    try {
+      const first = open();
+      const body = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{body.editor.commands.insertContent("Remember this well.")});
+      first.unmount();
+      open();
+      expect(await screen.findByText("Remember this well.")).toBeVisible();
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1100));});
+      expect(screen.getByRole("button",{name:"Create page"})).toBeEnabled();
+      expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+    } finally { host.remove(); vi.unstubAllEnvs(); }
+  });
+
+  it("creates an unclassified enrolled World page and transfers prose without asking for Save", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({status:"authenticated",subject:"author",displayName:null});
+    vi.stubEnv("VITE_BUILD_AUTOSAVE","true");
+    const world = "elderwyld";
+    vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+      world_id:world,name:world,source_root_relpath:"",created_at:""});
+    window.history.replaceState({}, "", "/build?world="+world+"&localDraft=garden");
+    mockUntitledDraftCreate(DOC_ID, world);
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    const record = {...snapshot.record,world_id:world,title:"Garden",require_processing_intent:true,document_class:null};
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record});
+    vi.mocked(liveApi.createWorkspaceDocument).mockResolvedValue(record);
+    try {
+      renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      fireEvent.change(await screen.findByRole("textbox",{name:"Page title"}),{target:{value:"Garden"}});
+      const editable = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{editable.editor.commands.insertContent("A hidden well.")});
+      fireEvent.click(screen.getByRole("button",{name:"Create page"}));
+      await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("A hidden well."));
+      const [request] = vi.mocked(liveApi.createWorkspaceDocument).mock.calls[0];
+      expect(request).toMatchObject({require_processing_intent:true,world_id:world});
+      expect(request.document_class).toBeUndefined();
+      expect(screen.queryByTestId("build-navbar-save")).not.toBeInTheDocument();
+    } finally {user.mockRestore(); vi.unstubAllEnvs();}
+  });
+
+  it.each(["open", "switch", "changed"])("reuses the World allocation after reload and keeps edits during first save (%s)", async outcome => {
+    const auth = await import("../auth/HostedAuthGate");
+    const { composerDraftStorageKey } = await import("../agentInteraction/conversationComposerDrafts");
+    const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({status:"authenticated",subject:"first",displayName:null});
+    const world = "elderwyld";
+    const key = composerDraftStorageKey(world);
+    const { buildDraftKey, buildUnsavedStarterPrefix } = await import("./buildStudioActions");
+    const local = (id:string) => "build:" + buildUnsavedStarterPrefix + buildDraftKey("authenticated","first",world,id);
+    const other = local("other");
+    sessionStorage.setItem(key, JSON.stringify({schema:"dmb_conversation_composer_drafts_v1",world_id:world,
+      drafts:{[other]:"Separate note",[local("keeper")]:"Still typing","plan:unsaved":"Adventure"}}));
+    vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+      world_id:world,name:world,source_root_relpath:"",created_at:""});
+    window.history.replaceState({}, "", "/build?world="+world+"&localDraft=keeper");
+    mockUntitledDraftCreate(DOC_ID, world);
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    const record = {...snapshot.record,world_id:world,title:"Keeper"};
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record});
+    let resolve!: (value:typeof record)=>void;
+    const pending = new Promise<typeof record>(done => {resolve=done;});
+    const create = vi.mocked(liveApi.createWorkspaceDocument).mockRejectedValueOnce(new Error("Reply lost")).mockReturnValueOnce(pending);
+    const save = () => screen.getByRole("button",{name:"Save page"});
+    try {
+      const first = renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      fireEvent.change(await screen.findByRole("textbox",{name:"Page title"}),{target:{value:"Keeper"}});
+      fireEvent.click(save());
+      await waitFor(()=>expect(create).toHaveBeenCalledTimes(1));
+      const request = create.mock.calls[0][0];
+      expect(request.first_save_id).toMatch(/^[a-f0-9-]{36}$/);
+      expect(await screen.findByText(/Reply lost/)).toHaveTextContent("same title");
+      expect(window.location.search).toContain("localDraft=keeper");
+      first.unmount();
+      renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      await screen.findByRole("textbox",{name:"Page text"});
+      fireEvent.click(save());
+      await waitFor(()=>expect(create).toHaveBeenCalledTimes(2));
+      expect(create.mock.calls[1][0]).toEqual(request);
+      const body = screen.getByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{body.editor.commands.insertContent("The keeper waits.");});
+      if (outcome === "switch") {
+        act(() => {
+          window.history.replaceState({}, "", "/build?world=elderwyld&localDraft=other");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+      } else if (outcome === "changed") {
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record,loaded_revision:2});
+      }
+      await act(async()=>{resolve(record);await pending;});
+      if (outcome !== "open") {
+        if (outcome === "switch") {
+          expect(window.location.search).toContain("localDraft=other");
+          expect(screen.getByRole("textbox",{name:"Page title"})).toHaveValue("");
+        } else {
+          expect(await screen.findByText(/draft or saved page changed/)).toBeVisible();
+          expect(body).toHaveTextContent("The keeper waits.");
+        }
+        expect(JSON.parse(sessionStorage.getItem(key)!).drafts[local("keeper")]).toBe("Still typing");
+        return;
+      }
+      await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The keeper waits."));
+      expect(JSON.parse(sessionStorage.getItem(key)!).drafts).toEqual({[other]:"Separate note",["build:"+DOC_ID]:"Still typing","plan:unsaved":"Adventure"});
+    } finally { user.mockRestore(); }
+  });
+
+  it("keeps the same local page ID separate across Worlds, accounts and unassigned storage", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const {buildDraftKey,buildUnsavedStarterPrefix,retainBuildDraft} = await import("./buildStudioActions");
+    const user = vi.spyOn(auth,"useHostedAuthStatus");
+    const id = "shared-local-id";
+    const key = (account:string, world:string|null) => buildUnsavedStarterPrefix + buildDraftKey("authenticated",account,world,id);
+    const legacy = key("first",null);
+    retainBuildDraft({storageKey:legacy,title:"Unassigned",content:{type:"doc",content:[]}});
+    const original = sessionStorage.getItem(legacy);
+    async function open(account:string, world:string) {
+      user.mockReturnValue({status:"authenticated",subject:account,displayName:null});
+      vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+        world_id:world,name:world,source_root_relpath:"",created_at:""});
+      window.history.replaceState({}, "", "/build?world="+world+"&localDraft="+id);
+      const view = renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      return {view, title:await screen.findByRole("textbox",{name:"Page title"})};
+    }
+    try {
+      const first = await open("first","elderwyld");
+      expect(first.title).toHaveValue("");
+      expect(screen.getByRole("button",{name:"Download unassigned draft"})).toBeVisible();
+      fireEvent.change(first.title,{target:{value:"My notes"}});
+      expect(JSON.parse(sessionStorage.getItem(key("first","elderwyld"))!)).toMatchObject({generation:1,title:"My notes"});
+      first.view.unmount();
+      const other = await open("second","elderwyld");
+      expect(other.title).toHaveValue("");
+      expect(screen.queryByText("Download unassigned draft")).toBeNull();
+      other.view.unmount();
+      const elsewhere = await open("first","another");
+      expect(elsewhere.title).toHaveValue("");
+      elsewhere.view.unmount();
+      expect((await open("first","elderwyld")).title).toHaveValue("My notes");
+      expect(sessionStorage.getItem(legacy)).toBe(original);
+    } finally { user.mockRestore(); }
   });
 });

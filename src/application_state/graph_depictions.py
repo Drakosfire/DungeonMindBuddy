@@ -1,5 +1,6 @@
 """Explicit visual references on Graph objects, backed by immutable media."""
 
+from contextlib import nullcontext
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
@@ -44,9 +45,10 @@ def visual_region_id(asset_id: UUID, content_sha256: str, width: int, height: in
     ], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> tuple[GraphDepiction, ...]:
+def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str, connection: Connection | None = None) -> tuple[GraphDepiction, ...]:
     """Return current retained originals; delivery remains subject to media access."""
-    with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+    scope = unit_of_work() if connection is None else nullcontext(connection)
+    with scope as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT asset.asset_id, asset.content_sha256, asset.mime_type AS media_type, asset.width, asset.height,
                       reading.state AS visual_state, reading.reading -> 'regions' AS visual_regions,
@@ -114,6 +116,9 @@ def save_graph_depiction(
         )
         authorize(conn)
         if asset_id is not None:
+            from application_state.media_deletion import guard_asset
+
+            guard_asset(conn, asset_id)
             retained = conn.execute(
                 """SELECT 1 FROM media.asset AS asset JOIN media.storage AS storage USING (asset_id)
                    WHERE asset.asset_id = %s AND asset.owner_id = %s AND storage.state IN ('staged', 'ready')""",

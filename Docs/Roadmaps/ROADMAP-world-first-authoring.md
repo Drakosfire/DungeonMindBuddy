@@ -1,11 +1,13 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1b live, A1c in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**Complete · 2026-12-12 · A1a.1 through A8** · [Acceptance evidence](#a8-final-reconciliation) · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
 with Buddy, revise it, save and continue the same conversation. A new page
 requires no preliminary save, source selection or routine review.
+
+The [completed shared retrieval follow-up](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) records retrieval parity and conversation execution costs after A8. The workspace and first-save contracts below still apply.
 
 ## Gates for every slice
 
@@ -131,9 +133,9 @@ Build reported 16,967 input and 3,279 output tokens across four calls.
 Adventure reported 1,343 input and 234 output across two. Available list-rate
 estimates totaled $0.000507 and $0.000029 respectively, excluding the final
 unpriced call on each surface. Pending history polls every three seconds.
-Trace counts alone cannot classify duplicates. In A1a.2 repeat this positive
-evidence case on both surfaces. In A1b compare empty and saved targets and
-verify acquisition counts. Never use the faster missing answer as a success.
+Trace counts alone cannot classify duplicates. See A1a.2 for the positive
+evidence case and A1b for first-message timing. The missing answer is
+excluded from successful response comparisons.
 
 ### A1a.1 release check
 
@@ -159,7 +161,7 @@ Track layout under L1. No theme styles changed.
 
 Adventure again found no evidence and spent 628.3 ms requesting its saved
 revision. Build described the draft without citing the sessions. Each made
-two provider calls, the second unpriced. A1a.2 must test the same authorized
+two provider calls, the second unpriced. A1a.2 tested the same authorized
 World evidence in fresh and continuing conversations. No latency gain is
 inferred from differing history and missing answers.
 
@@ -279,8 +281,301 @@ Explicit commands on New Plan and New page respectively connected Sable
 and Edda Quillfield to Lantern County. All four links opened the correct
 records through reload. Totals reached 29 objects / 6 relationships.
 Same-key retry was exercised in focused tests. The wrapped Build edge link
-opened with Enter after a center click missed. Reuse the transcript’s
-wrapping action row to keep each link together and retest pointer access.
+opened with Enter after a center click missed. [#6863](https://github.com/Drakosfire/DungeonMindBuddy/pull/6863)
+shipped `486fe69360f` in [49038797096](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49038797096).
+The shared action row kept the links separate with visible focus. Desktop
+center click and keyboard activation at 390 px opened the correct edge.
+
+### A2a scoped targets
+
+Removed the Build local ID exception that discarded World identity and
+the Adventure fallback that admitted ownerless drafts across accounts.
+The editor registration exposes identity, generation and state without
+serializing content. Focused checks cover the same ID across scopes,
+unassigned recovery, changing accounts while mounted, guest boundaries,
+blocked browser storage, discard, saved editors and stale registrations.
+[#6865](https://github.com/Drakosfire/DungeonMindBuddy/pull/6865) shipped
+`e681bf27307` in [49040066272](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49040066272).
+23 focused cases passed. The signed-in Build draft recovered its title
+and paragraph after reload and Back. A second New page was separate.
+Adventure autosaved Beacon patrol and reloaded its own text. Returning to
+Build restored the unsent message and both Graph receipts.
+
+### A2a saved Build isolation
+
+The old browser key identified a document alone. Current ownership cannot
+prove who wrote an older local copy. Scope all hosted Build recovery keys
+through the existing canvas storage adapter. Six focused checks cover a
+real edit across two accounts, return to the original account, independent
+World and journal keys, untouched unassigned bytes, local and guest flows.
+[#6869](https://github.com/Drakosfire/DungeonMindBuddy/pull/6869) shipped
+`432fa25a4b3` in [49040822289](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49040822289)
+after two SSH timeouts. The signed-in Lantern beacon fixture reopened
+with its saved paragraph. Reload during Unsaved changes recovered the
+exact edited text and dirty status. Autosave subsequently completed.
+The thread and Graph links survived first save but the unsent composer
+message was missing on the saved page. Carry that regression into A2b.
+
+### A2b first save
+
+Deliver serially within this row. First expose retryable World allocation
+on the existing creation routes. Then adopt it in Build and Adventure
+in separate PRs, each with first-save, late reply and composer checks.
+Nine focused service cases passed, including concurrent allocation,
+changed inputs, padded World IDs, owner denial, retries after rename or
+deletion, ordinary creation and
+connected-page controls. Two fingerprint controls passed.
+[#6872](https://github.com/Drakosfire/DungeonMindBuddy/pull/6872) and
+[#6874](https://github.com/Drakosfire/DungeonMindBuddy/pull/6874) shipped
+APP 0244 at `2973a58ef5b` in [49042933350](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49042933350).
+Restore rehearsal, readiness and retention passed. Temporary secret removed and checked.
+
+Build replaces the locked body and duplicate destination dialog on retry
+with an editable draft and one verified editor snapshot. Fourteen focused cases
+and TypeScript passed, including lost response, reload, newer typing,
+composer isolation, switching drafts, a changed destination and fresh
+import after failed activation.
+[#6877](https://github.com/Drakosfire/DungeonMindBuddy/pull/6877) deployed
+in [49044198922](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49044198922).
+Switching between two local drafts restored each message. The first hosted
+Save retained the page on HTTP 500. Runtime lacked read and insert on the
+new allocation table. [#6878](https://github.com/Drakosfire/DungeonMindBuddy/pull/6878)
+granted only those operations. Verified duplicate insert handling under a
+restricted role and denied update, delete and truncate. After reload, Save
+on the original failed draft opened Keeper ledger. Its exact paragraph and
+unsent message survived autosave and another reload.
+
+Adventure replaces manual candidate selection for new saves with one
+keyed transport retry. Keep recovery controls for pre-key uncertain work and terminal conflicts.
+Sixteen focused checks cover storage failure, late acknowledgments, Back,
+unsent message transfer, newer titles, reload,
+conflict, history, prior recovery and unreadable HTTP errors. [#6880](https://github.com/Drakosfire/DungeonMindBuddy/pull/6880)
+deployed at `8f53e086f36` in [49045859119](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49045859119)
+after an SSH timeout. Signed-in New Plan started empty. Third signal
+autosaved and reopened once with its title, paragraph, unsent message and
+both prior Graph receipts. Lost response and delayed typing were exercised
+in focused tests.
+
+### A3 blank start
+
+Build starts and resets to one empty paragraph. The mill is parsed only
+on **Use mill example** and can be undone. Retained content is never matched
+against the example. Title-only transfer skips the empty body write.
+Adventure already starts empty. Fifteen focused tests and TypeScript passed.
+[PR 6882](https://github.com/Drakosfire/DungeonMindBuddy/pull/6882)
+shipped in [49046771030](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49046771030).
+Signed in at 1280 and 390 pixels, the example fit without horizontal overflow.
+At narrow width the command inserted the image, read-aloud block and clue
+table. One undo returned to empty. Reload kept the empty page and disabled Save.
+
+### A4 draft discussion
+
+Removed the blanket exclusion of unsaved text. Explicit draft questions
+share a bounded excerpt with the writer. Ordinary questions skip capture.
+Twelve route and service cases and eleven UI cases passed with TypeScript.
+[PR 6885](https://github.com/Drakosfire/DungeonMindBuddy/pull/6885)
+shipped in [49047751103](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49047751103).
+In Build, Buddy identified a violet sundial as my selected draft text.
+Citation five opened the session-one recap and confirmed Tamsin carried a
+red ledger. The paragraph and local URL stayed unchanged. One comparison
+used 24,120 input and 4,119 output tokens, $0.000877 partial list cost.
+Dispatch took 55.5 ms, validation 17,381.6 ms. First render was unobserved.
+
+### A5a first passage
+
+An explicit instruction can fill an empty title or body through the original
+editor. Removed the discussion-only restriction on these two local operations.
+Eight service and fourteen UI cases plus TypeScript passed. [PR 6889](https://github.com/Drakosfire/DungeonMindBuddy/pull/6889)
+shipped in [49048972007](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49048972007).
+Build accepted a title and first paragraph. Both supported undo and redo and
+survived local reload. Adventure title undo and redo passed without creation.
+Adventure returned the first sentence in chat but the empty document had
+no text position. Reproduced with a mounted Plan. Inserting at zero broke
+undo, so both surfaces now share the editor’s empty paragraph. Eighteen
+focused tests and TypeScript passed. [PR 6892](https://github.com/Drakosfire/DungeonMindBuddy/pull/6892)
+shipped in [49049801757](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49049801757).
+“Put that sentence about the sleeping ferryman on this page” inserted the
+prior sentence, autosaved River Watch and survived reload (7,460 input,
+1,308 output, $0.000246 partial cost). First save reset Undo by remounting
+the editor. Removed document ID from the mount key only. Eleven focused
+cases passed including Undo, Redo, journal ownership and navigation.
+[PR 6895](https://github.com/Drakosfire/DungeonMindBuddy/pull/6895)
+shipped in [49050726760](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49050726760).
+Night Ferry autosaved its opening. Undo removed the sentence, Redo
+restored it and reload kept the paragraph and same ID. The turn reported
+7,564 input and 1,210 output tokens and $0.000249 partial list cost.
+
+| First live sample | Input / output | Partial list cost | Validated |
+| --- | ---: | ---: | ---: |
+| Build title | 18,395 / 3,060 | $0.000662 | 12,108 ms |
+| Build opening | 7,167 / 1,234 | $0.000238 | 7,654 ms |
+| Adventure title | 7,097 / 1,172 | $0.000234 | 6,182 ms |
+| Adventure opening before repair | 7,351 / 1,249 | $0.000243 | 6,890 ms |
+
+### A5b revise and append
+
+Removed the first-passage restriction on local prose edits. Reuse editor
+transactions on both sides of first save. A readback never inserts text.
+Twelve service and twenty-four UI checks passed. [#6897](https://github.com/Drakosfire/DungeonMindBuddy/pull/6897)
+served `5da98649fdf` in 49051682844. Night Ferry retained the bronze bell
+and paper boat after reload. In Build, moving the selection kept the first
+answer in chat. One early retry stayed unsent. Reselecting applied the word
+once. Undo removed only the owl paragraph and redo survived reload.
+Five turns used 39,203 input and 6,101 output tokens ($0.001278 partial
+list cost excluding writer).
+
+### A6a Build tools
+
+One Document context picker now serves a signed-in local draft and a saved
+page. Removed the empty registration outside the editor. A section uses
+the existing insertion and undo path. Eleven UI and fourteen service checks
+and type checking passed. [#6901](https://github.com/Drakosfire/DungeonMindBuddy/pull/6901)
+served `0987926e281` in 49052831023. Crossing at Sunrise and Lantern County
+survived local reload, Save and reopen. Graph showed the location’s related
+page and its link returned to `7755c267-a217-5209-bc6d-d6791864e7a0`.
+Keyboard preview opened the right object. Editor, Save and reference fit
+at 390 px with context below the editor. Screenshot timed out. The section
+used 8,119 input and 1,217 output tokens ($0.000262 partial list cost).
+
+### A6b Adventure tools
+
+A blank Adventure now accepts one explicit three-scene fork. Reused the
+existing outline route and round-trip checks, removing the need to stage
+plain notes and convert them separately. Eight UI checks, sixteen service
+checks and type checking passed. [#6904](https://github.com/Drakosfire/DungeonMindBuddy/pull/6904)
+served `b3d5763ac90` in 49053798302. The recap answer distinguished a
+planned visit from the session endpoint. The first fork stayed in chat as
+one paragraph. Explicit heading instructions saved a valid fork in Plan
+`2eec1c3b-7ea1-5c69-b91a-7fb871dcf42d`. The repair removes competing
+format instructions from every edit and gives the writer the selected
+shape. Retest a natural request, the edition and fresh recap lookup.
+
+| Live turn | Input / output | Partial list cost |
+| --- | ---: | ---: |
+| Recap | 28,160 / 4,670 | $0.001049 |
+| Unstructured response | 15,551 / 2,455 | $0.000556 |
+| Explicit shape | 8,903 / 1,387 | $0.000282 |
+
+[#6906](https://github.com/Drakosfire/DungeonMindBuddy/pull/6906)
+served `6e25bc43379` in 49054508407. Sixteen service checks passed.
+The same ordinary request wrote three scenes in one edit. Reopened Plan
+`02d28c7a-d9fd-51e1-8a4d-3360d16eb3f2` had peaceful passage and a fight
+only on failure. Start Play opened the toll decision in Adventure Run
+`f1451852-40dd-42bf-abc3-a16b2f495d05` with the same 24-turn thread.
+A fresh chat cited the red ledger delivery and declined to infer combat.
+Opened the original recap and verified the gate warden. One reload hit
+a 502. Retry restored the session note and chat. The original Plan and Build
+page were unchanged. Fork and lookup used 9,183 / 1,358 and 15,082 / 2,302
+tokens ($0.000290 and $0.000482 partial list estimates).
+
+### A7 Continuity
+
+On signed-in Build, Save showed “Creating page…” with the reply still
+working. The editor switched to saved and kept its original blue-token text.
+The answer landed in chat once with an unchanged-page notice. The switcher
+showed one matching page. Switching to Lantern Crossing and back returned
+`c85c8786-e3ee-57ee-8814-85b74bef45b5` with one request and no insertion.
+The turn used 11,126 / 2,477 tokens ($0.000428 partial list estimate).
+Switching to the G6 test World hid both the new saffron draft and the
+thread. Reopening the original draft URL restored both.
+
+Twenty-one focused UI checks passed across Build, Plan, shared history and
+delivery. They cover lost create acknowledgements, reload with the original
+operation, newer edits, late World changes and one recovered reply. Reused
+A2b’s live failed-create retry and service allocation checks. No additional
+recovery path or migration was needed. A8 owns final measurements and cleanup.
+
+### A8 Final reconciliation
+
+[A7](https://github.com/Drakosfire/DungeonMindBuddy/pull/6909) landed in
+`00e05824313`. [#6910](https://github.com/Drakosfire/DungeonMindBuddy/pull/6910)
+shipped `84e7357bb33` in [49056024339](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49056024339).
+Independent review caught explicit passage and ruling requests losing their
+intent. Those buttons now take precedence and retain saved eligibility.
+The final head passed 38 focused UI checks. Type checking and 19 service
+checks passed. Follow-up main through `600acae9342` left the working
+target, composer and turn service unchanged.
+
+#### Signed-in result
+
+- Blank Build reported insufficient temple evidence. Brainstorming left
+  the page blank and the Graph at 30 objects and six relationships.
+  “Put the second one on this page” inserted only the Veiled Star passage.
+  Undo and redo worked. See [selection revision](#a5b-revise-and-append).
+- The disposable World had no faction. Used its existing Harrow Gate
+  location for the leader link. One deliberate command created Prior
+  Neris Vale and one relationship. Both receipt links opened and reload
+  retained 31 objects and seven relationships. A fresh conversation cited
+  that location. A faction-specific predicate was not exercised.
+- Tagging the prior before Save made the page appear in Related context.
+  The link opened `e3e2b9f3-e856-5577-a3d9-f77d383309f3` with the passage
+  and tag intact. See [Adventure through Play](#a6b-adventure-tools) and
+  [isolation across saves and Worlds](#a7-continuity).
+- Desktop showed the blank editor, chat and context side by side.
+  At 390 px the controls wrapped and chat started below the editor.
+  The L1 layout audit owns the narrow scrolling cost. One early Enter
+  during a Plan switch stayed unsent. Send worked once history was ready.
+
+#### Performance result
+
+Same desktop question as the [baseline](#saved-path-baseline), one warm
+shared thread. Each row had one active-message refresh and cited both
+sessions. Times are milliseconds from Send. Each row is one observation.
+
+| Editor | Dispatch | Context ready | First visible | Saved render | Input / output | Partial list cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build saved | 5.4 | 5,945.0 | 7,223.0 | 9,285.7 | 14,264 / 2,331 | $0.000446 |
+| Build blank | 13.0 | 6,730.4 | 8,178.9 | 10,083.1 | 14,613 / 2,330 | $0.000462 |
+| Adventure blank | 12.9 | 9,614.0 | 11,331.8 | 13,648.6 | 15,098 / 2,369 | $0.000476 |
+| Adventure saved | 10.6 | 12,997.0 | 15,354.0 | 18,578.5 | 15,648 / 2,301 | $0.000486 |
+| Adventure blank repeat | 12.7 | 12,028.6 | 13,611.3 | 16,448.0 | 21,737 / 3,321 | $0.000743 |
+
+The first tab stopped reporting animation frames. Repeated in a fresh
+tab. Earlier checks including that tab used another 110,599 / 20,125
+tokens ($0.003840). All estimates exclude unpriced writer calls.
+
+Blank Build’s A1b first render was 15,884.8 ms. Adventure’s was 8,737.8 ms.
+The earlier saved Adventure failed to cite evidence. Do not infer a
+speedup from these samples. Both blank Adventure samples spent longer
+acquiring evidence. Time from context to first render was 1,718 and
+1,583 ms versus 1,835 ms at A1b. Trace showed distinct retrieval decisions
+over 39, 30 and 29 candidates on the repeat, followed by one writer.
+No repeated request for the same candidate set. The independent L5 audit
+owns provider variability and retrieval depth. Avoid cutting evidence for
+a latency target.
+
+The [composer checks](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+verify one dispatch and zero editor captures, authoring preparation,
+workspace snapshots, revision checks, creates or history reads before
+dispatch on both saved and unsaved surfaces. The [service checks](../../tests/test_plan_jev_harness.py)
+verify one acquisition and writer across delivery and replay.
+
+#### Retained checks at 84e7357bb33
+
+| Owner and lines | Why the check remains |
+| --- | --- |
+| `WorldPlanAgentConversation.tsx` 5928–5995 and 7652–7678 | World authorization, history, single active turn and explicit evidence intent. Removed redundant preparation flags and the saved-editor detour for clear World questions. Ambiguous follow-ups retain workspace context. |
+| `workingTarget.ts` 30–80 and 120–179 | Exact editor, account, World, generation, selection and saved basis before a local write. No replayed insertion. |
+| `BuildSurfaceShell.tsx` 282–313 and `BuildReferenceCapability.tsx` 68–118 | First-save identity, matching World for a draft tag and verified saved identity for document-specific tools. |
+| `PlanSurfacePage.tsx` 1600–1630 and 2343–2378 | Retry the same allocation. Require a clean verified edition before Run creation. |
+| `models/agent_turn.py` 305–326 and `agent_turn_service.py` 7694–7704, 7840–7880, 8474–8483 | Separate absent-work discussion and explicit Graph commands from revision-bound operations. Preserve server authority and replay. |
+
+#### Cleanup
+
+Buddy reported four permanently deleted, zero failed and zero skipped.
+Refreshed recent, archived and Trash inventories were empty.
+
+| Test thread | ID | Turns |
+| --- | --- | ---: |
+| Adventure baseline | `5c508382-8c0a-4d4b-aafa-eb275dac461b` | 3 |
+| World first | `3bbe13cf-abc2-4aa4-891e-4b8c4fa7ab1d` | 24 |
+| Fresh Moon | `072b9001-757b-42fc-86df-63b8124169e9` | 7 |
+| Verify Neris | `a66ef6e2-04cd-4b2f-827c-937efeef37fe` | 8 |
+
+The earlier Build baseline was verified by name and empty inventory only.
+Its ID was unavailable after deletion. Preserved disposable World fixtures.
+Verified the original local database container ID and zero clients before
+stopping it. Confirmed container and scratch directory removal.
 
 ## Evidence and closeout
 
@@ -303,12 +598,91 @@ Delete and verify only the run's own test conversations after recording proof.
 | Date | Scope | Status and evidence | Next |
 | --- | --- | --- | --- |
 | 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
-| 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
+| 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline deleted at A8. | A1a.2 |
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
 | 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
 | 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
-| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Live, pointer retest pending. | A2a after verification |
+| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Pointer retest passed. | A2a |
+| 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets) verified. | Saved Build isolation |
+| 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
+| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure verified. | A3 |
+| 2026-12-12 | A3 | [Blank start](#a3-blank-start) verified. | A4 |
+| 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) verified. | A5a |
+| 2026-12-12 | A5a | [First passage](#a5a-first-passage) verified. | A5b |
+| 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) verified. | A6a |
+| 2026-12-12 | A6a | [Build tools](#a6a-build-tools) verified. | A6b |
+| 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) verified. | A7 |
+| 2026-12-12 | A7 | [Continuity](#a7-continuity) verified. | A8 |
+| 2026-12-12 | A8 | [Final reconciliation](#a8-final-reconciliation) verified. | Closed |
 
-At A8, reconcile the index, link the final acceptance evidence and identify
-any separately owned follow-ups. Broader surface adoption is outside this
-delivery sequence.
+### Live World discovery
+
+The signed-in Adventure baseline for Prior Neris Vale showed source searches
+and exclusions while the saved replay contained two additional Graph hops.
+World questions resolve discovery before admission. After the fresh turn wins
+its claim, stream its recorded hops through the existing trail. Skip empty
+queries and resumed turns. Do not issue a second discovery query or wait for
+animation playback. Reduced motion keeps the static trail. The stream tests
+cover empty discovery and the World discussion test compares emitted edges
+with the admitted query on both surfaces.
+
+### Citation response time
+
+In an active signed-in conversation, prepare only the first eligible marker
+(number 1) of the newest answer after 100 ms. Elsewhere in the same chat,
+100 ms of pointer or keyboard intent can prepare that marker. Use the ordinary
+authorized, pinned reader for text sections, body excerpts, clauses and
+non-PDF Graph assertions. Share pending work with clicks and retain verified
+text in the mounted disclosure for up to one minute. Failures remain retryable.
+A mutation, changed answer, account or conversation, hidden tab or unmount
+discards the cache. Do not rewarm history on every autosave. Guest access,
+PDF rendering and mutable page reads stay outside this optimization.
+
+Measure from activation to readable content. Separate first open, reload,
+switch and repeat. A click that beats preparation joins the existing request
+and still waits for verification. Keep authorization and exact byte checks
+in the reader. See CitationLatency.test.tsx for request counts and invalidation.
+
+#### Signed-in checks for #6916 and #6917
+
+In the disposable Graph Corpus World on 2026-12-12, blank Build and blank
+Adventure showed a first recorded hop at 2.36 s and 2.33 s for the same
+Prior Neris Vale question. Previously neither showed one. Saved Build showed
+a hop at 5.57 s for the Tamsin Reedvale question. Answer timing varied with
+retrieval and model choices. The stream adds no second discovery request.
+
+For the same older Build replies, native click to rendered excerpt in ms
+(including input dispatch and observation) was measured on each marker,
+then on returning to the first marker and reopening it.
+
+| Evidence | First and switch before | First and switch after, no hover | Repeat before | Repeat after |
+| --- | --- | --- | --- | --- |
+| Graph | 651, 634 | 604, 603 | 550, 610 | 33, 33 |
+| Text | 759, 1271 | 717, 751 | 1141, 1227 | 22, 35 |
+
+Fresh first Graph opens took 33 ms in Build and 32 ms in Adventure.
+First opens after reload took 30 ms for Graph and 34 ms for text. A prepared
+second Graph marker took 31 ms. Older direct taps can still exceed 500 ms.
+Avoid loading every answer to hide that cost.
+
+Saved Adventure also produced a pinned related-page passage. Include exact
+saved sections, source passages and verified related-page excerpts in the
+same scoped reuse. Use the indexed passage endpoint for excerpts. Verify
+the title, revision, byte ranges and excerpt hashes against the pinned claim.
+Keep full related-page reads on demand. SourceCitedAnswer and SavedCitationAnswer
+tests check read counts, byte mismatch and excerpt boundaries.
+
+### Keeping live discovery in view
+
+In a long signed-in chat the trail started at y=896 while the transcript
+ended at y=895. The animation existed entirely below the fold. Follow
+the expanded live trail within the sending viewport as the lazy panel and
+graph appear. Move only enough to reveal it, keeping the top visible when
+the trail is taller than the viewport. Yield to a reader who scrolled away
+after Send and to the existing prose positioning when the reply arrives.
+Collapsed, interrupted and historical trails do not drive scrolling.
+
+The saved Adventure passage from Harrow Gate return revision 6 reopened in
+28 and 27 ms after #6920, down from 311 and 287 ms. First click after reload
+took 325 ms versus 344 ms. The verified excerpt contained just the sentence
+about the gate warden opening the sealed letter.

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
-from datetime import UTC
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -73,15 +73,37 @@ import json
 import sys
 from pathlib import Path
 
+from application_state.cli import upgrade_to_head
+from application_state.config import load_runtime_dsn
+from apps.live_control_server.services.play_active_run import PLAY_ACTIVE_RUN_SCHEMA, play_active_run_path
+from tests.application_state.play_runtime_helpers import (
+    RUN_ID_A, count_active_run_rows, count_play_rows, create_committed_runbook,
+    gate_progress, playable_of, write_legacy_run_and_manifest,
+)
 from application_state.play.import_active_run import import_play_active_run_from_legacy_file
 from application_state.play.import_runtime import import_play_runtime_from_legacy_files
 
 root = Path(sys.argv[1])
+upgrade_to_head()
+dsn = load_runtime_dsn()
+snapshot = create_committed_runbook(root, name="as5-bridge")
+revision, digest = playable_of(snapshot)
+write_legacy_run_and_manifest(
+    root, run_id=RUN_ID_A, snapshot=snapshot, progress=gate_progress(), created_at=sys.argv[2],
+)
+play_active_run_path(root).write_text(json.dumps({
+    "schema_version": PLAY_ACTIVE_RUN_SCHEMA, "run_id": RUN_ID_A, "selected_at": sys.argv[3],
+}), encoding="utf-8")
+assert count_play_rows(dsn) == (0, 0)
+assert count_active_run_rows(dsn) == 0
 runtime = import_play_runtime_from_legacy_files(root)
 active = import_play_active_run_from_legacy_file(root)
 print(
     json.dumps(
         {
+            "document_id": snapshot.record.document_id,
+            "revision": revision,
+            "digest": digest,
             "runtime_imported": runtime.imported,
             "runtime_noop": runtime.noop,
             "runtime_run_ids": list(runtime.run_ids),
@@ -208,36 +230,37 @@ def _exercise_full_play_chain(root: Path) -> dict:
     }
 
 
-def test_alembic_head_is_0006_after_source_content_cutover(application_state_dsn: str) -> None:
+def test_play_database_is_at_the_single_installed_head(application_state_dsn: str) -> None:
     from alembic.script import ScriptDirectory
 
     from application_state.cli import _current_and_head, alembic_config
 
     current, head = _current_and_head(application_state_dsn)
-    script_heads = ScriptDirectory.from_config(alembic_config()).get_heads()
-    assert current == head == "20260906_0006"
-    assert script_heads == ["20260906_0006"]
+    scripts = ScriptDirectory.from_config(alembic_config())
+    assert current == head
+    assert scripts.get_heads() == [head]
+    assert "20260906_0006" in {step.revision for step in scripts.walk_revisions()}
 
 
 def test_full_play_chain_with_play_dir_absent(
     tmp_path: Path, application_state_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result = _exercise_full_play_chain(tmp_path)
-    monkeypatch.setattr(
-        "apps.live_control_server.routes.play_runs.repo_root",
-        lambda: tmp_path,
-    )
-    first = TestClient(create_app()).get("/api/live/play-active-run")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+
+    def read_active_run(root: Path):
+        monkeypatch.setattr("apps.live_control_server.routes.play_runs.repo_root", lambda: root)
+        with TestClient(create_app(), base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+            return client.get("/api/live/play-active-run")
+
+    first = read_active_run(tmp_path)
     assert first.status_code == 200
     assert first.json()["run_id"] == RUN_ID_A
 
     other_root = tmp_path / "worktree-b"
     other_root.mkdir()
-    monkeypatch.setattr(
-        "apps.live_control_server.routes.play_runs.repo_root",
-        lambda: other_root,
-    )
-    restarted = TestClient(create_app()).get("/api/live/play-active-run")
+    restarted = read_active_run(other_root)
     assert restarted.status_code == 200
     assert restarted.json() == first.json() == result["selected"].model_dump(mode="json")
 
@@ -351,154 +374,82 @@ def test_db_down_does_not_read_or_mutate_contradictory_legacy_files(
     assert fetch_play_active_run_row(application_state_dsn)["run_id"] == RUN_ID_A
 
 
-def test_predecessor_import_then_as5_head_reads_same_db_without_files(
-    tmp_path: Path, application_state_dsn: str
+def test_predecessor_import_then_head_reads_same_db_without_files(
+    tmp_path: Path, application_state_dsn: str, application_state_database,
 ) -> None:
-    snapshot = create_committed_runbook(tmp_path, name="as5-bridge")
-    _hand_write_legacy_runtime(tmp_path, snapshot=snapshot)
-    assert count_play_rows(application_state_dsn) == (0, 0)
-    assert count_active_run_rows(application_state_dsn) == 0
+    from application_state.cli import _current_and_head, upgrade_to_head
+    from tests.application_state.database_fixture import empty_app_state
 
-    from alembic import command
-
-    from application_state.cli import _current_and_head, alembic_config
-
-    # Historical AS4 importer asserts Alembic head 0004. The disposable DB is
-    # already at 0006; downgrade only the additive ingest schema for this bridge.
-    command.downgrade(alembic_config(), "20260825_0004")
-    current, _head = _current_and_head(application_state_dsn)
-    assert current == "20260825_0004"
-
-    repo = Path(__file__).resolve().parents[2]
-    worktree = Path(tempfile.gettempdir()) / f"as5-pred-{os.getpid()}"
-    added = False
-    try:
-        subprocess.check_call(
-            ["git", "worktree", "add", "--detach", str(worktree), AS4_PREDECESSOR_SHA],
-            cwd=repo,
-        )
-        added = True
-        env = {
-            **os.environ,
-            APPLICATION_STATE_DSN_ENV: application_state_dsn,
-            "PYTHONPATH": os.pathsep.join((str(worktree / "src"), str(worktree))),
-        }
-        output = subprocess.check_output(
-            [sys.executable, "-c", _PREDECESSOR_IMPORT_SCRIPT, str(tmp_path)],
-            cwd=worktree,
-            env=env,
-            text=True,
-        )
-    finally:
-        if added:
-            subprocess.call(
-                ["git", "worktree", "remove", "--force", str(worktree)],
-                cwd=repo,
+    # Build AS4 from empty storage. Current schemas contain irreversible migrations.
+    with empty_app_state(application_state_database) as dsn:
+        assert dsn == application_state_dsn
+        with tempfile.TemporaryDirectory(dir=tmp_path) as directory:
+            root = Path(directory)
+            archive = root / "as4.tar"
+            subprocess.run(
+                ["git", "archive", "-o", str(archive), AS4_PREDECESSOR_SHA,
+                 "src", "apps/live_control_server", "tests/__init__.py", "tests/application_state"],
+                cwd=Path(__file__).resolve().parents[2], check=True,
             )
-        command.upgrade(alembic_config(), "head")
-        current, head = _current_and_head(application_state_dsn)
-        assert current == head == "20260906_0006"
+            with tarfile.open(archive) as source:
+                source.extractall(root, filter="data")
+            output = subprocess.check_output(
+                [sys.executable, "-c", _PREDECESSOR_IMPORT_SCRIPT, str(tmp_path), CREATED_AT, SELECTED_AT],
+                cwd=root,
+                env={
+                    **os.environ,
+                    APPLICATION_STATE_DSN_ENV: dsn,
+                    "PYTHONPATH": os.pathsep.join((str(root / "src"), str(root))),
+                },
+                text=True,
+            )
+            assert _current_and_head(dsn)[0] == "20260825_0004"
+            payload = json.loads(output.strip().splitlines()[-1])
+            document_id = payload.pop("document_id")
+            revision = payload.pop("revision")
+            digest = payload.pop("digest")
+            assert payload == {
+                "runtime_imported": 1,
+                "runtime_noop": 0,
+                "runtime_run_ids": [RUN_ID_A],
+                "active_imported": 1,
+                "active_noop": 0,
+            }
+            _play_dir(tmp_path).rename(root / "retired-play")
 
-    payload = json.loads(output.strip().splitlines()[-1])
-    assert payload == {
-        "runtime_imported": 1,
-        "runtime_noop": 0,
-        "runtime_run_ids": [RUN_ID_A],
-        "active_imported": 1,
-        "active_noop": 0,
-    }
-    stored = fetch_play_runtime_state(application_state_dsn, RUN_ID_A)
-    assert stored["run"]["run_revision"] == 1
-    assert stored["run"]["progress"] == gate_progress().model_dump(mode="json")
-    pointer = fetch_play_active_run_row(application_state_dsn)
-    assert pointer is not None
-    assert pointer["run_id"] == RUN_ID_A
-    selected_at = pointer["selected_at"]
-    iso = selected_at.astimezone(UTC).isoformat().replace("+00:00", "Z")
-    assert iso.startswith("2026-01-15T12:34:56")
+        _assert_play_dir_absent(tmp_path)
+        upgrade_to_head(dsn=dsn)
+        stored = fetch_play_runtime_state(application_state_dsn, RUN_ID_A)
+        assert stored["run"]["run_revision"] == 1
+        assert stored["run"]["progress"] == gate_progress().model_dump(mode="json")
+        pointer = fetch_play_active_run_row(application_state_dsn)
+        assert pointer is not None
+        assert pointer["run_id"] == RUN_ID_A
+        assert pointer["selected_at"] == datetime.fromisoformat(SELECTED_AT)
 
-    shutil.rmtree(_play_dir(tmp_path))
-    _assert_play_dir_absent(tmp_path)
-
-    loaded = get_play_run(RUN_ID_A)
-    manifest = get_play_run_reference_manifest(RUN_ID_A)
-    active = get_play_active_run()
-    committed = get_committed_playable_revision(loaded.playable_artifact_id, kind="runbook")
-    assert loaded.progress.model_dump(mode="json") == gate_progress().model_dump(mode="json")
-    assert loaded.playable_revision == playable_of(snapshot)[0]
-    assert loaded.playable_content_sha256 == playable_of(snapshot)[1]
-    assert manifest.run_id == RUN_ID_A
-    assert active.run_id == RUN_ID_A
-    assert committed.revision_n == loaded.playable_revision
-    assert committed.content_sha256 == loaded.playable_content_sha256
-    replayed = create_or_replay_play_run(
-        run_id=RUN_ID_A,
-        playable_artifact_id=loaded.playable_artifact_id,
-        expected_playable_revision=loaded.playable_revision,
-        expected_playable_content_sha256=loaded.playable_content_sha256,
-    )
-    assert replayed.run_revision == loaded.run_revision
-    _assert_play_dir_absent(tmp_path)
-
-
-def test_current_production_has_no_legacy_play_importers() -> None:
-    import importlib
-
-    for module_name in (
-        "application_state.play.import_runtime",
-        "application_state.play.import_active_run",
-    ):
-        with pytest.raises(ModuleNotFoundError):
-            importlib.import_module(module_name)
-    play_pkg = importlib.import_module("application_state.play")
-    for symbol in (
-        "import_play_runtime_from_legacy_files",
-        "import_play_active_run_from_legacy_file",
-        "PlayRuntimeImportReport",
-        "PlayActiveRunImportReport",
-        "FrozenPlayRuntime",
-    ):
-        assert not hasattr(play_pkg, symbol)
-    from apps.live_control_server.services import play_active_run, play_run_rebase, play_run_registry
-    from apps.live_control_server.services import play_run_reference_manifest as play_manifest
-
-    assert not hasattr(play_active_run, "load_legacy_play_active_run_file")
-    assert not hasattr(play_active_run, "play_active_run_path")
-    assert not hasattr(play_run_rebase, "recover_legacy_rebase_intents")
-    assert not hasattr(play_run_rebase, "PlayRunRebaseIntent")
-    assert not hasattr(play_run_registry, "play_run_path")
-    assert not hasattr(play_manifest, "play_run_reference_manifest_path")
-
-
-def test_play_production_modules_do_not_depend_on_file_locks_or_live_store() -> None:
-    repo = Path(__file__).resolve().parents[2]
-    production = [
-        repo / "apps/live_control_server/services/play_run_registry.py",
-        repo / "apps/live_control_server/services/play_run_reference_manifest.py",
-        repo / "apps/live_control_server/services/play_run_rebase.py",
-        repo / "apps/live_control_server/services/play_active_run.py",
-        repo / "src/application_state/play/__init__.py",
-        repo / "src/application_state/play/types.py",
-        repo / "src/application_state/play/service.py",
-        repo / "src/application_state/play/repository.py",
-    ]
-    forbidden = (
-        "registry_mutation_lock",
-        "registry_token",
-        "live_store",
-        "from live_store import",
-        "out/runtime/play",
-        "PLAY_RUNS_REL",
-        "PLAY_RUN_REFERENCE_MANIFESTS_REL",
-        "PLAY_RUN_REBASE_INTENTS_REL",
-        "PLAY_ACTIVE_RUN_REL",
-    )
-    for path in production:
-        text = path.read_text(encoding="utf-8")
-        for token in forbidden:
-            assert token not in text, f"{path.name} still contains {token}"
-    assert (repo / "apps/live_control_server/services/registry_file_lock.py").is_file()
-    assert (repo / "src/live_play/live_store.py").is_file()
+        loaded = get_play_run(RUN_ID_A)
+        manifest = get_play_run_reference_manifest(RUN_ID_A)
+        active = get_play_active_run()
+        committed = get_committed_playable_revision(loaded.playable_artifact_id, kind="runbook")
+        assert loaded.progress.model_dump(mode="json") == gate_progress().model_dump(mode="json")
+        assert loaded.playable_artifact_id == document_id
+        assert loaded.playable_revision == revision
+        assert loaded.playable_content_sha256 == digest
+        assert manifest.run_id == RUN_ID_A
+        assert manifest.playable_artifact_id == document_id
+        assert manifest.playable_revision == revision
+        assert manifest.playable_content_sha256 == digest
+        assert active.run_id == RUN_ID_A
+        assert committed.revision_n == loaded.playable_revision
+        assert committed.content_sha256 == loaded.playable_content_sha256
+        replayed = create_or_replay_play_run(
+            run_id=RUN_ID_A,
+            playable_artifact_id=loaded.playable_artifact_id,
+            expected_playable_revision=loaded.playable_revision,
+            expected_playable_content_sha256=loaded.playable_content_sha256,
+        )
+        assert replayed.run_revision == loaded.run_revision
+        _assert_play_dir_absent(tmp_path)
 
 
 def test_current_production_has_no_legacy_play_importers() -> None:
@@ -546,7 +497,6 @@ def test_play_production_modules_do_not_depend_on_file_locks_or_live_store() -> 
         "registry_mutation_lock",
         "registry_token",
         "live_store",
-        "from live_store import",
         "out/runtime/play",
         "PLAY_RUNS_REL",
         "PLAY_RUN_REFERENCE_MANIFESTS_REL",
@@ -558,4 +508,4 @@ def test_play_production_modules_do_not_depend_on_file_locks_or_live_store() -> 
         for token in forbidden:
             assert token not in text, f"{path.name} still contains {token}"
     assert (repo / "apps/live_control_server/services/registry_file_lock.py").is_file()
-    assert (repo / "src/live_play/live_store.py").is_file()
+    assert (repo / "src/live_store.py").is_file()

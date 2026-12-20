@@ -133,12 +133,33 @@ def test_one_concurrent_upload_claim_and_unknown_is_not_retryable(database):
     assert media.read_staged_bytes(aid, "concurrent-owner", dsn=database) == png()
 
 
-def test_corrupt_staging_fails_closed(database):
+def test_original_uses_one_owner_scoped_read(database, monkeypatch):
+    owner = "hosted_world:one"
+    content = png()
+    asset = media.stage_image(content, owner, {}, dsn=database)["asset_id"]
+    expected = media.get_asset(asset, owner, dsn=database)
+    statements = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        if "media." in str(query):
+            statements.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    assert media.read_original(asset, owner, dsn=database) == (expected, content)
+    assert len(statements) == 1
+    with pytest.raises(ApplicationStateNotFoundError):
+        media.read_original(asset, "hosted_world:two", dsn=database)
+
+
+@pytest.mark.parametrize("replacement", [b"not an image", bytes(len(png()))])
+def test_corrupt_staging_fails_closed(database, replacement):
     row = media.stage_image(png(), "corrupt-owner", {}, dsn=database)
     with psycopg.connect(database) as conn:
         conn.execute(
             "UPDATE media.storage SET staged_bytes=%s WHERE asset_id=%s",
-            (b"not an image", row["asset_id"]),
+            (replacement, row["asset_id"]),
         )
     with pytest.raises(ApplicationStateIntegrityError):
         media.read_staged_bytes(row["asset_id"], "corrupt-owner", dsn=database)
@@ -245,3 +266,162 @@ def test_truncated_jpeg_cannot_enter_catalog(database):
     with pytest.raises(ApplicationStateValidationError):
         media.stage_image(truncated, "truncated-owner", {}, dsn=database)
     assert not media.list_assets("truncated-owner", dsn=database)
+
+
+def test_media_removal_blocks_current_card_and_concurrent_link(database):
+    from application_state.media_deletion import guard_links, removal
+    from application_state.unit_of_work import unit_of_work
+
+    image = media.stage_image(png(), "hosted_world:managed", {})
+    asset = image["asset_id"]
+    args = asset, image["owner_id"], image["created_at"], "staged"
+    markdown = f"![Map](dmb-media:{str(asset).replace(chr(45), '&#45;')})"
+    doc = uuid4()
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id, name, source_root_relpath, created_at, owner_subject, revision)
+            VALUES ('managed', 'Managed', 'corpus/managed', 'fixture', 'owner', 1)""")
+        conn.execute("""INSERT INTO content.work_object
+            (work_object_id,kind,campaign_id,world_id,title,status,object_revision,created_at,updated_at)
+            VALUES (%s,'plan',NULL,'managed','North door','active',1,now(),now())""", (doc,))
+        conn.execute("""INSERT INTO content.working_copy
+            (work_object_id,markdown,content_sha256,working_copy_revision,updated_at)
+            VALUES (%s,%s,%s,1,now())""", (doc, markdown, "a"*64))
+    with pytest.raises(ApplicationStateConflictError, match="North door"):
+        with removal(*args):
+            pytest.fail("Linked card allowed deletion")
+    with unit_of_work() as conn:
+        conn.execute("DELETE FROM content.working_copy WHERE work_object_id=%s", (doc,))
+    from application_state.play.repository import update_run_binding
+    from datetime import datetime, timezone
+    revision = uuid4()
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO content.work_revision
+            (work_revision_id,work_object_id,world_id,revision_n,markdown,content_sha256,created_at)
+            VALUES (%s,%s,'managed',1,%s,%s,now())""", (revision, doc, markdown, "a"*64))
+    def rebase():
+        with unit_of_work() as conn:
+            update_run_binding(conn, run_id=uuid4(), expected_run_revision=1, playable_revision_n=1,
+                               playable_work_revision_id=revision, playable_content_sha256="a"*64,
+                               rebased_from_run_revision=1, updated_at=datetime.now(timezone.utc))
+
+    from application_state.map_publication import MapRegionWork, save_map_publication
+    from application_state.graph_depictions import GraphDepictionTarget
+    work = MapRegionWork(GraphDepictionTarget("managed", "native", 1, "door"), asset, "a"*64, "b"*64, "door")
+    with removal(*args):
+        with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+            save_map_publication(work, "held", "parent")
+        with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+            rebase()
+        with unit_of_work() as conn:
+            with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+                guard_links(conn, markdown)
+    with pytest.raises(ApplicationStateConflictError, match="removed"):
+        rebase()
+    with unit_of_work() as conn, pytest.raises(ApplicationStateConflictError, match="removed"):
+        guard_links(conn, markdown)
+
+
+def test_world_claim_excludes_image_removal_and_link_writes(database):
+    from application_state.media_deletion import guard_asset, removal
+    from tests.application_state.test_purge_journal import _insert
+
+    row = media.stage_image(png(), "hosted_world:managed", {})
+    other = media.stage_image(png(), "hosted_world:managed-other", {})
+
+    def remove(image):
+        return removal(image["asset_id"], image["owner_id"], image["created_at"], "staged")
+
+    with psycopg.connect(database, autocommit=True) as claim:
+        with psycopg.connect(database) as writer:
+            guard_asset(writer, row["asset_id"])
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _insert(claim, "managed", target_kind="world")
+        with pytest.raises(RuntimeError, match="cancel"):
+            with remove(row):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(claim, "managed", target_kind="world")
+                raise RuntimeError("cancel")
+        with claim.transaction():
+            _insert(claim, "managed", target_kind="world")
+            with pytest.raises(ApplicationStateConflictError, match="World"):
+                with remove(row):
+                    pytest.fail("must stop before external deletion")
+        with pytest.raises(ApplicationStateConflictError, match="World"):
+            with remove(row):
+                pytest.fail("must stop before external deletion")
+        with pytest.raises(ApplicationStateConflictError, match="World"):
+            with psycopg.connect(database) as writer:
+                guard_asset(writer, row["asset_id"])
+        with remove(other):
+            pass
+        assert media.get_asset(row["asset_id"], row["owner_id"])["state"] == "staged"
+
+
+@pytest.mark.parametrize("attempts", [1, 3])
+def test_world_claim_media_workers_and_owner_boundaries(database, attempts):
+    from application_state.graph_depictions import GraphDepictionTarget
+    from application_state.map_publication import MapRegionWork, lock_map_publication
+    from application_state.visual_evidence import claim_visual_reading
+    from tests.application_state.test_purge_journal import _insert
+
+    row = media.stage_image(png(), "hosted_world:managed", {}, read_visual_evidence=True, map_original=True)
+    asset = row["asset_id"]
+    work = MapRegionWork(GraphDepictionTarget("managed", "native", 1, "tower"),
+                         asset, row["content_sha256"], "region", "Tower")
+    with psycopg.connect(database, autocommit=True) as conn:
+        with lock_map_publication(work) as granted:
+            assert granted
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                _insert(conn, "managed", target_kind="world")
+        upload = media.claim_upload(asset, row["owner_id"])
+        with pytest.raises(psycopg.errors.CheckViolation, match="World image"):
+            _insert(conn, "managed", target_kind="world")
+        media.mark_upload_rejected(asset, row["owner_id"], upload)
+        assert claim_visual_reading().asset_id == asset
+        with pytest.raises(psycopg.errors.CheckViolation, match="World image"):
+            _insert(conn, "managed", target_kind="world")
+        conn.execute("""UPDATE media.visual_reading SET due_at=now()-interval '1 hour', attempts=%s
+                        WHERE asset_id=%s""", (attempts, asset))
+        _insert(conn, "managed", target_kind="world")
+        with lock_map_publication(work) as granted:
+            assert not granted
+        other = media.stage_image(png(), "hosted_world:other", {}, read_visual_evidence=True)
+        assert claim_visual_reading().asset_id == other["asset_id"]
+        assert conn.execute("SELECT state, attempts FROM media.visual_reading WHERE asset_id=%s",
+                            (asset,)).fetchone() == ("running", attempts)
+        for query in [
+            "UPDATE media.asset SET owner_id='other' WHERE asset_id=%s",
+            "UPDATE media.storage SET updated_at=now() WHERE asset_id=%s",
+            "DELETE FROM media.map_original WHERE asset_id=%s",
+            "DELETE FROM media.visual_reading WHERE asset_id=%s",
+        ]:
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute(query, (asset,))
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute("UPDATE media.asset SET owner_id='hosted_world:managed' WHERE asset_id=%s",
+                         (other["asset_id"],))
+
+
+def test_world_claim_blocks_map_links_from_either_side(database):
+    from tests.application_state.test_purge_journal import _insert
+
+    owned = media.stage_image(png(), "hosted_world:managed", {})["asset_id"]
+    account = media.stage_image(png(), "account", {})["asset_id"]
+    with psycopg.connect(database, autocommit=True) as conn:
+        conn.execute("""INSERT INTO workspace.managed_world
+            (world_id, name, source_root_relpath, created_at, owner_subject, revision)
+            VALUES ('managed','Managed','corpus/managed','fixture','owner',1),
+                   ('other','Other','corpus/other','fixture','owner',1)""")
+        _insert(conn, "managed", target_kind="world")
+        for world, asset in [('managed', account), ('other', owned)]:
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute("""INSERT INTO media.graph_depiction
+                    (world_id,native_world_id,binding_version,entity_id,asset_id)
+                    VALUES (%s,'native',1,'tower',%s)""", (world, asset))
+            with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+                conn.execute("""INSERT INTO media.map_publication
+                    (world_id,native_world_id,binding_version,entity_id,asset_id,origin_id,
+                     content_sha256,region_id,state,parent_revision_id)
+                    VALUES (%s,'native',1,'tower',%s,'origin',repeat('a',64),repeat('b',64),
+                            'held','parent')""", (world, asset))

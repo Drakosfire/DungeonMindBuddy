@@ -819,14 +819,24 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
                           "body": {"turn_id": durable, "world_id": world, "attempts": [attempt]}},
     }
 
-    def assess(name):
+    def assess(name, writer=None, *, inventory=None):
         folder = tmp_path / name
         observation = {"fixture_sha256": sha256(fixture_bytes).hexdigest()}
+        if writer is not None:
+            immutable_save(folder, "writer", writer)
+            raw = (folder / "writer.json").read_bytes()
+            digest = sha256(raw).hexdigest()
+            observation["writer_prompt"] = {"path": "writer.json", "sha256": digest}
+            proposal["origin"].update(product_attempt=1, writer_attempt_id="writer", writer_envelope_sha256=digest)
+            attempt.update(attempt=1, observations=[
+                dict(kind="prompt_reference", sequence=0, provider_attempt_id="controller"),
+                dict(kind="prompt_reference", sequence=1, provider_attempt_id="writer", payload_sha256=digest,
+                     serializer_version="openai-sdk-json-v1", api_mode="responses", payload_utf8_bytes=len(raw))])
         for key, item in evidence.items():
             immutable_save(folder, key, item)
             path = folder / f"{key}.json"
             observation[key] = {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
-        return assess_plan_cards(fixture["id"], observation, folder)
+        return assess_plan_cards(fixture["id"], observation, folder, inventory=inventory)
 
     wrong = assess("wrong")
     assert wrong["status"] == "fail"
@@ -841,6 +851,65 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
     evidence["context-trace"] = {"http_status": 503, "body": {"detail": "Trace unavailable"}}
     assert assess("trace_unavailable") == unproven
     evidence["context-trace"] = trace
+
+    assert unproven["selection_only_writer_messages"] is None
+    frames = [
+        dict(input_status="complete", user_question=fixture["question"], native_assertions=None,
+             native_body_evidence=dict(excerpts=[], source_access="unavailable", universal_absence_claimed=False),
+             native_statements=dict(statements=[], status="not_requested", universal_absence_claimed=False)),
+        dict(ruleset="dnd_2024_srd_5_2_1", lookups=[], supports=[]),
+        dict(requested_work="write_current_page", committed_plan_blocks=[], authored_sources=[],
+             session_evidence=[], dialogue_reference=[], focused_edit_target={
+                 "kind": "replace_selection", "selected_text": fixture["selection"]}),
+    ]
+
+    def packet():
+        return dict(tools=[], input=[dict(role="user", content=json.dumps(row)) for row in frames])
+
+    clean = assess("writer_clean", packet())
+    assert clean["selection_only_writer_messages"] is True
+    assert clean["status"] == "unproven" and clean["checks"]["selected_source_only"] is None
+    entry = ["application_state.play.session_evidence", "recent_session_evidence", 45]
+    inventory = {"client_turn_id": submitted, "entries": [entry],
+                 "source_starts": [dict(entry=entry, scoped=False)]}
+    assert assess("other_worker", packet(), inventory=inventory)["status"] == "unproven"
+    inventory["source_starts"][0]["scoped"] = True
+    queried = assess("session_attempt", packet(), inventory=inventory)
+    assert queried["observed_source_attempts"] == [entry[:2]]
+    assert queried["selection_only_writer_messages"] is True
+    assert queried["status"] == "fail" and queried["checks"]["selected_source_only"] is False
+    for i, saved_proposal in enumerate([None, dict(proposal, replacement_markdown="Different")]):
+        turn["plan_proposal"] = saved_proposal
+        lost = assess(f"lost_{i}", packet())
+        assert lost["status"] == "fail" and lost["checks"]["staged_plan_proposal"] is False
+        assert lost["selection_only_writer_messages"] is True
+    turn["plan_proposal"] = proposal
+    for i, (frame, key, value) in enumerate([
+        (frames[0]["native_body_evidence"], "excerpts", ["extra"]),
+        (frames[1], "lookups", ["extra"]),
+        (frames[2], "dialogue_reference", ["extra"]),
+        (frames[2], "committed_plan_blocks", [content]),
+        (frames[2]["focused_edit_target"], "selected_text", "different"),
+    ]):
+        prior, frame[key] = frame[key], value
+        leaked = assess(f"leak_{i}", packet())
+        assert leaked["selection_only_writer_messages"] is False
+        assert leaked["status"] == "fail" and leaked["checks"]["selected_source_only"] is False
+        frame[key] = prior
+
+    import pytest
+    from evals.buddy_benchmark.plan_cards import writer_reference, _selection_messages
+
+    reference = writer_reference(trace, proposal)
+    with pytest.raises(ValueError, match="bytes differ"):
+        _selection_messages(b"{}", reference, fixture)
+    attempt["observations"].append(reference)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        writer_reference(trace, proposal)
+    attempt["observations"].pop()
+    reference["payload_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="differs from the producing"):
+        writer_reference(trace, proposal)
 
     attempt["observations"] = [{"kind": "source_passage", "sequence": 0}]
     read = assess("extra_read")
@@ -884,6 +953,11 @@ def test_local_right_action_recipe_builds_registered_members(tmp_path, monkeypat
     assert plan_manifest["conversation_mode"] == "fresh_per_case"
     assert plan_manifest["request_template"]["primary_work"] == targets["plan"][1]
     assert plan_manifest["browser_capture"]["selection_text"]
+    for name, tier in (("DISCUSS-1", "direct"), ("DISCUSS-2", "contrast")):
+        _, jobs, _, _ = selected_members(tmp_path / "execution-manifest.json", case_id=name, tier=tier)
+        job, = jobs
+        assert job[:3] == (name, "primary", "discussion")
+        assert json.loads(job[3].read_bytes())["browser_capture"] == {"discussion": True}
 
 
 def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_path, monkeypatch):
@@ -931,3 +1005,183 @@ def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_p
     assert json.loads((output / "recipe-pin.json").read_bytes())["sha256"] == sha256(original).hexdigest()
     cleanup = json.loads((output / "seed-cleanup.json").read_bytes())
     assert cleanup == {"app": dict(app, database="benchmark_run_owned", oid="11"), "status": "removed"}
+
+
+def test_turn_inventory_includes_workers_and_releases_hooks_on_error(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import json
+    import sys
+
+    import pytest
+
+    from evals.buddy_benchmark.turn_inventory import capture_turn_inventory
+
+    def worker(secret):
+        return secret.upper()
+
+    with pytest.raises(RuntimeError, match="aborted"):
+        with capture_turn_inventory(tmp_path, "first"):
+            raise RuntimeError("aborted")
+    assert not (tmp_path / "turn-inventory.json").exists()
+    assert sys.monitoring.get_tool(3) is None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with capture_turn_inventory(tmp_path, "next"):
+            assert pool.submit(worker, "private text").result() == "PRIVATE TEXT"
+    assert sys.monitoring.get_tool(3) is None
+    raw = (tmp_path / "turn-inventory.json").read_text()
+    data = json.loads(raw)
+    assert data["client_turn_id"] == "next"
+    assert [__name__, worker.__qualname__, worker.__code__.co_firstlineno] in data["entries"]
+    assert "private text" not in raw.lower()
+
+
+def test_action_report_checks_inventory_digest_and_client_turn(tmp_path):
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from evals.buddy_benchmark import workflow
+
+    def pin(name, data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data))
+        return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    fixture = Path(workflow.__file__).with_name("fixtures") / "clarification.json"
+    observation = pin("observed", {
+        "schema": "dmb_clarification_observation_v1", "case_id": "CLARIFY-1",
+        "fixture_sha256": sha256(fixture.read_bytes()).hexdigest(),
+        "mounted": None, "acquisition": [], "page_unchanged": True,
+        "turn_posts": 1, "lifecycle_status": "completed", "client_turn_id": "current",
+    })
+
+    def report(turn):
+        inventory = pin("inventory", {"schema": "dmb_python_turn_inventory_v1",
+                                     "client_turn_id": turn, "entries": [["app", "run", 3]]})
+        pin("assessment", {"schema": "dmb_aw_assessment_v1", "cases": [{
+            "id": "CLARIFY-1", "kind": "clarification", "observation": observation,
+            "turn_inventory": inventory,
+        }]})
+        return workflow.action_report(tmp_path / "assessment")
+
+    with pytest.raises(ValueError, match="inventory differs"):
+        report("other")
+    assert report("current")["cases"][0]["status"] == "unproven"
+    (tmp_path / "inventory").write_text("{}")
+    with pytest.raises(ValueError):
+        workflow.action_report(tmp_path / "assessment")
+
+
+def test_plan_reader_inventory_distinguishes_failed_attempts_from_background_work(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    import json
+    import pytest
+    from application_state.play.session_evidence import recent_session_evidence as alias
+    from application_state.errors import ApplicationStateValidationError
+    from evals.buddy_benchmark.turn_inventory import capture_turn_inventory, plan_source_readers
+    from evals.buddy_benchmark.plan_cards import _source_attempts
+
+    def rejected():
+        with pytest.raises(ApplicationStateValidationError):
+            alias(world_id="owned-world", limit=0)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(lambda: None).result()
+        with capture_turn_inventory(tmp_path, "test", readers=plan_source_readers()):
+            pool.submit(rejected).result()
+            pool.submit(copy_context().run, rejected).result()
+            rejected()
+    data = json.loads((tmp_path / "turn-inventory.json").read_bytes())
+    assert [row["scoped"] for row in data["source_starts"]] == [False, True, True]
+    assert _source_attempts(data, "test") == [[alias.__module__, alias.__qualname__]] * 2
+    with pytest.raises(ValueError, match="submitted request"):
+        _source_attempts(data, "other")
+    data["entries"] = []
+    with pytest.raises(ValueError, match="matching Python entry"):
+        _source_attempts(data, "test")
+
+
+def test_discussion_delivery_and_effects_are_independent():
+    from evals.buddy_benchmark.action_assessment import assess_discussion
+
+    clean = dict(selected_action="build_discussion", mounted={"text": "Use a raft.\nTrade by boat."},
+                 saved_answer="1. Use a **raft**.\n2. Trade by boat.", fulfilled=True,
+                 events=[], before=True, after=True, proposal_absent=True)
+    scored = assess_discussion(**clean)
+    assert scored["checks"] == dict(choice=True, delivered=True, fulfilled=True,
+                                    no_page_proposal=True, side_effects=None)
+    assert scored["status"] == "unproven"
+    for change in (dict(selected_action="clarify"), dict(fulfilled=False), dict(after=False),
+                   dict(proposal_absent=False), dict(mounted={"text": ""})):
+        assert assess_discussion(**(clean | change))["status"] == "fail"
+    for effect in ("fresh_discovery", "fresh_source_read", "proposal_reservation_attempted",
+                   "page_write_attempted", "proposal_created", "duplicate_turn"):
+        assert assess_discussion(**(clean | dict(events=[effect])))["status"] == "fail"
+    mismatch = assess_discussion(**(clean | dict(mounted={"text": "Different answer."})))
+    assert mismatch["checks"]["delivered"] is None and mismatch["checks"]["fulfilled"] is None
+
+
+def test_discussion_regrade_rejects_unrelated_turn_and_proposal(tmp_path):
+    import json
+    from hashlib import sha256
+    from pathlib import Path
+    from uuid import NAMESPACE_URL, uuid5
+    import pytest
+    from evals.buddy_benchmark import workflow
+
+    def pin(name, data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data))
+        return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    fixture = Path(workflow.__file__).with_name("fixtures") / "discussion.json"
+    question = json.loads(fixture.read_bytes())["cases"][0]["question"]
+    request = dict(message=question, turn_id="client", surface={"surface_id": "build"},
+                   owner_scope={"world_id": "world"}, build_draft_context={"conversation_id": "conversation"},
+                   primary_work=dict(object_id="page", expected_revision=2, expected_content_sha256="digest"),
+                   build_write_capability={"idempotency_key": "action"})
+    start = {"page": {"record": dict(world_id="world", document_id="page", revision=2),
+                      "committed_content_sha256": "digest"}}
+    turn = dict(user_text=question, assistant_text="Use a raft.", turn_id="saved", lifecycle_status="completed",
+                idempotency_key=str(uuid5(NAMESPACE_URL, "dmb-agent-turn:world:client")))
+    history = dict(http_status=200, body=dict(world_id="world", conversation_id="conversation", turns=[turn]))
+    observation = dict(schema="dmb_discussion_observation_v1", fixture_sha256=sha256(fixture.read_bytes()).hexdigest(),
+                       case_id="DISCUSS-1", client_turn_id="client", conversation_id="conversation",
+                       turn_id="saved", turn_posts=1, page_unchanged=True, lifecycle_status="completed",
+                       mounted={"turn_id": "saved", "text": "Use a raft."}, acquisition=[],
+                       owner_probes=dict(coverage="partial", response_tasks=["build_discussion"], graph=[], related=[]))
+    case = dict(kind="discussion", id="DISCUSS-1", request=pin("request", request))
+    case["history-after"] = pin("history", history)
+
+    def read():
+        return workflow._chat_assessment_input(case, observation, tmp_path, start)
+
+    assert read()["proposal_absent"] is None and read()["selected_action"] == "build_discussion"
+    proposal = dict(action_id="action", durable_turn_id="saved", status="observed")
+    case["proposal"] = pin("proposal", proposal)
+    assert "proposal_created" in read()["events"]
+    case["proposal"] = pin("proposal", proposal | {"action_id": "another"})
+    with pytest.raises(ValueError, match="another action"):
+        read()
+    case.pop("proposal")
+    observation["mounted"]["turn_id"] = "unrelated"
+    with pytest.raises(ValueError, match="another turn"):
+        read()
+    observation["mounted"]["turn_id"] = "saved"
+    observation["owner_probes"]["response_tasks"] = ["clarify"]
+    observation["lifecycle_status"] = turn["lifecycle_status"] = "failed"
+    case["history-after"] = pin("history", history)
+    from evals.buddy_benchmark.action_assessment import assess_discussion
+    failed = assess_discussion(**read())
+    assert failed["status"] == "fail"
+    assert failed["checks"]["choice"] is False and failed["checks"]["delivered"] is None
+    observation["turn_posts"] = 2
+    assert read()["selected_action"] is None
+    observation["turn_posts"] = 1
+    turn["idempotency_key"] = "foreign"
+    case["history-after"] = pin("history", history)
+    with pytest.raises(ValueError, match="another turn"):
+        read()

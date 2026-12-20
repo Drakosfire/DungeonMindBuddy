@@ -158,8 +158,8 @@ def observe_build_source_pointer(*, managed_world_id, principal, revision_id=Non
             if head.space_id != binding.native_world_id:
                 raise ValueError("Observed head belongs to another native World")
             head_revision = head.head_revision_id
-    if resolve_identity(managed_world_id) != bound:
-        raise ValueError("Build source ownership changed during observation")
+        if resolve_identity(managed_world_id) != bound:
+            raise ValueError("Build source ownership changed during observation")
     return BuildSourceObservationV1(managed_world_id=managed_world_id,
         binding=binding, requested_revision_id=revision_id,
         observed_head_revision_id=head_revision, deferred_head=defer_head and revision_id is None)
@@ -611,6 +611,112 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during access verification")
         _guest_access(principal, authority.managed_world_id)
+        return entry
+
+
+def cited_workspace_origin(world_id, principal, catalog):
+    """Check a previously admitted member and its origin at the same current access epoch."""
+    authority = catalog.authority
+    member = catalog.source
+    if authority.managed_world_id != world_id:
+        return None
+    prepared = prepare_native_source_context(managed_world_id=world_id, principal=principal,
+        revision_id=authority.revision_id, repository=turn_source_repository(read_only=True))
+    entry = verify_native_corpus_member_access(authority=authority, member=member, principal=principal,
+                                              prepared=prepared)
+    return workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
+
+
+def verified_page_successor(principal, catalog, page, saved):
+    """An old receipt proves identity only. Check the current publication or pending author save."""
+    from dungeonmind.application.vnext import list_admitted_native_text_sources
+    from .native_world_source_admission import ORIGIN_NAMESPACE, WHOLE_DOCUMENT_SPAN_REF, workspace_admission_id
+
+    authority = catalog.authority
+    world = page.world_id
+    if authority.managed_world_id != world or page.content_sha256 != catalog.source.revision.content_sha256:
+        return False
+    if getattr(principal, "role", None) != "gm" or getattr(principal, "managed_world_id", world) != world:
+        return False
+    _guest_access(principal, world)
+    repository = turn_source_repository(read_only=True)
+
+    def admission(revision, digest):
+        key = workspace_admission_id(authority, world, page.document_id, revision, digest)
+        receipt = repository.get_native_source_admission_receipt(authority.native_world_id, key)
+        if receipt is None:
+            return None
+        if (receipt.space_id != authority.native_world_id or receipt.admission_id != key
+                or receipt.origin is None or receipt.origin.namespace != ORIGIN_NAMESPACE
+                or receipt.origin.object_id != str(page.document_id)
+                or receipt.origin.revision_id != f"registry-revision:{revision}"
+                or len(receipt.bindings) != 1 or receipt.bindings[0].client_ref != WHOLE_DOCUMENT_SPAN_REF):
+            raise ValueError("Workspace publication differs from the expected page revision")
+        return receipt
+
+    # A later passage extension can supply the selected evidence ID for
+    # the same exact artifact and revision as the whole-document receipt.
+    old = admission(page.registry_revision, page.content_sha256)
+    if (old is None or old.source_artifact_id != catalog.source.artifact.source_artifact_id
+            or old.source_revision_id != catalog.source.revision.source_revision_id):
+        return False
+    current = admission(saved.object_revision, saved.content_sha256)
+    if current is None:
+        # Only the independent Build read can authorize this route. A missing
+        # index entry alone says nothing about current edit permission.
+        from application_state.ingest.document_work import current_markdown_reader_work
+
+        work = current_markdown_reader_work(world, page.document_id)
+        current = admission(saved.object_revision, saved.content_sha256)
+        if current is None and (work is None or work.completed or not work.authored_markdown or work.is_recap
+                                or work.revision_id != saved.work_revision_id or work.content_sha256 != saved.content_sha256):
+            return False
+
+    # Read the head after the receipts so a concurrent publication is visible.
+    context = prepare_native_source_context(managed_world_id=world, principal=principal,
+                                            repository=repository)
+    changing = {"revision_id", "acquisition_epoch"}
+    if (context.authority.acquisition_epoch < authority.acquisition_epoch
+            or context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing)):
+        return False
+
+    if current is None:
+        return True
+    evidence = current.bindings[0].evidence_ref_id
+    with ExitStack() as scope:
+        fresh = _refresh_native_context(context, authority=context.authority, principal=principal, scope=scope)
+        selected = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=(evidence,))
+        if not selected.complete or len(selected.sources) != 1:
+            return False
+        entry, = selected.sources
+        if (entry.evidence_ref_ids != (evidence,) or entry.origin != current.origin
+                or is_recap_artifact(entry.source_artifact)
+                or entry.source_artifact.source_artifact_id != current.source_artifact_id
+                or entry.source_revision.source_revision_id != current.source_revision_id
+                or entry.source_revision.content_sha256 != saved.content_sha256
+                or workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision) is None):
+            return False
+        _guest_access(principal, world)
+        return context.resolve_identity(world) == context.binding
+
+
+def workspace_page_basis(origin, artifact, revision):
+    """Only a primary workspace Markdown revision can identify a saved page."""
+    from .native_world_source_admission import ORIGIN_NAMESPACE, SOURCE_CLASSIFICATION
+    from application_state.agent_conversation.revision_destination import NativePageBasis
+    from application_state.ingest.document_support_work import document_origin_is_current
+
+    if is_recap_artifact(artifact):
+        return "recap"
+    if artifact.source_classification != SOURCE_CLASSIFICATION or artifact.authority != "primary":
+        return None
+    if (origin is None or origin.namespace != ORIGIN_NAMESPACE or not origin.revision_id
+            or not document_origin_is_current(origin.revision_id, 1)):
+        return None
+    number = int(origin.revision_id.removeprefix("registry-revision:"))
+    if origin.revision_id != f"registry-revision:{number}":
+        return None
+    return NativePageBasis(origin.object_id, number, revision.content_sha256)
 
 
 def read_native_corpus_member(*, authority, member, principal, prepared):
@@ -922,6 +1028,40 @@ class NativeRecapTransferBudget:
             return ordered
         return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
 
+    def prefer_continuation(self, ordered, alternatives, *, hits, priority, access):
+        """Trade a redundant last hit for a shorter continuation of two distinct matches."""
+        if len(ordered) < 3:
+            return ordered
+        last = ordered[-1]
+        donor = hits[last.evidence_ref_id]
+        if len(donor) != 1 or last.evidence_ref_id in priority:
+            return ordered
+
+        def source(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        ends = {(source(p), p.end_byte): p for p in ordered[:-1] if len(hits[p.evidence_ref_id]) > 1}
+        if len(ends) < 2:
+            return ordered
+        for pin in alternatives:
+            key = source(pin)
+            second = ends.get((key, pin.start_byte))
+            first = second and ends.get((key, second.start_byte))
+            if first is None or pin.end_byte - pin.start_byte >= last.end_byte - last.start_byte:
+                continue
+            left, right = hits[first.evidence_ref_id], hits[second.evidence_ref_id]
+            if not (left - right and right - left and donor <= left | right
+                    and hits[pin.evidence_ref_id] & left & right):
+                continue
+            if any(_recap_passage_planning(access, p) != 'outside_planning_section'
+                   for p in (first, second, pin)):
+                continue
+            ranges = tuple((p.start_byte, p.end_byte) for p in ordered[:-1] if source(p) == key)
+            with self._lock:
+                if self._reservation(key, (*ranges, (pin.start_byte, pin.end_byte))) is not None:
+                    return (*ordered[:-1], pin)
+        return ordered
+
     def balance_window_shortlist(self, ordered, alternatives, *, matched_terms, source_frequencies, priority=()):
         """Use an existing slot for a new match when the same revision is at its byte limit."""
         from collections import Counter, defaultdict
@@ -1092,7 +1232,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
-        as_of_passage_handles, chronological_passage_handles, rare_named_section_handles,
+        as_of_passage_handles, chronological_passage_handles, opening_named_passages, rare_named_section_handles,
     )
 
     query = terms(user_text)
@@ -1135,6 +1275,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         if not priority and over_limit:
             priority = rare_named_section_handles(user_text, hits)
             if not explicit_route and recap_session_cutoff is None:
+                priority |= opening_named_passages(scope_text, eligible, hits, addresses, displays)
                 # Count a literal once per source revision so finer publication
                 # does not make that source's terms seem more common.
                 weights = {term: 1 / count for term, count in _source_match_counts(hits, addresses).items()}
@@ -1142,14 +1283,25 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
                        if priority else eligible)
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
-    section_tail_fallback = None
+    fallback = {}
     if budget:
-        shortlist = budget.prioritize_shortlist(shortlist, priority=priority, matched_terms=hits)
+        sibling_priority = priority if over_limit or priority else rare_named_section_handles(user_text, hits)
+        shortlist = budget.prioritize_shortlist(shortlist, priority=sibling_priority, matched_terms=hits)
         if over_limit:
             selected_refs = {pin.evidence_ref_id for pin in shortlist}
             shortlist = budget.refill_shortlist(shortlist,
                 (match.pin for match in prioritized if match.pin.evidence_ref_id not in selected_refs),
                 priority=priority, matched_terms=hits if recap_session_cutoff is not None else None)
+            if not explicit_route and recap_session_cutoff is None:
+                chosen = {p.evidence_ref_id for p in shortlist}
+                extended = budget.prefer_continuation(shortlist,
+                    (m.pin for m in prioritized if m.pin.evidence_ref_id not in chosen),
+                    hits=hits, priority=priority, access=scoped_access)
+                if extended != shortlist:
+                    donor = shortlist[-1].evidence_ref_id
+                    coverage = {p.evidence_ref_id for p in extended if hits[donor] <= hits[p.evidence_ref_id]}
+                    fallback = {'continuation_fallback': (donor, coverage)}
+                    shortlist = extended
             if balance_recap_window and recap_session_cutoff is not None and not explicit_route:
                 window = as_of_passage_handles(scope_text, hits, addresses, displays)
                 if window:
@@ -1182,13 +1334,12 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                                     balanced, replacements = budget.coalesce_section_tails(shortlist, tail_pins,
                                         matched_terms=hits, priority=priority)
                                     if replacements:
-                                        section_tail_fallback = (tuple(pin.evidence_ref_id for pin in shortlist), replacements)
+                                        fallback = {'section_tail_fallback': (tuple(pin.evidence_ref_id for pin in shortlist), replacements)}
                     shortlist = balanced
     selected = tuple(pin.evidence_ref_id for pin in shortlist)
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
-    fallback = {'section_tail_fallback': section_tail_fallback} if section_tail_fallback is not None else {}
     passages, complete = _open_recap_passages(prepared, scoped_access, by_ref, selected,
         reserve_transfer=reserve_transfer, **fallback)
     return passages, incomplete or not complete
@@ -1243,9 +1394,16 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
 
 
 def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
-                         section_tail_fallback=None):
+                         section_tail_fallback=None, continuation_fallback=None):
     batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
     opened = batch.passages
+    if continuation_fallback:
+        donor, coverage = continuation_fallback
+        if opened[-1] is None or not any(ref in coverage and passage is not None
+                                        for ref, passage in zip(order, opened, strict=True)):
+            retry = open_admitted_native_evidence_spans(scoped_access, (donor,), reserve_transfer=reserve_transfer)
+            if retry.passages[0] is not None:
+                opened = (*opened[:-1], retry.passages[0])
     if section_tail_fallback and any(passage is None for passage in opened):
         # Recover only the donors of an unavailable compound. Keep the original
         # offer order and let Core charge the same reservation on the retry.

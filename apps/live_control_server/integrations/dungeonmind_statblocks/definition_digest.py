@@ -142,8 +142,7 @@ def compute_definition_digest(definition: StatblockDefinitionV1Input) -> str:
             "compute_definition_digest accepts only StatblockDefinitionV1Input; "
             f"got {type(definition).__name__}"
         )
-    payload = canonicalize_definition_payload(definition).encode("utf-8")
-    return f"{DIGEST_ALGORITHM}:{hashlib.sha256(payload).hexdigest()}"
+    return digest_canonical_definition(canonicalize_definition_payload(definition))
 
 
 def omit_empty_explains(definition: dict[str, Any]) -> None:
@@ -155,9 +154,12 @@ def omit_empty_explains(definition: dict[str, Any]) -> None:
 
 def source_definition_digest_from_body(source_definition: dict[str, Any]) -> str:
     """Digest the current full contract using DMS-owned v1 semantics."""
-    text = canonicalize_definition_dict(source_definition)
-    return f"{DIGEST_ALGORITHM}:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
+    return digest_canonical_definition(canonicalize_definition_dict(source_definition))
 
+
+def digest_canonical_definition(text: str) -> str:
+    """Hash locally canonicalized definition JSON using the DMS contract."""
+    return f"{DIGEST_ALGORITHM}:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
 
 
 def matches_accepted_definition_digest(
@@ -180,5 +182,6 @@ __all__ = [
     "matches_accepted_definition_digest",
     "canonicalize_definition_payload",
     "compute_definition_digest",
+    "digest_canonical_definition",
     "source_definition_digest_from_body",
 ]

@@ -63,6 +63,46 @@ def assess_confirmed_action(*, before_confirmation, mutations, expected_mutation
     return _assessment(checks)
 
 
+def _chat_effects(events, before, after, journal_complete):
+    effects = assess_conversation_only(
+        events=events, before=before, after=after, fulfilled=True,
+        journal_complete=journal_complete,
+    )
+    forbidden = {"fresh_discovery", "fresh_source_read", "draft_created", "external_job_started", "duplicate_turn",
+                 "proposal_reservation_attempted", "draft_write_attempted", "page_write_attempted"}
+    observed = sorted(forbidden.intersection(events or ()))
+    effects["unwanted_effects"] = sorted(set(effects["unwanted_effects"]) | set(observed))
+    if observed:
+        effects["status"] = "fail"
+    return effects
+
+
+def assess_discussion(*, selected_action, mounted, saved_answer, fulfilled, events,
+                      before, after, proposal_absent):
+    """A visible answer does not prove semantic fulfillment or absence of reads."""
+    effects = _chat_effects(events, before, after, None)
+    import re
+    _boolean("fulfilled", fulfilled)
+    delivered = None
+    if mounted is not None:
+        # Ignore Markdown punctuation and ordered-list counters. A formatting
+        # difference that changes words needs inspection, never automatic credit.
+        words = re.findall(r"\w+", re.sub(r"(?m)^\s*\d+[.)]\s+", "", saved_answer or ""))
+        visible = re.findall(r"\w+", mounted["text"])
+        if not words or not visible:
+            delivered = False
+        elif words == visible:
+            delivered = True
+    result = _assessment({
+        "choice": None if selected_action is None else selected_action == "build_discussion",
+        "delivered": delivered,
+        "fulfilled": fulfilled if delivered or fulfilled is False else None,
+        "no_page_proposal": proposal_absent,
+        "side_effects": False if effects["status"] == "fail" else None,
+    })
+    return {**result, "effects": effects}
+
+
 def assess_clarification(*, expected_count, selected_action, rendered_questions,
                          questions_relevant, message_appropriate, events,
                          journal_complete, before, after):
@@ -74,16 +114,7 @@ def assess_clarification(*, expected_count, selected_action, rendered_questions,
     _journal("rendered_questions", rendered_questions, str)
     _boolean("questions_relevant", questions_relevant)
     _boolean("message_appropriate", message_appropriate)
-    effects = assess_conversation_only(
-        events=events, before=before, after=after, fulfilled=True,
-        journal_complete=journal_complete,
-    )
-    forbidden = {"fresh_discovery", "fresh_source_read", "draft_created", "external_job_started", "duplicate_turn",
-                 "proposal_reservation_attempted", "draft_write_attempted", "page_write_attempted"}
-    observed = sorted(forbidden.intersection(events or ()))
-    effects["unwanted_effects"] = sorted(set(effects["unwanted_effects"]) | set(observed))
-    if observed:
-        effects["status"] = "fail"
+    effects = _chat_effects(events, before, after, journal_complete)
     result = _assessment({
         "choice": None if selected_action is None else selected_action == "clarify",
         "question_count": (None if rendered_questions is None else

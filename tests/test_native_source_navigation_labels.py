@@ -37,9 +37,9 @@ def test_projection_reuses_only_the_same_turn_snapshot(inspection, monkeypatch):
     project = corpus_source_navigation._navigation_view
     rebuilt = []
 
-    def record(turn):
+    def record(turn, *, fence=None):
         rebuilt.append(turn)
-        return project(turn)
+        return project(turn, fence=fence)
 
     monkeypatch.setattr(corpus_source_navigation, '_navigation_view', record)
     assert nav.projection_view(view=old) is old and not rebuilt
@@ -121,13 +121,14 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: app_metadata)
     context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None),
+    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None, events=[]),
         graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
     navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
     navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     opened = []
     observed = []
-    def nominate(_context, _access, recap_sources, _text, *, reserve_transfer=None):
+    def nominate(_context, _access, recap_sources, _text, **options):
+        assert options["source_scope_text"] == question
         opened.extend(recap_sources)
         return (), True
 

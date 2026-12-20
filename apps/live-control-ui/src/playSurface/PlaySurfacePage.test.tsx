@@ -28,6 +28,7 @@ import {
   getWorldPlayRunOpening,
   type WorldPlayRunOpening,
   listPlayRuns,
+  getGuestExamplePlan,
   listWorldPlayRuns,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
@@ -76,6 +77,7 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   getWorldOwnedRunbookCommittedRevision: vi.fn(),
   getWorldPlayRun: vi.fn(),
   getWorldPlayRunOpening: vi.fn(),
+  getGuestExamplePlan: vi.fn(),
   listWorldPlayRuns: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   listWorldOwnedPlans: vi.fn(),
@@ -190,12 +192,14 @@ function worldCommitted(
 }
 
 const manifestFixture = vi.fn<(id: string, world: string) => Promise<WorldPlayRunOpening["manifest"]>>();
-beforeEach(() => {
+function mockOpening(source_kind: WorldPlayRunOpening["source_kind"]) {
   vi.mocked(getWorldPlayRunOpening).mockImplementation(async (id, world) => ({
+    source_kind,
     run: await getWorldPlayRun(id, world),
     manifest: await manifestFixture(id, world),
   }));
-});
+}
+beforeEach(() => mockOpening("runbook"));
 
 function mockReadyWorldRuns(runIds: string[] = [runId]) {
   vi.mocked(listWorldPlayRuns).mockResolvedValue({
@@ -275,6 +279,7 @@ describe("Play selected-World admission", () => {
     };
     vi.mocked(listWorldPlayRuns).mockResolvedValue({
       schema_version: "dmb_world_play_runs_list_v2",
+      ended_run_ids: [runId],
       records: [worldRun(), worldRun({ run_id: secondRunId, updated_at: "2026-10-18T18:10:00Z" })],
     });
     render(<TourNavigationProvider registry={new TourNavigationRegistry(() => scope)}>
@@ -282,9 +287,12 @@ describe("Play selected-World admission", () => {
     </TourNavigationProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Open saved Run recovery" }));
 
-    expect(await screen.findByTestId(`play-session-${runId}`)).toBeInTheDocument();
+    const reflections = await screen.findByRole("link", { name: /Session reflections/ });
+    const params = new URL((reflections as HTMLAnchorElement).href).searchParams;
+    expect(params.get("run")).toBe(runId);
+    expect(params.get("review")).toBe("1");
     expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
-    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, latestOnly: false, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, chooser: true, latestOnly: false, signal: expect.any(AbortSignal) });
   });
 
   it("reloads older sessions for guided recovery on the same Plan", async () => {
@@ -437,16 +445,7 @@ describe("Play selected-World admission", () => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
     try {
       const title = "Sizzek's Apprentice";
-      if (existing) mockReadyWorldRuns();
-      vi.mocked(listWorldOwnedPlans).mockResolvedValue({
-        schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: "world-b",
-        records: [{
-          schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", world_id: "world-b",
-          document_id: artifactId, title, campaign_id: null, target_session: null, target_relpath: null,
-          kind: "plan", status: "active", content_status: "committed", revision: 1,
-          created_at: "2026-10-18T00:00:00Z", updated_at: "2026-10-18T00:00:00Z",
-        }],
-      });
+      vi.mocked(getGuestExamplePlan).mockResolvedValueOnce(existing ? null : {document_id:artifactId, revision:1});
       vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValue({ ...worldCommitted({ title }), kind: "plan" });
       window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
       render(<PlaySurfacePage />);
@@ -459,9 +458,35 @@ describe("Play selected-World admission", () => {
         expect(screen.getByRole("heading", { name: title })).toBeVisible();
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
       }
-      expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", {
-        artifactId: null, latestOnly: false, signal: expect.any(AbortSignal),
-      });
+      expect(getGuestExamplePlan).toHaveBeenCalledExactlyOnceWith("world-b", expect.any(AbortSignal));
+      expect(listWorldPlayRuns).not.toHaveBeenCalled();
+    } finally {
+      guest.mockRestore();
+    }
+  });
+  it("leaves the chooser available when the guest Plan changed after selection", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      vi.mocked(getGuestExamplePlan).mockResolvedValueOnce({document_id:artifactId, revision:1});
+      vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValueOnce({...worldCommitted(), kind:"plan", object_revision:2});
+      window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
+      render(<PlaySurfacePage />);
+      await waitFor(() => expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId));
+      expect(screen.queryByTestId("play-start-run-submit")).toBeNull();
+      expect(screen.getByRole("link", {name:"Open a Plan →"})).toBeVisible();
+    } finally {
+      guest.mockRestore();
+    }
+  });
+  it("does not offer a guest example after a failed eligibility check", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      vi.mocked(getGuestExamplePlan).mockRejectedValueOnce(new Error("Session check unavailable"));
+      window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
+      render(<PlaySurfacePage />);
+      expect(await screen.findByText("Session check unavailable")).toBeVisible();
+      expect(listWorldOwnedPlans).not.toHaveBeenCalled();
+      expect(listWorldPlayRuns).not.toHaveBeenCalled();
     } finally {
       guest.mockRestore();
     }
@@ -509,6 +534,7 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage />);
     expect(await screen.findByRole("heading", { name: "Approach to Edge" })).toBeInTheDocument();
     const resume = await screen.findByRole("link", { name: /Resume session · Approach to Edge/ });
+    expect((await import("./review/sessionReviewApi")).readSessionReview).not.toHaveBeenCalled();
     expect(resume).toHaveAttribute("href", expect.stringContaining(runId));
     expect(listWorldOwnedPlans).not.toHaveBeenCalled();
     expect(listWorldOwnedRunbooks).not.toHaveBeenCalled();
@@ -604,9 +630,10 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(playDetails("play-source-cue")).toHaveTextContent("Created from saved Runbook version 1");
     expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b");
-    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, latestOnly: true, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, chooser: true, latestOnly: true, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
     expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
+    expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b", 1, shaA);
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b");
     expect(getPlayRun).not.toHaveBeenCalled();
@@ -816,6 +843,7 @@ describe("Play selected-World admission", () => {
       choices: [], options: [], edges: [],
       sealed_at: "2026-09-30T00:00:00Z",
     });
+    mockOpening("plan");
     const currentPlan = {
       ...committedPlan,
       status: "active" as const,
@@ -1123,6 +1151,7 @@ function effectiveFixture(world = "world-b", id = runId) {
   return { run, committed, manifest, content, hash };
 }
 function mockEffectiveFixture() {
+  mockOpening("plan");
   vi.mocked(getWorldPlayRun).mockImplementation(async (id, world) => effectiveFixture(world, id).run);
   manifestFixture.mockImplementation(async (id, world) => effectiveFixture(world, id).manifest);
   vi.mocked(getWorldOwnedPlanCommittedRevision).mockImplementation(async () => effectiveFixture(selectedWorldHarness.worldId).committed);
@@ -1138,7 +1167,7 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
-  it("keeps Contents during the first unsaved scene note update", async () => {
+  it("reuses scene prose and Contents during the first unsaved scene note update", async () => {
     const references = await import("../worldContext/worldContextReferences");
     const prose = vi.spyOn(references, "sceneProse");
     try {
@@ -1149,7 +1178,7 @@ describe("World session-copy projection", () => {
       prose.mockClear();
       fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Gate" } });
       expect(screen.getByTestId("play-session-copy-agent-notice")).toBeInTheDocument();
-      expect(hallReads()).toBe(0);
+      expect(prose).not.toHaveBeenCalled();
     } finally { prose.mockRestore(); }
   });
 
@@ -1178,6 +1207,14 @@ describe("World session-copy projection", () => {
       expect(getWorldPlayRunOpening).not.toHaveBeenCalled();
       expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
     } finally { read.mockRestore(); }
+  });
+
+  it("keeps a missing Plan pin on the Plan path without probing a Runbook", async () => {
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Missing Plan pin", 404));
+    render(<PlaySurfacePage />);
+    await screen.findByText(/Missing Plan pin/);
+    expect(getWorldOwnedRunbookCommittedRevision).not.toHaveBeenCalled();
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
   });
 
   it("starts the pinned revision and effective content reads together after one opening read", async () => {
@@ -1355,7 +1392,7 @@ describe("World session-copy projection", () => {
     render(<PlaySurfacePage />);
     await screen.findByTestId("play-workspace-current");
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    for (const name of ["Scene encounter", "Rules Lookup", "Statblocks", "Prepared tables", "Images"]) {
+    for (const name of ["Scene encounter", "Rules Lawyer", "Statblocks", "Prepared tables", "Image Library"]) {
       expect(toolbar.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
     }
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
@@ -1371,15 +1408,14 @@ describe("World session-copy projection", () => {
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
     await user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
-    await user.click(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Images" }));
-    await user.click(await screen.findByRole("button", { name: "Open Image Studio" }));
+    await user.click(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Image Library" }));
     expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Scene text" })).toHaveTextContent("Hall prose.");
     expect(toolbar.getByRole("button", { name: "Toolbox", exact: true })).toHaveAttribute("aria-expanded", "false");
     await user.click(screen.getByRole("button", { name: "Show scene: Gate", exact: true }));
     expect(screen.queryByLabelText("Image Studio · session copy")).not.toBeInTheDocument();
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
-    expect(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Rules Lookup" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Rules Lawyer" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("play-current-moment-cockpit")).toHaveAttribute("data-current-scene-id", "scene:gate");
     expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
@@ -1393,7 +1429,7 @@ describe("World session-copy projection", () => {
       fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Toolbox", exact: true }));
       const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
       expect(tools.queryByRole("button", { name: "Statblocks" })).not.toBeInTheDocument();
-      expect(tools.getByRole("button", { name: "Rules Lookup" })).toBeInTheDocument();
+      expect(tools.getByRole("button", { name: "Rules Lawyer" })).toBeInTheDocument();
     } finally {
       guest.mockRestore();
     }
@@ -1530,7 +1566,7 @@ describe("World session-copy projection", () => {
   });
   it("retains the session copy after a progress/notes refresh and does not fetch a newer legacy source to demand rebase", async () => {
     const data = effectiveFixture();
-    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValue(new LiveApiError("not Plan", 404));
+    mockOpening("runbook");
     vi.mocked(getWorldOwnedRunbookCommittedRevision).mockResolvedValue({ ...data.committed, kind: "runbook" });
     vi.mocked(putWorldPlayRunProgress).mockImplementation(async (_id, _world, request) => ({ ...data.run, run_revision: 2, progress: request.progress }));
     const user = userEvent.setup();

@@ -15,7 +15,7 @@ from application_state.play.types import PlayRun, PlayRunManifest, WorldPlayRunA
 from application_state.play.session_encounter_types import (
     WorldSessionCreateRequest, WorldSessionCreationResult,
 )
-from apps.live_control_server.services.play_run_edition_structure import structure_signature
+from apps.live_control_server.services.play_run_edition_structure import parse_playable_structure
 
 
 def _intent(world_id, request):
@@ -45,13 +45,18 @@ def _receipt(conn, world_id, run_id, request=None):
     return payload
 
 
-def _result(conn, world_id, run_id, receipt):
-    from application_state.play.service import _readable_aggregate, _resolve_world_run_pin
+def _load_result(conn, world_id, run_id, receipt):
     run = repo.get_run(conn, run_id)
     if run is None:
         raise ApplicationStateIntegrityError('Session receipt has no retained Run')
+    return _result(conn, world_id, run, repo.get_manifest(conn, run_id), receipt)
+
+
+def _result(conn, world_id, run, manifest, receipt):
+    from application_state.play.service import _readable_aggregate, _resolve_world_run_pin
+
     _resolve_world_run_pin(conn, run, world_id=world_id)
-    aggregate = _readable_aggregate(run, repo.get_manifest(conn, run_id))
+    aggregate = _readable_aggregate(run, manifest)
     require_receipt_run(run, receipt)
     return WorldSessionCreationResult(
         aggregate=WorldPlayRunAggregate(run=aggregate.run, manifest=aggregate.manifest, world_id=world_id),
@@ -104,11 +109,11 @@ def capture(conn, *, world_id, request):
     if admitted.work_revision.work_revision_id != request.expected_playable_work_revision_id:
         raise ApplicationStateConflictError('Session source WorkRevision changed')
     try:
-        membership = structure_signature(admitted.work_revision.markdown)['membership']
+        structure = parse_playable_structure(admitted.work_revision.markdown)
     except ValueError as exc:
         raise ApplicationStateValidationError('New sessions require canonical v2 structure') from exc
-    scenes = membership['scenes']
-    ids = {scene['scene_id'] for scene in scenes}
+    parents = {scene.scene_id: scene.beat_id for scene in structure.membership.scenes}
+    ids = set(parents)
     if {item.scene_id for item in request.encounters} != ids:
         raise ApplicationStateConflictError('Choose an encounter or explicit none for every source scene')
     if (ids and request.entry_scene_id not in ids) or (not ids and request.entry_scene_id is not None):
@@ -126,12 +131,12 @@ def capture(conn, *, world_id, request):
         snapshots.append({'scene_id': choice.scene_id, 'template': choice.template.model_dump(mode='json'),
                           'title': record.draft.title,
                           'enemies': [actor.name for actor in record.draft.entities]})
-    return admitted, membership, {'scenes': snapshots}
+    beat_id = parents[request.entry_scene_id] if request.entry_scene_id else structure.opening_beat_id
+    return admitted, structure.membership, beat_id, {'scenes': snapshots}
 
 
 def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCreateRequest, authorize_creation=None):
-    from application_state.play.service import _require_world_id, _as_uuid, _derive_manifest_document, EMPTY_PROGRESS
-    from apps.live_control_server.services.play_run_registry import derive_v2_opening_beat_id
+    from application_state.play.service import _require_world_id, _as_uuid, _iso_z, EMPTY_PROGRESS
     world_id = _require_world_id(world_id)
     run_id = _as_uuid(run_id, field_name='run_id')
     with checked_unit_of_work() as conn:
@@ -140,21 +145,22 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
         if receipt is not None:
             if authorize_creation is not None:
                 authorize_creation(conn, world_id, True)
-            return _result(conn, world_id, run_id, receipt)
+            return _load_result(conn, world_id, run_id, receipt)
         if _canceled(conn, world_id, run_id, request):
             raise ApplicationStateConflictError('Session creation was canceled')
         if repo.get_run(conn, run_id) is not None:
             raise ApplicationStateConflictError('Run already exists without this creation receipt')
-        admitted, membership, preparation = capture(conn, world_id=world_id, request=request)
+        admitted, membership, beat_id, preparation = capture(conn, world_id=world_id, request=request)
         revision = admitted.work_revision
         now = repo.now_utc()
-        document = _derive_manifest_document(revision.markdown, run_id=run_id,
-            playable_artifact_id=request.playable_artifact_id, playable_revision=revision.revision_n,
-            playable_content_sha256=revision.content_sha256, sealed_at=now)
+        document = membership.seal(
+            run_id=str(run_id), playable_artifact_id=str(request.playable_artifact_id),
+            playable_revision=revision.revision_n, playable_content_sha256=revision.content_sha256,
+            sealed_at=_iso_z(now),
+        ).model_dump(mode='json', exclude_none=True)
         progress = dict(EMPTY_PROGRESS)
         progress['current_scene_id'] = request.entry_scene_id
-        progress['current_beat_id'] = next((scene['beat_id'] for scene in membership['scenes']
-            if scene['scene_id'] == request.entry_scene_id), None) if request.entry_scene_id else derive_v2_opening_beat_id(revision.markdown)
+        progress['current_beat_id'] = beat_id
         if progress['current_beat_id'] is None:
             raise ApplicationStateValidationError('Session source has no authored entry Beat')
         if authorize_creation is not None:
@@ -163,7 +169,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
             playable_work_object_id=request.playable_artifact_id, playable_revision_n=revision.revision_n,
             playable_work_revision_id=revision.work_revision_id, playable_content_sha256=revision.content_sha256,
             run_revision=1, progress=progress, created_at=now, updated_at=now))
-        repo.insert_manifest(conn, PlayRunManifest(run_id=run_id,
+        manifest = repo.insert_manifest(conn, PlayRunManifest(run_id=run_id,
             playable_work_object_id=run.playable_work_object_id, playable_revision_n=run.playable_revision_n,
             playable_work_revision_id=run.playable_work_revision_id, playable_content_sha256=run.playable_content_sha256,
             manifest=document, sealed_at=now))
@@ -173,7 +179,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
             'preparation_digest': digest(preparation), 'created_at': now.isoformat()}
         conn.execute('INSERT INTO play.session_preparation(run_id,world_id,request_digest,payload) VALUES(%s,%s,%s,%s)',
             (run_id, world_id, receipt['request_digest'], Jsonb(receipt)))
-        return _result(conn, world_id, run_id, receipt)
+        return _result(conn, world_id, run, manifest, receipt)
 
 
 def inspect_creation(*, world_id, run_id):
@@ -181,7 +187,7 @@ def inspect_creation(*, world_id, run_id):
     with checked_unit_of_work() as conn:
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id)
-        return _result(conn, world_id, run_id, receipt) if receipt else _canceled(conn, world_id, run_id)
+        return _load_result(conn, world_id, run_id, receipt) if receipt else _canceled(conn, world_id, run_id)
 
 
 def cancel_creation(*, world_id, run_id, request, authorize=None):
@@ -190,7 +196,7 @@ def cancel_creation(*, world_id, run_id, request, authorize=None):
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id, request)
         if receipt:
-            return _result(conn, world_id, run_id, receipt)
+            return _load_result(conn, world_id, run_id, receipt)
         canceled = _canceled(conn, world_id, run_id, request)
         if canceled:
             return canceled
@@ -411,28 +417,19 @@ def _actors_without_starting_hp(encounter):
 
 def preparation_preview(*, world_id, request, entry_scene_id=None):
     """Propose explicit choices; callers must confirm and retain the complete body."""
-    from markdown_it import MarkdownIt
-    from apps.live_control_server.services.plan_playable_body_target import (
-        _strip_frontmatter, _line_blocks, _root_markers, _attached_heading, _heading_text,
-    )
     with checked_unit_of_work() as conn:
         admitted = admit_playable_revision(conn, request.playable_artifact_id,
             request.expected_playable_revision, request.expected_playable_content_sha256,
             expected_world_id=world_id, require_current=True, require_clean=True)
         if admitted.work_revision.work_revision_id != request.expected_playable_work_revision_id:
             raise ApplicationStateConflictError('Session source WorkRevision changed')
-        markdown = admitted.work_revision.markdown
         try:
-            scenes = structure_signature(markdown)['membership']['scenes']
+            structure = parse_playable_structure(admitted.work_revision.markdown)
         except ValueError as exc:
             raise ApplicationStateValidationError('New sessions require canonical v2 structure') from exc
-        source = _strip_frontmatter(markdown.lstrip('\ufeff')).replace('\r\n', '\n').replace('\r', '\n')
-        tokens = MarkdownIt('commonmark', {'html': True}).parse(source)
-        blocks = _line_blocks(tokens)
-        attached = _attached_heading(tokens, blocks, _root_markers(tokens, blocks, source.split('\n')), source.split('\n'))
-        labels = {marker.id: _heading_text(tokens, block) for block in blocks
-                  if (marker := attached.get(block.token_index)) is not None and marker.kind == 'scene'}
-        ids = {scene['scene_id'] for scene in scenes}
+        labels = structure.scene_labels()
+        scenes = structure.membership.scenes
+        ids = {scene.scene_id for scene in scenes}
         if set(labels) != ids:
             raise ApplicationStateIntegrityError('Source scene order disagrees with admitted membership')
         bindings = _lock_template_heads(conn, world_id, request.playable_artifact_id)
@@ -460,7 +457,7 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
             })
             pins[scene_id] = preview['template']
             display.append({'scene_id': scene_id, 'name': name, **preview})
-        choices = [{'scene_id': scene['scene_id'], 'template': pins[scene['scene_id']]} for scene in scenes]
+        choices = [{'scene_id': scene.scene_id, 'template': pins[scene.scene_id]} for scene in scenes]
         if entry_scene_id is not None and entry_scene_id not in ids:
             raise ApplicationStateConflictError('Selected entry scene is absent from saved source')
         selected = entry_scene_id if entry_scene_id is not None else next(iter(labels), None)

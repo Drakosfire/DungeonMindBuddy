@@ -222,7 +222,7 @@ def _native_plan_parts(request, basis, playable_target, submitted_intent, *, def
 
 
 def freeze_plan_request(request, work, playable_target, budget, *, authority, native_query,
-        provenance, submitted_intent, dialogue):
+        provenance, submitted_intent, dialogue, prior_graph_save_sha256=None):
     """Admit a real governed request; no provider input exists at this boundary."""
     from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1, NativePlanGraphQueryPendingV1
     from application_state.agent_conversation.native_plan_opening import request_manifest, opening_dialogue_sha256
@@ -234,6 +234,8 @@ def freeze_plan_request(request, work, playable_target, budget, *, authority, na
         defer_catalog=type(native_query) is NativePlanGraphQueryPendingV1)
     roles = t.GraphControllerWriterRolesV1.model_validate(budget['providerRoles'])
     accounting = t.GraphExecutionAccountingV1(kind='conservative_upper_bound', estimator=budget['estimator'])
+    if prior_graph_save_sha256:
+        action = action.model_copy(update={"prior_graph_save_sha256": prior_graph_save_sha256})
     # Pure request-manifest sealing, never a placeholder provider envelope.
     admission = NativePlanRequestAdmissionV1(manifest_sha256='0' * 64,
         submitted_intent_sha256=t.canonical_sha256(action.intent), dialogue_sha256=opening_dialogue_sha256(dialogue),
@@ -324,7 +326,7 @@ def freeze(request, work, playable_target, view, budget, *, authority, graph_rec
 
 def freeze_build(request, work, view, budget, *, authority, native_query, provenance,
                  submitted_intent, projection, accounting, included_history=(), reviewed_admission=None,
-                 source_observation=None, conversation_observation=None, contextual_proposal=None):
+                 source_observation=None, conversation_observation=None, contextual_proposal=None, clarification_inputs=None):
     """Capture actual Build work and its first prepared semantic wire, without a Graph packet."""
     from application_state.agent_conversation.native_context import BuildWorkContextV1, NativeBuildProviderInputV2, NativeReviewedActionInputV1
     from application_state.agent_conversation.native_execution import NativeBuildActionV1
@@ -357,11 +359,15 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
             raise ValueError('Native semantic Build requires its actual prepared projection')
         body=json.loads(view['payloadJson'])
         raw=view['payloadJson'].encode()
+        from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+        from application_state.agent_conversation.build_intentional_response import build_menu
+        criteria = body["questions"].get("requested_work", {}).get("criteria", {})
+        menu, resolver = build_menu(tuple(key for key in CAPABILITIES if key in criteria))
         contextual = RESOLVE_FROM_DIALOGUE in body['questions'].get('requested_work', {}).get('criteria', {})
         if contextual:
             from .build_contextual_reasoning import contextual_opening_eligible
 
-            if (not pending or set(body["questions"]) != {"requested_work"}
+            if (not pending or set(body["questions"]) != {"requested_work", "source_need"}
                     or not contextual_opening_state(body["state"])
                     or not contextual_opening_eligible(request, body["state"]["interaction"]["history"])):
                 raise ValueError("Contextual ballot requires fresh transcript-only Build")
@@ -401,6 +407,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         search = ContextualBuildSearchV1.from_proposal(captured, contextual_proposal,
             submission_id=_turn_idempotency_key(basis.world_id, request.turn_id))
     action = NativeBuildActionV1(intent=submitted_intent, write_capability=request.build_write_capability,
+        clarification_inputs=clarification_inputs,
         image_move_capture=request.build_image_move_capture,
         capabilities=caps, related_page_catalog=related,
         shared_saved_page_ballot=actions.get("shared_saved_page_ballot"),
@@ -410,14 +417,19 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         if getattr(projection,'host_phase',None)!='select':
             raise ValueError('Fresh native Build requires semantic initial input')
         from application_state.agent_conversation.build_intentional_response import (
-            digest, opening_discussion_source_question, semantic_request_id, semantic_routing_state,
+            current_page_discussion_question, digest, opening_discussion_source_question, semantic_request_id, semantic_routing_state,
         )
         from .agent_turn_service import _turn_idempotency_key
         questions = body["questions"]
         saved_page_scope = action.shared_saved_page_ballot and submitted_intent.build_draft_context_sha256 is not None
-        intent_opening = set(questions) == {"requested_work"} or (
-            (pending or action.shared_saved_page_ballot) and set(questions) == {"requested_work", "source_need"}
-            and questions["source_need"] == opening_discussion_source_question(saved_page_scope=saved_page_scope)
+        opening_keys = set(questions) - {"revision_reply", "revision_source"}
+        intent_opening = opening_keys == {"requested_work"} or (
+            (pending or action.shared_saved_page_ballot) and opening_keys == {"requested_work", "source_need"}
+            and (questions["source_need"] == opening_discussion_source_question(
+                saved_page_scope=saved_page_scope, menu_digest=action.requested_work_menu_sha256)
+                or (pending and not action.shared_saved_page_ballot and request.build_authored_references is None
+                    and submitted_intent.build_draft_context_sha256 is not None
+                    and questions["source_need"] == current_page_discussion_question()))
         )
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
             write_capability=request.build_write_capability, include_paragraph_catalog=not intent_opening,
@@ -515,17 +527,64 @@ def _contains_text(value, text):
     return False
 
 
+_DRAFT_WAIT_SECONDS = 2.0
+
+
+def _discussion_draft(adapter, turn, origin):
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+    from application_state.agent_conversation.types import WorkingText
+
+    last = turn.graph_context_execution.events[-1]
+    if type(last) in NATIVE_WRITER_TYPES:
+        return last.discussion_draft
+    reader = getattr(adapter, "draft_reader", None)
+    instance = turn.provenance.surface_instance_id
+    if (reader is None or not instance or origin != turn.provenance.surface_id
+            or origin != adapter.request.surface.surface_id or instance != adapter.request.surface.instance_id):
+        return "unavailable"
+    try:
+        # Registration only posts to the stream loop. The worker owns the
+        # deadline and retires the single-use reply before continuing.
+        from concurrent.futures import Future
+        reply = Future()
+        try:
+            reader.call_soon_threadsafe(reply, turn.world_id, turn.turn_id, turn.attempt, origin, instance)
+            raw = reply.result(timeout=_DRAFT_WAIT_SECONDS)
+        finally:
+            reply.cancel()
+        draft = WorkingText.model_validate(raw.model_dump() if isinstance(raw, WorkingText) else raw)
+        # PostgreSQL JSONB cannot retain NUL or isolated UTF-16 surrogates.
+        fields = (draft.title, draft.text, draft.selection)
+        if any(b"\x00" in field.encode("utf-8") for field in fields):
+            return "unavailable"
+    except Exception:
+        # The reader is an optional capability. Never send its errors to the writer.
+        return "unavailable"
+    if draft.requested_change or not any(item.strip() for item in fields):
+        return "unavailable"
+    return draft
+
+
 def native_writer_work_proof(adapter, dialogue):
     """Reconstruct the live work input without opening another retrieval round."""
     surface = adapter.fence.turn.graph_context_execution.policy.action.surface_id
     if surface == 'world':
+        from application_state.agent_conversation.native_execution import requested_draft_origin, requested_saved_origin
+        turn = adapter.fence.turn
+        if saved := requested_saved_origin(turn.graph_context_execution):
+            from .discussion_origin_read import saved_context
+            return dict(dialogue=dialogue, discussion_saved=saved_context(adapter, turn, saved))
+        origin = requested_draft_origin(turn.graph_context_execution)
+        if origin:
+            return dict(dialogue=dialogue, discussion_draft=_discussion_draft(adapter, turn, origin))
         return dict(dialogue=dialogue)
     if surface == 'build':
         return {}  # Build's work is carried by its captured App records.
     if surface == 'play':
         return play_work_proof(adapter.request, adapter.work, dialogue)
+    from .session_evidence import plan_writer_sessions
     return dict(plan_markdown=adapter.work.plan_markdown,
-        session_evidence=(adapter.work.session_evidence or {}).get('sessions', []), dialogue=dialogue)
+        session_evidence=plan_writer_sessions(adapter), dialogue=dialogue)
 
 
 def play_work_proof(request,work,dialogue):

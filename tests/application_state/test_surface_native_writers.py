@@ -772,7 +772,7 @@ def test_native_admission_rejects_mutated_locked_components_before_persistence(
     assert not writes
     assert snapshot(case) == before
 
-@pytest.mark.parametrize("failure", [None, "before_commit", "after_commit", "extra_suffix"])
+@pytest.mark.parametrize("failure", [None, "before_commit", "after_commit", "extra_suffix", "clock_compact", "clock_full"])
 def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
     application_state_dsn, monkeypatch, failure,
 ):
@@ -824,6 +824,12 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
                     "INSERT INTO agent.plan_execution_event (turn_id,sequence,payload) VALUES (%s,%s,%s)",
                     (turn.turn_id, sequence, Jsonb({"sequence": sequence})),
                 )
+            if failure in {"clock_compact", "clock_full"}:
+                conn.execute("CREATE FUNCTION pg_temp.shift_writer_time() RETURNS trigger "
+                             "LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at := NEW.updated_at + "
+                             "interval '1 day'; RETURN NEW; END $$")
+                conn.execute("CREATE TRIGGER shift_writer_time BEFORE UPDATE OF graph_context_execution "
+                             "ON agent.turn FOR EACH ROW EXECUTE FUNCTION pg_temp.shift_writer_time()")
             yield conn
             if failure == "before_commit":
                 raise RuntimeError(failure)
@@ -844,7 +850,16 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
         patch.setattr(psycopg.Cursor, "execute", observe_settlement)
         if failure == "after_commit":
             patch.setattr(repository, "_writer_prefix_digest", lambda _prefix: b"\x00" * 32)
-        if failure:
+        if failure in {"clock_compact", "clock_full"}:
+            from application_state.errors import ApplicationStateIntegrityError
+
+            patch.setattr(service, "unit_of_work", write_fault)
+            if failure == "clock_full":
+                patch.setattr(repository, "_writer_prefix_digest", lambda _prefix: None)
+            with pytest.raises(ApplicationStateIntegrityError, match="writer settlement changed"):
+                session.execute(PlanSessionCommand.WRITER, **fields)
+            assert statement_modes == [failure.removeprefix("clock_")]
+        elif failure:
             patch.setattr(service, "unit_of_work", write_fault)
             if failure == "extra_suffix":
                 with pytest.raises(psycopg.errors.CheckViolation, match="not contiguous"):
@@ -888,7 +903,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             "SELECT revision, attempt FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
             (turn.turn_id,),
         ).fetchone()
-    if failure in {"before_commit", "extra_suffix"}:
+    if failure in {"before_commit", "extra_suffix", "clock_compact", "clock_full"}:
         assert reopened == turn and snapshot(case) == before
         assert checkpoint == (turn.revision, turn.attempt)
     else:

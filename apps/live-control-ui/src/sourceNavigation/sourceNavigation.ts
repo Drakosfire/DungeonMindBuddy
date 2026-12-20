@@ -1,4 +1,4 @@
-import { getBuildSourceNavigation } from "../api/liveApi";
+import { authenticatedApiFetch, getBuildSourceNavigation } from "../api/liveApi";
 import type { BuildSourceNavigationResponse } from "../api/types";
 import { buildDocumentSelectionSearch } from "../buildSurface/buildDocumentNavigation";
 
@@ -47,4 +47,27 @@ export async function resolveAndNavigateToBuildSource(args: {
     sourceSpanRefId: args.sourceSpanRefId,
   });
   args.navigate(buildBuildSourceNavigationHref(result, args.currentSearch));
+}
+
+/** The URL names a turn. Only its verified receipt can supply the saved lines. */
+export async function resolveSavedPassage(
+  world: string, turn: string, document: string, digest: string, signal: AbortSignal,
+): Promise<import("../buildSurface/BuildSourceReader").BuildSourceNavigationTarget> {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(turn)) {
+    throw new Error("Invalid saved passage.");
+  }
+  const path = "/api/live/agent/worlds/" + encodeURIComponent(world)
+    + "/conversation/turns/" + encodeURIComponent(turn) + "/saved-passage";
+  const {response} = await authenticatedApiFetch(path, {signal});
+  const stale = {status: "stale" as const, message: "This page has changed since Buddy saved the passage."};
+  if (response.status === 409) return stale;
+  if (!response.ok) throw new Error("Saved passage unavailable.");
+  const location = await response.json();
+  if (location?.turn_id !== turn || location.document_id !== document
+      || !Number.isSafeInteger(location.start_line) || !Number.isSafeInteger(location.end_line)
+      || location.start_line < 1 || location.end_line < location.start_line) {
+    throw new Error("Saved passage could not be verified.");
+  }
+  if (location.content_sha256 !== digest) return stale;
+  return {status: "exact", targetKey: turn, startLine: location.start_line, endLine: location.end_line};
 }

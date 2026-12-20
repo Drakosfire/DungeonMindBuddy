@@ -1145,3 +1145,65 @@ def test_final_recap_basis_v9_persisted_parent_revision_and_manifest_fence(appli
     with pytest.raises(ApplicationStateConflictError):
         record_recap_semantic_disposition(bad_child.run_id, expected_revision=bad_child.revision, basis=bad_basis, decision=decision)
     assert get_extraction_run(bad_child.run_id).revision == bad_child.revision
+
+
+def test_scoped_lineage_reads_middle_once_and_rejects_hidden_peer(
+    application_state_dsn: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""
+            INSERT INTO source.artifact (
+                source_artifact_id, source_domain, campaign_id, world_id,
+                input_descriptor, created_at, updated_at
+            ) VALUES ('sa_world_1', 'worldbuilding', 'eldyrwild', 'world-a', '{}', now(), now()),
+                     ('sa_world_2', 'worldbuilding', 'eldyrwild', 'world-b', '{}', now(), now())
+        """)
+        for i in range(7):
+            ingest_repo.insert_run(conn, _run(
+                run_id=f"er_{i}",
+                supersedes_run_id=f"er_{i-1}" if i else None,
+                superseded_by_run_id=f"er_{i+1}" if i < 6 else None,
+                status=ExtractionRunStatus.SUPERSEDED if i < 6 else ExtractionRunStatus.DRAFT,
+            ))
+
+    statements = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        if "ingest.run" in str(query):
+            statements.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    assert get_extraction_run("er_3", world_id="world-a").run_id == "er_3"
+    assert len(statements) == 1
+    with pytest.raises(ApplicationStateNotFoundError):
+        get_extraction_run("er_3", world_id="world-b")
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""
+            UPDATE ingest.run SET source_artifact_id = 'sa_world_2', schema_version = 'broken'
+            WHERE run_id = 'er_0'
+        """)
+    with pytest.raises(ApplicationStateIntegrityError, match="missing predecessor"):
+        get_extraction_run("er_3", world_id="world-a")
+
+
+def test_lineage_detects_incoming_only_and_cycle(application_state_dsn: str) -> None:
+    with psycopg.connect(application_state_dsn) as conn:
+        ingest_repo.insert_run(conn, _run(run_id="er_a"))
+        ingest_repo.insert_run(conn, _run(run_id="er_b", supersedes_run_id="er_a"))
+    with pytest.raises(ApplicationStateIntegrityError, match="non-reciprocal"):
+        get_extraction_run("er_a")
+    with pytest.raises(ApplicationStateIntegrityError, match="missing predecessor"):
+        get_extraction_run("er_b")
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""
+            UPDATE ingest.run SET status = 'superseded',
+                supersedes_run_id = CASE run_id WHEN 'er_a' THEN 'er_b' ELSE 'er_a' END,
+                superseded_by_run_id = CASE run_id WHEN 'er_a' THEN 'er_b' ELSE 'er_a' END
+            WHERE run_id IN ('er_a', 'er_b')
+        """)
+    with pytest.raises(ApplicationStateIntegrityError, match="cycle"):
+        get_extraction_run("er_a")

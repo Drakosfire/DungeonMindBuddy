@@ -138,6 +138,16 @@ describe('Page row editor transactions', () => {
     expect(editor.state.doc.child(0).child(0).attrs.width).toBe(6);
   });
 
+  it('defers plain text identities until an empty spacer needs them', () => {
+    create(['First', 'Second'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })));
+    editor.commands.insertContent('A');
+    expect(editor.state.doc.child(1).attrs.pageBlockId).toBeNull();
+    editor.commands.deleteRange({ from: 1, to: 1 + editor.state.doc.child(0).content.size });
+    expect(editor.state.doc.child(0).childCount).toBe(0);
+    expect(editor.state.doc.child(0).attrs.pageBlockId).toMatch(/^page-/);
+    expect(editor.state.doc.child(1).attrs.pageBlockId).toMatch(/^page-/);
+  });
+
   it('stamps missing source block IDs after editing, preserves them on move, and heals pasted duplicates', () => {
     create([{ type: 'paragraph', content: [{ type: 'text', text: 'First' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Second' }] }]);
     expect(editor.state.doc.child(0).attrs.pageBlockId).toBeNull();
@@ -296,6 +306,15 @@ describe('Image and text stack transactions', () => {
 
 
 describe('Explicit contextual layout controls', () => {
+  function escapeOutsideModal(target: HTMLElement) {
+    // jsdom cannot match :modal. These controls live outside native dialogs.
+    const closest = target.closest.bind(target);
+    expect(closest('dialog')).toBeNull();
+    const selector = vi.spyOn(target, 'closest').mockImplementation(query =>
+      closest(query === 'dialog:modal' ? 'dialog' : query));
+    try { fireEvent.keyDown(target, { key: 'Escape' }); }
+    finally { selector.mockRestore(); }
+  }
   function mountRow() {
     create(); wrapPageRow(editor);
     render(<><EditorContent editor={editor} /><PageComposerTools editor={editor} /></>);
@@ -317,7 +336,7 @@ describe('Explicit contextual layout controls', () => {
     fireEvent.click(handle);
     expect(editor.state.selection.toJSON()).toEqual(before);
     const focus = vi.spyOn(handle, 'focus');
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    escapeOutsideModal(screen.getByRole('dialog'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(editor.state.selection.toJSON()).toEqual(before);
@@ -344,7 +363,7 @@ describe('Explicit contextual layout controls', () => {
     const handle = mountRow(); fireEvent.click(handle); fireEvent.click(screen.getByText('Row settings'));
     act(() => screen.getByLabelText('Minimum row height').focus());
     fireEvent.change(screen.getByLabelText('Minimum row height'), { target: { value: '240' } });
-    fireEvent.keyDown(screen.getByLabelText('Minimum row height'), { key: 'Escape' });
+    escapeOutsideModal(screen.getByLabelText('Minimum row height'));
     expect(editor.state.doc.firstChild?.attrs.min_height).toBe(0);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

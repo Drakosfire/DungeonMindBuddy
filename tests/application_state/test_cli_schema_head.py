@@ -229,3 +229,23 @@ def test_current_graph_head_refuses_retained_prototype_revision(monkeypatch, pro
     monkeypatch.setattr(cli, "_read_current_revision", lambda _: prototype)
     with pytest.raises(ApplicationStateMigrationError):
         cli.assert_at_head(dsn="retained-prototype-do-not-open")
+
+
+def test_domain_imports_do_not_start_migration_discovery():
+    child = subprocess.run(
+        [sys.executable, "-B", "-c", """
+import sys
+from application_state.content import types
+from application_state.play import types
+from application_state.source import types
+from application_state.ingest import repository
+from application_state.index_graph import sessions
+
+for module in ("application_state.cli", "application_state.index_graph.store",
+               "application_state.content.import_plans", "application_state.ingest.import_legacy"):
+    if module in sys.modules:
+        print(module)
+"""],
+        capture_output=True, text=True, check=True, timeout=30,
+    )
+    assert not child.stdout, child.stdout

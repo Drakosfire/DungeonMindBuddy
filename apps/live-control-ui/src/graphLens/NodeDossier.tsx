@@ -1,18 +1,21 @@
 import { nodeOverviewRelationship } from "./nodeOverviewRelationship";
 import { NodeOverview } from "./NodeOverview";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { NativeAssertion, NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SourceCitationEvidence } from "../planSurface/components/SourceCitationEvidence";
 import { NativeObjectStatblock } from "./NativeObjectStatblock";
-import { assertionStatus, type NodeExplorerModel } from "./nodeExplorerModel";
-import { nativeObjectEvidenceChoices } from "./nativeObjectEvidence";
+import { assertionStatus, type NodeExplorerModel, type NodeLabels } from "./nodeExplorerModel";
+import { createEvidenceChoices, type EvidenceChoices } from "./nativeObjectEvidence";
 
 /** A read-only dossier over admitted records; no canonicalization or inferred biography. */
-export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, eagerStatblocks = false, compactPreview = false, onExplore }: {
-  model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: ReadonlyMap<string, string>;
-  compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; eagerStatblocks?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
+export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, compactPreview = false, onExplore }: {
+  model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: NodeLabels;
+  compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
 }) {
   const [statblocksOpen, setStatblocksOpen] = useState(false);
+  const excerptsUnavailable = entityOnly && !sourceReads;
+  const choicesFor = useMemo(() => createEvidenceChoices(detail, excerptsUnavailable), [detail, excerptsUnavailable]);
+  const evidenceProps = { detail, choicesFor, entityOnly: excerptsUnavailable };
   if (!detail.entity.found) return <p>This object is unavailable in the selected revision.</p>;
   const label = nodeLabel ?? labels.get(entityId);
   const summaries = model.summaries
@@ -38,10 +41,9 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
     })),
     ...related,
   ];
-  const excerptsUnavailable = entityOnly && !sourceReads;
   let citationNumber = 0;
   const statements = overview.map(({ text, contexts, records }) => {
-    const choices = nativeObjectEvidenceChoices(detail, records, excerptsUnavailable);
+    const choices = choicesFor(records);
     const qualifications = [...new Set(records.map(assertionStatus))];
     const metadata = [...contexts, ...qualifications].join(" · ");
     const sentence = /[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
@@ -63,11 +65,11 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
         <p className="graph-node-explorer__context">{contexts.length ? contexts.join(" · ") : "Source episode not recorded"}</p>
         <p className="graph-node-explorer__status">{assertionStatus(assertion)}</p>
         <details><summary>{text.length > 140 ? `${text.slice(0, 140)}…` : text}</summary><p>{text}</p>
-        <Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} /></details>
+        <Evidence records={[assertion]} {...evidenceProps} commonStatus={model.commonStatus} /></details>
       </article>);
   return <div className="native-node-dossier">
     <NodeOverview>{statements.length ? <SourceCitationEvidence inlineProse
-      identity={JSON.stringify([detail.scope, entityId, overview.map(item => item.records.map(record => record.assertion_id))])}
+      identity={JSON.stringify([detail.scope, entityId, excerptsUnavailable, overview.map(item => item.records.map(record => record.assertion_id))])}
       statements={statements} /> : undefined}</NodeOverview>
     <section aria-label="Connections">
       <h3>Connections</h3>
@@ -81,7 +83,7 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
           <p className="graph-node-explorer__status">{[...new Set(row.assertions.map(assertionStatus))].join("; ")}</p>
           {row.contexts.length ? <p className="graph-node-explorer__context">{row.contexts.join(" · ")}</p> : <p className="graph-node-explorer__context">Source episode not recorded</p>}
           {onExplore && row.neighborId !== entityId && labels.has(row.neighborId) ? <button type="button" className="graph-node-explorer__link" disabled={navigationDisabled} onClick={() => onExplore(row.neighborId)}>Explore {labels.get(row.neighborId)}</button> : null}
-          <Evidence records={row.assertions} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} />
+          <Evidence records={row.assertions} {...evidenceProps} commonStatus={model.commonStatus} />
         </li>)}</ul>
       </details>; })}
     </section>
@@ -96,24 +98,24 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
           {sourceSummaries}
         </section>) : null}
     {model.otherRecords.length ? <details className="graph-node-explorer__secondary"><summary>Other recorded information ({model.otherRecords.length})</summary>
-      {model.otherRecords.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}><p>{text}</p><p className="graph-node-explorer__context">{contexts.join(" · ")}</p><Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} /></article>)}
+      {model.otherRecords.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}><p>{text}</p><p className="graph-node-explorer__context">{contexts.join(" · ")}</p><Evidence records={[assertion]} {...evidenceProps} commonStatus={model.commonStatus} /></article>)}
     </details> : null}
-    {showStatblocks && <details className="graph-node-explorer__secondary" onToggle={(event) => setStatblocksOpen(event.currentTarget.open)}><summary>Linked statblocks</summary>{statblocksOpen || eagerStatblocks ? <NativeObjectStatblock pin={detail.scope} entityId={entityId} inlineHost={inlineHost} onInlineOpened={onInlineOpened} /> : null}</details>}
+    {showStatblocks && <details className="graph-node-explorer__secondary" onToggle={(event) => setStatblocksOpen(event.currentTarget.open)}><summary>Linked statblocks</summary>{statblocksOpen ? <NativeObjectStatblock pin={detail.scope} entityId={entityId} inlineHost={inlineHost} onInlineOpened={onInlineOpened} /> : null}</details>}
     <details className="graph-node-explorer__secondary"><summary>Identity records and revision</summary>
       <p>World revision <code>{detail.scope.revision_id}</code></p><p>Object <code>{entityId}</code></p>
       <p>Names and classifications are preserved as recorded. The compact heading is a display label, not a canonical name.</p>
       {model.identityAssertions.map((assertion) => <article key={assertion.assertion_id}>
         {assertion.value.kind === "literal" && typeof assertion.value.value === "string" &&
           <p>{labels.get(entityId) ?? entityId} · {assertion.predicate.split(":").at(-1)}: {assertion.value.value}</p>}
-        <Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={null} />
+        <Evidence records={[assertion]} {...evidenceProps} commonStatus={null} />
       </article>)}
       {!detail.entity.assertions.length ? <p>No admitted records for this object in this view.</p> : null}
     </details>
   </div>;
 }
 
-function Evidence({ records, detail, entityOnly, commonStatus }: { records: NativeAssertion[]; detail: NativeGraphEntity; entityOnly: boolean; commonStatus: string | null }) {
-  const choices = nativeObjectEvidenceChoices(detail, records, entityOnly);
+function Evidence({ records, detail, choicesFor, entityOnly, commonStatus }: { choicesFor: EvidenceChoices; records: NativeAssertion[]; detail: NativeGraphEntity; entityOnly: boolean; commonStatus: string | null }) {
+  const choices = choicesFor(records);
   return <details className="graph-node-explorer__evidence"><summary>Evidence and qualifications{records.length > 1 ? ` · ${records.length} records` : ""}</summary>
     {choices.length ? <><p className="graph-node-explorer__context">{choices.length} supporting {choices.length === 1 ? "source" : "sources"} · {records.length} {records.length === 1 ? "record" : "records"}</p><SourceCitationEvidence identity={JSON.stringify([detail.scope, records.map((a) => a.assertion_id)])} statements={[{ choices }]} /></> : <p className="graph-node-explorer__context">{entityOnly ? "Source excerpts are unavailable for this connection." : "No supporting excerpt is available in this view."}</p>}
     {records.map((assertion) => <section key={assertion.assertion_id} aria-label="Recorded assertion">

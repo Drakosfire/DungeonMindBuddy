@@ -411,13 +411,14 @@ async function run() {
       });
     }
     const loreSpec = JSON.parse(process.env.DMB_BENCHMARK_LONG_CHAT_PAGE || "null");
+    const discussionMode = process.env.DMB_BENCHMARK_DISCUSSION === "1";
     const clarificationMode = process.env.DMB_BENCHMARK_CLARIFICATION === "1";
     const imageFlowEditor = page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
     const imageFlowDocument = () => imageFlowEditor.evaluate(element => element.pmViewDesc.node.toJSON());
     const originalImagePage = imageFixture ? await imageFlowDocument() : null;
     const loreWorld = process.env.DMB_BENCHMARK_WORLD;
     const loreBefore = loreSpec ? await readLorePages(page, loreWorld) : null;
-    if (!clarificationMode && !imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
+    if (!clarificationMode && !discussionMode && !imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
       const selected = process.env.DMB_BENCHMARK_SELECTION;
       const documentStart = process.env.DMB_BENCHMARK_DOCUMENT_START === "1";
       const editor = page.locator((build ? ".build-surface-shell" : ".world-plan-visual-editor") + " .ProseMirror[contenteditable=true]:visible");
@@ -1074,6 +1075,7 @@ async function run() {
     }
     const long_chat_page = loreSpec
       ? await captureLongChatPage(page, loreWorld, loreSpec, loreBefore) : undefined;
+    const discussion = discussionMode ? await captureDiscussion(page) : undefined;
     let clarification;
     if (clarificationMode) {
       const card = page.getByRole("region", {name: "Clarifying questions", exact: true});
@@ -1087,7 +1089,7 @@ async function run() {
       };
     }
     writeFileSync(process.env.DMB_BENCHMARK_BROWSER_RESULT, JSON.stringify({
-      before, after, browserMarks, confirmation, clarification, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
+      before, after, browserMarks, confirmation, clarification, discussion, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
       playwrightVersion: require(require("node:path").join(process.env.DMB_BENCHMARK_PLAYWRIGHT, "package.json")).version,
       request: delivered.request().postDataJSON(), turnNetworkFailures,
       plan_keyboard_send: keyboardSend ? { turn_posts: turnPosts } : undefined,
@@ -1098,7 +1100,26 @@ async function run() {
   }
 }
 
-run().catch(error => {
+async function captureDiscussion(page) {
+  const sections = page.locator("article[data-turn-id] .world-plan-agent-conversation__message--assistant .world-plan-agent-answer:visible");
+  try {
+    await sections.first().waitFor({timeout: 5000});
+  } catch (error) {
+    if (error.name === "TimeoutError") return;
+    throw error;
+  }
+  // Read one DOM snapshot. Never join answers from distinct messages or turns.
+  return sections.evaluateAll(nodes => {
+    const message = nodes[0]?.closest(".world-plan-agent-conversation__message--assistant");
+    const turn = message?.closest("article[data-turn-id]");
+    if (!turn || nodes.some(node => node.closest(".world-plan-agent-conversation__message--assistant") !== message
+        || node.closest("article[data-turn-id]") !== turn)) return;
+    return {turn_id: turn.dataset.turnId, text: nodes.map(node => node.innerText).join("\n")};
+  });
+}
+
+module.exports = {captureDiscussion};
+if (require.main === module) run().catch(error => {
   console.error(error.stack ?? error.message);
   process.exitCode = 1;
 });

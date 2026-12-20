@@ -132,7 +132,7 @@ it("uses a session-bound non-streaming Build turn for guests", async () => {
     .mockResolvedValueOnce(Response.json({ answer: { text: "Answer" } }));
   vi.stubGlobal("fetch", fetcher);
   await openGuestBuildWorld(new AbortController().signal);
-  const api = await import("../api/liveApi");
+  const api = await import("../api/worldTurnApi");
   const request = { turn_id: "test", owner_scope: {kind: "world", world_id: world} } as Parameters<typeof api.postWorldBuildAgentTurn>[0];
   await expect(api.postWorldBuildAgentTurn(request)).resolves.toEqual({ answer: { text: "Answer" } });
   const headers = new Headers(fetcher.mock.calls[2][1].headers);

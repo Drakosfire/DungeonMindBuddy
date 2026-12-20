@@ -376,7 +376,6 @@ it("reopens and saves a native suggestion for the second identical selection", a
     expect(saved.markdown.indexOf("Same passage.")).toBeLessThan(saved.markdown.indexOf("Other prose."));
     expect(saved.markdown.indexOf("Only second changed.")).toBeGreaterThan(saved.markdown.indexOf("Other prose."));
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(1);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     view.unmount();
@@ -496,7 +495,6 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("region", {name: "Suggestion review"})).getByRole("button", {name: "Save", exact: true}));
     await waitFor(() => expect(current.readReview()?.state).toBe("applied"));
     const saved = current.readSaved();
@@ -533,6 +531,7 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
     await screen.findByRole("region", {name: "World conversation"});
     fireEvent.click(await screen.findByText("Trace", {selector: "summary"}));
     await screen.findByText("Suggestion saved on the Plan.");
+    expect(screen.queryByText("Open the suggestion’s original page to review it.")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", {name: "Suggestion text"})).not.toBeInTheDocument();
     expect(screen.queryByRole("button", {name: "Save", exact: true})).not.toBeInTheDocument();
     expect(current.readReview()?.state).toBe("applied");
@@ -614,7 +613,6 @@ async function currentSectionRoundTrip(
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(sourceMarkdown);
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("region", {name: "Suggestion review"})).getByRole("button", {name: "Save", exact: true}));
@@ -656,7 +654,7 @@ it.each(["nested", "switch", "draft switch", "Session 29"])("limits section prop
   window.history.replaceState({}, "", location);
   const view = render(<SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider>);
   try {
-    await screen.findByRole("region", {name: "Focused Plan scene"});
+    await screen.findByRole("region", {name: "Focused card"});
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
     const conversation = within(await screen.findByRole("region", {name: "World conversation"}));
     await waitFor(() => expect(conversation.getByRole("region", {name: "World conversation transcript"})).toHaveAttribute("aria-busy", "false"));
@@ -672,7 +670,7 @@ it.each(["nested", "switch", "draft switch", "Session 29"])("limits section prop
     await conversation.findByText(/inside this scene|no heading sections/i);
     if (switching) {
       await within(select).findByRole("option", {name: /Inside the scene/});
-      fireEvent.click(await screen.findByRole("button", {name:"Show scene: Second scene"}));
+      fireEvent.click(await screen.findByRole("button", {name:"Show card: Second scene"}));
       if (fixture === "switch") {
         expect(select).not.toBeInTheDocument();
         expect(conversation.getByLabelText("Actual Plan change target")).toHaveTextContent("Replace scene body: Second scene");
@@ -845,7 +843,6 @@ it("settles a late native Plan turn after unmount and recovers its suggestion wi
     expect(current.commands.mock.calls.map(call => call[2].operation)).toEqual(["open"]);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     release();
@@ -896,7 +893,6 @@ it.each([
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(initialMarkdown);
     expect(current.commands).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     view.unmount();
@@ -974,7 +970,6 @@ it("rejects an initial native proposal whose origin key differs from its sealed 
     expect(current.commands).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();
@@ -1071,7 +1066,6 @@ it("rejects a conversation switch during deferred native Save without changing t
     expect(current.commands.mock.calls.map(call => call[2].operation)).toEqual(["open"]);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     release();
@@ -1096,7 +1090,7 @@ async function currentSceneBodyRoundTrip(
     const before = editor.getJSON();
     const target = await act(async () => resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId}));
     expect(target.targetBodyMarkdown).toBe(originalBody);
-    const reader = await screen.findByRole("region", {name: "Focused Plan scene"});
+    const reader = await screen.findByRole("region", {name: "Focused card"});
     expect(within(reader).queryByRole("button", {name: "Select for Edit"})).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
     const conversation = await screen.findByRole("region", {name: "World conversation"});
@@ -1121,7 +1115,6 @@ async function currentSceneBodyRoundTrip(
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(source);
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     if (changeViewDuringSave) {
@@ -1129,8 +1122,8 @@ async function currentSceneBodyRoundTrip(
       current.commands.mockImplementation(async (...args) => {
         const review = await dispatch(...args);
         if (args[2].operation === "prepare") {
-          fireEvent.click(screen.getByRole("button", { name: "Show scene: Second scene" }));
-          if (changeViewDuringSave === "round-trip") fireEvent.click(screen.getByRole("button", { name: "Previous scene" }));
+          fireEvent.click(screen.getByRole("button", { name: "Show card: Second scene" }));
+          if (changeViewDuringSave === "round-trip") fireEvent.click(screen.getByRole("button", { name: "Previous card" }));
         }
         return review;
       });
@@ -1235,7 +1228,7 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Show card: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});
     await waitFor(() => expect(within(conversation).getByRole("region", {name:"World conversation transcript"})).toHaveAttribute("aria-busy","false"));
@@ -1247,7 +1240,7 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     fireEvent.click(send);
     await waitFor(() => expect(current.post).toHaveBeenCalledTimes(1));
     expect(current.post.mock.calls[0]![0].playable_target).toMatchObject({kind:"scene",id:"scene:dogfood-smoke"});
-    fireEvent.click(screen.getByRole("button", {name:"Show scene: Second scene"}));
+    fireEvent.click(screen.getByRole("button", {name:"Show card: Second scene"}));
     await waitFor(() => expect(within(conversation).getByLabelText("Actual Plan change target")).toHaveTextContent("scene:second"));
     await act(async () => {release(); await current.post.mock.results[0]!.value;});
     expect(screen.queryByRole("region", {name:"Suggestion review"})).not.toBeInTheDocument();
@@ -1276,7 +1269,7 @@ it("does not submit a newer Scene request while the first capture is pending", a
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Show card: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});
     await waitFor(() => expect(within(conversation).getByRole("region", {name:"World conversation transcript"})).toHaveAttribute("aria-busy","false"));

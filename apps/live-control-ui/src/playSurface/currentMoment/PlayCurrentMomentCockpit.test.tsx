@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { URL as NodeURL } from "node:url";
 import * as contextReferences from "../../worldContext/worldContextReferences";
 import * as contextMedia from "../../worldContext/worldContextMedia";
 import { fireEvent, render as rtlRender, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
@@ -16,7 +18,7 @@ import type {
 } from "../../api/types";
 import { admitNativeRunbook, overlayRuntimeOnV2Ready } from "../runbook/nativeRunbookProjection";
 import type { RunbookMutationStatus } from "./playRunMutation";
-import { PlaySceneOutline } from "./PlayCockpitPanels";
+import { PlayRecordedOutcomes, PlaySceneOutline } from "./PlayCockpitPanels";
 import { PlayCurrentMomentCockpit } from "./PlayCurrentMomentCockpit";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
 import { BREACH_DOGFOOD_RUNBOOK_MARKDOWN, breachDogfoodManifestV2 } from "../../test/breachDogfoodFixture";
@@ -278,10 +280,11 @@ function WorldHarness({ initialRun = worldRunRecord(), kind }: { initialRun?: Wo
   );
 }
 
+beforeEach(() => localStorage.clear());
+
 describe("PlayCurrentMomentCockpit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.clear();
   });
 
   afterEach(() => {
@@ -454,7 +457,7 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
-  it("reuses scene context on rerender and refreshes the party when the deck changes", () => {
+  it("reuses scene context on rerender and refreshes the party when the deck changes", async () => {
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const makeDeck = (name: string, markdown = MARKDOWN) => readyWorldDeck(run, "plan", markdown.replace(
       "North Gate unique body.", `Present: [${name}](#dmb-ref:graph-node:ent:guard)`));
@@ -464,7 +467,9 @@ describe("PlayCurrentMomentCockpit", () => {
     const scan = vi.spyOn(contextReferences, "worldContextReferences");
     const media = vi.spyOn(contextMedia, "worldContextMaterial");
     const view = render(<PlayCurrentMomentCockpit deck={first} {...props} />);
-    expect(screen.getByLabelText("Move Lysandra")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Party locations"));
+    fireEvent.click(screen.getByText("Lysandra", { selector: "summary strong" }));
+    expect(await screen.findByLabelText("Move Lysandra")).toBeVisible();
     expect(screen.getByText("Source passages")).toBeVisible();
     const body = first.beats.flatMap(beat => beat.scenes).find(scene => scene.id === "scene:tunnel")!.bodyContent;
     expect(media.mock.calls.filter(([content]) => content === body)).toHaveLength(1);
@@ -605,6 +610,7 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.click(screen.getByRole("button", { name: "Run record" }));
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-glance-collapsed", "false");
     await user.click(screen.getByTestId("play-at-a-glance-toggle"));
+    expect(screen.getByRole("button", { name: "More Play controls" })).toHaveFocus();
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-glance-collapsed", "true");
     expect(screen.getByTestId("play-cockpit-shell")).toHaveAttribute("data-beat-collapsed", "false");
     expect(screen.getByTestId("play-at-a-glance")).toHaveClass("is-collapsed");
@@ -711,6 +717,31 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Run record" })).not.toBeInTheDocument();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("skips closed Party destinations and reuses the inspected scene on rerender", () => {
+    const run = currentWorldRun({
+      current_scene_id: "scene:tunnel",
+      group_scene_ids: { Exchange: "scene:tunnel", Bath: "scene:courtyard" },
+    });
+    const deck = readyWorldDeck(run);
+    const scenes = deck.beats[0].scenes;
+    const find = vi.spyOn(scenes, "find");
+    const some = vi.spyOn(scenes, "some");
+    const props = { deck, mutationStatus: "idle" as const, onMutationStatus: vi.fn(),
+      onAuthoritativeRun: vi.fn(), initialInspectedSceneId: "scene:courtyard" };
+    const view = render(<PlayCurrentMomentCockpit {...props} />);
+    find.mockClear();
+    some.mockClear();
+    view.rerender(<PlayCurrentMomentCockpit {...props} />);
+    // Only the current scene membership check should remain.
+    expect(find.mock.calls.length + some.mock.calls.length).toBeLessThanOrEqual(1);
+    fireEvent.click(screen.getByRole("button", { name: "Party groups" }));
+    expect(screen.getByRole("button", { name: "Resume Bath" })).toHaveTextContent("Courtyard");
+    expect(screen.getByRole("button", { name: "Resume Exchange" })).toHaveTextContent("Tunnel Breach");
+    const revised = readyWorldDeck(run, "plan", MARKDOWN.replace("Courtyard unique body.", "Updated yard."));
+    view.rerender(<PlayCurrentMomentCockpit {...props} deck={revised} />);
+    expect(screen.getByTestId("play-workspace-inspect")).toHaveTextContent("Updated yard.");
   });
 
   it("shows a handed-off card without advancing the live Run", () => {
@@ -892,6 +923,11 @@ describe("PlayCurrentMomentCockpit", () => {
   });
 
   it("resumes both groups at their saved scenes after reopening Play", async () => {
+    // Limit jsdom to the Party rules. Its :has() implementation misparses scene IDs containing colons.
+    const css = readFileSync(new NodeURL("../playSurface.css", import.meta.url), "utf8");
+    const start = css.indexOf(".play-party-menu {");
+    expect(start).toBeGreaterThan(-1);
+    render(<style>{css.slice(start, css.indexOf("@media", start))}</style>);
     const user = userEvent.setup();
     const initialRun = worldRunRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) });
     let saved = initialRun;
@@ -904,6 +940,7 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.click(screen.getByRole("button", { name: "Party groups", exact: true }));
     const dialog = screen.getByRole("dialog", { name: "Party groups" });
     const name = within(dialog).getByRole("textbox", { name: "Group name" });
+    expect(name).toBeVisible();
     name.focus();
     await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
@@ -923,6 +960,7 @@ describe("PlayCurrentMomentCockpit", () => {
     view.unmount();
     render(<WorldHarness initialRun={saved} />);
     await user.click(screen.getByRole("button", { name: "Party groups · Courtyard team", exact: true }));
+    expect(screen.getByRole("button", { name: "Resume Tunnel team" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Resume Tunnel team" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
     await user.click(screen.getByRole("button", { name: "Party groups · Tunnel team" }));
@@ -1537,6 +1575,31 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("resolves saved choice scenes in the notes pass and keeps missing targets read-only", () => {
+    const deck = readyWorldDeck(currentWorldRun());
+    const beat = deck.beats[0];
+    const read = vi.fn((index: number) => `scene:${index}`);
+    const sample = beat.scenes[0];
+    beat.scenes = Array.from({ length: 40 }, (_, index) => ({
+      ...sample, get id() { return read(index); }, title: `Room ${index}`,
+    }));
+    beat.choices = Array.from({ length: 41 }, (_, index) => {
+      const id = `choice:${index}`;
+      deck.run.progress.selections[id] = `option:${index}`;
+      return { kind: "choice", id, title: `Fork ${index}`, bodyText: "", beatId: beat.id, sceneId: `scene:${index}`,
+        options: [{ kind: "option", id: `option:${index}`, choiceId: id, title: "Enter", bodyText: "" }] };
+    });
+    const onInspect = vi.fn();
+    render(<PlayRecordedOutcomes deck={deck} collapsed={false} onToggle={vi.fn()} onInspect={onInspect} />);
+    expect(read).toHaveBeenCalledTimes(40);
+    const rows = within(screen.getByTestId("play-recorded-choices")).getAllByRole("listitem");
+    expect(rows[39]).toHaveTextContent("Room 39");
+    fireEvent.click(within(rows[39]).getByRole("button", { name: "Open scene" }));
+    expect(onInspect.mock.calls[0][0]).toBe(beat.scenes[39]);
+    expect(rows[40]).toHaveTextContent(beat.title);
+    expect(within(rows[40]).queryByRole("button")).toBeNull();
+  });
+
   it("reads other saved notes only when Run record opens and refreshes on a newer deck", () => {
     const deck = readyWorldDeck(currentWorldRun());
     const read = vi.fn(() => "Courtyard note");
@@ -2003,6 +2066,22 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     });
     const destination = await screen.findByRole("heading", { name: "Tunnel Pursuit" });
     await waitFor(() => expect(destination).toHaveFocus());
+  });
+
+  it("resolves selected branches once and skips unchanged edges during note edits", () => {
+    const progress = breachProgress({ selections: { "choice:surviving-brood": "option:follow-brood" } });
+    const deck = { ...readyBreachDeck(breachRun({ progress })), run: worldRunRecord({ progress }) };
+    const read = vi.fn();
+    deck.manifest.edges = deck.manifest.edges.map(edge => ({
+      ...edge, get option_id() { read(); return edge.option_id; },
+    }));
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle"
+      onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Continue to Tunnel Pursuit" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(deck.manifest.edges.length);
+    read.mockClear();
+    fireEvent.change(sceneNoteField(), { target: { value: "Watch the gate" } });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("keeps an inspected outcome read-only and follows it through the World progress writer from the current card", async () => {

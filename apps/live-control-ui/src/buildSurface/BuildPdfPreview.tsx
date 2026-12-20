@@ -2,14 +2,14 @@ import "./BuildPdfPreview.css";
 import { createPortal } from "react-dom";
 import { PdfAdventureEventReview } from "./PdfAdventureEventReview";
 import { StartPdfStatblockReview } from "./StartPdfStatblockReview";
-import { completePdfTextLines, hasClippedPdfTextLine, pdfTextBoundsOverlap } from "./completePdfTextLines";
-import { hasRecognizablePdfStatblockStructure, PdfStatblockCandidate } from "./PdfStatblockCandidate";
+import { readPdfCrop } from "./completePdfTextLines";
+import { PdfStatblockCandidate } from "./PdfStatblockCandidate";
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
-import { pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
-import { authenticatedApiFetch } from "../api/liveApi";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
+import { authenticatedApiFetch, usesLoopbackLiveApi } from "../api/liveApi";
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 type PagePoint = { x: number; y: number };
@@ -83,7 +83,7 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
       {imageOnly && <p role="status">OCR found an image in this region without transcribing any text.</p>}
       {text && !imageOnly && <label>{review ? `Buddy’s review · Page ${region.page}` : "OCR transcription"}<textarea readOnly rows={8} value={text} /></label>}
       {!review && text && !imageOnly && <PdfAdventureEventReview key={pdfRegionKey(region)} worldId={worldId} locator={region} text={text} />}
-      {!review && text && !imageOnly && hasRecognizablePdfStatblockStructure(text) && <PdfStatblockCandidate text={text} locator={region} />}
+      {!review && text && !imageOnly && <PdfStatblockCandidate requireComplete text={text} locator={region} />}
     </div>
   );
 }
@@ -113,42 +113,92 @@ function CropPreviewImage({ canvas, page }: { canvas: HTMLCanvasElement; page: n
   return <img src={url} alt={`Captured region of page ${page}`} style={{ maxWidth: "100%" }} />;
 }
 
-export function PdfPages({ file, worldId, restored, onRetained, readOnly = false, navigationHost, toolbarControls }: {
-  file: File; worldId?: string; restored?: PdfLocator;
+function projectText(
+  items: Awaited<ReturnType<PDFPageProxy["getTextContent"]>>["items"],
+  viewport: ReturnType<PDFPageProxy["getViewport"]>,
+) {
+  return items.flatMap(item => {
+    if (!("str" in item)) return [];
+    const [a, b, c, d, x, y] = item.transform;
+    const vertical = item.dir === "ttb";
+    const advanceScale = vertical ? Math.hypot(c, d) : Math.hypot(a, b);
+    const extent = vertical ? item.height : item.width;
+    const advance = advanceScale ? extent / advanceScale : 0;
+    const point = (along: number, across: number): [number, number] => {
+      const [viewX, viewY] = viewport.convertToViewportPoint(
+        vertical ? x + a * across - c * along : x + a * along + c * across,
+        vertical ? y + b * across - d * along : y + b * along + d * across,
+      );
+      return [viewX / viewport.width, viewY / viewport.height];
+    };
+    const corners = [point(0, 0), point(advance, 0), point(0, 1), point(advance, 1)];
+    const xs = corners.map(([nx]) => nx);
+    const ys = corners.map(([, ny]) => ny);
+    return [{
+      text: item.str,
+      endOfLine: item.hasEOL,
+      center: point(advance / 2, 0.5),
+      hasExtent: advance > 0,
+      bounds: { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) },
+    }];
+  });
+}
+
+function capturePage(source: PDFPageProxy, page: number, isCurrent: () => boolean) {
+  const viewport = source.getViewport({ scale: 1 });
+  let text: Promise<ReturnType<typeof projectText>> | undefined;
+  return {
+    page,
+    viewport,
+    readText: () => text ??= source.getTextContent()
+      .then(({ items }) => isCurrent() ? projectText(items, viewport) : [])
+      .catch(error => {
+        text = undefined;
+        throw error;
+      }),
+  };
+}
+
+function restoredSelection(locator?: PdfLocator) {
+  return locator && {
+    start: { x: locator.left, y: locator.top },
+    end: { x: locator.right, y: locator.bottom },
+  };
+}
+
+export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, readOnly = false, navigationHost, toolbarControls }: {
+  file: File; worldId?: string; restored?: PdfLocator; initialReceipt?: PdfReceipt;
   onRetained?: (locator: PdfLocator) => void;
   readOnly?: boolean;
   navigationHost?: HTMLElement | null;
   toolbarControls?: ReactNode;
 }) {
   const [admission] = useState(() => ({ id: crypto.randomUUID(), createdAt: new Date().toISOString() }));
-  const [receipt, setReceipt] = useState<PdfReceipt | undefined>(restored);
+  const [receipt, setReceipt] = useState<PdfReceipt | undefined>(restored ?? initialReceipt);
   const [sourcePending, setSourcePending] = useState(false);
-  const [sourceError, setSourceError] = useState("");
+  const [sourceNotice, setSourceNotice] = useState<{ id: number; error?: string }>();
   const [statblockRegions, setStatblockRegions] = useState<PdfLocator[]>(() => restored ? [restored] : []);
 
   async function retainSource(): Promise<PdfReceipt> {
     if (receipt) return receipt;
-    const path = `/api/live/agent/worlds/${encodeURIComponent(worldId!)}/build-pdf-sources`;
-    const { response } = await authenticatedApiFetch(`${path}?admission_id=${admission.id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/pdf", "X-Pdf-Created-At": admission.createdAt },
-          body: file,
-        });
-        if (!response.ok) throw new Error();
-        const admitted: PdfReceipt = await response.json();
+    const admitted = await uploadPdfSource(worldId!, file, admission);
     setReceipt(admitted);
     return admitted;
   }
 
-  async function retainOrReopen(selected: PageRectangle) {
+  async function retainOrSaveShortcut(button: HTMLButtonElement, id: number, selected: PageRectangle) {
     if (!worldId || sourcePending) return;
     const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
     setSourcePending(true);
-    setSourceError("");
+    setSourceNotice(undefined);
     try {
       if (!receipt) {
         const admitted = await retainSource();
         onRetained?.(captureLocator(admitted, page, selected));
+        // Without shortcuts the upload button disappears after admission.
+        if (!onRetained && button.matches(":focus") && captureSequence.current === id) {
+          button.closest("details")?.querySelector("summary")?.focus();
+        }
       } else {
         const locator = captureLocator(receipt, page, selected);
         const { response } = await authenticatedApiFetch(`${path}/region:validate`, {
@@ -159,24 +209,37 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         if (response.status !== 204) throw new Error();
         onRetained?.(locator);
       }
-    } catch {
-      setSourceError(receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF.");
+      setSourceNotice({ id });
+    } catch (failure) {
+      setSourceNotice({ id, error: failure instanceof PdfUploadError ? failure.message :
+        receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF." });
     } finally {
       setSourcePending(false);
     }
   }
 
+  const cropTextId = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [zoom, setZoom] = useState(100);
   const [page, setPage] = useState(restored?.page ?? 1);
   const [error, setError] = useState("");
-  const [renderedPage, setRenderedPage] = useState<number>();
+  const [renderedPage, setRenderedPage] = useState<ReturnType<typeof capturePage>>();
   const drag = useRef<{ pointerId: number; start: PagePoint } | undefined>(undefined);
-  const [region, setRegion] = useState<{ start: PagePoint; end: PagePoint } | undefined>(
-    restored && { start: { x: restored.left, y: restored.top },
-      end: { x: restored.right, y: restored.bottom } },
-  );
+  const [region, setRegion] = useState(() => restoredSelection(restored));
+  const [lastSelection, setLastSelection] = useState(restored);
+  const [retry, setRetry] = useState(0);
+  // The review picker supplies a fresh locator even when jumping back to the same region.
+  if (readOnly && restored && restored !== lastSelection) {
+    setLastSelection(restored);
+    setPage(restored.page);
+    setRegion(restoredSelection(restored));
+    if (error) {
+      setError("");
+      setDocument(undefined);
+      setRetry(current => current + 1);
+    }
+  }
   const captureSequence = useRef(0);
   const [capture, setCapture] = useState<{ id: number; canvas: HTMLCanvasElement; region: PageRectangle }>();
   const [capturedText, setCapturedText] = useState<string>();
@@ -191,15 +254,31 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
     height: Math.abs(region.start.y - region.end.y),
   };
 
-  function changePage(next: number) {
+  function clearSelection() {
     drag.current = undefined;
     setRegion(undefined);
     setCapture(undefined);
+  }
+
+  function changePage(next: number) {
+    clearSelection();
     setRenderedPage(undefined);
     setPage(next);
   }
 
   const selectedRegion = rectangle?.width && rectangle.height ? rectangle : undefined;
+
+  const activeRegion = selectedRegion ?? capture?.region;
+  const capturedLocator = capture && receipt && captureLocator(receipt, page, capture.region);
+  const capturedKey = capturedLocator && pdfRegionKey(capturedLocator);
+  const alreadyAdded = !!capturedKey && statblockRegions.some(item => pdfRegionKey(item) === capturedKey);
+
+  function removeRegion(removed: PdfLocator) {
+    if (receipt && activeRegion && pdfRegionKey(removed) === pdfRegionKey(captureLocator(receipt, page, activeRegion))) {
+      clearSelection();
+    }
+    setStatblockRegions(current => current.filter(item => item !== removed));
+  }
 
   function captureRegion() {
     const source = canvas.current;
@@ -249,7 +328,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
       cancelled = true;
       void destroy?.().catch(() => {});
     };
-  }, [file]);
+  }, [file, retry]);
 
   useEffect(() => {
     if (!document) return;
@@ -260,13 +339,14 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         const source = await pdf.getPage(page);
         const target = canvas.current;
         if (cancelled || !target) return;
-        const natural = source.getViewport({ scale: 1 });
+        const ready = capturePage(source, page, () => !cancelled);
+        const natural = ready.viewport;
         const viewport = source.getViewport({ scale: 1000 / Math.max(natural.width, natural.height) });
         target.width = Math.ceil(viewport.width);
         target.height = Math.ceil(viewport.height);
         render = source.render({ canvas: target, viewport, annotationMode: 0 });
         await render.promise;
-        if (!cancelled) setRenderedPage(page);
+        if (!cancelled) setRenderedPage(ready);
       } catch {
         if (!cancelled) setError("This page could not be rendered.");
       }
@@ -279,64 +359,41 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   }, [document, page]);
 
   useEffect(() => {
-    if (!document || !capture) return;
+    if (!renderedPage || !capture) return;
     let cancelled = false;
-    async function readRegion(pdf: PDFDocumentProxy, region: PageRectangle) {
+    async function readRegion(ready: ReturnType<typeof capturePage>, region: PageRectangle) {
       try {
-        const source = await pdf.getPage(page);
-        const viewport = source.getViewport({ scale: 1 });
-        const { items } = await source.getTextContent();
-        const runs = items.flatMap(item => {
-          if (!("str" in item)) return [];
-          const [a, b, c, d, x, y] = item.transform;
-          const vertical = item.dir === "ttb";
-          const advanceScale = vertical ? Math.hypot(c, d) : Math.hypot(a, b);
-          const extent = vertical ? item.height : item.width;
-          const advance = advanceScale ? extent / advanceScale : 0;
-          const point = (along: number, across: number): [number, number] => {
-            const [viewX, viewY] = viewport.convertToViewportPoint(
-              vertical ? x + a * across - c * along : x + a * along + c * across,
-              vertical ? y + b * across - d * along : y + b * along + d * across,
-            );
-            return [viewX / viewport.width, viewY / viewport.height];
-          };
-          const inside = ([nx, ny]: [number, number]) =>
-            nx >= region.left && nx <= region.left + region.width
-              && ny >= region.top && ny <= region.top + region.height;
-          const corners = [point(0, 0), point(advance, 0), point(0, 1), point(advance, 1)];
-          const xs = corners.map(([nx]) => nx);
-          const ys = corners.map(([, ny]) => ny);
-          return [{
-            text: item.str,
-            endOfLine: item.hasEOL,
-            included: inside(point(advance / 2, 0.5)),
-            complete: advance > 0 && corners.every(inside),
-            overlaps: advance > 0 && pdfTextBoundsOverlap(corners, region),
-            bounds: {
-              left: Math.min(...xs),
-              right: Math.max(...xs),
-              top: Math.min(...ys),
-              bottom: Math.max(...ys),
-            },
-          }];
-        });
-        if (!cancelled) {
-          setCapturedRuns(runs.filter(run => run.included && run.text.trim()).map(run => ({
-            text: run.text,
-            ...run.bounds,
-          })));
-          setCapturedText(runs.map(run => (run.included ? run.text : " ")
-            + (run.endOfLine ? "\n" : "")).join("").trim());
-          setCompleteLines(completePdfTextLines(runs));
-          setClippedText(hasClippedPdfTextLine(runs));
-        }
+        const items = await ready.readText();
+        if (cancelled) return;
+        const crop = readPdfCrop(items, region);
+        setCapturedRuns(crop.runs);
+        setCapturedText(crop.captured);
+        setCompleteLines(crop.lines);
+        setClippedText(crop.clipped);
       } catch {
         if (!cancelled) setTextError(true);
       }
     }
-    void readRegion(document, capture.region);
+    void readRegion(renderedPage, capture.region);
     return () => { cancelled = true; };
-  }, [document, page, capture]);
+  }, [renderedPage, capture]);
+
+  const highlight = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!readOnly || !region || renderedPage?.page !== page) return;
+    const marker = highlight.current;
+    const pane = marker?.closest<HTMLElement>(".build-source-workspace__pane");
+    if (!marker || !pane) return;
+    // Move only the source pane. A large selection should start at its top left.
+    const bounds = marker.getBoundingClientRect();
+    const frame = pane.getBoundingClientRect();
+    const offset = (start: number, size: number, available: number) => {
+      if (start >= 0 && start + size <= available) return 0;
+      return start - Math.max(0, (available - size) / 2);
+    };
+    pane.scrollLeft += offset(bounds.left - frame.left, bounds.width, pane.clientWidth);
+    pane.scrollTop += offset(bounds.top - frame.top, bounds.height, pane.clientHeight);
+  }, [readOnly, region, renderedPage, page, zoom]);
 
   const navigation = document && <>
           <button type="button" disabled={page === 1} onClick={() => changePage(page - 1)} aria-label="Previous page" title="Previous page">{readOnly ? "‹" : "Previous page"}</button>
@@ -358,54 +415,51 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
           {toolbarControls}
           {!navigationHost && <strong>{file.name}</strong>}
           {navigationHost ? createPortal(navigation, navigationHost) : navigation}
-          {!readOnly && <><button type="button" disabled={!rectangle?.width || !rectangle.height} onClick={captureRegion}>
+          {!readOnly && <><button type="button" disabled={renderedPage?.page !== page || !rectangle?.width || !rectangle.height} onClick={captureRegion}>
             Capture region
           </button>
-          {region && <button type="button" onClick={() => { setRegion(undefined); setCapture(undefined); }}>
+          {region && <button type="button" onClick={clearSelection}>
             Clear selection
           </button>}
           {capture && (
             <section aria-label={`Capture from page ${page}`}>
-              {worldId && receipt && <button type="button" onClick={() => {
-                const locator = captureLocator(receipt, page, capture.region);
-                setStatblockRegions(current => current.some(region => pdfRegionKey(region) === pdfRegionKey(locator))
-                  ? current : [...current, locator]);
-              }} disabled={statblockRegions.some(region =>
-                pdfRegionKey(region) === pdfRegionKey(captureLocator(receipt, page, capture.region)))}>
-                {statblockRegions.some(region =>
-                  pdfRegionKey(region) === pdfRegionKey(captureLocator(receipt, page, capture.region)))
-                  ? "Region added" : "Add another region"}
+              {worldId && capturedLocator && <button type="button"
+                onClick={() => setStatblockRegions(current => [...current, capturedLocator])}
+                disabled={alreadyAdded}>
+                {alreadyAdded ? "Region added" : "Add another region"}
               </button>}
               <details>
                 <summary>Crop tools</summary>
-                {worldId && <button type="button" disabled={sourcePending}
-                  onClick={() => void retainOrReopen(capture.region)}>
-                  {receipt ? "Reopen retained region" : "Retain PDF source"}
+                {worldId && (!receipt || onRetained) && <button type="button" aria-disabled={sourcePending}
+                  onClick={event => void retainOrSaveShortcut(event.currentTarget, capture.id, capture.region)}>
+                  {sourcePending ? "Saving…" : receipt ? "Save region shortcut" : "Retain PDF source"}
                 </button>}
-                {sourceError && <p role="alert">{sourceError}</p>}
+                {sourceNotice?.id === capture.id && (sourceNotice.error
+                  ? <p role="alert">{sourceNotice.error}</p>
+                  : <p role="status">{onRetained ? "Region shortcut added." : "PDF retained."}</p>)}
                 {textError ? <p role="alert">The PDF text layer could not be read.</p>
                   : capturedText === undefined ? <p role="status">Reading the PDF text layer…</p>
                   : capturedText ? (
-                    <label>
-                      Approximate text from the PDF layer
-                      <span>Text can extend beyond the crop or miss partial lines. Check it against the image.</span>
-                      <textarea readOnly value={capturedText} rows={5} />
-                    </label>
+                    <div className="pdf-crop-text">
+                      <label htmlFor={cropTextId}>Text from the PDF layer</label>
+                      <span id={`${cropTextId}-hint`}>Check against the image. Partial lines may be missing or extend beyond the crop.</span>
+                      <textarea id={cropTextId} aria-describedby={`${cropTextId}-hint`} readOnly value={capturedText} rows={3} />
+                    </div>
                   ) : <p role="status">No PDF text runs were selected. The crop may still contain visible text.</p>}
                 {clippedText && <p role="status">Some PDF text lines may extend outside the capture. Widen the selection or check the image before using the extracted fields.</p>}
-                {receipt && capturedText && <PdfStatblockCandidate
+                {capturedLocator && capturedText && <PdfStatblockCandidate
                   key={JSON.stringify([page, capture.region, capturedText])}
                   text={completeLines}
-                  locator={captureLocator(receipt, page, capture.region)}
+                  locator={capturedLocator}
                 />}
-                {receipt && capturedText && <PdfTableCandidate
+                {capturedLocator && capturedText && <PdfTableCandidate
                   key={JSON.stringify([page, capture.region, capturedText, clippedText])}
                   items={capturedRuns}
-                  locator={captureLocator(receipt, page, capture.region)}
+                  locator={capturedLocator}
                   clipped={clippedText}
                 />}
-                {worldId && receipt && (textError || capturedText !== undefined) && (
-                  <CropOcr key={capture.id} worldId={worldId} region={captureLocator(receipt, page, capture.region)} hasPdfText={Boolean(capturedText)} />
+                {worldId && capturedLocator && (textError || capturedText !== undefined) && usesLoopbackLiveApi() && (
+                  <CropOcr key={capture.id} worldId={worldId} region={capturedLocator} hasPdfText={Boolean(capturedText)} />
                 )}
               </details>
             </section>
@@ -417,22 +471,19 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
           if (sourcePending) throw new Error("Wait for the PDF source to finish opening.");
           const source = await retainSource();
           const fullPage = { left: 0, top: 0, width: 1, height: 1 };
-          const pages = Array.from({ length: document.numPages }, (_, index) =>
+          return Array.from({ length: document.numPages }, (_, index) =>
             captureLocator(source, index + 1, fullPage));
-          onRetained?.(pages[0]);
-          return pages;
         } : undefined}
-        prepareRegions={selectedRegion || capture || statblockRegions.length ? async () => {
-          const activeRegion = selectedRegion ?? capture?.region;
+        prepareRegions={activeRegion || statblockRegions.length ? async () => {
           if (!activeRegion) return statblockRegions;
           if (sourcePending) throw new Error("Wait for the PDF source to finish opening.");
           const locator = captureLocator(await retainSource(), page, activeRegion);
           onRetained?.(locator);
-          return statblockRegions.some(region => pdfRegionKey(region) === pdfRegionKey(locator))
+          const key = pdfRegionKey(locator);
+          return statblockRegions.some(region => pdfRegionKey(region) === key)
             ? statblockRegions : [...statblockRegions, locator];
         } : undefined}
-        onRemoveRegion={removed => setStatblockRegions(current =>
-          current.filter(region => pdfRegionKey(region) !== pdfRegionKey(removed)))}
+        onRemoveRegion={removeRegion}
       />}
           </header>
           <div style={{ position: "relative", width: readOnly ? `${zoom}%` : "fit-content", maxWidth: readOnly ? undefined : "100%" }}>
@@ -442,7 +493,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
               aria-label={`PDF page ${page}`}
               style={{ display: "block", width: readOnly ? "100%" : undefined, maxWidth: "100%", height: "auto", touchAction: readOnly ? "auto" : "none", cursor: readOnly ? undefined : "crosshair" }}
               onPointerDown={event => {
-                if (readOnly || renderedPage !== page || event.button !== 0 || drag.current) return;
+                if (readOnly || renderedPage?.page !== page || event.button !== 0 || drag.current) return;
                 const start = pagePoint(event);
                 event.currentTarget.setPointerCapture(event.pointerId);
                 drag.current = { pointerId: event.pointerId, start };
@@ -464,7 +515,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
                 setRegion(undefined);
               }}
             />
-            {rectangle && <div aria-hidden="true" style={{
+            {rectangle && <div ref={highlight} aria-hidden="true" style={{
               position: "absolute", pointerEvents: "none", outline: "2px solid #b18127",
               background: "#b1812733", left: `${rectangle.left * 100}%`, top: `${rectangle.top * 100}%`,
               width: `${rectangle.width * 100}%`, height: `${rectangle.height * 100}%`,
@@ -477,14 +528,14 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   );
 }
 
-export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOpen, toolbarControls, persistShortcuts = true }: { worldId?: string; initialFile?: File; initialRetained?: RetainedPdf; onPdfOpen?: () => void; toolbarControls?: ReactNode; persistShortcuts?: boolean }) {
-  const [selection, setSelection] = useState<{ file: File; version: number; restored?: PdfLocator } | undefined>(() => initialFile ? { file: initialFile, version: 0 } : undefined);
+export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOpen, toolbarControls, persistShortcuts = true }: { worldId?: string; initialFile?: File; initialRetained?: RetainedPdf | string; onPdfOpen?: () => void; toolbarControls?: ReactNode; persistShortcuts?: boolean }) {
+  const [selection, setSelection] = useState<{ file: File; version: number; receipt?: PdfReceipt; restored?: PdfLocator } | undefined>(() => initialFile ? { file: initialFile, version: 0 } : undefined);
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
   const [retained, setRetained] = useState<RetainedPdf[]>(() =>
     persistShortcuts && worldId ? readRetainedPdfRegions(worldId) : []);
   function saveLocator(locator: PdfLocator) {
-    if (!persistShortcuts || !worldId || !selection) return;
+    if (!worldId || !selection) return;
     const entry = { name: selection.file.name, locator };
     setRetained(previous => [entry, ...previous.filter(
       saved => pdfRegionKey(saved.locator) !== pdfRegionKey(locator),
@@ -508,20 +559,19 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
     setReopenError("");
   }
 
-  async function reopen({ name, locator: restored }: RetainedPdf, signal?: AbortSignal) {
+  async function reopen(target: RetainedPdf | string, signal?: AbortSignal) {
     if (!worldId || (reopening && !signal)) return;
     setReopening(true);
     setReopenError("");
     try {
-      const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/open`;
-      const { response } = await authenticatedApiFetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(restored), signal,
-      });
-      if (!response.ok) throw new Error();
-      const file = new File([await response.blob()], name, { type: "application/pdf" });
+      const opened = await openRetainedPdf(worldId, target, signal);
       if (signal?.aborted) return;
+      if (!opened) {
+        setReopenError("This retained PDF could not be found.");
+        return;
+      }
       onPdfOpen?.();
-      setSelection(previous => ({ file, restored, version: (previous?.version ?? 0) + 1 }));
+      setSelection(previous => ({ ...opened, version: (previous?.version ?? 0) + 1 }));
     } catch {
       if (!signal?.aborted) setReopenError("Could not reopen the retained PDF.");
     } finally {
@@ -571,7 +621,7 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
       </ul>}
       {reopening && initialRetained && <p role="status">Opening PDF…</p>}
       {reopenError && <p role="alert">{reopenError}</p>}
-      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} restored={selection.restored} onRetained={saveLocator} toolbarControls={toolbarControls} />}
+      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} initialReceipt={selection.receipt} restored={selection.restored} onRetained={persistShortcuts ? saveLocator : undefined} toolbarControls={toolbarControls} />}
     </div>
   );
 }

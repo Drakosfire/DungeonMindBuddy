@@ -10,6 +10,34 @@ def display(campaign='longmont-c1', session='session-8', **changes):
         campaign_id=campaign, session_id=session, label=f'{campaign} {session}', **changes)
 
 
+@pytest.mark.parametrize("reply, expected", [
+    ("After the heading.", {"a", "b"}),
+    ("Before the paragraph about the gate.", {"a", "b"}),
+    ("Campaign 1, after the heading.", {"a"}),
+    ("Before the paragraph, but compare with later sessions.", set()),
+    ("After the siege.", set()),
+])
+def test_opening_named_passages_use_verified_sessions_and_first_mentions(reply, expected):
+    from types import SimpleNamespace as Record
+    from apps.live_control_server.services.native_source_candidate_scope import opening_named_passages
+
+    question = "Trace Aster through the first two sessions.\n" + reply
+    displays = {1: display(session="session-1"), 2: display("longmont-c2", session="session-2"),
+                3: display(session="session-3"), 4: dict(display(session="session-1"), status="unavailable")}
+    addresses = {"repeat": 1, "heading": 1, "b": 2, "a": 1, "late": 3, "unknown": 4}
+    matches = [Record(pin=Record(evidence_ref_id=ref, start_byte=start))
+               for ref, start in zip(addresses, (100, 0, 20, 30, 20, 20), strict=True)]
+    hits = {ref: {"after", "before", "heading"} if ref == "heading" else {"aster"} for ref in addresses}
+    assert opening_named_passages(question, matches, hits, addresses, displays) == expected
+
+
+def test_leading_placement_keeps_first_name():
+    from apps.live_control_server.services.native_source_candidate_scope import rare_named_section_handles
+
+    question = "Fill the page: Aster and Corin through the first two sessions."
+    assert rare_named_section_handles(question, {"a": {"aster"}, "b": {"corin"}, "c": {"fill"}}) == {"a", "b"}
+
+
 @pytest.mark.parametrize('question, explicit', [
     ('What was Mara’s route from Ridge to Harbour Dock?', True),
     ('What did Mara do from Ridge to Harbour Dock, including the stop between?', False),
@@ -304,7 +332,8 @@ def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
     nav.adapter = Row(fence=fence)
     bindings = []
 
-    def bind(turn):
+    def bind(turn, *, fence):
+        assert fence is nav.adapter.fence
         bindings.append(turn)
         return source._NativeSourceView(turn, None)
 
@@ -359,7 +388,7 @@ def test_plan_opening_keeps_published_matches_inside_scope(monkeypatch, cutoff):
     search = Row(catalogs=catalogs, matches=matches)
     offered = nav._scoped_offers(rows, search, view=_NativeSourceView(turn, None))
     assert tuple(row.handle for row in offered) == (
-        *(row.handle for row in rows[:4]), *((rows[5].handle,) if not cutoff else ()), 'expand',
+        *(row.handle for row in (rows[:5] if cutoff else rows)),
     )
 
 
@@ -440,8 +469,8 @@ def test_opening_scope_preserves_explicit_named_or_opened_later_sources(question
     assert preferred_source_pairs(question,rows,opened_reference_pairs=opened)==expected
 
 
-@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened'])
-def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowing(monkeypatch,mode):
+@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened','unscoped'])
+def test_opening_navigation_keeps_unscoped_and_explicit_source_choices(monkeypatch,mode):
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -453,7 +482,7 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
     focus=(NativeEpisodeCampaignFocusV1(predecessor_id='before',successor_id='after',relationship_id='edge',
         source_artifact_id=early[0],source_revision_id=early[1]) if mode.startswith('focus') else None)
     receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=focus,named_recap_bound=None))
-    question='Summarize the first three sessions'
+    question='Who escaped captivity?' if mode=='unscoped' else 'Summarize the first three sessions'
     if mode.endswith('named'):question+=' and the siege of amber'
     events=()
     if mode=='focus-opened':
@@ -533,3 +562,21 @@ def test_explicit_session_window_supplements_keyword_choices(
     assert tuple(row.handle for row in offered if row.handle != 'expand') == tuple(
         candidates[index].handle for index in expected_indexes
     )
+
+
+@pytest.mark.parametrize("prior", ["empty", "offered", "unknown"])
+def test_keyword_hints_skip_only_proven_empty_discovery(prior):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, eligible_offer_sha256
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    choices = (Row(handle="source"),) if prior == "offered" else ()
+    digest = eligible_offer_sha256(choices, ("discover_more", "finish_retrieval"))
+    selection = NativeRetrievalSelectedV1.model_construct(
+        operation="discover_more", eligible_offer_sha256=None if prior == "unknown" else digest)
+    turn = Row(graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct(),
+               graph_context_execution=Row(events=(selection,)))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav._keyword_catalog = lambda view: {"hint": "bridge"}
+    assert bool(nav._keyword_offers(Row(turn=turn, acquired=()))) == (prior == "empty")

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from unittest.mock import patch
 from pathlib import Path
 
 import pytest
@@ -91,7 +92,9 @@ def test_world_draft_version_and_scope_survive_store_lifecycle(tmp_path: Path) -
     assert loaded.workflow_state == "mechanics_saved"
     summaries, _ = list_threat_drafts(tmp_path, world_id="world_1")
     assert summaries[0].saved_revision_id == locator.revision_id
-    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft
+    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft, world_picker_drafts
+
+    assert world_picker_drafts(tmp_path, "world_1")[0]["saved_revision_id"] == locator.revision_id
 
     with pytest.raises(ThreatDraftStoreError) as error:
         archive_saved_threat_draft(tmp_path, world_id="world_2", draft_id=loaded.draft_id, expected_version=loaded.version)
@@ -101,12 +104,17 @@ def test_world_draft_version_and_scope_survive_store_lifecycle(tmp_path: Path) -
     assert error.value.status_code == 409
     archive_saved_threat_draft(tmp_path, world_id="world_1", draft_id=loaded.draft_id, expected_version=loaded.version)
     assert list_threat_drafts(tmp_path, world_id="world_1") == ([], 0)
+    assert world_picker_drafts(tmp_path, "world_1") == []
     assert get_threat_draft(tmp_path, loaded.draft_id) == loaded
 
     from apps.live_control_server.services.threat_draft_store import verify_statblock_purge_owner
 
     exact = dict(draft_id=loaded.draft_id, expected_version=loaded.version, statblock_id="sb_world")
-    verify_statblock_purge_owner(tmp_path, world_id="world_1", **exact)
+    from apps.live_control_server.services import threat_draft_store as store
+
+    with patch.object(store, "_load_index", wraps=store._load_index) as read_index:
+        verify_statblock_purge_owner(tmp_path, world_id="world_1", **exact)
+    read_index.assert_called_once_with(tmp_path)
     with pytest.raises(ThreatDraftStoreError) as error:
         verify_statblock_purge_owner(tmp_path, world_id="world_2", **exact)
     assert error.value.status_code == 404
@@ -1635,6 +1643,15 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
     from apps.live_control_server.services import threat_draft_store as store
 
     drafts = [create_threat_draft(tmp_path, _world_create_request()) for _ in range(3)]
+    checked = []
+    original_stat = Path.stat
+    names = {f"{draft.draft_id}.json" for draft in drafts}
+
+    def observe_stat(path, *args, **kwargs):
+        if path.name in names:
+            checked.append(path.name)
+        return original_stat(path, *args, **kwargs)
+
     resolved = []
     original = Path.resolve
 
@@ -1644,9 +1661,11 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "resolve", observe)
+        patch.setattr(Path, "stat", observe_stat)
         page, total = list_threat_drafts(tmp_path, world_id="world_1", limit=1)
     assert len(page) == 1 and total == 3
     assert resolved == [store.threat_drafts_root(tmp_path)]
+    assert sorted(checked) == sorted(names)
 
     path = _draft_path(tmp_path, drafts[0].draft_id)
     outside = tmp_path / "outside.json"
@@ -1654,3 +1673,208 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
     path.symlink_to(outside)
     with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
         list_threat_drafts(tmp_path, world_id="world_1")
+
+
+def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path, monkeypatch):
+    draft = create_threat_draft(tmp_path, _world_create_request())
+    path = _draft_path(tmp_path, draft.draft_id)
+    target = path.with_name("internal.json")
+    path.rename(target)
+    path.symlink_to(target)
+    page, total = list_threat_drafts(tmp_path)
+    assert total == 1 and page[0].draft_id == draft.draft_id
+    original = Path.is_file
+
+    def unavailable(candidate):
+        if candidate == target:
+            raise OSError("storage failure")
+        return original(candidate)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "is_file", unavailable)
+        with pytest.raises(ThreatDraftStoreError, match="storage unavailable") as error:
+            list_threat_drafts(tmp_path)
+        assert error.value.status_code == 500
+
+    target.rename(path.with_name("original.json"))
+    target.mkdir()
+    with pytest.raises(ThreatDraftStoreError, match="index integrity failure"):
+        list_threat_drafts(tmp_path)
+
+
+def test_locked_batch_checks_one_index_and_rejects_uncommitted_file(tmp_path, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    first, second = [create_threat_draft(tmp_path, _world_create_request()) for _ in range(2)]
+    original = store._load_index
+    reads = []
+
+    def count_read(root):
+        reads.append(root)
+        return original(root)
+
+    monkeypatch.setattr(store, "_load_index", count_read)
+    alias = first.draft_id.upper()
+    with store.locked_threat_drafts(tmp_path, [alias, second.draft_id, alias]) as batch:
+        assert batch == {alias: first, second.draft_id: second}
+    assert reads == [tmp_path]
+
+    index = original(tmp_path)
+    index.draft_ids.remove(second.draft_id)
+    store._save_index(tmp_path, index)
+    assert _draft_path(tmp_path, second.draft_id).is_file()
+    with pytest.raises(ThreatDraftStoreError) as error:
+        with store.locked_threat_drafts(tmp_path, [first.draft_id, second.draft_id]):
+            pytest.fail("A partial or uncommitted batch reached the caller")
+    assert error.value.status_code == 404
+
+
+def test_summary_models_only_built_for_requested_page(tmp_path, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    drafts = [create_threat_draft(tmp_path, request) for request in (
+        _create_request(), _world_create_request(), _create_request(),
+    )]
+    drafts.sort(key=lambda draft: (draft.updated_at, draft.draft_id), reverse=True)
+    built = []
+
+    def track(model):
+        def construct(**row):
+            built.append(row["draft_id"])
+            return model(**row)
+        return construct
+
+    for name in ("ThreatDraftSummaryV1", "ThreatDraftSummaryV2"):
+        monkeypatch.setattr(store, name, track(getattr(store, name)))
+    picker = store.world_picker_drafts(tmp_path, "world_1")
+    assert [item["draft_id"] for item in picker] == [draft.draft_id for draft in drafts]
+    assert built == []
+    for offset, draft in enumerate(drafts):
+        page, total = list_threat_drafts(tmp_path, offset=offset, limit=1)
+        assert total == 3
+        assert page[0].campaign_id == draft.campaign_id
+        assert built == [draft.draft_id]
+        built.clear()
+
+
+def test_locked_scans_resolve_one_directory_and_check_each_file(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    ids = [create_threat_draft(tmp_path, _world_create_request()).draft_id for _ in range(3)]
+    with patch.object(store, "_resolved_store", wraps=store._resolved_store) as resolve:
+        assert store.find_threat_draft_for_candidate(tmp_path, "cand_missing999") is None
+        resolve.assert_called_once_with(tmp_path)
+        resolve.reset_mock()
+        with store.locked_threat_drafts(tmp_path, ids) as batch:
+            assert list(batch) == ids
+        resolve.assert_called_once_with(tmp_path)
+
+    path = _draft_path(tmp_path, ids[-1])
+    outside = path.rename(tmp_path / "outside.json")
+    path.symlink_to(outside)
+    with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
+        with store.locked_threat_drafts(tmp_path, ids):
+            pytest.fail("An external draft reached the caller")
+
+
+def test_world_inventory_single_scan_and_interrupted_index(tmp_path, monkeypatch):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    first = create_threat_draft(tmp_path, _world_create_request())
+    other = create_threat_draft(tmp_path, _create_request(world_id="other"))
+    paths = [_draft_path(tmp_path, draft.draft_id) for draft in (first, other)]
+    read = Path.read_bytes
+    calls = []
+
+    def observe(path):
+        calls.append(path)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", observe)
+    worlds = {"world_1", "other", "empty"}
+    before = review_world_drafts(tmp_path, worlds)
+    assert sorted(calls) == sorted(paths)
+    assert before["empty"].files == ()
+    assert [entry.draft_id for entry in before["world_1"].files] == [first.draft_id]
+    assert before["other"].files[0].draft_id == other.draft_id
+    assert before == review_world_drafts(tmp_path, worlds)
+    write_json(paths[0], first.model_dump(mode="json", by_alias=True) | {"name": "Ironhide Scout"})
+    changed = review_world_drafts(tmp_path, worlds)
+    assert changed["world_1"] != before["world_1"]
+    assert changed["other"] == before["other"]
+    write_json(_index_path(tmp_path), {"draft_ids": [other.draft_id]})
+    orphan, = review_world_drafts(tmp_path, {"world_1"})["world_1"].files
+    assert not orphan.indexed and orphan.sha256 == changed["world_1"].files[0].sha256
+
+
+def test_world_inventory_archived_shared_and_fenced(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from apps.live_control_server.integrations.dungeonmind_statblocks.mechanics_locator import MechanicsLocatorV1
+
+    origin = MechanicsLocatorV1(
+        provider="dungeonmind", statblock_id="sb_one", revision_id="rev_one",
+        contract="dungeonmind.dungeonbuddy-statblocks", contract_version="1.0.0",
+        definition_digest="sha256:" + "a" * 64,
+    )
+    ref = AcceptedMechanicsRefV1.from_locator(
+        origin, accepted_from_draft_version=1, accepted_at="2020-01-01T00:00:00Z", accepted_from_candidate_id=None,
+    )
+
+    def save(world):
+        draft = create_threat_draft(tmp_path, _world_create_request(world_id=world))
+        return store.attach_accepted_mechanics_ref(
+            tmp_path, draft_id=draft.draft_id, expected_version=1, locator=ref,
+        )
+
+    saved = save("first")
+    store.archive_saved_threat_draft(
+        tmp_path, world_id="first", draft_id=saved.draft_id, expected_version=saved.version,
+    )
+    inventory = review_world_drafts(tmp_path, {"first"})["first"]
+    assert inventory.files[0].archived and not inventory.blockers
+    other = save("unselected")
+    write_json(_index_path(tmp_path), {"draft_ids": [saved.draft_id]})
+    assert review_world_drafts(tmp_path, {"first"})["first"].blockers == (
+        "Multiple drafts claim the same statblock.",
+    )
+    write_json(store.threat_drafts_root(tmp_path) / store.PURGE_FENCES_NAME, {other.draft_id: "sb_one"})
+    results = review_world_drafts(tmp_path, {"first", "unselected", "empty"})
+    assert len(results["first"].blockers) == 2
+    assert len(results["unselected"].blockers) == 3
+    assert not results["empty"].blockers
+
+
+@pytest.mark.parametrize("damage", ["missing", "linked", "hardlink", "identity", "temporary"])
+def test_world_inventory_rejects_uncertain_storage(tmp_path, damage):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    draft = create_threat_draft(tmp_path, _world_create_request())
+    path = _draft_path(tmp_path, draft.draft_id)
+    if damage == "missing":
+        path.unlink()
+    elif damage == "linked":
+        path.unlink()
+        path.symlink_to(_index_path(tmp_path))
+    elif damage == "hardlink":
+        (tmp_path / "alias").hardlink_to(path)
+    elif damage == "identity":
+        path.write_text(path.read_text().replace(draft.draft_id, str(uuid.uuid4())))
+    else:
+        (path.parent / ".interrupted.tmp").write_bytes(path.read_bytes())
+    with pytest.raises(ThreatDraftStoreError):
+        review_world_drafts(tmp_path, {"world_1"})
+
+
+def test_world_inventory_rejects_redirect_before_lock_creation(tmp_path):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "out").symlink_to(external, target_is_directory=True)
+    with pytest.raises(ThreatDraftStoreError, match="Linked draft store"):
+        review_world_drafts(root, {"world_1"})
+    assert not list(external.iterdir())

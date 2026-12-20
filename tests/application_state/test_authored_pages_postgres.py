@@ -352,6 +352,79 @@ def test_missing_metadata_and_tampered_revision_fail_closed(
         )
     with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
         pages.get_page(ident(page), world_id=world)
+    for listing in (pages.page_inventory, pages.list_pages):
+        with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
+            listing(world_id=world)
+    for read in (pages.workspace_record_state, pages.workspace_editor_snapshot, pages.workspace_committed_page):
+        with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
+            read(ident(page))
+
+
+def test_workspace_page_dispatch_reads_page_and_metadata_together(world, monkeypatch):
+    page = pages.create_page(world_id=world, title="Joined Page")
+    plan = service.create_plan(title="Separate Plan", campaign_id="other")
+    execute = psycopg.Cursor.execute
+    queries = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and ("content.work_object" in query or "content.page_metadata" in query):
+            queries.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    assert pages.find_page(ident(page)) == page
+    assert len(queries) == 1
+    assert pages.find_page(str(plan.work_object_id)) is None
+    for read in (pages.workspace_editor_snapshot, pages.workspace_committed_page):
+        queries.clear()
+        snapshot = read(ident(page))
+        assert snapshot.page == page.page and snapshot.metadata == page.metadata
+        assert len(queries) == 1
+    assert pages.workspace_committed_page(str(plan.work_object_id)) is None
+
+
+def test_workspace_record_and_editor_read_each_object_once(world, monkeypatch, tmp_path):
+    from apps.live_control_server.services import workspace_document_registry as registry
+
+    plan = service.create_world_plan(title="Adventure", world_id=world)
+    service.commit_plan(str(plan.work_object_id), "Saved", expected_world_id=world)
+    plan = service.autosave_plan(str(plan.work_object_id), "Draft", expected_world_id=world)
+    runbook = service.create_world_runbook(title="Play", world_id=world)
+    runbook, _ = service.commit_runbook(str(runbook.work_object_id), "Committed")
+    page = pages.create_page(world_id=world, title="Build").page
+    execute = psycopg.Cursor.execute
+    reads = []
+    bodies = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "FROM content.work_object" in query:
+            reads.append(query)
+        if isinstance(query, str) and ("FROM content.working_copy" in query or "FROM content.work_revision" in query):
+            bodies.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    for obj in (plan, runbook, page):
+        reads.clear()
+        bodies.clear()
+        record = registry.get_workspace_document(tmp_path, str(obj.work_object_id))
+        assert len(reads) == 1
+        if obj is page:
+            assert not bodies
+        reads.clear()
+        snapshot = registry.get_workspace_document_snapshot(tmp_path, str(obj.work_object_id))
+        assert record.content_status == ("committed" if obj is runbook else "draft")
+        assert record == snapshot.record
+        assert snapshot.record.world_id == world
+        assert snapshot.record.kind == obj.kind
+        assert snapshot.loaded_revision == obj.object_revision
+        assert len(reads) == 1
+
+    for document_id, status in ((str(uuid4()), 404), ("invalid", 422)):
+        for read in (registry.get_workspace_document, registry.get_workspace_document_snapshot):
+            with pytest.raises(registry.WorkspaceDocumentRegistryError) as error:
+                read(tmp_path, document_id)
+            assert error.value.status_code == status
 
 
 def test_failed_commit_rolls_back_body_pointer_draft_and_revision(world, monkeypatch):
@@ -523,6 +596,33 @@ def test_connected_page_reservation_cannot_change_campaign_tag(world):
     assert pages.get_page(ident(page), world_id=world) == page
 
 
+def test_page_lists_read_metadata_once_and_only_full_states_load_profiles(world, composed_page, monkeypatch):
+    pages.create_page(world_id=world, title="Draft")
+    page = composed_page
+    saved, _ = pages.commit_page(
+        ident(page), page.markdown, world_id=world, expected_revision=page.page.object_revision,
+        expected_working_copy_revision=page.working_copy_revision, layout_writer_profile=pages.PAGE_LAYOUT_WRITER_PROFILE,
+        page_presentation=_presentation(page.markdown, first_width=8),
+    )
+    execute = psycopg.Cursor.execute
+    queries = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "content." in query:
+            queries.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    full = pages.list_pages(world_id=world)
+    assert len(full) == 2 and full[0] == saved
+    assert full[0].layout_writer_profile == pages.PAGE_LAYOUT_WRITER_PROFILE
+    assert len(queries) == 1
+    queries.clear()
+    summary, = pages.page_inventory(world_id=world, title_query=page.page.title, limit=24)
+    assert summary.page == saved.page and summary.metadata == saved.metadata
+    assert len(queries) == 1 and "page_layout_writer_profile" not in queries[0]
+
+
 def test_page_inventory_keyset_preserves_world_scope_and_timestamp_ties(world, application_state_dsn):
     other_world = create_world(name="Other page owner", owner_subject="subject:owner").record.world_id
     metadata = pages.PageMetadata(
@@ -552,7 +652,7 @@ def test_page_inventory_keyset_preserves_world_scope_and_timestamp_ties(world, a
     assert all(row.metadata == metadata for row in first + second)
 
 
-def test_authored_page_inventory_route_continues_within_world(world):
+def test_authored_page_inventory_route_continues_within_world(world, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -587,6 +687,20 @@ def test_authored_page_inventory_route_continues_within_world(world):
     assert second["campaign_tags"] is None
     assert second["next_before_document_id"] is None
     assert second["next_before_updated_at"] is None
+
+    def unexpected_lookup(**filters):
+        pytest.fail("A complete inventory already contains every campaign tag")
+
+    monkeypatch.setattr(pages, "page_inventory_campaign_tags", unexpected_lookup)
+    for tag in ["another", "off-page"]:
+        pages.create_page(world_id=world, title="Tagged", campaign_id=tag, metadata=metadata)
+    complete = client.get(url, params={"world_id": world, "limit": 4})
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["campaign_tags"] == ["another", "off-page"]
+    assert complete.json()["next_before_document_id"] is None
+    empty = client.get(url, params={"world_id": world, "campaign_id": "absent"})
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["campaign_tags"] == []
 
 
 def test_committed_lore_page_joins_the_owner_transaction(world, application_state_dsn):
@@ -765,6 +879,10 @@ def test_plan_presentation_cold_read_refuses_divergent_markdown_only_draft(plain
         )
     with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
         service.snapshot_plan(str(composed.work_object_id))
+    with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
+        pages.workspace_editor_snapshot(str(composed.work_object_id))
+    with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
+        pages.workspace_record_state(str(composed.work_object_id))
 
 
 PLAN_MARKDOWN_WRITE = "/api/live/tiptap/markdown-write"
@@ -1256,7 +1374,9 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
     with monkeypatch.context() as patch:
         patch.setattr(repository, "get_working_copy", lambda *_: pytest.fail("committed snapshot read full draft"))
         basis = pages.committed_page(ident(drafted), world_id=world)
-        assert pages.workspace_page_snapshot(ident(drafted), committed=True) == basis
+        patch.setattr(repository, "get_working_copy_revision", lambda *_: pytest.fail("workspace read draft counter"))
+        saved = pages.workspace_committed_page(ident(drafted))
+        assert saved.model_dump() == basis.model_dump(exclude={"working_copy_revision"})
     assert basis.revision == revision and basis.working_copy_revision == (clean.working_copy_revision or 0) + 1
     pages.save_draft(
         ident(drafted), "newer draft", world_id=world,
@@ -1269,8 +1389,8 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
         )
     current = pages.snapshot_page(ident(drafted), world_id=world)
     assert current.markdown == "newer draft" and current.from_working_copy
-    assert pages.workspace_page_snapshot(ident(drafted)) == current
-    assert pages.workspace_page_snapshot(str(uuid4()), committed=True) is None
+    assert pages.workspace_editor_snapshot(ident(drafted)) == current
+    assert pages.workspace_committed_page(str(uuid4())) is None
     assert pages.committed_page(ident(drafted), world_id=world).revision == revision
 
 
@@ -1346,3 +1466,99 @@ def test_page_deletion_preserves_connected_page_and_removes_layout(composed_page
     assert document_deletion(**keys, confirmation=preview["confirmation"])["deleted"]
     assert pages.find_page(ident(composed_page)) is None
     assert pages.get_page(ident(reserved), world_id=world) == reserved
+
+
+@pytest.mark.parametrize("kind", ["plan", "worldbuilding_source"])
+def test_concurrent_first_save_replays_one_allocation(world, kind):
+    barrier = Barrier(2)
+    document = str(uuid4())
+    create = service.create_world_plan if kind == "plan" else pages.create_page
+    request = dict(world_id=world, document_id=document, title="Beacon", first_save=True)
+
+    def allocate(_):
+        barrier.wait(timeout=10)
+        return create(**request)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(allocate, range(2))
+    assert first == second
+    with pytest.raises(ApplicationStateConflictError):
+        create(**{**request, "title": "Different"})
+    other = pages.create_page if kind == "plan" else service.create_world_plan
+    with pytest.raises(ApplicationStateConflictError):
+        other(**request)
+
+
+def test_page_inventory_limits_label_reads_to_requested_world_pages(world, monkeypatch):
+    other = create_world(name="Other label owner", owner_subject="subject:owner").record.world_id
+    selected, _, foreign = [
+        pages.create_page(world_id=owner, title=title, metadata=pages.PageMetadata())
+        for owner, title in [(world, "Selected"), (world, "Unrelated"), (other, "Foreign")]
+    ]
+    checked = []
+    verify = pages.assert_connection_at_head
+
+    def check(conn):
+        verify(conn)
+        checked.append(conn)
+
+    monkeypatch.setattr(pages, "assert_connection_at_head", check)
+    assert pages.page_inventory(
+        world_id=world, status=None,
+        page_ids={selected.page.work_object_id, foreign.page.work_object_id},
+    ) == [pages.PageInventoryEntry(page=selected.page, metadata=selected.metadata)]
+    assert len(checked) == 1
+    assert pages.page_inventory(world_id=world, page_ids=set()) == []
+
+
+def test_page_transaction_per_draft_snapshot_commit_and_revision(world):
+    from application_state.storage_observation import observe_storage
+
+    page = pages.create_page(world_id=world, title="Connection checks")
+    key = ident(page)
+    with observe_storage() as counters:
+        saved = pages.save_draft(
+            key, "A lantern", world_id=world, expected_revision=page.page.object_revision,
+            expected_working_copy_revision=None,
+        )
+        snapshot = pages.snapshot_page(key, world_id=world)
+        _, revision = pages.commit_page(
+            key, snapshot.markdown, world_id=world, expected_revision=saved.page.object_revision,
+            expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+        assert pages.read_revision(
+            key, world_id=world, revision_n=1, expected_sha256=revision.content_sha256,
+        ) == revision
+    assert counters["connection"].count == 4
+
+
+def test_page_snapshot_borrows_idle_turn_connection_without_reusing_snapshot(world):
+    from application_state.agent_conversation.service import IdleTurnConnection, reuse_turn_connection
+    from application_state.storage_observation import observe_storage
+
+    page = pages.create_page(world_id=world, title="Read across a peer commit")
+    document_id = ident(page)
+    idle = IdleTurnConnection()
+    try:
+        with reuse_turn_connection(idle=idle):
+            with pages.page_read_snapshot() as first:
+                assert first.execute("SHOW transaction_read_only").fetchone() == ("on",)
+                assert first.execute("SHOW transaction_isolation").fetchone() == ("repeatable read",)
+                before = pages._find_page(first, document_id)
+                _, revision = pages.commit_page(document_id, "peer save", world_id=world,
+                    expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+                # Nested reads cannot inherit the older snapshot.
+                assert pages.workspace_committed_page(document_id).revision == revision
+                assert pages._find_page(first, document_id) == before
+
+            with observe_storage() as metrics:
+                assert pages.workspace_committed_page(document_id).revision == revision
+            assert "connection" not in metrics
+            with pytest.raises(RuntimeError, match="abort read"), pages.page_read_snapshot() as second:
+                assert second is first
+                raise RuntimeError("abort read")
+            with pages.page_read_snapshot() as third:
+                assert third is first
+                assert pages._find_page(third, document_id).page.current_revision_id == revision.work_revision_id
+    finally:
+        idle.close()

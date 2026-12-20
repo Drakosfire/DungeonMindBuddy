@@ -4,7 +4,7 @@ import pytest
 
 from apps.live_control_server.services.play_run_edition_structure import (
     EditionStructureError,
-    seal_edition_structure,
+    EditionStructure,
 )
 from apps.live_control_server.services.play_run_reference_manifest import (
     derive_sealed_manifest,
@@ -14,7 +14,8 @@ from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
 
 
 def validate_edition_structure(origin, candidate, manifest):
-    structure = seal_edition_structure(origin, manifest)
+    structure = EditionStructure.from_markdown(origin)
+    structure.check_manifest(manifest)
     structure.validate(candidate)
     return structure.digest
 

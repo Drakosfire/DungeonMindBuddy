@@ -1,6 +1,6 @@
 import { downloadBlob } from "../../shared/downloadBlob";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useAgentInteraction } from "../../agentInteraction/useAgentInteraction";
+import { AgentInteractionProvider, useAgentInteraction } from "../../agentInteraction/AgentInteractionProvider";
 import { usePublishSurfaceInteraction } from "../../agentInteraction/usePublishSurfaceInteraction";
 import { buildSurfaceInteractionIdentity } from "../../surfaceInteraction/surfaceIdentity";
 import { openIndexedDbLocalWorldRepository, LOCAL_WORLD_DATABASE_NAME } from "../indexedDbLocalWorldRepository";
@@ -189,6 +189,10 @@ function makePublication(input: {
 function safeFileName(title: string): string {
   const stem = title.normalize("NFKC").replace(/[^a-z0-9-_]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "local-world";
   return `${stem}.dmb-world.zip`;
+}
+
+export function BrowserWorldEntry() {
+  return <AgentInteractionProvider><LocalWorldSurface /></AgentInteractionProvider>;
 }
 
 export function LocalWorldSurface({

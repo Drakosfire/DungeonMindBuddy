@@ -1,0 +1,104 @@
+.ingestion-module {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.ingestion-toast-next-label {
+  color: #9aa3b5;
+}
+
+.ingestion-command-grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.9fr) minmax(420px, 1.1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.ingestion-command-grid--reading {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ingestion-controls-pane {
+  min-width: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.ingestion-controls-pane--reading {
+  display: block;
+}
+
+.ingest-enriched-recap {
+  min-width: 0;
+  width: 100%;
+}
+
+.ingest-enriched-recap__status {
+  margin: 0 0 0.75rem;
+  color: #d4dbea;
+}
+
+.ingestion-source-grid {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.7fr) minmax(140px, 1fr) minmax(180px, 1.2fr);
+  gap: 0.55rem 0.65rem;
+}
+
+.ingestion-source-grid label {
+  display: block;
+  font-size: 0.88rem;
+  margin-bottom: 0.25rem;
+}
+
+.field-required {
+  margin-left: 0.35rem;
+  color: #f0d7a9;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ingestion-source-grid input,
+.ingestion-source-grid textarea {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid #3a4358;
+  background: #0f1218;
+  color: inherit;
+  padding: 0.45rem;
+}
+
+.ingestion-source-grid textarea {
+  min-height: 20rem;
+  resize: vertical;
+}
+
+.ingestion-raw-block {
+  grid-column: 1 / -1;
+}
+
+.ingestion-evidence-pane {
+  position: sticky;
+  top: 0.75rem;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  border: 1px solid #2a3142;
+  border-radius: 10px;
+  background: rgba(15, 17, 21, 0.45);
+}
+
+@media (max-width: 900px) {
+  .ingestion-source-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ingestion-command-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ingestion-evidence-pane {
+    position: static;
+    max-height: none;
+  }
+}

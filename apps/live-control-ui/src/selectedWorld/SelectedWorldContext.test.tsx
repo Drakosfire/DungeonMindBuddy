@@ -455,6 +455,7 @@ it("starts the explicit hosted World read before the document resolves and waits
 
 it.each([
   { name: "the requested Plan", overrides: {}, expected: "managed" },
+  { name: "a bare Adventure link", path: "/adventure", overrides: {}, expected: "managed" },
   { name: "a trailing slash", path: "/plan/", overrides: {}, expected: "managed" },
   { name: "a different document", overrides: { document_id: "not-the-requested-plan" }, expected: "error" },
   { name: "a different World", overrides: { world_id: "foreign-world" }, expected: "error" },
@@ -474,7 +475,7 @@ it.each([
       markdown: "# Arrival", content_sha256: "a".repeat(64), file_fingerprint: "fixture",
       file_exists: true, loaded_revision: record.revision,
     });
-    render(<SelectedWorldProvider locationSnapshot={`${path}?world=${world.world_id}&documentId=${planId}`}>
+    render(<SelectedWorldProvider locationSnapshot={`${path}?${path === "/adventure" ? "" : "world=" + world.world_id + "&"}documentId=${planId}`}>
       <AdmissionProbe />
     </SelectedWorldProvider>);
 
@@ -500,6 +501,76 @@ it.each([
       await waitFor(() => expect(screen.getByTestId("plan-snapshot")).toHaveTextContent("# Revised"));
     }
   } finally {
+    auth.mockRestore();
+  }
+});
+
+it.each([
+  ["/build?documentId=" + document.document_id, "managed"],
+  ["/adventure?mode=run&run=saved", "managed"],
+  ["/ingest?extractionRunId=saved", "managed"],
+  ["/build?documentId=" + document.document_id, "foreign"],
+  ["/adventure?mode=run&run=saved", "denied"],
+])("looks up only the inferred hosted World for %s (%s)", async (path, outcome) => {
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "test-subject", displayName: null,
+  });
+  try {
+    if (path.startsWith("/build")) vi.mocked(getWorkspaceDocumentAny).mockResolvedValueOnce(document);
+    if (path.startsWith("/adventure")) vi.mocked(getPlayRun).mockResolvedValueOnce({
+      run_id: "saved", campaign_id: world.world_id,
+    } as Awaited<ReturnType<typeof getPlayRun>>);
+    if (path.startsWith("/ingest")) vi.mocked(getExtractionRun).mockResolvedValueOnce({
+      run_id: "saved", campaign_id: world.world_id,
+    } as Awaited<ReturnType<typeof getExtractionRun>>);
+    if (outcome === "denied") vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Denied"));
+    else vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(outcome === "foreign" ? {...world, world_id: "other"} : world);
+    render(<SelectedWorldProvider locationSnapshot={path}><AdmissionProbe /></SelectedWorldProvider>);
+    await waitFor(() => expect(screen.getByTestId("admission")).toHaveTextContent(outcome === "managed" ? "managed" : "error"));
+    expect(getHostedWorldContainer).toHaveBeenCalledExactlyOnceWith(world.world_id, expect.any(AbortSignal));
+    expect(listWorldContainers).not.toHaveBeenCalled();
+  } finally {
+    auth.mockRestore();
+  }
+});
+
+it("rechecks a missing hosted Home World without resetting a surviving selection", async () => {
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "test-subject", displayName: null,
+  });
+  const channel = {onmessage: (_event: {data:string}) => {}, close: vi.fn()};
+  vi.stubGlobal("BroadcastChannel", class { constructor() { return channel; } });
+  const lookup = vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(world).mockRejectedValueOnce(new Error("Gone"));
+  const listing = {schema_version:"dmb_world_container_registry_v1" as const,records:[world]};
+  const stale = deferred<typeof listing>();
+  vi.mocked(listWorldContainers).mockRejectedValueOnce(new Error("Offline"))
+    .mockReturnValueOnce(stale.promise).mockResolvedValueOnce(listing).mockResolvedValueOnce({...listing,records:[]});
+  const refresh = () => act(async () => { channel.onmessage({data:"refresh"}); });
+  const view = render(<SelectedWorldProvider locationSnapshot={`/?world=${world.world_id}`}><AdmissionProbe /></SelectedWorldProvider>);
+  try {
+    await waitFor(() => expect(screen.getByTestId("admission")).toHaveTextContent("managed"));
+    await refresh();
+    await refresh();
+    await refresh();
+    await act(async () => stale.resolve({...listing,records:[]}));
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("admission")).toHaveTextContent("managed");
+    await refresh();
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("admission")).toHaveTextContent("error");
+    const late = deferred<typeof listing>();
+    vi.mocked(listWorldContainers).mockReturnValueOnce(late.promise);
+    await refresh();
+    const signal = vi.mocked(listWorldContainers).mock.lastCall?.[0];
+    lookup.mockResolvedValueOnce(world);
+    view.rerender(<SelectedWorldProvider locationSnapshot={`/build?world=${world.world_id}`}><AdmissionProbe /></SelectedWorldProvider>);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => late.resolve({...listing,records:[]}));
+    expect(lookup).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("admission")).toHaveTextContent("managed");
+  } finally {
+    view.unmount();
+    vi.unstubAllGlobals();
     auth.mockRestore();
   }
 });

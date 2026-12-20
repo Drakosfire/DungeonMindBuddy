@@ -27,7 +27,7 @@ function ContrastFixture({paper}:{paper:boolean}) {
     <GraphNodeChipRuntimeProvider value={runtime}>
       <div className={paper?"world-owned-plan":""} data-contrast-surface={paper?"paper":"slate"}>
         <div className="world-plan-document-view">
-        <PlanSurfaceCanvasFrame identityLabel={paper?"Existing parchment Plan surface":"Existing slate Markdown surface"}
+        <PlanSurfaceCanvasFrame cardLayout={paper} identityLabel={paper?"Existing parchment Plan surface":"Existing slate Markdown surface"}
           themeId={paper?"mireward-runbook":"command"} className={paper?"world-owned-plan__canvas":""}>
           <MarkdownEditorCore content={content} editable={false} documentKey={paper?"paper-fixture":"slate-fixture"}/>
           <div className="recap-node-hover-card" data-contrast-control="dark-hover" style={{display:"block",position:"relative",transform:"none",margin:16}}>

@@ -90,3 +90,23 @@ describe('readable node explorer model',()=>{
   expect(buildNodeExplorer(detail([a,b]),'lys',labels)).toEqual(buildNodeExplorer(detail([b,a]),'lys',labels));
  });
 });
+
+it("pairs the earliest unmatched inverse once, including a change of direction", () => {
+  const child = (id: string) => assertion(id, "lys", "dungeonbuddy.custom:child_of", {kind:"entity_ref", entity_id:"father"});
+  const parent = (id: string) => assertion(id, "father", "dungeonbuddy.custom:parent_of", {kind:"entity_ref", entity_id:"lys"});
+  const records = [child("a"), child("b"), parent("c"), parent("d"), parent("e"), parent("f"), child("g")];
+  const model = buildNodeExplorer(detail(records.reverse()), "lys", labels);
+  expect(model.groups[0]!.rows.map(row => row.assertions.map(a => a.assertion_id))).toEqual([
+    ["a", "c"], ["b", "d"], ["e", "g"], ["f"],
+  ]);
+  expect(model.relationshipRecordCount).toBe(7);
+  expect(model.distinctNeighborCount).toBe(1);
+});
+
+it("preserves all records in a large group without treating inherited property names as rules", () => {
+  const items = Array.from({length: 1000}, (_, i) =>
+    assertion(String(i).padStart(4, "0"), "lys", "dungeonbuddy.custom:constructor"));
+  const model = buildNodeExplorer(detail(items), "lys", labels);
+  expect(model.groups[0]!.rows[0]!.text).toBe("dungeonbuddy.custom:constructor → City guard");
+  expect(model.groups[0]!.rows.map(row => row.id)).toEqual(items.map(a => a.assertion_id));
+});

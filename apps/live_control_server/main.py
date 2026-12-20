@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import stat
 from pathlib import Path
 from time import monotonic
 from urllib.parse import urlencode
@@ -38,6 +39,7 @@ from apps.live_control_server.routes.graph_authoring import router as graph_auth
 from apps.live_control_server.routes.agent_graph_local_session import (
     router as agent_graph_local_session_router,
 )
+from apps.live_control_server.routes.players import router as players_router
 from apps.live_control_server.routes.combat_encounters import router as combat_encounters_router
 from apps.live_control_server.routes.combat_run_encounters import router as combat_run_encounters_router
 from apps.live_control_server.routes.combat_scene_templates import router as combat_scene_templates_router
@@ -112,16 +114,15 @@ from apps.live_control_server.routes.index_graph import router as index_graph_ro
 from apps.live_control_server.routes.native_graph_explorer import (
     router as native_graph_explorer_router,
 )
-from apps.live_control_server.services.hermes_graph_agent_host import (
-    get_hermes_graph_agent_host,
-    shutdown_hermes_graph_agent_host,
-)
 from apps.live_control_server.services.dms_principal import (
     DMS_SESSION_COOKIE_NAME,
     DmsPrincipalResolver,
     fixed_dms_api_origin,
 )
 from apps.live_control_server.services.hosted_auth import (
+    PLAYERS_PATH,
+    PLAYER_IMPORT_PATH,
+    PLAYER_PREVIEW_PATH,
     AUTH_SESSION_PATH,
     CURRENT_USER_PATH,
     DMS_API_ORIGIN_ENV,
@@ -148,6 +149,8 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     WORLD_LOOKUP_PATH,
     WORLD_INITIALIZE_GRAPH_PATH,
     hosted_owner_collection,
+    hosted_owner_inventory,
+    hosted_owner_deletion,
     hosted_owner_creation,
     resolve_hosted_build_pdf_world,
     resolve_hosted_saved_artwork,
@@ -160,12 +163,14 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_worldbuilding_evidence_correction,
     resolve_hosted_exact_extraction_read,
     resolve_hosted_build_recap_recovery,
+    resolve_hosted_document_findings,
     resolve_hosted_saved_recap,
     resolve_hosted_recap_correction,
     resolve_hosted_recap_selection,
     resolve_hosted_build_page,
     resolve_hosted_build_native_source,
     resolve_hosted_statblock_inventory,
+    resolve_hosted_workbench,
     resolve_hosted_saved_statblock,
     resolve_hosted_statblock_revision_save,
     resolve_hosted_combat_encounter,
@@ -218,6 +223,7 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     resolve_hosted_graph_initialization,
 )
 from apps.live_control_server.routes.build_extraction import router as build_extraction_router
+from apps.live_control_server.routes.document_receipts import router as document_receipts_router
 from bootstrap_env import load_dungeonmindbuddy_dotenv
 
 load_dungeonmindbuddy_dotenv()
@@ -243,12 +249,15 @@ def _load_graph_preview_router():
 
 HOSTED_WORLD_COLLECTION_AUTHORIZERS = {
     ("GET", WORLD_COLLECTION_PATH): hosted_owner_collection,
+    ("POST", f"{WORLD_COLLECTION_PATH}/inventory"): hosted_owner_inventory,
+    ("POST", f"{WORLD_COLLECTION_PATH}/deletion"): hosted_owner_deletion,
     ("POST", WORLD_COLLECTION_PATH): hosted_owner_creation,
 }
 
 PDF_STATBLOCK_REVIEWS_PATH = f"{BUILD_PDF_SOURCES_PATH}/statblock-reviews"
 PDF_STATBLOCK_REVIEW_PATH = f"{PDF_STATBLOCK_REVIEWS_PATH}/{{review_id}}"
 
+_PLAN_INVENTORY_PATH = "/api/live/workspace-documents/world-plans/page"
 HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/worlds/{world_id}/guest-releases"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/status"): resolve_hosted_guest_release_world,
@@ -329,16 +338,24 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/source-statements/proposals/{operation_id}"): resolve_hosted_source_statement_proposal,
     ("POST", "/api/live/source-statements/proposals/{operation_id}/review"): resolve_hosted_source_statement_review,
     ("GET", "/api/live/source-statements/{world_id}/subjects/{entity_id}"): resolve_hosted_source_statement_subject,
+    ("GET", "/api/live/graph-preview/document-processing/{request_id}"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/document-processing"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/document-receipts"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/document-findings"): resolve_hosted_document_findings,
+    ("GET", "/api/live/graph-preview/document-receipts/{reference}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/automatic-markdown-reader"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/media/images/preparations/list"): resolve_hosted_image_history,
     ("GET", "/api/live/rules/catalog"): resolve_hosted_rules_lookup,
+    ("GET", "/api/live/rules/books"): resolve_hosted_rules_lookup,
+    ("POST", "/api/live/rules/worlds/{world_id}/ask"): resolve_hosted_conversation_world,
     ("GET", "/api/live/rules/query"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/passages/{citation_id}"): resolve_hosted_rules_lookup,
 
     ("GET", "/api/live/agent/readiness"): resolve_hosted_agent_readiness,
     ("POST", "/api/live/agent/turn"): resolve_hosted_chat_turn,
+    ("POST", "/api/live/agent/worlds/{world_id}/conversation/draft-reply"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/new"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/commands/{command_id}"): resolve_hosted_conversation_world,
@@ -349,6 +366,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id:uuid}/messages"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns"): resolve_hosted_conversation_world,
+    ("POST", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/undo"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/retry-attempts"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/retry-context"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/variant-approval"): resolve_hosted_conversation_world,
@@ -365,11 +383,13 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/prompt"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}"): resolve_hosted_conversation_world,
+    ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): resolve_hosted_context_trace_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/lore-pages/review"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/conversation/lore-pages/confirm"): resolve_hosted_conversation_world,
+    ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/source-passages/{source_read_event_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/rules-passages/{support_id}"): resolve_hosted_conversation_world,
@@ -399,7 +419,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/workspace-documents/world-runbooks/{document_id}/committed-revision/{revision_n}"): resolve_hosted_runbook_read,
     ("GET", "/api/live/extract-promote/worldbuilding/capabilities"): resolve_hosted_plan_world_context,
     ("GET", "/api/live/workspace-documents/world-plans"): resolve_hosted_plan_world_context,
-    ("GET", "/api/live/workspace-documents/world-plans/page"): resolve_hosted_plan_inventory_page,
+    ("GET", _PLAN_INVENTORY_PATH): resolve_hosted_plan_inventory_page,
     ("GET", "/api/live/workspace-documents/{document_id}/committed-revision"): resolve_hosted_committed_plan,
     ("GET", "/api/live/workspace-documents/{document_id}/committed-revision/{revision_n}"): resolve_hosted_committed_plan,
     ("POST", "/api/live/workspace-documents/world-plans"): resolve_hosted_plan_create,
@@ -437,6 +457,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/world-play-runs/v2/{run_id}/creation"): resolve_hosted_play_creation,
     ("POST", "/api/live/world-play-runs/v2/{run_id}/creation:cancel"): resolve_hosted_play_creation,
     ("GET", "/api/live/media/images/{asset_id}/metadata"): resolve_hosted_saved_artwork,
+    ("DELETE", "/api/live/media/images/{asset_id}"): resolve_hosted_saved_artwork,
     ("POST", "/api/live/media/images/{asset_id}/save"): resolve_hosted_saved_artwork,
     ("POST", "/api/live/media/images/{asset_id}/regenerate"): resolve_hosted_saved_artwork,
     ("GET", "/api/live/media/images/{asset_id}/original"): resolve_hosted_saved_artwork,
@@ -445,6 +466,15 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/prepare"): resolve_hosted_build_pdf_world,
     ("POST", "/api/live/worlds/{world_id}/pdf-adventure-events/confirm"): resolve_hosted_build_pdf_world,
     ("POST", "/api/live/agent/worlds/{world_id}/build-source-withdrawals"): resolve_hosted_conversation_world,
+    ("GET", PLAYERS_PATH): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/source"): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/reading"): resolve_hosted_build_pdf_world,
+    ("GET", PLAYERS_PATH + "/reading/inventory"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYER_PREVIEW_PATH): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH + "/reading/preview"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH + "/reading/accept"): resolve_hosted_build_pdf_world,
+    ("POST", PLAYERS_PATH): resolve_hosted_build_pdf_world,
+    ("POST", PLAYER_IMPORT_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEWS_PATH): resolve_hosted_build_pdf_world,
     ("GET", PDF_STATBLOCK_REVIEW_PATH): resolve_hosted_build_pdf_world,
     ("GET", f"{PDF_STATBLOCK_REVIEW_PATH}/publication"): resolve_hosted_build_pdf_world,
@@ -466,8 +496,18 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page,
     ("PATCH", "/api/live/workspace-documents/{document_id}"): resolve_hosted_build_page_metadata,
     ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): resolve_hosted_build_page,
+    ("GET", "/api/live/workspace-documents/{document_id}/recap-campaigns"): resolve_hosted_build_page,
     ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): resolve_hosted_build_native_source,
     ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): resolve_hosted_build_native_source,
+    ("POST", "/api/live/threat-drafts"): resolve_hosted_workbench,
+    ("GET", "/api/live/threat-drafts/{draft_id}"): resolve_hosted_workbench,
+    ("POST", "/api/live/threat-drafts/{draft_id}/candidates:generate"): resolve_hosted_workbench,
+    ("POST", "/api/live/threat-drafts/{draft_id}/candidates:revise"): resolve_hosted_workbench,
+    ("GET", "/api/live/statblock-candidates/{candidate_id}"): resolve_hosted_workbench,
+    ("POST", "/api/live/statblock-definitions:validate"): resolve_hosted_workbench,
+    ("POST", "/api/live/threat-drafts/{draft_id}/mechanics:accept"): resolve_hosted_workbench,
+    ("GET", "/api/live/threat-drafts/{draft_id}/acceptance-operations/{operation_id}"): resolve_hosted_workbench,
+    ("POST", "/api/live/threat-drafts/{draft_id}/acceptance-operations/{operation_id}:reconcile"): resolve_hosted_workbench,
     ("GET", "/api/live/threat-drafts"): resolve_hosted_statblock_inventory,
     ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}"): resolve_hosted_combat_encounter,
     ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/preview"): resolve_hosted_combat_encounter,
@@ -511,6 +551,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/tiptap/markdown-write/prepare"): resolve_hosted_build_page,
     ("POST", "/api/live/tiptap/markdown-write/commit"): resolve_hosted_build_page,
     ("POST", "/api/live/graph-preview/extraction-runs"): resolve_hosted_build_extraction,
+    ("POST", "/api/live/graph-preview/document-processing"): resolve_hosted_build_extraction,
     ("POST", "/api/live/graph-preview/build-recap-launches"): resolve_hosted_build_extraction,
     ("POST", "/api/live/graph-preview/build-worldbuilding-launches"): resolve_hosted_build_extraction,
     ("GET", "/api/live/graph-preview/extraction-runs"): resolve_hosted_saved_recap,
@@ -556,6 +597,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             raise RuntimeError(
                 "hosted_auth_configuration_invalid:" + ",".join(config_errors)
             )
+        from apps.live_control_server.integrations.dungeonmind.world_deletion_provider import hosted_world_deletion
+        _application.state.world_deletion_provider = await asyncio.to_thread(hosted_world_deletion)
         dms_http_client = httpx.AsyncClient(timeout=5.0, follow_redirects=False)
         _application.state.dms_principal_resolver = DmsPrincipalResolver(
             api_origin=os.environ[DMS_API_ORIGIN_ENV],
@@ -566,7 +609,6 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     configure_turn_trace_logging()
     from apps.live_control_server.services.build_jev_runtime import prepare_default_build_runtime
     _application.state.build_jev_runtime_factory = prepare_default_build_runtime()
-    get_hermes_graph_agent_host()
     evidence_cleanup = None
     document_reconciliation = None
     support_reconciliation = None
@@ -581,22 +623,47 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     from apps.live_control_server.config import repo_root, world_graph_authority_database_url
     if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
         from application_state.ingest.document_work import reconcile_document_work_on_startup
-        from apps.live_control_server.services.automatic_markdown_reader import run_markdown_import_reader
+        from apps.live_control_server.services.automatic_markdown_reader import ReaderWake, run_markdown_import_reader
         from apps.live_control_server.services.automatic_visual_reader import run_visual_reader
 
         visual_reader = asyncio.create_task(run_visual_reader(stop_cleanup))
         document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
-        markdown_reader = asyncio.create_task(run_markdown_import_reader(repo_root(), stop_cleanup))
+        _application.state.reader_wake = ReaderWake()
+        markdown_reader = asyncio.create_task(run_markdown_import_reader(
+            repo_root(), stop_cleanup, wake=_application.state.reader_wake,
+        ))
         if world_graph_authority_database_url():
             from apps.live_control_server.services.document_support_reconciliation import (
                 reconcile_document_support_until_stopped,
             )
 
             support_reconciliation = asyncio.create_task(reconcile_document_support_until_stopped(stop_cleanup))
+    worker_warmup = None
+    if dms_http_client is not None:
+        from apps.live_control_server.services import conversation_warmup
+        from application_state.agent_conversation.service import IdleTurnConnection
+        from apps.live_control_server.services.idle_jev import IdleJev
+        _application.state.idle_jev = IdleJev()
+        _application.state.idle_turn_connection = IdleTurnConnection(retain_catalog=True)
+        # An in-flight refresh must not replace the worker's warmed SQL session.
+        _application.state.idle_history_connection = IdleTurnConnection()
+        # Tabs can survive cutover without another authorized page read.
+        worker_warmup = asyncio.create_task(
+            conversation_warmup.warm_hosted_worker(_application.state.idle_turn_connection)
+        )
     try:
         yield
     finally:
+        if dms_http_client is not None:
+            await asyncio.to_thread(_application.state.idle_jev.close)
+            _application.state.idle_jev = None
+            _application.state.idle_turn_connection.close()
+            _application.state.idle_turn_connection = None
+            _application.state.idle_history_connection.close()
+            _application.state.idle_history_connection = None
         stop_cleanup.set()
+        if worker_warmup is not None:
+            await worker_warmup
         if evidence_cleanup is not None:
             await evidence_cleanup
         if document_reconciliation is not None:
@@ -607,7 +674,6 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await markdown_reader
         if visual_reader is not None:
             await visual_reader
-        shutdown_hermes_graph_agent_host()
         _application.state.build_jev_runtime_factory = None
         if dms_http_client is not None:
             await dms_http_client.aclose()
@@ -666,6 +732,11 @@ class HostedRequestTiming:
                 headers_at = monotonic()
                 if timing is not None:
                     timing.mark("response_start", at=headers_at)
+                if status == 200 and scope["method"] == "GET" and scope["path"] in (
+                    BUILD_PAGE_INVENTORY_PATH, _PLAN_INVENTORY_PATH,
+                ):
+                    duration = f"buddy;dur={(headers_at - started) * 1000:.1f}"
+                    message["headers"] = [*message.get("headers", ()), (b"server-timing", duration.encode("ascii"))]
                 if read is not None and status == 200:
                     message["headers"] = [*message.get("headers", ()),
                                           (read.receipt_header, read.trace_id.encode("ascii"))]
@@ -709,6 +780,7 @@ def create_app() -> FastAPI:
     application.include_router(live_router)
     application.include_router(conversation_library_router)
     application.include_router(conversation_work_plans_router)
+    application.include_router(players_router)
     application.include_router(combat_encounters_router)
     application.include_router(combat_scene_templates_router)
     application.include_router(combat_run_encounters_router)
@@ -719,6 +791,7 @@ def create_app() -> FastAPI:
         application.include_router(graph_preview_router)
     else:
         application.include_router(build_extraction_router, prefix="/api/live/graph-preview")
+    application.include_router(document_receipts_router, prefix="/api/live/graph-preview")
     application.include_router(graph_authoring_router)
     application.include_router(recap_ingest_router)
     application.include_router(party_registry_router)
@@ -896,27 +969,40 @@ def create_app() -> FastAPI:
             )
         return {"status": "ready"}
 
+    static_root = (Path(__file__).resolve().parents[1] / "live-control-ui" / "dist").resolve()
+    index_path = static_root / "index.html"
+
+    def regular_file(path: Path) -> os.stat_result | None:
+        # FileResponse skips its own regular-file check when supplied a stat result.
+        try:
+            metadata = path.lstat()
+        except OSError:
+            return None
+        return metadata if stat.S_ISREG(metadata.st_mode) else None
+
     async def serve_frontend(request: Request, spa_path: str = "") -> Response:
         if deployment_environment() != PRODUCTION_ENVIRONMENT:
             return PlainTextResponse("Not found", status_code=404)
-        static_root = (Path(__file__).resolve().parents[1] / "live-control-ui" / "dist").resolve()
-        index_path = static_root / "index.html"
-        if not index_path.is_file():
+        index_stat = regular_file(index_path)
+        if index_stat is None:
             return PlainTextResponse("Frontend build is unavailable", status_code=503)
-        requested = (static_root / spa_path).resolve()
+        requested = (static_root / spa_path).resolve() if spa_path else static_root
         if not requested.is_relative_to(static_root):
             return PlainTextResponse("Not found", status_code=404)
-        if requested.is_file():
+        metadata = None
+        if spa_path:
+            metadata = index_stat if requested == index_path else regular_file(requested)
+        if metadata is not None:
             cache_control = "no-cache"
             if requested.parent == static_root / "assets" and re.fullmatch(
                 r".+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+", requested.name
             ):
                 cache_control = "public, max-age=31536000, immutable"
-            return FileResponse(requested, headers={"Cache-Control": cache_control})
+            return FileResponse(requested, stat_result=metadata, headers={"Cache-Control": cache_control})
         if spa_path == "assets" or spa_path.startswith("assets/"):
             return PlainTextResponse("Not found", status_code=404)
         if request.headers.get("accept", "").lower().find("text/html") >= 0:
-            return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+            return FileResponse(index_path, stat_result=index_stat, headers={"Cache-Control": "no-cache"})
         return PlainTextResponse("Not found", status_code=404)
 
     application.add_api_route(

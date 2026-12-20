@@ -283,17 +283,20 @@ def test_fence_snapshot_tracks_recovery_records(root, application_state_dsn):
         assert previous["digest"] != current["digest"]
 
 
-def test_fence_snapshot_preserves_empty_pre_reader_schema(application_state_dsn):
+def test_fence_snapshot_preserves_empty_pre_reader_schema(application_state_dsn, application_state_database):
     from alembic import command
     from application_state import cli
 
     snapshot = _fence_snapshot()["snapshot"]
     after = snapshot()
-    command.downgrade(cli.alembic_config(), "20261201_0224")
-    before = snapshot()
-    assert before == after
-    cli.upgrade_to_head()
-    assert snapshot() == before
+    from tests.application_state.conftest import empty_app_state
+
+    with empty_app_state(application_state_database):
+        command.upgrade(cli.alembic_config(), "20261201_0224")
+        before = snapshot()
+        assert before == after
+        cli.upgrade_to_head()
+        assert snapshot() == before
 
 
 def test_fence_snapshot_rejects_missing_current_tables(application_state_dsn):
@@ -320,7 +323,7 @@ def test_fence_snapshot_rejects_unknown_schema():
         required("not-a-known-revision")
 
 
-def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn, capsys):
+def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn, application_state_database, capsys):
     import ast
     import json
     from pathlib import Path
@@ -330,12 +333,15 @@ def test_fence_migrate_output_satisfies_rehearsal_contract(application_state_dsn
     source = ast.parse(Path("deploy/production/app-fence-program/operator.py").read_text())
     assignments = {target.id: node.value for node in source.body if isinstance(node, ast.Assign)
                    for target in node.targets if isinstance(target, ast.Name)}
-    source_revision, target_revision = "20261201_0224", "20261202_0226"
+    source_revision, target_revision = "20261201_0224", cli._alembic_head()
     namespace = {"SOURCE_SCHEMA": source_revision, "TARGET_SCHEMA": target_revision}
     namespace["SNAP"] = ast.literal_eval(assignments["SNAP"])
     migrate = eval(compile(ast.Expression(assignments["MIGRATE"]), "<migrate-proof>", "eval"), namespace)
-    command.downgrade(cli.alembic_config(), source_revision)
-    exec(compile(migrate, "<migrate-proof>", "exec"), {})
+    from tests.application_state.conftest import empty_app_state
+
+    with empty_app_state(application_state_database):
+        command.upgrade(cli.alembic_config(), source_revision)
+        exec(compile(migrate, "<migrate-proof>", "exec"), {})
     output = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     function = next(n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == "final_rehearsal")
     assertion = next(n for n in ast.walk(function) if isinstance(n, ast.Assert)

@@ -46,8 +46,9 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
   expect(fetchMock.mock.calls.filter(([path]) => String(path).includes("restart_expired"))).toHaveLength(expired ? 1 : 0);
   expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/world-containers")).toBe(false);
   const user = userEvent.setup();
-  expect(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Save page", exact: true })).toBeEnabled();
+  expect(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Save page", exact: true })).toBeDisabled();
   if (expired) {
+    await user.click(await screen.findByRole("button", { name: "Use mill example" }));
     await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
     expect(editable.querySelector('img[data-dmb-illustration="mill-at-dusk"]')).toBeInTheDocument();
@@ -57,6 +58,7 @@ it.each([false, true])("opens the existing Build workspace with expired cookie: 
     await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   } else {
     await user.click(await screen.findByTestId("build-document-create-open"));
+    await user.click(screen.getByRole("button", { name: "Blank page" }));
     await user.type(await screen.findByRole("textbox", { name: "Page title" }), "Guest note");
     await user.click(screen.getByRole("button", { name: "Save page", exact: true }));
   }
@@ -127,6 +129,10 @@ it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest Wor
       world_id: expired ? `guest-${"b".repeat(32)}` : worldId,
       name: expired ? "Fresh Sizzek World" : "Sizzek World", session_remaining_ms: 60_000,
     });
+    if (path.startsWith("/api/live/world-play-runs/v2/active?")) return response(200, { schema_version: "dmb_world_play_active_run_v2", world_id: worldId, run_id: null, selected_at: null });
+    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=guest-example`) return response(200, {world_id:worldId, document_id:null, revision:null});
+    if (path.startsWith("/api/live/world-play-runs/v2?")) return response(200, { schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [], source_titles: {} });
+    if (path.startsWith("/api/live/workspace-documents/world-runbooks?")) return response(200, { schema_version: "dmb_world_owned_runbooks_list_v2", scope_mode: "world", world_id: worldId, records: [] });
     if (path === documentPath) return new Promise<Response>(resolve => { finishDocument = resolve; });
     if (path.startsWith("/api/live/workspace-documents/")) return response(200, { records: [], campaign_tags: [] });
     return response(404, {});
@@ -140,8 +146,15 @@ it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest Wor
   const user = userEvent.setup();
   const header = screen.getByTestId("app-chrome-header");
   for (const name of ["Adventure", "Run", "Build"]) {
-    const link = within(header).getByRole("link", { name, exact: true });
-    await user.click(link);
+    if (name === "Run") {
+      act(() => {
+        window.history.pushState({}, "", "/adventure?mode=run");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(await screen.findByRole("link", { name: "Open a Plan →" })).toHaveAttribute("href", `/adventure?world=${worldId}`);
+    } else {
+      await user.click(within(header).getByRole("link", { name, exact: true }));
+    }
     expect(within(header).getByRole("link", { name: name === "Run" ? "Adventure" : name, exact: true }))
       .toHaveAttribute("aria-current", "page");
     expect(screen.queryByText("Verifying World selection…")).not.toBeInTheDocument();
@@ -207,6 +220,7 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   expect(await screen.findByRole("textbox", { name: "Page title" }, { timeout: 5000 })).toBeInTheDocument();
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   await user.click(screen.getByRole("button", { name: "New page", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Blank page" }));
   expect(new URL(window.location.href).searchParams.has("localDraft")).toBe(true);
   expect(screen.getByRole("textbox", { name: "Page title" })).toBeEnabled();
   expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/index-graph/world")).toHaveLength(1);
@@ -215,7 +229,6 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   expect(within(header).getByRole("link", { name: "Build", exact: true })).toBe(buildLink);
   for (const [link, heading] of [
-    ["Ingest", "Start with your notes"],
     ["Combat Tracker", "Prepare an encounter"],
   ]) {
     await user.click(within(header).getByRole("link", { name: link, exact: true }));

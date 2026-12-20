@@ -84,11 +84,13 @@ class _ConditionalGraph:
         self.validator = validator
         self.proof = None
         self.matched = False
+        self.provenance_checked = False
 
     def matches(self, basis, reader):
         with self._lock:
             previous = self._proofs.get((self.scope, self.validator))
-        self.matched = bool(previous and previous[0] == basis and reader.matches_graph_proof(previous[1]))
+        self.provenance_checked = previous is not None and previous[0] == basis
+        self.matched = self.provenance_checked and reader.matches_graph_proof(previous[1])
         return self.matched
 
     def capture(self, basis, provenance):

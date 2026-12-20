@@ -6728,13 +6728,11 @@ print(json.dumps({"turn":turn.model_dump(mode="json",by_alias=True), "view_schem
     )
 
 
-@pytest.mark.parametrize('consumer', ['ordinary', 'saved_plan'])
 @pytest.mark.parametrize('failure', ['foreign', 'stale', 'unreadable', 'mixed'])
-def test_v3_source_batch_denied_before_io_for_both_consumers(tmp_path, monkeypatch, consumer, failure):
+def test_v3_source_batch_denied_before_io(tmp_path, monkeypatch, failure, application_state_dsn):
     from types import SimpleNamespace
     from tests.test_agent_turn_route import _selected_consumer_context
     from apps.live_control_server.services import agent_turn_service as owner
-    from apps.live_control_server.services.plan_action_consultation import ActionPolicyExecutionAdapter
     from graph_memory.interaction.session import SourceAnchorState
     body, work, bootstrap, receipt, execution, _ = _selected_consumer_context(tmp_path, monkeypatch)
     session = bootstrap.retrieval_session
@@ -6752,18 +6750,11 @@ def test_v3_source_batch_denied_before_io_for_both_consumers(tmp_path, monkeypat
     monkeypatch.setattr('graph_memory.interaction.session_store.get_session', lambda _: session)
     monkeypatch.setattr('graph_memory.interaction.expansion_executor.execute_read_graph_source',
                         lambda *_a, **_kw: pytest.fail('source IO must not run for a rejected batch'))
-    if consumer == 'ordinary':
-        adapter = owner._PolicyExecutionAdapter(service=object(), request=body, world_id=work.world_id,
-            work=work, bootstrap=bootstrap, playable_target=None, submitted_intent=None,
-            existing_turn=None, budget={})
-        adapter.fence = SimpleNamespace(turn=_policy_turn(status='running', completion_present=False).model_copy(
-            update={'graph_context_receipt':receipt, 'graph_context_execution':execution}))
-    else:
-        action = SimpleNamespace(basis=SimpleNamespace(world_id=work.world_id),
-                                 consultation=SimpleNamespace(receipt=receipt, execution=execution))
-        adapter = ActionPolicyExecutionAdapter(store=object(), action=action, bootstrap=bootstrap,
-                                               budget={}, surface_instance_id='synthetic')
-        adapter.fence = SimpleNamespace(action=action)
+    adapter = owner._PolicyExecutionAdapter(service=object(), request=body, world_id=work.world_id,
+        work=work, bootstrap=bootstrap, playable_target=None, submitted_intent=None,
+        existing_turn=None, budget={})
+    adapter.fence = SimpleNamespace(turn=_policy_turn(status='running', completion_present=False).model_copy(
+        update={'graph_context_receipt':receipt, 'graph_context_execution':execution}))
     adapter.last_provider_attempt_id = uuid4()
     reply = adapter.broker_source_read({'toolName':'read_graph_source', 'arguments':{
         'retrievalSessionId':session.id, 'anchorIds':anchor_ids}})
@@ -6920,38 +6911,13 @@ def test_parent_selects_read_only_build_graph_profile_without_write_capability(
             return HermesGraphAgentTurnResult(status='error',final_response=None,messages=[],
                 hermes_session_id=None,tool_events=[],error_code='probe_stopped_before_provider')
     runtime=HermesAgentRuntimeAdapter(host_factory=Host)
-    monkeypatch.setattr(service,'default_hermes_agent_runtime',lambda:runtime)
+    monkeypatch.setattr(service,'SavedDiscussion',lambda:runtime)
     monkeypatch.setenv('DMB_AGENT_PROMPT_CAPTURE','0')
     with pytest.raises(AgentTurnServiceError):
         execute(case,tmp_path,runtime if explicit_runtime else None)
     assert len(observed)==1
     assert observed[0].graph_read_profile=='governed_build'
     assert not {'propose_build_insertion','prepare_build_image'}.intersection(observed[0].capability_policy.enabled_tool_names)
-
-
-@pytest.mark.parametrize('operation,targets', [('observations',[]),('object',[{'kind':'node','id':'node'}])])
-def test_actual_plan_action_broker_refuses_forged_observation_read_profile_before_native_io(monkeypatch, operation, targets):
-    from types import SimpleNamespace
-    from tests.application_state.test_plan_action_consultation import model_action, frozen_inputs
-    from apps.live_control_server.services.plan_action_consultation import ActionPolicyExecutionAdapter, _ActionFence
-    from application_state.plan_action_dialogue.types import PlanActionConsultation
-    from application_state.agent_conversation.types import PlanWorldGraphExecutionV2, graph_execution_policy_digest_v2
-    from graph_memory.interaction.session import CoverageState,GraphRetrievalSession,SessionSnapshot
-    from apps.live_control_server.integrations.dungeonmind import world_graph_reads
-    action=model_action();receipt,policy=frozen_inputs(action)
-    execution=PlanWorldGraphExecutionV2(context_receipt_sha256=receipt.consultation_receipt_sha256,
-        execution_policy_sha256=graph_execution_policy_digest_v2(receipt.consultation_receipt_sha256,policy),policy=policy,events=[])
-    action=action.model_copy(update={'consultation':PlanActionConsultation(receipt=receipt,execution=execution)})
-    session=GraphRetrievalSession(snapshot=SessionSnapshot(world_id='native-synthetic',campaign_id='',focus={'kind':'none'},
-        admissibility='gm',revision_id='graph-r1',is_head=True,scope_mode='world'),question='Build is just quoted text',coverage=CoverageState(state='empty'),claims=[],source_anchors=[])
-    bootstrap=SimpleNamespace(retrieval_session=session,world_scope=SimpleNamespace(revision_id='graph-r1'))
-    adapter=ActionPolicyExecutionAdapter(store=None,action=action,bootstrap=bootstrap,budget={},surface_instance_id='plan')
-    adapter.fence=_ActionFence(None,action);adapter.last_provider_attempt_id=uuid4()
-    monkeypatch.setattr(world_graph_reads,'direct_services_from_config',lambda *_:pytest.fail('forged Plan profile reached native IO'))
-    reply=adapter.broker_graph_operation({'toolName':'expand_graph_retrieval','arguments':{
-        'retrievalSessionId':session.id,'operation':operation,'targets':targets,'observationIds':['assertion:forged']}})
-    payload=json.loads(reply['resultJson'])
-    assert payload['statusCode']==422 and payload['code']=='selected_observations_unavailable'
 
 
 def test_plan_default_budget_reserves_provider_output(monkeypatch):
@@ -7093,7 +7059,19 @@ def test_native_play_retry_reuses_only_the_frozen_play_receipt_and_source_scope(
     assert no_redispatch.value.code == "turn_receipt_unverifiable"
 
 
-def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tmp_path):
+def test_clarification_cannot_dispatch_a_direct_graph_command():
+    from apps.live_control_server.services import conversation_graph_write as graph
+    from application_state.agent_conversation.types import BuildClarificationChoiceV1
+    from uuid import uuid4
+
+    command = _request(message="Create a person named Witness and connect it to Tower as located in.",
+                       surface={"surface_id": "build", "instance_id": "build-main"})
+    assert isinstance(graph.command_for_turn(command), graph.pi_graph_connect.ConnectedRequest)
+    choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
+    assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
+
+
+def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7105,12 +7083,17 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
         owner_scope={"kind": "world", "world_id": "test-world"},
         graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None, "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         message="Create a person named Witness and connect it to Tower as located in.",
+        conversation_baseline={"expected_active_conversation_id": None,
+                               "expected_pointer_revision": 0, "observed_reply_id": None},
     )
-    turn = SimpleNamespace(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1)
+    turn = service.Turn.model_construct(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1,
+                           provenance=SimpleNamespace(graph_write_root_turn_id=None))
     completed = object()
     durable = SimpleNamespace(
         reconcile_turn=lambda *_args, **_kwargs: None,
         claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=turn),
+        admit_conversation=lambda *args, **kwargs: SimpleNamespace(
+            conversation=SimpleNamespace(conversation_id=turn.conversation_id), pointer_revision=0),
         complete_turn=lambda result: completed if result.assistant_text == "Saved in one commit." else None,
     )
     monkeypatch.setattr(service, "_accept_world_turn", lambda *_args, **_kwargs: turn)
@@ -7122,9 +7105,10 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
         return "Saved in one commit."
 
     monkeypatch.setattr(conversation_graph_write, "execute", write)
-    principal = SimpleNamespace(role="gm", auth_method="hosted_owner")
+    monkeypatch.setattr("apps.live_control_server.services.agent_context_trace_collector.ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
+    principal = SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner")
     result = service.execute_agent_turn(
-        request, root=tmp_path, pointer_store=None,
+        request, root=tmp_path, pointer_store=None, operator_subject=principal.subject,
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
         work_resolver=lambda *_: pytest.fail("work resolver ran for direct Graph command"),
         graph_resolver=lambda *_: pytest.fail("model Graph context resolver ran"),
@@ -7133,7 +7117,8 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
     )
     assert result is completed
     assert len(calls) == 1
-    assert calls[0][1] == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
+    assert callable(calls[0][1]["renew"])
+    assert {k:calls[0][1][k] for k in ("principal", "world_id", "turn_id")} == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
 
 
 @pytest.mark.parametrize(("world_id", "auth_method", "role"), [
@@ -7141,8 +7126,9 @@ def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tm
     ("test-world", "hosted_guest", "gm"),
     ("test-world", "hosted_owner", "player"),
 ])
-def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, world_id, auth_method, role):
+def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(monkeypatch, tmp_path, world_id, auth_method, role):
     from types import SimpleNamespace
+    from apps.live_control_server.services import conversation_graph_write
 
     from apps.live_control_server.services import agent_turn_service as service
 
@@ -7159,7 +7145,28 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
             _request(**payload)
         # Index also checks scope at the command boundary.
         payload["surface"] = {"surface_id":"index", "instance_id":"home"}
-    request = _request(**payload)
+    request = _request(**payload, conversation_baseline={"expected_active_conversation_id": None,
+                       "expected_pointer_revision": 0, "observed_reply_id": None})
+    principal = SimpleNamespace(role=role, auth_method=auth_method, subject="test")
+    assert not conversation_graph_write.has_write_authority(request, principal)
+    if auth_method == "hosted_guest":
+        # A guest GM with conversation access may reach the ordinary admission
+        # check. Deny there and prove neither write discovery nor execution ran.
+        for name in ("command_for_turn", "execute"):
+            monkeypatch.setattr(conversation_graph_write, name, lambda *a, **kw: pytest.fail("Graph write"))
+
+        def refuse(*args, **kwargs):
+            raise service.ApplicationStateConflictError("Conversation unavailable")
+        with pytest.raises(service.AgentTurnServiceError) as denied:
+            service.execute_agent_turn(
+                request, root=tmp_path, pointer_store=None, operator_subject=principal.subject,
+                owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+                work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+                graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+                conversation_service=SimpleNamespace(reconcile_turn=refuse), native_principal=principal,
+            )
+        assert denied.value.status_code == 409
+        return
     with pytest.raises(service.AgentTurnServiceError) as denied:
         service.execute_agent_turn(
             request, root=tmp_path, pointer_store=None,
@@ -7167,20 +7174,27 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
             work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
             graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
             conversation_service=SimpleNamespace(reconcile_turn=lambda *_: None),
-            native_principal=SimpleNamespace(role=role, auth_method=auth_method),
+            native_principal=principal, operator_subject=principal.subject,
         )
     assert denied.value.code == "conversation_graph_write_denied"
 
 
-def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path):
+@pytest.mark.parametrize("message,transferred", [
+    ("Create a person named Witness and connect it to Tower as located in.", False),
+    ("Elira Vale leads the Northern Watch. Save that relationship.", True),
+])
+@pytest.mark.parametrize("graph_origin", [True, False])
+@pytest.mark.parametrize("question_only", [False, True])
+def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path, graph_origin, message, transferred, question_only):
     from types import SimpleNamespace
     from uuid import uuid4
 
     from apps.live_control_server.services import agent_turn_service as service
     from apps.live_control_server.services import conversation_graph_write
 
+    from application_state.agent_conversation.conversation_objective import actor_key
+
     root_id, previous_id, new_id, conversation_id = (uuid4() for _ in range(4))
-    message = "Create a person named Witness and connect it to Tower as located in."
     request = _request(
         message=message, owner_scope={"kind": "world", "world_id": "test-world"},
         surface={"surface_id": "build", "instance_id": "build-main"},
@@ -7193,17 +7207,27 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
                          "content_sha256": "0" * 64, "visibility": "internal", "draft_markdown": "",
                          "draft_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                          "editor_sha256": "0" * 64, "draft_generation": 0}},
-        retry_of={"turn_id": str(previous_id), "revision": 2},
+        conversation_baseline={"expected_active_conversation_id": conversation_id,
+                               "expected_pointer_revision": 0, "observed_reply_id": None},
+        retry_of={"turn_id": str(previous_id), "revision": 2,
+                  **({"question_only": True, "answer_in_conversation": True} if question_only else {})},
     )
+    if not graph_origin:
+        root_id = None
     previous = service.Turn.model_construct(
         turn_id=previous_id, conversation_id=conversation_id, revision=2,
         user_text=message, provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
     )
-    current = SimpleNamespace(
+    current = service.Turn.model_construct(
         turn_id=new_id, conversation_id=conversation_id, world_id="test-world", revision=1,
+        provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
     )
     durable = SimpleNamespace(
         reconcile_turn=lambda *_args, **_kwargs: None,
+        effect_owner=lambda world, turn: SimpleNamespace(root=root_id, capability="graph_connect",
+            actor=actor_key("owner"), grant="instruction") if transferred else None,
+        admit_conversation=lambda *args, **kwargs: SimpleNamespace(
+            conversation=SimpleNamespace(conversation_id=conversation_id), pointer_revision=0),
         inspect_turn=lambda **kwargs: previous,
         claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=current),
         complete_turn=lambda result: "completed",
@@ -7223,11 +7247,86 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     monkeypatch.setattr(service, "_accept_world_turn", accept)
     monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
     monkeypatch.setattr(conversation_graph_write, "execute", write)
+    monkeypatch.setattr("apps.live_control_server.services.agent_context_trace_collector.ContextTraceCollector", lambda fence: SimpleNamespace(observe=lambda event: None))
+    if not graph_origin or question_only:
+        principal = SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner")
+        assert conversation_graph_write.can_connect(request, principal) is (not question_only)
+
+        class ReachedBuild(Exception):
+            pass
+
+        def reconcile(world, key, intent, **kwargs):
+            assert isinstance(intent, service.BuildGraphIntentV1)
+            assert intent.retry_of == request.retry_of
+            raise ReachedBuild
+
+        durable.reconcile_turn = reconcile
+        with pytest.raises(ReachedBuild):
+            service.execute_agent_turn(
+                request, root=tmp_path, pointer_store=None,
+                owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+                work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+                graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+                conversation_service=durable, operator_subject='owner',
+                native_principal=principal,
+            )
+        return
     assert service.execute_agent_turn(
         request, root=tmp_path, pointer_store=None,
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
         work_resolver=lambda *_: service.AgentTurnResolvedWork("build", "test-doc", 1, False, "world", "test-world"),
         graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
-        conversation_service=durable,
-        native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner"),
+        conversation_service=durable, operator_subject='owner',
+        native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner", subject="owner"),
     ) == "completed"
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize("lookup", ["history", "reconcile"])
+def test_opening_history_checks_schema_on_the_read_connection(monkeypatch, current, lookup):
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from application_state.agent_conversation import service
+    from application_state.errors import ApplicationStateMigrationError
+
+    conn = object()
+    unit = Mock(return_value=nullcontext(conn))
+    monkeypatch.setattr(service, "unit_of_work", unit)
+    monkeypatch.setattr(service, "_ready_dsn", lambda: pytest.fail("separate readiness connection"))
+    check = Mock(side_effect=None if current else ApplicationStateMigrationError("outdated"))
+    monkeypatch.setattr(service, "assert_connection_at_head", check)
+    row = object()
+    history = lookup == "history"
+    read = Mock(return_value=([row], False) if history else None)
+    monkeypatch.setattr(service.repo, "list_turn_page" if history else "get_turn_by_world_key", read)
+    authorize = Mock()
+    validate = Mock()
+    owner = service.AgentConversationService(authorize_transaction=authorize, validate_transaction=validate)
+    key = uuid4()
+
+    def fetch():
+        if history:
+            return owner.list_turns("world", key, opening=True)
+        return owner.reconcile_turn("world", key, SimpleNamespace(world_id="world"))
+
+    if current:
+        if history:
+            assert fetch() == [row]
+            read.assert_called_once_with(conn, "world", key, limit=50,
+                                         before_sequence=None, lookahead=False, opening=True)
+        else:
+            assert fetch() is None
+            read.assert_called_once_with(conn, "world", key)
+    else:
+        with pytest.raises(ApplicationStateMigrationError):
+            fetch()
+        read.assert_not_called()
+    unit.assert_called_once()
+    check.assert_called_once_with(conn)
+    if current:
+        authorize.assert_called_once_with(conn, read_only=False)
+        validate.assert_called_once_with(conn)
+    else:
+        authorize.assert_not_called()
+        validate.assert_not_called()

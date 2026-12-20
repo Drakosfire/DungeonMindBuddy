@@ -9,9 +9,9 @@ import {
   getWorldAgentHistoricalSourcePassage,
   getWorldAgentNewConversationStatus,
   postWorldAgentNewConversation,
-  postWorldPlayAgentTurn,
   setNativeGraphAccessToken,
 } from "./liveApi";
+import { postWorldPlayAgentTurn } from "./worldTurnApi";
 import type { WorldPlayAgentTurnRequestV1 } from "./types";
 import type { ObserveHistoryStep } from "../agentInteraction/browserReplyTiming";
 

@@ -6,7 +6,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { deleteOutlineCard, addOutlineCard, renameOutlineItem, createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -613,4 +613,114 @@ it("keeps an explicit Relevant card entry removable without treating nearby pros
     { role: "Relevant", nodeId: "ent:edge", label: "Edge", explicit: true },
   ]);
   expect(worldContextReferences([prose])).toEqual([{ role: "Relevant", nodeId: "ent:edge", label: "Edge" }]);
+});
+
+it("turns three scenes into one undoable fork with two distinct destinations", () => {
+  mount("", true);
+  editor.commands.clearContent();
+  const blank = editor.getJSON();
+  const text = "## Gate\n\nMake an offer.\n\n## If accepted\n\nEnter.\n\n## If refused\n\nFace the guard.";
+  for (const bad of [text.replace("refused", "accepted"), text.replace("If refused", "Next"),
+    text.replace("Enter.", "[Enter](https://example.org)"), text + "\n\n## Also"]) {
+    expect(createAdventureBranch(editor, bad)).toBe(false);
+    expect(editor.getJSON()).toEqual(blank);
+  }
+  expect(createAdventureBranch(editor, text)).toBe(true);
+  const restored = markdownToTiptapDoc(tiptapJsonToSemanticMarkdown(editor.getJSON())).doc;
+  const result = indexPlayableStructureV2(restored);
+  if (result.status !== "ready") throw new Error("Expected playable fork");
+  const { scenes, options, choices } = result.index;
+  expect(scenes).toHaveLength(3);
+  expect(choices.map(item => item.sceneId)).toEqual([scenes[0].sceneId]);
+  expect(options.map(item => item.activates)).toEqual([[scenes[1].sceneId], [scenes[2].sceneId]]);
+  expect(createAdventureBranch(editor, text)).toBe(false);
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(blank);
+});
+
+it("adds empty scenes on either side and a beat without moving the original body", () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Act one', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:dock -->', '### Dock', '', 'The tide rises.',
+  ].join("\n"));
+  const after = addOutlineCard(editor, "scene:dock", "after");
+  expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+  const before = addOutlineCard(editor, "scene:dock", "before");
+  const last = addOutlineCard(editor, after, "beat");
+  renameOutlineItem(editor, "beat:one", "Crossing");
+  renameOutlineItem(editor, last, "Road");
+  const body = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(body).toContain("## Crossing");
+  expect(body).toContain("### Road");
+  expect(body).toContain("The tide rises.");
+  const parsed = indexPlayableStructureV2(markdownToTiptapDoc(body).doc);
+  if (parsed.status !== "ready") throw new Error("invalid outline");
+  expect(parsed.index.scenes.map(scene => scene.sceneId)).toEqual([before, "scene:dock", after, last]);
+  expect(parsed.index.beats).toHaveLength(2);
+  expect(parsed.index.scenes[3].beatId).toBe(parsed.index.beats[1].beatId);
+});
+
+it("reserves legacy card and parent card display names without changing existing headings", () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Untitled beat', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:first -->', '### Untitled scene', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:second -->', '### Untitled scene 2',
+  ].join("\n"));
+  addOutlineCard(editor, "scene:first", "after");
+  addOutlineCard(editor, "scene:second", "beat");
+  expect(editor.state.doc.content.content.filter(node => node.type.name === "heading").map(node => node.textContent))
+    .toEqual(["Untitled beat", "Untitled scene", "Untitled card 3", "Untitled scene 2", "Untitled parent card 2", "Untitled card 4"]);
+});
+
+it("deletes only the requested card, retains selection and replaces the final card", () => {
+  mount(decisionSource);
+  const original = editor.getJSON();
+  expect(deleteOutlineCard(editor, "scene:two", "scene:one")).toBe("scene:one");
+  expect(editor.getText()).not.toContain("Preserve this.");
+  expect(editor.getText()).toContain("Discuss before initiative.");
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(original);
+  editor.commands.redo();
+  const blank = deleteOutlineCard(editor, "scene:one", "scene:one");
+  expect(blank).not.toBe("scene:one");
+  expect(editor.getText()).toContain("Untitled card");
+  expect(editor.getText()).not.toContain("Discuss before initiative.");
+});
+
+it("deletes a parent with its cards without touching adjacent cards", () => {
+  mount(decisionSource);
+  const other = addOutlineCard(editor, "scene:two", "beat");
+  expect(deleteOutlineCard(editor, "beat:one", "scene:two")).toBe(other);
+  expect(editor.getText()).not.toContain("Rehearsal");
+  expect(editor.getText()).not.toContain("Preserve this.");
+  expect(editor.getText()).toContain("Untitled parent card");
+});
+
+it("protects incoming routes and removes outgoing choices with their owner", () => {
+  mount(decisionSource.replace("Discuss before initiative.",
+    "Discuss before initiative.\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:one -->\n### Route\n\n<!-- dmb-playable-element:v2 kind=option id=option:go activates=scene:two -->\n- Go\n"));
+  const before = editor.state.doc;
+  expect(() => deleteOutlineCard(editor, "scene:two", "scene:one")).toThrow("links here");
+  expect(editor.state.doc).toBe(before);
+  expect(deleteOutlineCard(editor, "scene:one", "scene:one")).toBe("scene:two");
+  expect(editor.getText()).not.toContain("Route");
+});
+
+it.each(["", " scene=scene:one"])("protects choices belonging to other cards (%s)", association => {
+  mount(decisionSource + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path" + association + " -->\n### Path\n");
+  const before = editor.state.doc;
+  expect(() => deleteOutlineCard(editor, "scene:two", "scene:two")).toThrow("owning card");
+  expect(editor.state.doc).toBe(before);
+});
+
+it("keeps a linked parent accessible when deleting its only card", () => {
+  mount(decisionSource.replace("### First Scene", "### Untitled scene") + "\n\n<!-- dmb-playable-element:v2 kind=choice id=choice:path scene=scene:two -->\n### Path\n\n<!-- dmb-playable-element:v2 kind=option id=option:next activates=beat:next -->\n- Continue\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:next beat_kind=spine -->\n## Next\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:last -->\n### Last\n");
+  expect(() => deleteOutlineCard(editor, "beat:next", "scene:one")).toThrow("links here");
+  expect(deleteOutlineCard(editor, "scene:last", "scene:one")).toBe("scene:one");
+  const parsed = indexPlayableStructureV2(editor.getJSON());
+  if (parsed.status !== "ready") throw new Error("invalid outline");
+  expect(editor.getText()).toContain("Untitled card 2");
+  expect(parsed.index.beats[1].sceneOrder).toHaveLength(1);
+  expect(parsed.index.beats[1].sceneOrder).not.toContain("scene:last");
+  expect(parsed.index.options[0].activates).toEqual(["beat:next"]);
 });

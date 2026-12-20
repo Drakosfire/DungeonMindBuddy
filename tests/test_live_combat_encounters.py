@@ -280,6 +280,45 @@ def test_generated_statblock_add_targets_selected_durable_encounter(client, monk
     )
     assert reopened.json()["revision"] == 3
 
+    copies = test_client.post(
+        f"/api/live/combat/encounters/{encounter_id}/statblocks/{detail.artifact_id}",
+        params={"world_id": "elderwyld"},
+        json={"expected_revision": 3, "count": 3},
+    )
+    assert copies.status_code == 200, copies.text
+    result = copies.json()
+    assert len({actor["id"] for actor in result["added_entities"]}) == 3
+    assert result["encounter"]["draft"]["groups"] == body["encounter"]["draft"]["groups"]
+
+
+def test_current_combat_import_only_groups_on_explicit_request(tmp_path, monkeypatch):
+    from apps.live_control_server.services import combat_state
+
+    detail = SimpleNamespace(
+        artifact_id="statblock:geomantic-drake",
+        draft_id="draft:geomantic-drake",
+        title="Geomantic Drake",
+        corpus_display_path="corpus/eldyrwild-markdown/Longmont/geomantic-drake.md",
+        corpus_file_fingerprint="f" * 64,
+        combat_defaults=SimpleNamespace(name="Geomantic Drake", armor_class=15, hit_points=76),
+        retrieval={"status": "retrieval_verified", "verified_at": "2026-10-17T00:00:00Z"},
+        warnings=[],
+    )
+    monkeypatch.setattr(combat_state, "read_generated_statblock", lambda **kwargs: detail)
+
+    def add(group_key=None):
+        return combat_state.add_generated_statblock_to_combat(
+            base=tmp_path, root=tmp_path, packet={"campaign_id": "test", "session": 1},
+            artifact_id=detail.artifact_id,
+            request=combat_state.AddGeneratedStatblockCombatRequest(count=2, group_key=group_key),
+        )
+
+    first = add("guards")
+    assert len(first.encounter.groups) == 1
+    second = add()
+    assert len(second.encounter.entities) == 4
+    assert second.encounter.groups == first.encounter.groups
+
 
 def test_generated_statblock_add_cas_preserves_a_concurrent_save(client, monkeypatch) -> None:
     from apps.live_control_server.services import combat_encounters as combat_service

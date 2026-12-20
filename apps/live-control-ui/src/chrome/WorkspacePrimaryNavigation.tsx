@@ -1,3 +1,5 @@
+import { compactBuild } from "../buildSurface/buildAuthoring";
+import "../buildSurface/buildAuthoring.css";
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { CompactAppNavigation } from "./CompactAppNavigation";
@@ -13,6 +15,7 @@ type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: str
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   loadingStatusHost: HTMLDivElement | null;
+  toolboxHost: HTMLDivElement | null;
   documentHost: HTMLDivElement | null;
   toolbarHost: HTMLDivElement | null;
   transportHost: HTMLDivElement | null;
@@ -31,6 +34,12 @@ const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
+}
+
+export function WorkspaceToolbox({ children }: { children: ReactNode }) {
+  const chrome = useWorkspacePrimaryNavigation();
+  if (!chrome) return children;
+  return chrome.toolboxHost && createPortal(children, chrome.toolboxHost);
 }
 
 export function AdventureTransport({ children }: { children: ReactNode }) {
@@ -78,7 +87,9 @@ export function useChromeOffset(headerRef: RefObject<HTMLElement | null>, enable
     const previousPriority = rootStyle.getPropertyPriority("--app-chrome-top");
     const update = () => {
       const bottom = header.getBoundingClientRect().bottom;
-      if (Number.isFinite(bottom)) rootStyle.setProperty("--app-chrome-top", `${Math.max(0, Math.ceil(bottom))}px`);
+      if (!Number.isFinite(bottom)) return;
+      const top = `${Math.max(0, Math.ceil(bottom))}px`;
+      if (rootStyle.getPropertyValue("--app-chrome-top") !== top) rootStyle.setProperty("--app-chrome-top", top);
     };
     update();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
@@ -156,6 +167,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     transportFocus.current = null;
     button.focus();
   }, [route]);
+  const [toolboxHost, setToolboxHost] = useState<HTMLDivElement | null>(null);
   const [documentHost, setDocumentHost] = useState<HTMLDivElement | null>(null);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
@@ -166,7 +178,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, toolboxHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       forgetRun,
       forgetAdventure(worldId, planId) {
         try { sessionStorage.removeItem(stoppedRunStorageKey(worldId, planId)); } catch { /* optional */ }
@@ -181,10 +193,13 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         navigatePrimaryAppHref(adventureHref("plan"));
       },
     }}>
-      <div className="workspace-frame">
+      <div className="workspace-frame"
+        data-action-row={((route === "build" || isAdventureRoute(route) || route === "graph" || route === "combat") &&
+          (!localOnly || world.kind !== "legacy")) || undefined}
+        data-build-compact={route === "build" && compactBuild() || undefined}>
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
-          <CompactAppNavigation documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
+          <CompactAppNavigation toolboxActionsRef={setToolboxHost} documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
           <div ref={setLoadingStatusHost} className="workspace-loading-status" />
           <div ref={setToolbarHost} style={{ display: "contents" }} />

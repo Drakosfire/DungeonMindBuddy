@@ -21,15 +21,15 @@ from apps.live_control_server.models.statblock_mechanics_acceptance import (
 from apps.live_control_server.models.threat_draft import require_draft_id
 from apps.live_control_server.services.threat_draft_store import (
     ThreatDraftStoreError,
-    read_committed_draft_version,
+    _draft_write,
+    locked_threat_draft,
     remove_purged_threat_draft,
 )
 from application_state.errors import ApplicationStateIntegrityError
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
 from application_state.pdf_statblock_review import (
-    lock_review_inventory, require_writable_reviews, review_source_ids,
+    LockedPdfInventory, require_writable_reviews,
 )
-from application_state.unit_of_work import checked_unit_of_work
 from live_store import load_json, write_json
 
 DEFAULT_ACCEPTANCE_REL = "out/statblock_acceptance_operations"
@@ -237,9 +237,8 @@ def _pdf_reference(body):
     return world, review["regions"]
 
 
-def locked_pdf_acceptances(conn, root: Path, *, world_id, source_revision_id=None):
+def locked_pdf_acceptances(scope: LockedPdfInventory, root: Path):
     """Check all retained claims, including archived drafts and lost replies."""
-    lock_review_inventory(conn, world_id, source_revision_id)
     store = acceptance_root(root)
     if store.is_symlink():
         raise _storage_unavailable()
@@ -268,10 +267,9 @@ def locked_pdf_acceptances(conn, root: Path, *, world_id, source_revision_id=Non
                 if record is None:
                     raise _storage_unavailable()
                 reference = _pdf_reference(record.request_body)
-                if reference is None or reference[0] != world_id:
+                if reference is None or reference[0] != scope.world_id:
                     continue
-                ids = review_source_ids(reference[1])
-                if source_revision_id is None or source_revision_id in ids:
+                if scope.matches_regions(reference[1]):
                     matches.append((draft, record.operation_id, record.create_request_digest))
     return matches
 
@@ -313,44 +311,41 @@ def claim_acceptance_operation(
                 return "input_conflict", existing
             return "resume", existing
 
-        try:
-            current_version = read_committed_draft_version(root, safe_draft)
-        except ThreatDraftStoreError as exc:
-            raise AcceptanceReconciliationError(
-                str(exc), status_code=exc.status_code
-            ) from exc
-        if current_version != expected_draft_version:
-            return "version_mismatch", None
-
         records = _list_operations_unlocked(root, draft_id=safe_draft)
-        if len(records) >= MAX_ACCEPTANCE_OPERATION_RECORDS_PER_DRAFT:
-            return "acceptance_history_full", None
-        if _has_active_slot(records):
-            return "acceptance_busy", None
+        try:
+            with locked_threat_draft(root, safe_draft) as draft:
+                if draft.version != expected_draft_version:
+                    return "version_mismatch", None
+                if len(records) >= MAX_ACCEPTANCE_OPERATION_RECORDS_PER_DRAFT:
+                    return "acceptance_history_full", None
+                if _has_active_slot(records):
+                    return "acceptance_busy", None
 
-        now = _utc_now_iso()
-        record = AcceptanceOperationV1(
-            operation_id=safe_op,
-            idempotency_key=idempotency_key_for_operation(safe_op),
-            create_request_digest=create_request_digest,
-            request_body=request_body,
-            source_draft_id=safe_draft,
-            source_draft_version=expected_draft_version,
-            source_candidate_id=source_candidate_id,
-            validation_receipt_digest=validation_receipt_digest,
-            authority_state="dispatched_unknown",
-            locator=None,
-            materialization=AcceptanceMaterializationV1(draft_ref="missing"),
-            created_at=now,
-            updated_at=now,
-        )
-        reference = _pdf_reference(record.request_body)
-        if reference is None:
-            _write_operation_unlocked(root, record)
-        else:
-            with checked_unit_of_work() as conn:
-                require_writable_reviews(conn, *reference)
-                _write_operation_unlocked(root, record)
+                now = _utc_now_iso()
+                record = AcceptanceOperationV1(
+                    operation_id=safe_op,
+                    idempotency_key=idempotency_key_for_operation(safe_op),
+                    create_request_digest=create_request_digest,
+                    request_body=request_body,
+                    source_draft_id=safe_draft,
+                    source_draft_version=expected_draft_version,
+                    source_candidate_id=source_candidate_id,
+                    validation_receipt_digest=validation_receipt_digest,
+                    authority_state="dispatched_unknown",
+                    locator=None,
+                    materialization=AcceptanceMaterializationV1(draft_ref="missing"),
+                    created_at=now,
+                    updated_at=now,
+                )
+                reference = _pdf_reference(record.request_body)
+                with _draft_write(root, draft) as conn:
+                    if reference is not None:
+                        if conn is None or reference[0] != draft.world_id:
+                            raise ApplicationStateIntegrityError("Unverified PDF acceptance World")
+                        require_writable_reviews(conn, *reference)
+                    _write_operation_unlocked(root, record)
+        except ThreatDraftStoreError as exc:
+            raise AcceptanceReconciliationError(str(exc), status_code=exc.status_code) from exc
         return "claimed", record
 
 

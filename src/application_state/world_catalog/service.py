@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from contextlib import ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
+from itertools import chain, groupby
+from operator import itemgetter
 import re
 import unicodedata
 from uuid import uuid4
@@ -23,7 +25,7 @@ from application_state.errors import (
     ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
 )
 from application_state.storage_observation import connect_with_observation
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.world_catalog.types import (
     REGISTRY_SCHEMA, RECORD_SCHEMA, NativeGraphBindingRecord, NativeGraphProvisioningRecord,
     WorldAccessGrant, WorldContainerRecord, WorldContainerRegistryDocument, _validate_subject,
@@ -81,31 +83,6 @@ def world_source_root_relpath(world_id: str) -> str:
     return f"corpus/{world_id}-markdown"
 
 
-def _world_id_for_owner(
-    records: list[WorldContainerRecord], *, base_world_id: str, owner_subject: str | None,
-    compare_name: str,
-) -> str:
-    matches = [record for record in records
-               if record.owner_subject == owner_subject
-               and normalize_world_name_for_compare(record.name) == compare_name]
-    if len(matches) > 1:
-        raise ApplicationStateConflictError("World creator/name is ambiguous; retained identities require review")
-    if matches:
-        return matches[0].world_id
-    occupied = {record.world_id: record for record in records}
-    if base_world_id not in occupied:
-        return base_world_id
-    if (normalize_world_name_for_compare(occupied[base_world_id].name) != compare_name
-            or owner_subject is None):
-        raise ApplicationStateConflictError("That world already exists.")
-    # Equal display names never merge different creators. One fresh identifier;
-    # uniqueness conflicts fail closed rather than silently retrying allocation.
-    candidate = f"{base_world_id[:30].rstrip('-')}-{uuid4().hex}"
-    if candidate in occupied:
-        raise ApplicationStateConflictError("World identity allocation conflicts with retained metadata")
-    return candidate
-
-
 def _new_world_record(world_id: str, *, name: str, owner_subject: str | None) -> WorldContainerRecord:
     return WorldContainerRecord(
         world_id=world_id, name=name, owner_subject=owner_subject,
@@ -122,6 +99,10 @@ def _validated_record(record: WorldContainerRecord) -> WorldContainerRecord:
         record = WorldContainerRecord.model_validate(record.model_dump(mode='json'))
     except (ValidationError, AttributeError) as exc:
         raise ApplicationStateValidationError('invalid World metadata') from exc
+    return _require_storage_metadata(record)
+
+
+def _require_storage_metadata(record: WorldContainerRecord) -> WorldContainerRecord:
     if record.schema_version != RECORD_SCHEMA or not re.fullmatch(r'[a-z][a-z0-9_-]{0,62}', record.world_id):
         raise ApplicationStateValidationError('World storage requires an exact current World identity')
     if not record.name.strip() or not record.source_root_relpath or not record.created_at:
@@ -141,34 +122,38 @@ def _binding_payload(row):
 
 
 def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[str]] | None = None) -> list[StoredWorld]:
-    where = '' if world_id is None else ' WHERE world_id=%s'
+    where = '' if world_id is None else ' WHERE w.world_id = %s'
     params = () if world_id is None else (world_id,)
     if owner_scope is not None:
-        where = (' WHERE world_id IN (SELECT world_id FROM workspace.managed_world'
-                 ' WHERE owner_subject=%s AND world_id=ANY(%s))')
+        where = ' WHERE w.owner_subject = %s AND w.world_id = ANY(%s)'
         params = owner_scope
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute('SELECT * FROM workspace.managed_world' + where + ' ORDER BY world_id', params)
+        cur.execute("""
+            SELECT w.*, b.native_world_id, b.status, b.binding_version, b.validated_at,
+                   b.validated_head_revision_id, b.provisioning_id, b.initialization_revision_id,
+                   g.subject, g.granted_by_subject, g.can_read, g.can_write, g.can_manage, g.can_share
+            FROM workspace.managed_world w
+            LEFT JOIN workspace.world_native_binding b USING (world_id)
+            LEFT JOIN workspace.world_access_grant g USING (world_id)
+        """ + where + ' ORDER BY w.world_id, g.ordinal', params)
         rows = cur.fetchall()
-        cur.execute('SELECT * FROM workspace.world_native_binding' + where, params)
-        bindings = {row['world_id']: row for row in cur.fetchall()}
-        cur.execute('SELECT * FROM workspace.world_access_grant' + where + ' ORDER BY world_id,ordinal', params)
-        grants = {}
-        for row in cur.fetchall():
-            grants.setdefault(row['world_id'], []).append({
-                'subject': row['subject'], 'granted_by_subject': row['granted_by_subject'],
-                'permissions': [p for p in _PERMISSIONS if row['can_' + p]],
-            })
     result = []
     try:
-        for row in rows:
-            data = dict(row)
-            revision = data.pop('revision')
-            binding = bindings.get(row['world_id'])
-            if binding is not None:
-                data['native_graph_binding'] = _binding_payload(binding)
-            data['access_grants'] = grants.get(row['world_id'], [])
-            result.append(StoredWorld(_validated_record(WorldContainerRecord.model_validate(data)), revision))
+        for _, group in groupby(rows, itemgetter('world_id')):
+            # Only grants vary within a World. The left join keeps unshared Worlds.
+            row = next(group)
+            grants = [{
+                'subject': grant['subject'], 'granted_by_subject': grant['granted_by_subject'],
+                'permissions': [p for p in _PERMISSIONS if grant['can_' + p]],
+            } for grant in chain((row,), group) if grant['subject'] is not None]
+            data = {key: row[key] for key in ('world_id', 'name', 'source_root_relpath', 'created_at', 'owner_subject')}
+            if row['native_world_id'] is not None:
+                data['native_graph_binding'] = _binding_payload({key: row[key] for key in (
+                    'world_id', 'native_world_id', 'status', 'binding_version', 'validated_at',
+                    'validated_head_revision_id', 'provisioning_id', 'initialization_revision_id',
+                )})
+            data['access_grants'] = grants
+            result.append(StoredWorld(_require_storage_metadata(WorldContainerRecord.model_validate(data)), row['revision']))
     except (ValueError, ApplicationStateValidationError) as exc:
         raise ApplicationStateIntegrityError('stored World metadata is invalid') from exc
     return result
@@ -188,6 +173,22 @@ def list_owned_worlds(subject: str, allowed_ids: list[str]) -> list[StoredWorld]
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
         assert_connection_at_head(conn)
         return _records(conn, owner_scope=(subject, allowed_ids))
+
+
+_ReadTransaction = Callable[[], AbstractContextManager[psycopg.Connection]]
+_world_read_transaction: ContextVar[_ReadTransaction | None] = ContextVar(
+    "world_read_transaction", default=None,
+)
+
+
+@contextmanager
+def use_world_read_transaction(factory: _ReadTransaction) -> Iterator[None]:
+    """Borrow a transaction factory, never a prior authorization or snapshot."""
+    token = _world_read_transaction.set(factory)
+    try:
+        yield
+    finally:
+        _world_read_transaction.reset(token)
 
 
 _world_read_connection: ContextVar[Callable[[], psycopg.Connection] | None] = ContextVar(
@@ -210,10 +211,23 @@ def reuse_world_read_connection() -> Iterator[None]:
             _world_read_connection.reset(token)
 
 
+def world_read_transaction() -> AbstractContextManager[psycopg.Connection]:
+    """Start a fresh transaction for a multi-statement World or Page snapshot."""
+    factory = _world_read_transaction.get()
+    return factory() if factory is not None else unit_of_work(load_runtime_dsn())
+
+
+def world_read_statement():
+    factory = _world_read_transaction.get()
+    if factory is not None:
+        return factory()
+    return connect_with_observation(load_runtime_dsn(), autocommit=True)
+
+
 def get_world(world_id: str) -> StoredWorld | None:
     open_connection = _world_read_connection.get()
     if open_connection is None:
-        with unit_of_work(load_runtime_dsn()) as conn:
+        with world_read_transaction() as conn:
             return _read_world(conn, world_id)
     conn = open_connection()
     with conn.transaction():
@@ -243,7 +257,7 @@ def get_world_binding(world_id: str) -> StoredWorldBinding | None:
     try:
         open_connection = _world_read_connection.get()
         if open_connection is None:
-            with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+            with world_read_statement() as conn:
                 row = _read_world_binding(conn, world_id)
         else:
             conn = open_connection()
@@ -268,7 +282,7 @@ def get_world_binding(world_id: str) -> StoredWorldBinding | None:
 def get_world_owner(world_id: str) -> str | None:
     """Read the current owner and schema stamp from one statement snapshot."""
     try:
-        with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+        with world_read_statement() as conn:
             revisions, owner = conn.execute(
                 "SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2), "
                 "(SELECT owner_subject FROM workspace.managed_world WHERE world_id=%s)",
@@ -280,7 +294,31 @@ def get_world_owner(world_id: str) -> str | None:
     return owner
 
 
+def _require_writable_identity(conn, record: WorldContainerRecord) -> None:
+    # Use a new snapshot after the World lock and, for a new binding, after
+    # acquiring the table write lock that conflicts with the purge alias scan.
+    binding = record.native_graph_binding
+    if conn.execute(
+        """SELECT current_setting('transaction_isolation') = 'read committed'
+           AND NOT EXISTS (
+               SELECT 1 FROM workspace.purge_operation
+               WHERE (world_id=%s OR space_id=%s)
+                 AND (cleaned_at IS NULL OR request->>'target_kind'='world')
+           )""",
+        (record.world_id, binding.native_world_id if binding else None),
+    ).fetchone() != (True,):
+        raise ApplicationStateConflictError("World identity unavailable during or after deletion.")
+
+
 def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
+    try:
+        _persist_record(conn, record, revision=revision)
+    except (psycopg.errors.ObjectNotInPrerequisiteState, psycopg.errors.LockNotAvailable) as exc:
+        # Catalog triggers can reject the first row before the alias check.
+        raise ApplicationStateConflictError("World identity unavailable during or after deletion.") from exc
+
+
+def _persist_record(conn, record: WorldContainerRecord, *, revision: int) -> None:
     written = conn.execute('''INSERT INTO workspace.managed_world
         (world_id,name,source_root_relpath,created_at,owner_subject,revision)
         VALUES (%s,%s,%s,%s,%s,%s)
@@ -294,6 +332,7 @@ def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
     if written is None:
         raise ApplicationStateConflictError('World metadata changed; reload before writing')
     conn.execute('DELETE FROM workspace.world_native_binding WHERE world_id=%s', (record.world_id,))
+    _require_writable_identity(conn, record)
     binding = record.native_graph_binding
     if binding is not None:
         conn.execute('''INSERT INTO workspace.world_native_binding
@@ -302,6 +341,10 @@ def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
             (record.world_id, binding.native_world_id, binding.status, binding.binding_version,
              getattr(binding, 'validated_at', None), getattr(binding, 'validated_head_revision_id', None),
              binding.provisioning_id, getattr(binding, 'initialization_revision_id', None)))
+    _replace_grants(conn, record)
+
+
+def _replace_grants(conn, record: WorldContainerRecord) -> None:
     conn.execute('DELETE FROM workspace.world_access_grant WHERE world_id=%s', (record.world_id,))
     for ordinal, grant in enumerate(record.access_grants):
         conn.execute('''INSERT INTO workspace.world_access_grant
@@ -332,14 +375,29 @@ def create_world(*, name: str, owner_subject: str | None = None) -> StoredWorld:
             # matches but whose ASCII slugs differ. Serialize with all metadata
             # writers/adoption, not a separate name-lock or identity registry.
             conn.execute('LOCK TABLE workspace.managed_world IN EXCLUSIVE MODE')
-            existing = _records(conn)
-            world_id = _world_id_for_owner(
-                [row.record for row in existing], base_world_id=base_world_id,
-                owner_subject=owner_subject, compare_name=compare_name,
+            candidates = conn.execute(
+                'SELECT world_id, name, owner_subject FROM workspace.managed_world '
+                'WHERE owner_subject IS NOT DISTINCT FROM %s OR world_id = %s',
+                (owner_subject, base_world_id),
             )
-            for stored in existing:
-                if stored.record.world_id == world_id:
-                    return stored
+            match = occupied_name = None
+            for candidate_id, candidate_name, owner in candidates:
+                if candidate_id == base_world_id:
+                    occupied_name = candidate_name
+                if owner == owner_subject and normalize_world_name_for_compare(candidate_name) == compare_name:
+                    if match is not None:
+                        raise ApplicationStateConflictError(
+                            "World creator/name is ambiguous; retained identities require review"
+                        )
+                    match = candidate_id
+            if match is not None:
+                return _records(conn, world_id=match)[0]
+            world_id = base_world_id
+            if occupied_name is not None:
+                if owner_subject is None or normalize_world_name_for_compare(occupied_name) != compare_name:
+                    raise ApplicationStateConflictError("That world already exists.")
+                # A fresh ID collision fails closed at the revision-one insert.
+                world_id = f"{base_world_id[:30].rstrip('-')}-{uuid4().hex}"
             record = _validated_record(_new_world_record(world_id, name=display, owner_subject=owner_subject))
             _write(conn, record, revision=1)
     except psycopg.IntegrityError as exc:
@@ -364,10 +422,8 @@ def update_world_grants(
     The internal callback returns grants only. Identity, ownership, binding and
     all other metadata are taken from the locked original, never the callback.
     """
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
     try:
-        with unit_of_work(dsn) as conn:
+        with checked_unit_of_work() as conn:
             revision = _lock_world_revision(conn, world_id)
             if revision == 0:
                 raise ApplicationStateNotFoundError('World metadata was not found')
@@ -380,7 +436,19 @@ def update_world_grants(
             if grants == sorted(stored.record.access_grants, key=lambda grant: grant.subject):
                 return stored
             record = record.model_copy(update={'access_grants': grants})
-            _write(conn, record, revision=revision + 1)
+            # True revocations must remain possible during recovery. A change
+            # of grantor or an additional permission is a new authorization.
+            existing = {(g.subject, g.granted_by_subject): g.permissions for g in stored.record.access_grants}
+            if any(not set(g.permissions).issubset(existing.get((g.subject, g.granted_by_subject), ()))
+                   for g in grants):
+                _require_writable_identity(conn, record)
+            updated = conn.execute(
+                "UPDATE workspace.managed_world SET revision=revision+1 WHERE world_id=%s AND revision=%s",
+                (world_id, revision),
+            )
+            if updated.rowcount != 1:
+                raise ApplicationStateConflictError("World metadata changed before grant update")
+            _replace_grants(conn, record)
     except psycopg.IntegrityError as exc:
         raise ApplicationStateConflictError('World access metadata conflicts with stored state') from exc
     return StoredWorld(record, revision + 1)

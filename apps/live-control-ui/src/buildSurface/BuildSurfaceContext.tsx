@@ -1,3 +1,5 @@
+import { WorkspaceToolbox } from "../chrome/WorkspacePrimaryNavigation";
+import { compactBuild } from "./buildAuthoring";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { createPortal } from "react-dom";
 import {useTourNavigationOwner,useTourNavigationGuard} from '../guidedTour/Navigation';
@@ -23,6 +25,7 @@ import { useOptionalMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanv
 import { DurableSaveStatus } from "../components/DurableSaveStatus";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import {
+  SurfaceContextPopover,
   SurfaceContextBadge,
   SurfaceContextModule,
   SurfaceContextStatus,
@@ -57,10 +60,11 @@ export type BuildSurfaceContextProps = Pick<
   | "refreshDocuments"
   | "hasMoreDocuments"
   | "loadMoreDocuments"
+  | "loadDestinationOptions"
   | "destinationOptions"
   | "suggestedDestinationValue"
   | "suggestedCreateCampaignId"
-> & { extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null; draftActionsRef?: Ref<HTMLDivElement> };
+> & { pageDetailsRef?: Ref<HTMLDivElement>; extractionTargetRef?: Ref<HTMLDivElement>; documentHeaderHost?: HTMLDivElement | null; draftActionsRef?: Ref<HTMLDivElement> };
 
 export function BuildSurfaceContext({
   activeRecord,
@@ -82,10 +86,12 @@ export function BuildSurfaceContext({
   refreshDocuments,
   hasMoreDocuments,
   loadMoreDocuments,
+  loadDestinationOptions,
   destinationOptions,
   suggestedDestinationValue,
   suggestedCreateCampaignId,
   extractionTargetRef,
+  pageDetailsRef,
   documentHeaderHost,
   draftActionsRef,
 }: BuildSurfaceContextProps) {
@@ -148,9 +154,21 @@ export function BuildSurfaceContext({
   const savedPage = session?.snapshot;
   const renameAdmitted = Boolean(session?.lookupAdmission("editable").ok);
 
+  const toolbox = useRef<HTMLButtonElement>(null);
+  const compact = compactBuild() && Boolean(extractionTargetRef || draftActionsRef);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  useEffect(() => setToolsOpen(false), [documentWorldId, activeDocumentId]);
   const content = useMemo(
     () => {
-      const rename = session && !guest ? (
+      function closeToolbox() {
+        // The projection host restores the launcher after its menu unmounts.
+        toolbox.current?.focus({preventScroll: true});
+        setToolsOpen(false);
+      }
+      const rename = session?.settings && !guest ? (
+        <input aria-label="Page title" className="build-starter-title" value={session.settings.fields.title}
+          onChange={event => session.settings?.change({title:event.target.value})} />
+      ) : session && !guest ? (
         <BuildDocumentRenameControl
           currentTitle={displayTitle ?? ""}
           renaming={metadataBusy}
@@ -164,10 +182,10 @@ export function BuildSurfaceContext({
       ) : null;
 
       return (
-      <SurfaceContextModule label="" className="build-surface-context">
+      <SurfaceContextModule label="" className={compact ? "build-surface-context build-compact" : "build-surface-context"}>
         {documentHeaderHost && displayTitle && createPortal(
           <header className="build-document-header" aria-label="Document title">
-            <h1>{displayTitle}</h1>
+            {!session?.settings && <h1>{displayTitle}</h1>}
             {rename}
           </header>,
           documentHeaderHost,
@@ -191,6 +209,7 @@ export function BuildSurfaceContext({
               }}
               onSelect={selectDocument}
             />}
+            loadDestinationOptions={loadDestinationOptions}
             destinationOptions={destinationOptions}
             suggestedDestinationValue={suggestedDestinationValue}
             creating={creating}
@@ -204,6 +223,9 @@ export function BuildSurfaceContext({
             onRetryImport={importError ? retryImportSource : undefined}
             disabled={documentMutationBusy}
           />
+          {compact && activeDocumentId && liveRecord && <div className="build-title-slot">
+            {session?.settings && !guest ? rename : <strong title={displayTitle ?? ""}>{displayTitle}</strong>}
+          </div>}
           {draftActionsRef && <div ref={draftActionsRef} style={{ display: "contents" }} />}
           {activeDocumentId && liveRecord ? (
             <>
@@ -217,14 +239,16 @@ export function BuildSurfaceContext({
                     className="build-surface-context__save-status"
                     tone={/unsaved|error|fail/i.test(authoringStatusLabel) ? "warning" : "neutral"}
                   >
-                    {session ? <DurableSaveStatus state={buildSaveStateFor(session)} savedAt={buildSavedAt(session)} /> : authoringStatusLabel}
+                    {session?.settings?.offline && session.dirty && !session.error && !session.settings.storageError && session.phase === "ready_dirty"
+                      ? <span role="status">{session.statusLabel === "Saving local copy…" ? session.statusLabel : "Saved locally · Offline"}</span>
+                      : session ? <DurableSaveStatus state={buildSaveStateFor(session)} savedAt={buildSavedAt(session)} /> : authoringStatusLabel}
                   </SurfaceContextStatus>
                   <span data-testid="build-authoring-status" hidden>
                     {authoringStatusLabel}
                   </span>
                 </>
               ) : null}
-              {session ? <SurfaceNavbarIconButton icon="save" label={saveBusy ? "Saving…" : "Save"} className="build-navbar-save" data-testid="build-navbar-save" data-guided-control="save"
+              {session && (!session.record?.require_processing_intent || session.manualSaveRequired || session.error) ? <SurfaceNavbarIconButton icon="save" label={saveBusy ? "Saving…" : "Save"} className="build-navbar-save" data-testid="build-navbar-save" data-guided-control="save"
                 disabled={session.saveDisabled || documentMutationBusy}
                 title={documentMutationBusy ? "Wait for the current document action to finish." : (session.phase === "conflict" ? "Resolve the browser draft conflict before saving." : session.saveDisabledReason) ?? undefined}
                 aria-describedby={needsRecovery && session.saveDisabled && session.dirty ? "build-save-reason" : undefined}
@@ -237,18 +261,33 @@ export function BuildSurfaceContext({
               </details> : null}
             </>
           ) : null}
-          {(session || campaignBadge || documentClass) && <details className="build-source-actions">
-            <summary>Page details</summary>
+          {compact && activeDocumentId && extractionTargetRef &&
+            <div className="build-extraction-slot" ref={extractionTargetRef} data-testid="build-extraction-slot" />}
+          {(session || campaignBadge || documentClass) && <details className="build-source-actions" onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }
+          }} onBlur={event => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }}>
+            <summary aria-label="Page details" title="Page details">{compact ? "•••" : "Page details"}</summary>
             <div className="build-source-actions__menu">
               <div ref={setRelationshipsHost}/>
               {campaignBadge ? <SurfaceContextBadge>{campaignBadge}</SurfaceContextBadge> : null}
               {documentClass ? <SurfaceContextBadge>{documentClass}</SurfaceContextBadge> : null}
               {!needsRecovery && session && (session.dirty || session.draftRecoveryAvailable || session.conflictRecovery?.protectedCopies) ?
                 <details className="build-source-recovery"><summary>Draft and recovery copies</summary><BuildDraftRecovery session={session} /></details> : null}
-              {!documentHeaderHost && rename}
+              {!documentHeaderHost && (compact && session?.settings ? <div className="build-mobile-title">{rename}</div> : rename)}
+              {compact && <div ref={pageDetailsRef} />}
+          {compact && session && !guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
+            current={liveRecord && activeDocumentId ? {kind:"document", id:activeDocumentId, title:displayTitle ?? "Build document", surface:"build", revision:liveRecord.revision} : null}
+            blocked={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
+            onTrashed={() => window.location.assign(`/build?world=${encodeURIComponent(trashWorldId)}`)} /> : null}
+
             </div>
           </details>}
-          {!guest && documentWorldId && savedPage?.record?.world_id === documentWorldId
+          {!compact && !guest && documentWorldId && savedPage?.record?.world_id === documentWorldId
             && savedPage.record.document_id === activeDocumentId && savedPage.record.kind === "worldbuilding_source"
             && savedPage.committed_markdown?.trim() ? <BuildCopyForPlan
               key={`${documentWorldId}:${activeDocumentId}:${savedPage.loaded_revision}`}
@@ -256,21 +295,27 @@ export function BuildSurfaceContext({
               markdown={savedPage.committed_markdown}
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
-          {rulesAvailable && <SurfaceNavbarIconButton className="build-navbar-tool" icon="lookup" label={RULES_LOOKUP_TOOL.label} showLabel
-            onClick={() => openReferenceTool?.(RULES_LOOKUP_TOOL.id)} />}
-          {statblocksAvailable && <SurfaceNavbarIconButton className="build-navbar-tool" icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
-            onClick={() => openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id)} />}
-          {activeDocumentId ? <>
-            <SurfaceNavbarIconButton className="build-navbar-tool" icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
-              onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
-            <SurfaceNavbarIconButton className="build-navbar-tool" icon="image" label="Open Image Studio" visibleLabel="Images" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
-              onClick={() => requestBuildStudioAction("image")} />
-          </> : null}
-          {!guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
+          {(rulesAvailable || statblocksAvailable || activeDocumentId) &&
+            <WorkspaceToolbox><SurfaceContextPopover open={toolsOpen} onOpenChange={setToolsOpen}
+              align="end" className="build-command-menu" title="Toolbox"
+              trigger={<SurfaceNavbarIconButton ref={toolbox} icon="toolbox" label="Toolbox" aria-haspopup="dialog"
+                aria-expanded={toolsOpen} onClick={() => setToolsOpen(!toolsOpen)} />}>
+              {rulesAvailable && <SurfaceNavbarIconButton icon="lookup" label={RULES_LOOKUP_TOOL.label} showLabel
+                onClick={() => { closeToolbox(); openReferenceTool?.(RULES_LOOKUP_TOOL.id); }} />}
+              {statblocksAvailable && <SurfaceNavbarIconButton icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
+                onClick={() => { closeToolbox(); openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id); }} />}
+              {activeDocumentId ? <>
+                <SurfaceNavbarIconButton icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
+                  onClick={() => { closeToolbox(); if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
+                <SurfaceNavbarIconButton icon="image" label="Image Library" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
+                  onClick={() => { closeToolbox(); requestBuildStudioAction("image"); }} />
+              </> : null}
+            </SurfaceContextPopover></WorkspaceToolbox>}
+          {(!compact || !session) && !guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
             current={liveRecord && activeDocumentId ? {kind:"document", id:activeDocumentId, title:displayTitle ?? "Build document", surface:"build", revision:liveRecord.revision} : null}
             blocked={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             onTrashed={() => window.location.assign(`/build?world=${encodeURIComponent(trashWorldId)}`)} /> : null}
-          {activeDocumentId && extractionTargetRef ? (
+          {!compact && activeDocumentId && extractionTargetRef ? (
             <div className="build-extraction-slot" ref={extractionTargetRef} data-testid="build-extraction-slot" />
           ) : null}
         </div>
@@ -290,6 +335,8 @@ export function BuildSurfaceContext({
       );
     },
     [
+      compact,
+      toolsOpen,
       openReferenceTool,
       linkAvailable,
       rulesAvailable,
@@ -305,7 +352,9 @@ export function BuildSurfaceContext({
       createError,
       creating,
       destinationOptions,
+      loadDestinationOptions,
       displayTitle,
+      pageDetailsRef,
       documentHeaderHost,
       draftActionsRef,
       extractionTargetRef,

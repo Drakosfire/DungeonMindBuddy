@@ -54,6 +54,34 @@ class _AsyncASGITestClient:
             return await client.request(method, path, **kwargs)
 
 
+def test_inventory_duration_only_on_successful_inventory_reads():
+    import re
+    from apps.live_control_server.main import HostedRequestTiming
+
+    app = FastAPI()
+    app.add_middleware(HostedRequestTiming)
+    pages = "/api/live/workspace-documents/pages/inventory"
+    plans = "/api/live/workspace-documents/world-plans/page"
+
+    @app.get(pages)
+    @app.get(plans)
+    @app.post(plans)
+    @app.get("/other")
+    async def inventory(deny: bool = False):
+        if deny:
+            raise HTTPException(403)
+        return {"records": []}
+
+    client = _AsyncASGITestClient(app)
+    for path in (pages, plans):
+        response = client.get(path + "?title_query=private&world_id=secret")
+        assert response.json() == {"records": []}
+        assert re.fullmatch(r"buddy;dur=[0-9]+[.][0-9]", response.headers["server-timing"])
+        assert "server-timing" not in client.get(path + "?deny=true").headers
+    assert "server-timing" not in client.post(plans).headers
+    assert "server-timing" not in client.get("/other").headers
+
+
 def _app(
     *,
     principal: DmsPrincipal | None,
@@ -182,10 +210,19 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         principal_reads()
         return None if mode == "denied" else principal
 
-    world_owner = Mock(return_value=principal.subject)
+    grant = Mock(wraps=authorize_world_access)
+    monkeypatch.setattr(hosted_native_graph_access.hosted_auth, "authorize_world_access", grant)
+    from application_state.agent_conversation import service as sessions
+    idle = object()
+    checks = []
+
+    def owner(_world):
+        checks.append(sessions._session.get())
+        assert checks[-1].idle is idle and checks[-1].active
+        return principal.subject
+
+    world_owner = Mock(side_effect=owner)
     monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner", world_owner)
-    monkeypatch.setattr(hosted_native_graph_access, "_owned_world",
-        lambda subject, world: SimpleNamespace(world_id=world))
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: None)
     monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "session")
@@ -225,6 +262,7 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
         monkeypatch.setattr(build_construction_stream, "turn_stream", defer_stream)
 
     app = FastAPI()
+    app.state.idle_turn_connection = idle
     app.state.dms_principal_resolver = resolve_principal
     app.include_router(agent.router, prefix="/api/live")
     install_hosted_request_boundary(app, world_scope_resolvers={
@@ -282,7 +320,9 @@ def test_hosted_turn_http_timing_correlates_only_the_existing_request(
             assert worker() == {"answer": "saved"}
             assert active_turn_http_timing.get() is None
         execute.assert_called_once()
-        assert world_owner.call_count == (2 if streamed else 1)
+        assert grant.call_count == world_owner.call_count == (3 if streamed else 2)
+        assert len({id(check) for check in checks}) == len(checks)
+        assert all(not check.active for check in checks)
         trace = traces[0]
         assert len(traces) == (2 if mode == "stream" else 1)
         assert timing["trace_id"] == trace["trace_id"]
@@ -408,7 +448,7 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
     reader = Mock(side_effect=read)
     binding = Mock(side_effect=owned_world)
     monkeypatch.setattr(access, "_owned_build_page", owner)
-    monkeypatch.setattr(access, "_owned_world", binding)
+    monkeypatch.setattr(access, "_owned_world" if case == "exact" else "_require_world_owner", binding)
     monkeypatch.setattr(routes, "get_committed_playable_revision", reader)
     app = FastAPI()
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
@@ -463,7 +503,7 @@ def test_hosted_committed_plan_revision_timing(case, monkeypatch, caplog):
             binding.assert_called_once()
 
 
-@pytest.mark.parametrize("case", ["warm", "already_warm", "denied", "app_error"])
+@pytest.mark.parametrize("case", ["warm", "already_warm", "mixed", "denied", "app_error"])
 def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeypatch, caplog):
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -486,29 +526,52 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
                       "user_text": "synthetic-private-message", "provenance": {"surface_id": "build"}}],
     }
 
+    if case == "mixed":
+        page["messages"].insert(0, {"turn_id": str(uuid4()), "revision": 1, "status": "completed",
+                                    "user_text": "synthetic-private-message", "provenance": {"surface_id": "plan"}})
+
+    from application_state.agent_conversation import service as sessions
+
+    idle = object()
+    grant = Mock(wraps=authorize_world_access)
+    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", grant)
+
+    def verify_world(value):
+        assert sessions._session.get().idle is idle
+        return value
+
     def read_page(*_args, **_kwargs):
+        assert sessions._session.get().idle is idle
         with storage_phase("history_message_fetch"):
             if case == "app_error":
                 raise ApplicationStateConflictError("snapshot changed")
             return page
 
     def read_pointer(_world):
+        assert sessions._session.get() is None
         with storage_phase("history_active_pointer"):
             return SimpleNamespace(active_conversation_id=conversation, revision=4)
 
     read = Mock(side_effect=read_page)
-    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock())
+    service = SimpleNamespace(get_world_pointer=Mock(side_effect=read_pointer), list_build_dialogue=Mock(), opening_context=Mock())
     snapshots = routes.OrderedDict()
-    if case == "already_warm":
-        snapshots[(world, conversation, 4, ((str(turn), 2, "completed"),))] = None
+    if case in {"already_warm", "mixed"}:
+        snapshots[(world, conversation, 4, tuple((row["turn_id"], row["revision"], row["status"]) for row in page["messages"]))] = None
     monkeypatch.setattr(routes, "_dialogue_warmup_snapshots", snapshots)
     monkeypatch.setattr(routes.library, "read_active_messages", read)
-    monkeypatch.setattr(routes, "_verified_world_id", lambda value: value)
+    monkeypatch.setattr(routes, "_verified_world_id", verify_world)
     monkeypatch.setattr(routes, "_conversation_service", lambda _request: service)
-    monkeypatch.setattr(access.catalog, "get_world_owner", lambda _world: principal.subject)
-    monkeypatch.setattr(access, "_owned_world", lambda subject, world: SimpleNamespace(world_id=world))
+    checks = []
+
+    def owner(_world):
+        checks.append(sessions._session.get())
+        assert checks[-1].idle is idle and checks[-1].active
+        return principal.subject
+
+    monkeypatch.setattr(access.catalog, "get_world_owner", owner)
 
     app = FastAPI()
+    app.state.idle_history_connection = idle
     app.state.dms_principal_resolver = _resolver(None if case == "denied" else principal)
     app.include_router(routes.router)
     install_hosted_request_boundary(app, world_scope_resolvers={
@@ -528,38 +591,47 @@ def test_hosted_active_messages_join_foreground_and_warmup_receipt(case, monkeyp
         world, principal.subject, str(conversation), str(turn), page["messages"][0]["user_text"],
     ))
 
+    assert grant.call_count == (0 if case == "denied" else 2)
     if case == "denied":
         assert response.status_code == 401
         assert receipt["app_storage"] == {}
         read.assert_not_called()
     else:
+        assert len(checks) == 2 and checks[0] is not checks[1]
+        assert all(not check.active for check in checks)
         assert offsets["hosted_world_access_end"] <= offsets["route_scope_start"]
         assert offsets["route_scope_end"] <= offsets["active_message_app_read_start"]
         read.assert_called_once_with(world, limit=50, before_sequence=None, retry_lineage=True)
         fetch = receipt["app_storage"]["active_message_app_read"]["history_message_fetch"]
         assert (fetch["count"], fetch["failures"]) == (1, int(case == "app_error"))
 
-    if case in {"warm", "already_warm"}:
+    if case in {"warm", "already_warm", "mixed"}:
         assert response.status_code == 200 and response.json() == page
-        assert receipt["rows"] == 1
+        assert receipt["rows"] == len(page["messages"])
         assert response.headers["x-buddy-history-request"] == receipt["trace_id"]
         assert offsets["active_message_app_read_end"] <= offsets["handler_return"] <= offsets["response_start"]
         assert offsets["response_start"] <= offsets["build_dialogue_warmup_start"]
         assert offsets["build_dialogue_warmup_end"] <= offsets["request_exit"]
         if case == "warm":
-            assert receipt["warmup"] == "ready"
+            assert receipt["warmup"] == {"build": "ready"}
             assert receipt["app_storage"]["build_dialogue_warmup"]["history_active_pointer"]["count"] == 1
             service.get_world_pointer.assert_called_once_with(world)
             service.list_build_dialogue.assert_called_once_with(world, conversation)
+        elif case == "mixed":
+            assert receipt["warmup"] == {"adventure": "ready", "build": "already_warm"}
+            assert offsets["response_start"] <= offsets["adventure_dialogue_warmup_start"]
+            assert offsets["adventure_dialogue_warmup_end"] <= offsets["build_dialogue_warmup_start"]
+            service.opening_context.assert_called_once_with(world, conversation)
+            service.list_build_dialogue.assert_not_called()
         else:
-            assert receipt["warmup"] == "already_warm"
+            assert receipt["warmup"] == {"build": "already_warm"}
             assert receipt["app_storage"]["build_dialogue_warmup"] == {}
     else:
         assert response.status_code == (409 if case == "app_error" else 401)
         assert "x-buddy-history-request" not in response.headers and receipt["rows"] is None
-        assert receipt["warmup"] == "not_scheduled"
+        assert receipt["warmup"] == {}
         assert "build_dialogue_warmup_start" not in offsets
-    if case != "warm":
+    if case not in {"warm", "mixed"}:
         service.get_world_pointer.assert_not_called()
         service.list_build_dialogue.assert_not_called()
 
@@ -1131,26 +1203,35 @@ def test_world_assignment_is_per_dms_subject_and_does_not_claim_ownership() -> N
     assert unassigned.value.status_code == 403
 
 
-def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
+@pytest.fixture
+def hosted_owner_client():
     from apps.live_control_server.main import create_app
 
-    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
-    monkeypatch.setenv("DMB_AUTH_MODE", "hosted_dms")
-    monkeypatch.setenv("AUTH_TRUSTED_FRONTEND_ORIGINS", "https://buddy.dungeonmind.net")
     app = create_app()
     app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-owner"))
-    client = _AsyncASGITestClient(app)
-    for path in (
-        "/api/live/native-graph-explorer/prepare",
-        "/api/live/native-graph-explorer/confirm",
-        "/api/live/native-graph-explorer/operations/read",
-        "/api/live/query",
-    ):
-        response = client.post(path, json={}, headers={"Origin": "https://buddy.dungeonmind.net"})
-        assert response.status_code == 403, (path, response.text)
-        assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
-    assert client.get("/api/live/play-runs").status_code == 403
-    assert app.openapi_url is None
+    return _AsyncASGITestClient(app)
+
+
+def test_hosted_explorer_requires_world_context(hosted_owner_client):
+    for operation in ("prepare", "confirm", "operations/read"):
+        response = hosted_owner_client.post(
+            f"/api/live/native-graph-explorer/{operation}", json={}, headers={"Origin": FRONTEND_ORIGIN}
+        )
+        assert response.status_code == 403, (operation, response.text)
+        assert response.json()["detail"]["code"] == "hosted_world_context_required"
+
+
+def test_hosted_launch_denies_deferred_product_apis(hosted_owner_client):
+    response = hosted_owner_client.post("/api/live/query", json={}, headers={"Origin": FRONTEND_ORIGIN})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
+    assert hosted_owner_client.application.openapi_url is None
+
+
+def test_hosted_launch_denies_campaign_session_listing(hosted_owner_client):
+    response = hosted_owner_client.get("/api/live/play-runs")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
 
 
 def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
@@ -1201,17 +1282,12 @@ def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
 
 
 def test_hosted_generated_image_placement_reaches_validation_only_for_world_owner(monkeypatch):
-    from types import SimpleNamespace
 
     from apps.live_control_server.main import create_app
     from apps.live_control_server.services import hosted_native_graph_access
 
-    def owned_world(subject, world):
-        if (subject, world) != ("synthetic-managed-user", "world-alpha"):
-            raise HTTPException(status_code=403, detail="World access denied")
-        return SimpleNamespace(world_id=world)
-
-    monkeypatch.setattr(hosted_native_graph_access, "_owned_world", owned_world)
+    monkeypatch.setattr(hosted_native_graph_access.catalog, "get_world_owner",
+        lambda world: "synthetic-managed-user" if world == "world-alpha" else None)
     app = create_app()
     app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-managed-user"))
     client = _AsyncASGITestClient(app)
@@ -1249,9 +1325,29 @@ def test_hosted_cache_headers_follow_asset_fingerprints(tmp_path, monkeypatch):
     response = client.get("/assets/index-Abc_1234.js")
     assert response.status_code == 200
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+    partial = client.get("/assets/index-Abc_1234.js", headers={"Range": "bytes=1-3"})
+    assert partial.status_code == 206 and partial.content == b"xpo"
+    assert partial.headers["content-range"] == "bytes 1-3/10"
+    assert partial.headers["etag"] == response.headers["etag"]
+    head = asyncio.run(client._request("HEAD", "/adventure", headers={"Accept": "text/html"}))
+    assert head.status_code == 200 and head.content == b""
+    assert int(head.headers["content-length"]) == len(b"<html>Buddy</html>")
+    (dist / "index.html").write_text("<html>New build</html>")
+    updated = client.get("/", headers={"Accept": "text/html"})
+    assert updated.content == b"<html>New build</html>"
+    assert updated.headers["etag"] != head.headers["etag"]
+    assert client.get("/", headers={"Accept": "application/json"}).status_code == 404
     response = client.get("/assets/missing-Abc_1234.js", headers={"Accept": "text/html"})
     assert response.status_code == 404
     assert "cache-control" not in response.headers
+    outside = tmp_path / "outside.html"
+    outside.write_text("outside")
+    (dist / "assets" / "outside.js").symlink_to(outside)
+    assert client.get("/assets/outside.js", headers={"Accept": "text/html"}).status_code == 404
+    (dist / "index.html").unlink()
+    assert client.get("/assets/stable.js").status_code == 503
+    (dist / "index.html").symlink_to(outside)
+    assert client.get("/graph", headers={"Accept": "text/html"}).status_code == 503
 
 
 @pytest.mark.parametrize("outcome", ["acquired", "busy", "unavailable"])
@@ -1303,16 +1399,11 @@ def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkey
                 raise ApplicationStateNotFoundError("synthetic private error")
             return []
 
-    def owned_world(_subject, world_id):
-        with storage_phase("sql_select"):
-            return SimpleNamespace(world_id=world_id)
-
     def owner(_world):
         with storage_phase("sql_select"):
             return principal.subject
 
     store = Mock(side_effect=read)
-    monkeypatch.setattr(access, "_owned_world", owned_world)
     monkeypatch.setattr(access.catalog, "get_world_owner", owner)
     monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
     monkeypatch.setattr(agent, "_conversation_service", lambda _request: SimpleNamespace(list_context_trace_attempts=store))
@@ -1358,3 +1449,104 @@ def test_hosted_context_trace_timing_records_only_the_existing_read(case, monkey
         else:
             store.assert_not_called()
             assert "context_trace_snapshot_start" not in offsets
+
+
+@pytest.mark.parametrize("hosted,fail", [(True, False), (True, True), (False, False)])
+def test_idle_turn_lifespan_owns_only_hosted_route_sessions(monkeypatch, hosted, fail):
+    from threading import Event, get_ident
+    from unittest.mock import AsyncMock, Mock
+    from application_state.agent_conversation import service
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from apps.live_control_server import main
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import build_jev_runtime, conversation_erasure, conversation_warmup
+
+    started, release, finished = Event(), Event(), Event()
+    threads = []
+
+    def warm():
+        threads.append(get_ident())
+        started.set()
+        assert release.wait(5)
+        finished.set()
+        if fail:
+            raise RuntimeError("worker unavailable")
+
+    monkeypatch.setattr(conversation_warmup, "_load", warm)
+    admission = Mock(side_effect=RuntimeError("probe unavailable") if fail else None)
+    monkeypatch.setattr(service.IdleTurnConnection, "warm_admission", admission)
+
+    monkeypatch.delenv(APPLICATION_STATE_DSN_ENV, raising=False)
+    monkeypatch.setenv(DMS_API_ORIGIN_ENV, "https://example.invalid")
+    monkeypatch.setattr(main, "deployment_environment", lambda: "production" if hosted else "local")
+    monkeypatch.setattr(main, "validate_hosted_auth_configuration", lambda **kw: [])
+    monkeypatch.setattr(build_jev_runtime, "prepare_default_build_runtime", Mock())
+    monkeypatch.setattr(conversation_erasure, "recover_conversation_erasures", AsyncMock())
+    monkeypatch.setattr(agent, "_execute_turn_in_session", lambda *_: service._session.get().idle)
+
+    async def run():
+        app = FastAPI()
+        async with main.lifespan(app):
+            if hosted:
+                assert await asyncio.to_thread(started.wait, 3)
+                assert len(threads) == 1 and threads[0] != get_ident()
+            else:
+                assert not started.is_set()
+            request = Request({"type": "http", "app": app})
+            slot = agent._execute_agent_turn(Mock(), request)
+            if hosted:
+                assert isinstance(slot, service.IdleTurnConnection)
+                assert slot is app.state.idle_turn_connection
+                routing_close = Mock(wraps=app.state.idle_jev.close)
+                monkeypatch.setattr(app.state.idle_jev, "close", routing_close)
+                history = app.state.idle_history_connection
+                assert isinstance(history, service.IdleTurnConnection)
+                assert history is not slot
+                assert history.catalog is None
+                assert isinstance(slot.catalog, service.IdleTurnConnection)
+                assert slot.catalog is not history
+                history_close = Mock(wraps=history.close)
+                monkeypatch.setattr(history, "close", history_close)
+                close = Mock(wraps=slot.close)
+                monkeypatch.setattr(slot, "close", close)
+                asyncio.get_running_loop().call_soon(release.set)
+            else:
+                assert slot is None
+        if hosted:
+            assert finished.is_set()
+            assert app.state.dms_http_client.is_closed
+            close.assert_called_once_with()
+            history_close.assert_called_once_with()
+            routing_close.assert_called_once_with()
+        assert getattr(app.state, "idle_jev", None) is None
+        assert admission.call_count == int(hosted)
+        assert getattr(app.state, "idle_history_connection", None) is None
+        assert getattr(app.state, "idle_turn_connection", None) is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/api/live/agent/turn"),
+    ("GET", "/api/live/agent/worlds/{world_id}/conversations/active/messages"),
+])
+def test_chat_route_with_alternate_resolver_still_requires_grant(method, path):
+    app = FastAPI()
+
+    async def principal(_request):
+        return DmsPrincipal("synthetic-managed-user")
+
+    app.state.dms_principal_resolver = principal
+    install_hosted_request_boundary(app, world_scope_resolvers={
+        (method, path): lambda request: "world-other",
+    })
+
+    @app.api_route(path, methods=[method])
+    def forbidden():
+        pytest.fail("ungranted chat reached handler")
+
+    client = _AsyncASGITestClient(app)
+    response = (client.get(path.format(world_id="world-other")) if method == "GET"
+                else client.post(path, json={}, headers={"Origin": FRONTEND_ORIGIN}))
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == "hosted_world_forbidden"

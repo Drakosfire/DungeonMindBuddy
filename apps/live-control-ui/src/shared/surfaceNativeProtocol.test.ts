@@ -179,7 +179,7 @@ it('accepts semantic initial input only for fresh Build, preserving old receipt 
 });
 
 
-it.each(['valid','foreign','build-draft','play'])('keeps saved authored-page claims distinct on Plan: %s',mutation=>{
+it.each(['valid','foreign','build-draft','play','world','foreign-world'])('validates saved authored-page claims against their World and origin: %s',mutation=>{
   const c=context();const world=c.receipt.work_context.plan_basis.world_id;
   const segment={kind:'related_page_claim' as const,text:'The saved Edge page describes the old bath house.',
     read_id:'00000000-0000-4000-8000-000000000001',page:{world_id:world,
@@ -189,7 +189,12 @@ it.each(['valid','foreign','build-draft','play'])('keeps saved authored-page cla
   if(mutation==='foreign')segment.page.world_id='foreign';
   if(mutation==='build-draft')Object.assign(segment,{kind:'draft_reference_claim',draft_record_id:segment.read_id});
   if(mutation==='play')Object.assign(answer,{surface_id:'play'});
-  expect(isSurfaceNativeCompletion(answer,c.receipt as SurfaceNativeContextReceiptV1)).toBe(mutation==='valid');
+  if(mutation==='world'||mutation==='foreign-world') {
+    Object.assign(answer,{surface_id:'workspace'});
+    Object.assign(c.receipt,{work_context:{surface_id:'world',origin_surface_id:'workspace',world_id:world}});
+    if(mutation==='foreign-world')segment.page.world_id='foreign';
+  }
+  expect(isSurfaceNativeCompletion(answer,c.receipt as SurfaceNativeContextReceiptV1)).toBe(mutation==='valid'||mutation==='world');
 });
 
 
@@ -573,3 +578,117 @@ it.each(['bound', 'equivalent-draft', 'foreign-page', 'malformed-draft', 'differ
     expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound' || mode === 'equivalent-draft');
   },
 );
+
+it('preserves a final saved Build revision offer on delivery and reload without a second proposal', () => {
+  const c=authoredContext();
+  const receipt=c.receipt as SurfaceNativeContextReceiptV1;
+  const offer={kind:'revision_offer',text:'Change the fare?',author_quote:'a memory',basis_quote:'coins'};
+  const answer={...c.completion,answer_context_status:'discussion',answer_segments:[offer],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  expect(isSurfaceNativeCompletion(answer,receipt)).toBe(true);
+  expect(isSurfaceNativeCompletion(structuredClone(answer),receipt)).toBe(true);
+  for (const invalid of [{answer_segments:[offer,offer]}, {answer_segments:[{...offer,basis_quote:''}]},
+      {collaboration:{kind:'questions',questions:[{text:'Where?',options:null}]}}]) {
+    expect(isSurfaceNativeCompletion({...answer,...invalid},receipt)).toBe(false);
+  }
+});
+
+it('restores a Prep revision reply without granting Graph or editing authority', () => {
+  const c=structuredClone(openingWire.context);
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'Do it.'}};
+  const segment={kind:'discussion',text:'Saved the revised passage.\n\nThe bell hung beneath the arch.'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[segment],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(changes:object={})=>isSurfaceNativeContext({...c,receipt,completion:{...completion,...changes}},work,()=>true);
+  expect(valid()).toBe(true);
+  expect(valid({answer_segments:[{kind:'discussion',text:'Which passage do you mean?'}]})).toBe(true);
+  expect(valid({context_receipt_sha256:'0'.repeat(64)})).toBe(false);
+  expect(valid({answer_segments:[{...segment,document_id:'foreign'}]})).toBe(false);
+  expect(valid({answer_segments:[{...segment,kind:'source_passage_claim'}]})).toBe(false);
+  expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
+  expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
+});
+
+it('binds a Prep offer to the correction and keeps the proposal separate from a save', () => {
+  const c=structuredClone(openingWire.context);
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'Correction: they heard three bells.'}};
+  const offer={kind:'revision_offer',text:'Revise the account?',author_quote:'they heard three bells',basis_quote:'the guard'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[offer],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(segments:object[])=>isSurfaceNativeContext({...c,receipt,completion:{...completion,answer_segments:segments}},work,()=>true,true);
+  expect(valid([offer])).toBe(true);
+  expect(valid([{...offer,author_quote:'four bells'}])).toBe(false);
+  expect(valid([{...offer,basis_quote:''}])).toBe(false);
+  expect(valid([{...offer,document_id:'unknown'}])).toBe(false);
+  expect(valid([offer,offer])).toBe(false);
+  expect(valid([{kind:'discussion',text:'I understand the correction.'},offer])).toBe(true);
+  const unavailable={...c,completion,receipt:{...c.receipt,native_query:{
+    schema:'dmb_native_plan_query_unavailable_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id,
+    reason:'native_graph_head_unavailable'}}};
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,receipt.native_query.question)).toBe(true);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,'A different request')).toBe(false);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true)).toBe(false);
+});
+
+it('restores a source correction in Run without admitting scene edits or unsupported claims', () => {
+  const c=structuredClone(playWire.response.play_context);
+  const work=(v:unknown):v is SurfaceNativeWorkContextV1=>typeof v==='object'&&v!==null&&'surface_id' in v&&v.surface_id==='play';
+  const pending={schema:'dmb_native_play_world_pending_v1',question:'Do it.',
+    managed_world_id:c.receipt.work_context.play_basis.world_id};
+  const receipt={...c.receipt,source_authority:pending,native_query:pending};
+  const segment={kind:'discussion',text:'Saved the revised passage.'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[segment],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(changes:object={})=>isSurfaceNativeContext({...c,receipt,completion:{...completion,...changes}},work,()=>true);
+  expect(valid()).toBe(true);
+  const offer={kind:'revision_offer',text:'Revise the account?',author_quote:'Do it.',basis_quote:'the guard'};
+  expect(valid({answer_segments:[offer]})).toBe(true);
+  expect(valid({answer_segments:[{...offer,author_quote:'another request'}]})).toBe(false);
+  expect(valid({answer_segments:[segment,offer]})).toBe(true);
+  expect(valid({answer_segments:[offer,segment]})).toBe(false);
+  expect(valid({answer_segments:[offer],collaboration:{kind:'proposal'}})).toBe(false);
+  expect(valid({answer_segments:[{...segment,document_id:'foreign'}]})).toBe(false);
+  expect(valid({answer_segments:[{...segment,kind:'source_passage_claim'}]})).toBe(false);
+  expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
+  expect(valid({collaboration:{kind:'proposal'}})).toBe(false);
+  expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
+});
+
+it('accepts scene dialogue with a bound excerpt only for a Plan follow-up', () => {
+  const c=structuredClone(openingWire.context);
+  const basis=c.receipt.work_context.plan_basis;
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'What marks the landing?'},
+    assembled_input:{...c.receipt.assembled_input,dialogue_sha256:'a'.repeat(64)}};
+  const excerpt={kind:'authored_excerpt',text:'A lantern.',source_handle:'scene',source_kind:'plan',
+    source_name:'Landing',object_id:basis.document_id,revision:basis.work_revision_id,
+    body_sha256:basis.content_sha256,owner_sha256:basis.content_sha256,block_handle:'b'+'1'.repeat(64),
+    partition_version:'markdown_source_blocks_v1',byte_start:0,byte_end:10,block_sha256:'1'.repeat(64),entry_identity:null};
+  const discussion={kind:'discussion',text:'The lantern marks the landing.'};
+  const valid=(segments:object[],history=true)=>isSurfaceNativeContext({...c,receipt,completion:{
+    ...c.completion,answer_context_status:'authored_grounded',answer_segments:segments,
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[],
+  }},work,()=>true,history);
+  expect(valid([excerpt,discussion])).toBe(true);
+  expect(valid([excerpt,discussion],false)).toBe(true);
+  const offer={kind:'revision_offer',text:'Change this?',author_quote:'the landing',basis_quote:'A lantern.'};
+  expect(valid([excerpt,discussion,offer])).toBe(true);
+  expect(valid([excerpt,offer,discussion])).toBe(false);
+  expect(valid([{...excerpt,revision:'foreign'},discussion])).toBe(false);
+  expect(valid([excerpt,{...discussion,kind:'source_passage_claim'}])).toBe(false);
+  expect(valid([excerpt,{...discussion,document_id:'foreign'}])).toBe(false);
+  const idea={kind:'proposal',label:'invented_idea',text:'The lantern could be a lure.'};
+  expect(valid([excerpt,discussion,idea])).toBe(true);
+  expect(valid([excerpt,discussion,{...idea,label:'unrecognized'}])).toBe(false);
+  expect(valid([excerpt,discussion,{...idea,label:['invented_idea']}])).toBe(false);
+  expect(valid([excerpt,discussion,{...idea,document_id:'foreign'}])).toBe(false);
+  expect(valid([excerpt,discussion,idea],false)).toBe(true);
+  receipt.assembled_input.dialogue_sha256='4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
+  expect(valid([excerpt,discussion])).toBe(false);
+  expect(valid([excerpt,discussion,idea])).toBe(false);
+});

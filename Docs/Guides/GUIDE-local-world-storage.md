@@ -102,10 +102,12 @@ recording the receipt. The digest alone never permits cleanup.
 
 ### PDF review draft dependencies
 
-After verifying the exclusive World binding, obtain
-`pdf_statblock_review.locked_review_inventory` in the same READ COMMITTED
-transaction that will insert the confirmed journal claim. Recompute at
-confirmation. Never hold it while the user considers the preview. Match
+After verifying the exclusive World binding, construct one
+`pdf_statblock_review.LockedPdfInventory` with the READ COMMITTED connection,
+managed World ID and optional exact source revision. Construction takes the
+exclusive review lock. Pass this same scope to `locked_review_inventory` and
+the three readers below. Keep the transaction open through journal insertion.
+Discard the scope on commit or rollback. Acquire a fresh scope at confirmation. Never hold it while the user considers the preview. Match
 the exact revision ID, including unnamed drafts and all pages. Validate
 the byte digest separately at the native authority. A missing or malformed
 region identity stops deletion. For whole Worlds include every review.
@@ -176,16 +178,127 @@ new encounter. The saved session receipt records initialization details and
 a template pin. Full saved mechanics in the preview are read-only.
 Encounters without PDF sources need no additional database reads.
 
+### World library impact
+
+Use `world_library_impacts` after hosted authentication and access filtering.
+Pass distinct exact IDs. A single unlocked statement checks ownership,
+admission, active or provisioning binding exclusivity and guest dependencies and counts
+retained content for all eligible Worlds. Treat every omitted ID as
+unavailable. Never turn an omission into a zero count or a deletion success.
+Only the separate locked guard may precede a native operation.
+Versions include all three work kinds. Archived conversations count too.
+Campaign-only work has no World owner and is outside these counts.
+This display summary excludes native graph objects, files, and indirect
+dependencies. Never use equal counts as a confirmation token or as proof
+that a World is empty. Recheck exact identities and versions at commit.
+
+### Hosted creation after permanent removal
+
+APP 0260 allows a detached creation receipt. Retain the owner-scoped request
+key and fingerprint so a delayed Create cannot allocate another World.
+Read the receipt even if no admission remains. Reject a detached, mismatched
+or revoked receipt before allocating a new ID. Revocation still consumes
+quota. Only removal frees the name and admission slot for a fresh key.
+
+Keep the restrictive admission foreign key. Only verified final cleanup
+may clear the receipt's World reference, in the same transaction that
+removes the admission and catalog row. Serialize against Create using the
+managed World table lock. No ordinary writer should detach the receipt.
+The migration does not detach existing rows or activate a deletion route.
+
+### Private World content check
+
+Call `world_content_stamp(conn, binding)` from
+[the APP inventory](../../src/application_state/world_catalog/purge_content.py)
+inside the active owner guard. Each call reads one PostgreSQL snapshot.
+It hashes complete rows in the database, including indirect drafts and
+saved editions. Keep the result private. Any difference between review
+and the check under writer exclusion requires a new confirmation. A type
+change or restore can also require a new preview.
+
+APP 0261 grants only EXECUTE on the private conversation digest to the
+existing runtime role. The function checks owner, World and active native
+space. The host must still authorize the caller. After a restore without
+privileges, reapply the migration's PUBLIC revocation and runtime EXECUTE
+grant under the database owner before enabling review. Confirm the runtime
+can compute the stamp without granting raw reads on private tables.
+The function refuses to run with PUBLIC execution enabled.
+
+The digest is one input to consent. It does not fence writes, resolve
+foreign references, verify file bytes or determine native state. Preserve
+the journal, allocation keys and policy records. Check grants, guest
+copies, media sharing, index reservations and ingestion payloads separately.
+Never derive removal SQL from the inventory query.
+
+The same snapshot rejects cross-World cascades from ingest work to source
+objects or revisions, and from conversation claims or transitions to earlier
+turns. An unscoped parent also conflicts with a World-scoped child. Keep
+these checks under the write fence during final validation. They do not
+resolve non-cascading references or permit deleting another World's rows.
+
+### APP 0262 saved work fence
+
+Call `lock_world_confirmation` in the existing READ COMMITTED owner
+transaction **before** taking the final stamp. Recheck the stamp in a new
+statement, then insert the exact World journal record and commit. The
+insert trigger also takes the exclusive transaction lock. The trigger
+alone cannot exclude changes between preview and claim. A busy World
+requires a fresh review. Never wait with an open transaction for a click.
+
+Object, revision, connected Page, working copy, presentation, metadata
+and layout profile writes take a shared transaction lock for their World.
+They reject a concurrent claim, a committed World operation and a retired
+World ID. Other Worlds, campaign-only records and PDF-specific claims
+remain independent. This fence does not cover other domains.
+
+Once native receipt verification has committed, the final cleanup
+transaction may set cleaned_at before deleting those rows. Only its own
+transaction ID allows DELETE. Roll back the whole transaction on any
+failure, including incomplete cleanup. A durable cleaned_at without
+completed cleanup would strand data. Never set it in an earlier transaction.
+
+### World saved-work cleanup
+
+Use [remove_saved_work](../../src/application_state/world_catalog/purge_saved_work.py)
+only inside the reauthorized owner's final transaction after the coordinator
+verifies native receipt recovery and excludes outstanding writers. Remove
+Play, encounter and conversation links first. A matching operation, owner,
+binding, catalog revision and same-transaction cleanup marker are required.
+Abort the outer transaction on every error. Never commit a partial phase.
+
+The cleanup locks documents and revisions before rechecking cascading
+ingestion links. It removes layouts, drafts, metadata and connected Page
+records by World. A single statement removes heads and revision histories
+together, preserving the update fence. Retain first-save allocation IDs.
+Ordinary Page removal emits deleted support records. Whole-World cleanup
+uses the transaction boundary below. This helper alone cannot mark
+a World complete, remove native or shared data, or enable a browser action.
+
+### APP 0264 document support retirement
+
+A World claim stops polling and completion of individual document support
+jobs. Already dispatched jobs recheck after taking the catalog lock.
+A write trigger also serializes support changes with the World claim.
+A verified terminal World transaction suppresses redundant Page withdrawal
+inserts. Ordinary Page deletion and PDF-only operations still reconcile.
+
+At commit, the deferred trigger rejects remaining documents, revisions,
+connected Page operations or revision processing work. It clears that
+World's support rows in the same transaction without granting the worker
+general DELETE access. On failure both the queue and journal roll back.
+This assumes native space removal has already been verified. Keep the
+other domains and external storage under their independent cleanup checks.
+
 ### Native deletion reader deployment
 
-Keep the DungeonMind and WorldKeeper pins together, including the explicit
-DungeonMind source override. These pins are integration candidates. The
-reader release is held under [DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
-Never deploy native migration `0026_confirmed_deletion` alone. Its insert
-guard can prevent ordinary World creation and publication. Require the
-approved atomic upgrade through `0027_deletion_guard_owner`, verified
-restore evidence, effective runtime privileges and separate reader approval.
-Do not grant runtime writers receipt access. The separate PDF-only migration
-is superseded. APP 0242 covers Buddy's journal only.
-Keep production deletion disabled until all readers are upgraded and the
-confirmed workflow, writer exclusion, recovery and cleanup are verified.
+Keep the DungeonMind source override, direct dependency, WorldKeeper and
+lockfile pins together. These candidate revisions are held under
+[DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Replace them with verified merge revisions before reader release.
+Never serve native migration 0026 alone. Its guard can prevent ordinary
+World creation and publication. Require the coordinated atomic upgrade
+through 0029, including guard ownership, identity claims and decisions.
+Verify protected backups, restore, scoped privileges and reader compatibility
+before requesting separate reader approval. Keep deletion off until the
+[activation checks](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md)
+and production release approvals clear.

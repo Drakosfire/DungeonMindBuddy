@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { InMemoryLocalWorldRepository } from "../inMemoryLocalWorldRepository";
 import { createTestWorld, sequenceLocalIds } from "../localWorldContractFixtures";
 import type { LocalWorldRecord, LocalWorldRelationship } from "../localWorldRepository";
-import { createGraphFallbackPositions, graphBubbleRadius, indexLocalWorldGraph, projectLocalWorldGraph } from "./graphProjection";
+import { samePackingInputs, createGraphFallbackPositions, graphBubbleRadius, indexLocalWorldGraph, projectLocalWorldGraph } from "./graphProjection";
 
 function minimumCenterDistance(points: readonly { x: number; y: number }[]): number {
   let minimumSquared = Infinity;
@@ -55,6 +55,24 @@ async function graphRecord(): Promise<LocalWorldRecord> {
   if (result.status !== "committed") throw new Error("Unable to seed graph test fixture.");
   return result.record;
 }
+
+it("compares packing topology even when rewiring preserves every degree", async () => {
+  const { snapshot } = await graphRecord();
+  const [a, b, c, d] = snapshot.objects;
+  const pair = (to: typeof b, other: typeof d) => ({
+    ...indexLocalWorldGraph({ ...snapshot, relationships: [
+      { ...snapshot.relationships[0], fromObjectId: a.id, toObjectId: to.id },
+      { ...snapshot.relationships[1], fromObjectId: c.id, toObjectId: other.id },
+    ] }),
+    worldId: snapshot.worldId, pins: {},
+  });
+  const original = pair(b, d), rewired = pair(d, b);
+  expect(original.relationshipCounts).toEqual(rewired.relationshipCounts);
+  expect(samePackingInputs(original, rewired)).toBe(false);
+  expect(samePackingInputs(original, { ...original, worldId: "other" as typeof snapshot.worldId })).toBe(false);
+  expect(samePackingInputs(original, { ...original, pins: { [a.id]: { x: 0, y: 0 } } })).toBe(false);
+  expect(samePackingInputs(original, { ...original, pins: { absent: { x: 1, y: 2 } } })).toBe(true);
+});
 
 describe("projectLocalWorldGraph", () => {
   it("reserves a focused slot for a filtered sidebar preview", async () => {
@@ -273,6 +291,29 @@ describe("loaded corpus exploration", () => {
     expect(revealed.hiddenUnconnectedNodes).toBe(3);
   });
 
+  it("leaves room for arrow captions between connected bubbles in small graphs", async () => {
+    const { snapshot } = await graphRecord();
+    const index = indexLocalWorldGraph(snapshot);
+    const positions = createGraphFallbackPositions(index);
+    for (const { fromObjectId, toObjectId } of snapshot.relationships) {
+      const gap = minimumBubbleGap([fromObjectId, toObjectId].map(id => ({
+        ...positions.get(id)!, relationshipCount: index.relationshipCounts.get(id)!,
+      })));
+      expect(gap).toBeGreaterThanOrEqual(50);
+    }
+  });
+
+  it("leaves caption space when the root has a pinned neighbor", async () => {
+    const { snapshot } = await graphRecord();
+    const objects = snapshot.objects.slice(0, 2);
+    const index = indexLocalWorldGraph({ ...snapshot, objects, relationships: snapshot.relationships.slice(0, 1) });
+    const pinned = objects.map(object => object.id).sort()[1];
+    const pin = { x: 700, y: 640 };
+    const positions = createGraphFallbackPositions(index, { savedPositions: { [pinned]: pin } });
+    expect(positions.get(pinned)).toEqual(pin);
+    expect(minimumBubbleGap(positionedNodes(index, positions))).toBeGreaterThanOrEqual(50);
+  });
+
   it("packs neighbors tightly around larger real hubs with radius-aware separation", async () => {
     const record = await graphRecord();
     const objects = Array.from({ length: 40 }, (_, i) => ({ ...record.snapshot.objects[0], id: `ring:${i}` as typeof record.snapshot.objects[number]["id"] }));
@@ -410,8 +451,12 @@ describe("loaded corpus exploration", () => {
   it("keeps small full-graph layouts compact enough for useful Fit zoom", async () => {
     const record = await graphRecord();
     const graph = projectLocalWorldGraph(record, { fullCorpus: true });
-    expect(Math.max(...graph.nodes.map(node => node.x))).toBeLessThanOrEqual(720);
-    expect(Math.max(...graph.nodes.map(node => node.y))).toBeLessThanOrEqual(720);
+    // Fit uses the occupied span, independent of the root's canvas coordinates.
+    for (const axis of ["x", "y"] as const) {
+      const low = Math.min(...graph.nodes.map(node => node[axis] - graphBubbleRadius(node.relationshipCount)));
+      const high = Math.max(...graph.nodes.map(node => node[axis] + graphBubbleRadius(node.relationshipCount)));
+      expect(high - low).toBeLessThanOrEqual(400);
+    }
     expect(new Set(graph.nodes.map(({ x, y }) => `${x}:${y}`)).size).toBe(4);
     expect(minimumBubbleGap(graph.nodes)).toBeGreaterThanOrEqual(4 - 1e-6);
     const xs = graph.nodes.map(node => node.x);
@@ -526,6 +571,44 @@ describe("loaded corpus exploration", () => {
     expect(result.nodes[2]).toMatchObject({ x: 303, y: 404 });
     expect(result.nodes.every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 6000 && y >= 0 && y <= 6000)).toBe(true);
     expect(retained.get(b.id)!.x).toBeNaN();
+  });
+
+  it("fits sparse graphs in shallow rows without moving the connected pair", async () => {
+    const { snapshot } = await graphRecord();
+    const pair = { ...snapshot, objects: snapshot.objects.slice(0, 2), relationships: snapshot.relationships.slice(0, 1) };
+    const extra = Array.from({ length: 36 }, (_, i) => ({
+      ...pair.objects[0], id: `solo-${i}` as typeof pair.objects[number]["id"],
+    }));
+    const original = createGraphFallbackPositions(indexLocalWorldGraph(pair));
+    const positions = createGraphFallbackPositions(indexLocalWorldGraph({ ...pair, objects: [...pair.objects, ...extra] }));
+    for (const [id, point] of original) expect(positions.get(id)).toEqual(point);
+    const rows = extra.map(node => positions.get(node.id)!.y);
+    const bottom = Math.max(...[...original.values()].map(p => p.y)) + graphBubbleRadius(1);
+    expect(Math.min(...rows) - bottom).toBeGreaterThanOrEqual(40);
+    expect(Math.max(...rows) - bottom).toBeLessThan(200);
+    expect(minimumCenterDistance([...positions.values()])).toBeGreaterThanOrEqual(40);
+  });
+
+  it("centers unconnected rows below connected bubbles without shifting saved positions", async () => {
+    const { snapshot } = await graphRecord();
+    const [a, b, c, d] = snapshot.objects;
+    const index = indexLocalWorldGraph({ ...snapshot, relationships: snapshot.relationships.slice(0, 1) });
+    const positions = createGraphFallbackPositions(index);
+    const midpoint = (left: typeof a, right: typeof a) =>
+      (positions.get(left.id)!.x + positions.get(right.id)!.x) / 2;
+    expect(midpoint(c, d)).toBeCloseTo(midpoint(a, b));
+    const single = createGraphFallbackPositions(index, { savedPositions: {
+      [a.id]: { x: 500, y: 5700 }, [b.id]: { x: 700, y: 5700 }, [c.id]: { x: 300, y: 100 },
+    } });
+    expect(single.get(d.id)?.x).toBe(600);
+    for (const x of [0, 6000]) {
+      const pins = { [a.id]: { x, y: 700 }, [b.id]: { x, y: 800 }, [c.id]: { x: 100, y: 300 } };
+      const placed = createGraphFallbackPositions(index, { savedPositions: pins });
+      for (const node of [a, b, c]) expect(placed.get(node.id)).toEqual(pins[node.id]);
+      expect(Math.abs(placed.get(d.id)!.x - x)).toBeLessThan(100);
+      expect(placed.get(d.id)!.x).toBeGreaterThanOrEqual(40);
+      expect(placed.get(d.id)!.x).toBeLessThanOrEqual(5960);
+    }
   });
 
   it("places disconnected individuals after real components without inventing edges", async () => {

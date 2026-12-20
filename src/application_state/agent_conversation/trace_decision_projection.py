@@ -1,15 +1,19 @@
 """Read-only timeline facts from the durable, attempt-scoped execution ledger."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 
+TRACE_CODE_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
+SafeTraceCode = Annotated[str, Field(pattern=TRACE_CODE_PATTERN)]
+
+
 class TraceDecisionAction(BaseModel):
     provider_attempt_id: UUID
-    choice: str | None = Field(default=None, pattern=r"^[a-z][a-z_]{0,63}$")
+    choice: SafeTraceCode | None = None
     action: Literal["opening_validated", "work_validated", "source_prepared", "graph_need_validated", "scope_recorded", "reply_completed"]
 
 
@@ -27,6 +31,9 @@ def trace_decision_actions(execution, *, start, stop):
         if kind in {"build_opening_intent_selected_v1", "native_play_intent_selected_v1"}:
             action = "opening_validated"
             choice = event.get("requested_work")
+        elif kind == "native_retrieval_selected_v1" and event.get("world_action"):
+            action = "opening_validated"
+            choice = event["world_action"]
         elif kind in {"build_requested_work_resolved_v1", "plan_requested_work_selected_v1",
                       "plan_requested_work_selected_v2", "plan_requested_work_selected_v3",
                       "native_plan_opening_selected_v1", "native_plan_opening_selected_v2",
@@ -39,6 +46,7 @@ def trace_decision_actions(execution, *, start, stop):
             action = "source_prepared"
         elif kind == "native_plan_author_scope_observed_v1":
             action = "scope_recorded"
+            choice = event.get("scope_observation", {}).get("requested_work")
         elif kind == "native_plan_graph_need_observed_v1":
             action = "graph_need_validated"
             choice = event.get("choice")
@@ -49,7 +57,7 @@ def trace_decision_actions(execution, *, start, stop):
         else:
             continue
         if attempt_id:
-            if not isinstance(choice, str) or not re.fullmatch(r"[a-z][a-z_]{0,63}", choice):
+            if not isinstance(choice, str) or not re.fullmatch(TRACE_CODE_PATTERN, choice):
                 choice = None
             if action == "reply_completed" and attempt_id in actions:
                 choice = actions[attempt_id].choice

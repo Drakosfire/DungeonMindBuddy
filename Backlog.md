@@ -49,6 +49,10 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
+| [Live GM combat operation benchmark](#idea-live-gm-combat-operation-benchmark--captured-2026-12-18) | Measure attention and continuity during a complex fight. |
+| [Capture, reflection and next-session preparation benchmark](#idea-capture-reflection-and-next-session-preparation-benchmark--captured-2026-12-18) | Carry played events and deferred thoughts into the next session. |
+| [Party NPC participation across a sequence](#idea-track-party-npc-participation-across-a-sequence--captured-2026-12-16) | Track what companions know, feel, and might do at each relevant beat so the GM can bring them into play. |
+| [Turn a hand-drawn map into a polished map in chat](#idea-turn-a-hand-drawn-map-into-a-polished-map-in-chat--captured-2026-12-14) | Attach a sketch, brainstorm with Buddy, and generate a polished version from the same conversation. |
 | [Layered map editor](Docs/Backlog/IDEA-layered-map-editor.md) | One durable map with editable overlays. Share coordinates where justified, not a single UI with page layout. |
 | [App-wide theming](#idea-app-wide-theme-system) | Build on shipped presets with advanced palette customization and reviewed agent proposals. |
 | [Composable spatial workspace](#deferred-composable-spatial-workspace) | Saved canvas arrangements; not page composition or a separate theme system. |
@@ -65,6 +69,40 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Background relationship suggestions](#deferred-background-suggestions-for-missing-world-graph-relationships) | One opt-in, source-backed suggested relationship with duplicate suppression. |
 | [Create a campaign inside an existing World](#deferred-create-a-campaign-inside-an-existing-world) | Define membership ownership and prove ordinary scoped creation. |
 | [Propose edits to a related page](#deferred-propose-edits-to-an-existing-related-page-from-the-current-workspace) | Target one existing passage without leaving or corrupting the current draft. |
+
+## [IDEA] Live GM combat operation benchmark — captured 2026-12-18
+
+Rehearse a two-phase boss fight with six PCs, several enemies and a summon. Exercise enemy initiative, companion control (#7678), concentration after damage (#7680), recurring effects (#7684), Rules Lawyer (#7687), switching to legendary actions (#7690) and clearing defeated creatures from view (#7693).
+
+**First useful proof.** Interrupt the fight for an item ruling, resume on the same actor, cross the phase boundary and reload. Compare the resulting state against a scripted turn sequence. Record lookup time, interactions, missed or duplicate reminders, lost state and anything the GM tracked elsewhere.
+
+**Surfaces when** extending [COMBAT and RULES](evals/right-action-coverage.md) or validating the six Session 32 issues together.
+
+## [IDEA] Capture, reflection and next-session preparation benchmark — captured 2026-12-18
+
+During combat, mix a played event with a future one-shot idea, an unresolved item ruling, a personal GM reminder and product feedback. Include an unused Adventure branch. Ask for a debrief, then begin the next session in a fresh conversation.
+
+**First useful proof.** Capture each thought without interrupting play, expanding it into unsolicited work or filing an issue. Recover the unresolved threads and GM reminders in prep. Verify that only the played outcome enters the recap, even when it contradicts the Plan. Score capture time, interruptions, misclassified notes, omissions and unsupported history.
+
+**Surfaces when** extending [session-note intent](evals/right-action-intent.md) and [played history and follow-up](evals/adventure-to-follow-up-benchmark.md#rehearsal-and-verdict).
+
+## [IDEA] Track party NPC participation across a sequence — captured 2026-12-16
+
+**Context:** When preparing a sequence, the GM wants NPCs traveling with the party to participate as characters, not disappear into the background. A static NPC profile does not tell the GM what that NPC knows, wants, or feels at this point in the sequence.
+
+**Action:** For one Adventure sequence, let the GM link the NPCs accompanying the party and keep a short GM-only cue for each relevant scene or beat: what the NPC knows or believes, what they want or feel, what might prompt a reaction, and one optional way to speak or act. Carry prior state forward and show only what changed at the next beat. Leave room for an NPC to stay quiet. Surface the cue where the GM prepares or runs the current beat, without requiring a trip to the NPC's Graph page. Keep planned reactions separate from what actually happened; neither a cue nor a Buddy suggestion speaks for the NPC or changes canon on its own.
+
+**First useful proof:** In a three-beat sequence, one of two accompanying NPCs learns something that changes how they might join the next scene. After saving and reopening, the GM can find that cue on the right beat, see the other NPC's state unchanged, and distinguish the planned reaction from what played out. Player-facing views do not expose the notes.
+
+**Surfaces when:** Designing Adventure Prep or Play support for recurring companions; not a commitment to a new roster or automatic NPC simulation.
+
+## [IDEA] Turn a hand-drawn map into a polished map in chat — captured 2026-12-14
+
+**Context:** The operator wants to post a hand-drawn map in a Buddy conversation, brainstorm it with Buddy, and have Buddy generate a fancier version.
+
+**Action:** Attach a photo or scan of the sketch in chat. Discuss the layout, features, and visual style with Buddy. When asked, generate a polished map from the original sketch and the decisions made in that conversation. Preserve the intended layout and connections unless the user asks to change them.
+
+**Surfaces when:** Planning conversation attachments, reference-image generation, or map authoring. See the [layered map editor idea](Docs/Backlog/IDEA-layered-map-editor.md) for editable overlays and durable maps.
 
 ## [IDEA] Extend bulk selection and deletion to other collections — captured 2026-11-25
 
@@ -114,9 +152,13 @@ One row per product idea. These rows are pointers, not separate status records. 
 
 ## Delegated workstreams
 
+[Think with me](Docs/Roadmaps/ROADMAP-think-with-me.md) owns the creative session preparation benchmark design captured 2026-12-18.
+
+**Campaign recall from any Buddy page** — [Conversation First](Docs/Roadmaps/ROADMAP-conversation-first.md#definition-of-done) owns shared retrieval and continuity. A GM can ask what they actually ran last session without opening Tracker or supplying the roster. [Think with me R01–R04](evals/think_with_me/campaign-recall.md) checks planned versus prepared versus played threats, supporting references, uncertainty and reuse after a correction.
+
 ### [IDEA] High priority — structured clarification choices
 
-The [conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) owns further work. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remain with the conversation milestone. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).
+The [retired conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) records the earlier scope. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remained open at retirement. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).
 
 ### [IDEA] High priority — finish Agent Graph writing
 
@@ -331,7 +373,6 @@ The rows below preserve discoverability for capabilities removed from root witho
 | Capability / residual | Status owner | Root disposition / owner health |
 |---|---|---|
 | First-World onboarding and Sizzek surface polish | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md); [first-World onboarding roadmap](Docs/Roadmaps/ROADMAP-first-world-onboarding.md) for scoped design and evidence | Captured 2026-12-02: target Home → Build → Plan → Play → Graph → Ingest → Combat Tracker and the mockups’ inviting visual quality. The [Sizzek surface assessment](Docs/Reports/REPORT-sizzek-surface-experience-2026-12-02.md) records the observed signed-out access, content, interaction and presentation gaps. Recheck the live release before dispatch; use the [onboarding design](Docs/Design/DESIGN-first-world-onboarding.md) for tutorials, videos and contextual help. |
-| Shared retrieval speed and Send-to-saved-reply observability | [Shared retrieval execution roadmap](Docs/Roadmaps/ROADMAP-shared-retrieval.md) | The roadmap records the goal, resume point and production acceptance gates. |
 | Remaining C1/C2 source coverage and the authoring, preparation and Play journey | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) | The [DEMO bounded assignment](Docs/Plans/STEWARDS-HANDOFF-demo.md) describes the mandate. The [old Demo-Ready ladder](Docs/Roadmaps/ROADMAP-demo-ready-c1-c2-to-of-conks.md) and [CON-READY anchor](Docs/Plans/STEWARDS-ANCHOR-con-ready.md) are historical evidence. |
 | Build ready-state Reload / Discard-local actions | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Markdown Canvas ownership | Removed from root READY on 2026-09-08. It belongs with the real-material edit/save/reopen dogfood rather than an independent pre-Stage-6 dispatch. |
 | Hermes optimistic transcript + multiline composer | [Buddy product roadmap](Docs/Roadmaps/ROADMAP-demo.md) / Agent interaction | Removed from root READY on 2026-09-08. Useful UX remains, but Agent-on-Ingest/context/observability sequencing owns when it should ship. |

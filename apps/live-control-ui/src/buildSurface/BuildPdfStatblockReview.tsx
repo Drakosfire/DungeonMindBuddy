@@ -1,14 +1,14 @@
+import {changeBonus, displayedBonus} from "../statblocks/homebrew";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { createPortal } from "react-dom";
 import { PdfPages } from "./BuildPdfPreview";
 import { BuildSourceWorkspace } from "./BuildSourceWorkspace";
 import { publishPdfStatblock } from "./publishPdfStatblock";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
-import type { ThreatDraft } from "../api/types";
 import type { SavedMechanicsVersionList } from "../statblocks/revision/savedMechanicsRevisionTypes";
-import { authenticatedApiFetch, getThreatDraft, listSavedMechanicsVersions } from "../api/liveApi";
+import { authenticatedApiFetch, getThreatDraft, listSavedMechanicsVersions, listWorldThreatDrafts, type WorldThreatDraftSummary } from "../api/liveApi";
 import type { PdfLocator } from "../api/retainedPdfRegions";
 import type { ValidationIssueV1 } from "../contracts/dungeonbuddy-statblocks-v1/client";
 import { StatblockRenderer } from "../statblocks/render/StatblockRenderer";
@@ -29,8 +29,9 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const reviewPath = `${sourcePath}/statblock-reviews/${encodeURIComponent(reviewId)}`;
   const [review, setReview] = useState<Review>();
   const [editor, setEditor] = useState<StatblockEditorState<EditableStatblockOutput>>();
+  const dirty = useMemo(() => Boolean(editor && getLocalFingerprint(editor) !== editor.baselineFingerprint), [editor]);
   const dirtyRef = useRef(false);
-  dirtyRef.current = Boolean(editor && getLocalFingerprint(editor) !== editor.baselineFingerprint);
+  dirtyRef.current = dirty;
   useEffect(() => registerWorldChangeGuard(() => !dirtyRef.current), []);
   const [navigationHost, setNavigationHost] = useState<HTMLDivElement | null>(null);
   const [sourceHidden, setSourceHidden] = useState(false);
@@ -41,11 +42,10 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const [validation, setValidation] = useState("");
   const [issues, setIssues] = useState<ValidationIssueV1[]>([]);
   const [region, setRegion] = useState<PdfLocator>();
-  const [regionSelection, setRegionSelection] = useState(0);
   const [source, setSource] = useState<{ key: string; file: File }>();
   const [sourceError, setSourceError] = useState("");
   const sourceKey = region && JSON.stringify([region.source_revision_id, region.content_sha256]);
-  const [drafts, setDrafts] = useState<ThreatDraft[]>([]);
+  const [drafts, setDrafts] = useState<WorldThreatDraftSummary[]>([]);
   const [draftId, setDraftId] = useState("");
   const [acceptOpen, setAcceptOpen] = useState(false);
   const [publishedLink, setPublishedLink] = useState("");
@@ -55,7 +55,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const [versions, setVersions] = useState<SavedMechanicsVersionList>();
   const [parentId, setParentId] = useState("");
   const mechanicsResolved = Boolean(editor?.workingCopy.movement && editor.workingCopy.ruleset)
-    && editor?.workingCopy.challenge.proficiency_bonus != null;
+    && editor != null && displayedBonus(editor.workingCopy) != null;
   const selectedDraft = drafts.find(item => item.draft_id === draftId);
   const savedParents = versions ? [
     ...versions.operations.flatMap(operation => operation.state === "committed" && operation.result ? [operation.result] : []),
@@ -73,7 +73,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
     setParentId("");
     setError("");
     setHasInitialAttempt(Boolean(id && localStorage.getItem(acceptanceKey(id))));
-    if (selected?.workflow_state !== "mechanics_saved") return;
+    if (!selected?.saved_revision_id) return;
     setPending(true);
     try {
       const first = await listSavedMechanicsVersions(id, worldId);
@@ -94,7 +94,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
 
   async function appendMechanics() {
     const base = savedParents.find(locator => locator.revision_id === parentId);
-    if (!base || !review || !editor || pending || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!base || !review || !editor || pending || dirty) return;
     setPending(true);
     setError("");
     const key = `buddy:pdf-mechanics-append:${worldId}:${reviewId}:${review.revision}:${draftId}:${parentId}`;
@@ -159,31 +159,24 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
     const id = previousDraft ?? (await getOrCreateReviewDraft(revision)).draft_id;
     const draft = await getThreatDraft(id);
     if (draft.schema !== "dmb_threat_draft_v2" || draft.world_id !== worldId || draft.draft_id !== id) throw new Error();
-    return draft;
+    return {
+      draft_id: id, world_id: worldId, name: draft.name, version: draft.version,
+      saved_revision_id: draft.accepted_mechanics_ref?.revision_id ?? null,
+    };
   }
 
   async function createDraft() {
     if (!review || !editor || pending || createInFlight) return;
     const name = review.definition.identity.name.trim();
-    if (!name || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!name || dirty) return;
     setPending(true);
     setCreateInFlight(true);
     setError("");
     try {
       const draft = await recoverDraft(review.revision);
-      if (draft.workflow_state === "mechanics_saved") {
-        setDrafts(current => [...current.filter(item => item.draft_id !== draft.draft_id), draft]);
-        setAcceptOpen(true);
-        await chooseDraft(draft.draft_id, draft);
-        return;
-      }
       setDrafts(current => [...current.filter(item => item.draft_id !== draft.draft_id), draft]);
-      setDraftId(draft.draft_id);
-      setVersions(undefined);
-      setParentId("");
-      setHasInitialAttempt(false);
-      setAcceptedLink("");
       setAcceptOpen(true);
+      await chooseDraft(draft.draft_id, draft);
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message :
         "Could not confirm draft creation. Try again to recover the same draft.");
@@ -197,14 +190,18 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
     setPending(true);
     setError("");
     try {
-      const { response } = await authenticatedApiFetch(
-        `/api/live/threat-drafts?world_id=${encodeURIComponent(worldId)}`,
-      );
-      if (!response.ok) throw new Error();
-      const { drafts: worldDrafts } = await response.json();
+      const worldDrafts = await listWorldThreatDrafts(worldId);
       setDrafts(worldDrafts);
+      if (draftId) {
+        const refreshed = worldDrafts.find(item => item.draft_id === draftId);
+        if (!refreshed || refreshed.saved_revision_id) await chooseDraft("");
+        setError("The creature draft changed before acceptance. Review your draft selection and try again.");
+      }
       setAcceptOpen(true);
     } catch {
+      setDrafts([]);
+      setDraftId("");
+      setAcceptOpen(false);
       setError("Could not load the World’s creature drafts.");
     } finally {
       setPending(false);
@@ -212,7 +209,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   }
 
   async function acceptMechanics(publish = false) {
-    if (!review || !editor || pending || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!review || !editor || pending || dirty) return;
     setPending(true);
     setError("");
     try {
@@ -256,8 +253,11 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
       const result = await response.json();
       if (result.result_label === "acceptance_blocked" && result.message === "expected draft version mismatch") {
         localStorage.removeItem(key);
+        if (publish) {
+          setError("The creature draft changed before publication. Retry Publish to use its current version.");
+          return;
+        }
         await openAcceptance();
-        setError("The creature draft changed before acceptance. Review your draft selection and try again.");
         return;
       }
       if (result.result_label !== "mechanics_saved" || !result.locator?.revision_id) {
@@ -341,7 +341,6 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   useEffect(() => {
     if (!region || !sourceKey || source?.key === sourceKey) return;
     const abort = new AbortController();
-    setSourceError("");
     void (async () => {
       try {
         const { response } = await authenticatedApiFetch(sourcePath + "/open", {
@@ -364,7 +363,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
     setValidation("");
     setIssues([]);
     try {
-      const unchanged = getLocalFingerprint(editor) === editor.baselineFingerprint;
+      const unchanged = !dirty;
       const { response } = unchanged
         ? await authenticatedApiFetch(`${reviewPath}/validate?expected_revision=${review.revision}`, { method: "POST" })
         : await authenticatedApiFetch(sourcePath + "/statblock:validate", {
@@ -450,7 +449,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   }, [editor, review, published, pending]);
 
   const publishBlockers = editor && review ? [
-    ...(getLocalFingerprint(editor) !== editor.baselineFingerprint ? ["Save your edits."] : []),
+    ...(dirty ? ["Save your edits."] : []),
     ...issues.filter(issue => issue.severity === "error"),
   ] : [];
 
@@ -501,7 +500,6 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
       <header className="pdf-statblock-review__toolbar">
         <h1>PDF statblock review</h1>
         <button type="button" disabled={pending} onClick={() => {
-          const dirty = editor && getLocalFingerprint(editor) !== editor.baselineFingerprint;
           if (!dirty || window.confirm("Leave without saving your statblock edits?")) {
             window.location.assign(returnToBuild.href);
           }
@@ -538,7 +536,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
               const locator = review?.regions[Number(event.currentTarget.value)];
               if (!locator) return;
               setRegion({ ...locator });
-              setRegionSelection(current => current + 1);
+              setSourceError("");
               event.currentTarget.value = "";
             }}>
             <option value="">Source region</option>
@@ -559,7 +557,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
       <BuildSourceWorkspace sourceHidden={sourceHidden} source={<>
         {sourceError ? <p role="alert">{sourceError}</p>
           : region && source && source.key === sourceKey
-            ? <PdfPages key={regionSelection} file={source.file} restored={region} readOnly navigationHost={navigationHost} />
+            ? <PdfPages key={source.key} file={source.file} restored={region} readOnly navigationHost={navigationHost} />
             : region && <p role="status">Opening source PDF…</p>}
       </>}>
       {editor && !editor.workingCopy.movement && <form onSubmit={event => {
@@ -708,13 +706,11 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
           <label>Proficiency bonus
             <input id="pdf-review-proficiency" type="number" min="0" step="1" placeholder="0"
               aria-invalid={issues.some(issue => issue.field_path === "challenge.proficiency_bonus" && issue.severity === "error")}
-              value={editor.workingCopy.challenge.proficiency_bonus ?? ""}
+              value={displayedBonus(editor.workingCopy) ?? ""}
               onChange={event => {
                 const value = event.currentTarget.valueAsNumber;
                 if (event.currentTarget.value !== "" && (!Number.isSafeInteger(value) || value < 0)) return;
-                setEditor(updateWorkingCopy(editor, current => ({
-                  ...current, challenge: { ...current.challenge, proficiency_bonus: Number.isNaN(value) ? null : value },
-                })));
+                setEditor(updateWorkingCopy(editor, current => changeBonus(current, Number.isNaN(value) ? null : value)));
                 setSaved(false);
                 setValidation("");
                 setIssues([]);
@@ -741,7 +737,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
           {auth.status !== "authenticated" && developerTools && <section aria-label="Developer tools">
             <button type="button" disabled={!mechanicsResolved} onClick={() => void validate()}>Validate mechanics</button>
             {validation && <span role="status">{validation}</span>}
-            <button type="button" disabled={!mechanicsResolved || createInFlight || getLocalFingerprint(editor) !== editor.baselineFingerprint}
+            <button type="button" disabled={!mechanicsResolved || createInFlight || dirty}
               onClick={() => void createDraft()}>Create creature draft from review</button>
             {!acceptOpen && <button type="button" disabled={!mechanicsResolved} onClick={() => void openAcceptance()}>Choose creature draft</button>}
             {acceptOpen && <>
@@ -751,7 +747,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
                   {drafts.map(draft => <option key={draft.draft_id} value={draft.draft_id}>{draft.name}</option>)}
                 </select>
               </label>
-              {selectedDraft?.workflow_state === "mechanics_saved" ? <>
+              {selectedDraft?.saved_revision_id ? <>
                 <label>Parent statblock version
                   <select value={parentId} onChange={event => { setParentId(event.target.value); setAcceptedLink(""); }}>
                     <option value="">Select a saved version</option>
@@ -760,12 +756,12 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
                     </option>)}
                   </select>
                 </label>
-                <button type="button" disabled={!mechanicsResolved || !parentId || getLocalFingerprint(editor) !== editor.baselineFingerprint}
+                <button type="button" disabled={!mechanicsResolved || !parentId || dirty}
                   onClick={() => void appendMechanics()}>Append mechanics revision</button>
               </> : null}
-              {(selectedDraft?.workflow_state !== "mechanics_saved" || hasInitialAttempt) &&
-                <button type="button" disabled={!mechanicsResolved || !draftId || getLocalFingerprint(editor) !== editor.baselineFingerprint}
-                onClick={() => void acceptMechanics()}>{selectedDraft?.workflow_state === "mechanics_saved" ? "Recover initial acceptance" : "Accept mechanics"}</button>}
+              {(!selectedDraft?.saved_revision_id || hasInitialAttempt) &&
+                <button type="button" disabled={!mechanicsResolved || !selectedDraft || dirty}
+                onClick={() => void acceptMechanics()}>{selectedDraft?.saved_revision_id ? "Recover initial acceptance" : "Accept mechanics"}</button>}
               {acceptedLink && <a href={acceptedLink}>Open accepted statblock</a>}
             </>}
           </section>}

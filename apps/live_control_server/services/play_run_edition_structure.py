@@ -9,18 +9,22 @@ import json
 from typing import NamedTuple
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from apps.live_control_server.services.plan_playable_body_target import (
     PlayableBodyTargetError,
-    _attached_heading,
+    _Block,
+    _Marker,
+    _heading_text,
     _line_blocks,
     _option_range,
     _root_markers,
     _strip_frontmatter,
 )
 from apps.live_control_server.services.play_run_reference_manifest import (
+    DerivedV2Membership,
     PlayRunReferenceManifestError,
-    derive_play_run_reference_elements_v2,
+    scan_playable_v2,
     detect_playable_grammar_version,
 )
 
@@ -29,12 +33,31 @@ class EditionStructureError(ValueError):
     pass
 
 
-def structure_signature(markdown: str) -> dict:
-    """Retain ordered envelopes, attachment boundaries, parents and edge order."""
+class PlayableStructure(NamedTuple):
+    frontmatter: str
+    membership: DerivedV2Membership
+    opening_beat_id: str | None
+    lines: list[str]
+    tokens: list[Token]
+    blocks: list[_Block]
+    attached: dict[int, _Marker]
+
+    def scene_labels(self) -> dict[str, str]:
+        return {
+            marker.id: _heading_text(self.tokens, block)
+            for block in self.blocks
+            if (marker := self.attached.get(block.token_index)) is not None and marker.kind == "scene"
+        }
+
+
+def parse_playable_structure(markdown: str) -> PlayableStructure:
+    """Validate membership and Markdown attachments against the same source."""
+    from apps.live_control_server.services.plan_playable_body_target import _attached_heading
+
     try:
         if detect_playable_grammar_version(markdown) != 2:
             raise EditionStructureError("Run content editions require grammar v2")
-        membership = derive_play_run_reference_elements_v2(markdown)
+        scan = scan_playable_v2(markdown)
         # Preserve a leading UTF8 BOM with the exact frontmatter envelope while
         # parsing the same canonical header as the owning body parser.
         parse_source = markdown[1:] if markdown.startswith("\ufeff") else markdown
@@ -54,69 +77,77 @@ def structure_signature(markdown: str) -> dict:
         if any(marker.version != "v2" for marker in markers):
             raise EditionStructureError("Mixed marker grammar is unsupported")
         attached = _attached_heading(tokens, blocks, markers, lines)
-        ordered = []
-        headings: list[tuple[int, int]] = []
         for block in blocks:
-            marker = attached.get(block.token_index)
-            if block.kind == "heading":
-                while headings and headings[-1][0] >= block.level:
-                    headings.pop()
-                ordered.append(
-                    {
-                        "heading": block.level,
-                        "parents": [position for _, position in headings],
-                        "envelope": lines[marker.line] if marker else None,
-                    }
+            if block.kind != "heading" and block.token_index in attached and _option_range(tokens, block) is None:
+                raise EditionStructureError(
+                    "Option must attach to exactly one top-level list item"
                 )
-                headings.append((block.level, len(ordered) - 1))
-            elif marker:
-                if _option_range(tokens, block) is None:
-                    raise EditionStructureError(
-                        "Option must attach to exactly one top-level list item"
-                    )
-                ordered.append(
-                    {
-                        "option": lines[marker.line],
-                        "parents": [position for _, position in headings],
-                    }
-                )
-        return {
-            "frontmatter": frontmatter,
-            "ordered": ordered,
-            "membership": {
-                name: [
-                    item.model_dump(mode="json", exclude_none=True) for item in items
-                ]
-                for name, items in zip(membership._fields, membership)
-            },
-        }
+        return PlayableStructure(frontmatter, scan.membership, scan.opening_beat_id, lines, tokens, blocks, attached)
     except (PlayableBodyTargetError, PlayRunReferenceManifestError) as exc:
         raise EditionStructureError(str(exc)) from exc
 
 
+def structure_signature(markdown: str) -> dict:
+    """Retain ordered envelopes, attachment boundaries, parents and edge order."""
+    structure = parse_playable_structure(markdown)
+    ordered = []
+    headings: list[tuple[int, int]] = []
+    for block in structure.blocks:
+        marker = structure.attached.get(block.token_index)
+        if block.kind == "heading":
+            while headings and headings[-1][0] >= block.level:
+                headings.pop()
+            ordered.append(
+                {
+                    "heading": block.level,
+                    "parents": [position for _, position in headings],
+                    "envelope": structure.lines[marker.line] if marker else None,
+                }
+            )
+            headings.append((block.level, len(ordered) - 1))
+        elif marker:
+            ordered.append(
+                {
+                    "option": structure.lines[marker.line],
+                    "parents": [position for _, position in headings],
+                }
+            )
+    return {
+        "frontmatter": structure.frontmatter,
+        "ordered": ordered,
+        "membership": {
+            name: [
+                item.model_dump(mode="json", exclude_none=True) for item in items
+            ]
+            for name, items in structure.membership._asdict().items()
+        },
+    }
+
+
+def _digest(value: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
+
 class EditionStructure(NamedTuple):
-    signature: dict
     digest: str
+    membership_digest: str
+
+    @classmethod
+    def from_markdown(cls, markdown: str) -> "EditionStructure":
+        signature = structure_signature(markdown)
+        return cls(_digest(signature), _digest(signature["membership"]))
 
     def validate(self, candidate: str) -> None:
-        if structure_signature(candidate) != self.signature:
+        if _digest(structure_signature(candidate)) != self.digest:
             raise EditionStructureError(
                 "Run edition must preserve origin structure, order and attachment boundaries"
             )
 
-
-def seal_edition_structure(origin: str, manifest: dict) -> EditionStructure:
-    signature = structure_signature(origin)
-    if manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
-        raise EditionStructureError("Run content editions require a sealed v2 manifest")
-    for name, members in signature["membership"].items():
-        if manifest.get(name) != members:
-            raise EditionStructureError(
-                "Origin structure disagrees with the sealed Run manifest"
-            )
-    digest = hashlib.sha256(
-        json.dumps(
-            signature, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
-    ).hexdigest()
-    return EditionStructure(signature, digest)
+    def check_manifest(self, manifest: dict) -> None:
+        if manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
+            raise EditionStructureError("Run content editions require a sealed v2 manifest")
+        membership = {name: manifest.get(name) for name in DerivedV2Membership._fields}
+        if _digest(membership) != self.membership_digest:
+            raise EditionStructureError("Origin structure disagrees with the sealed Run manifest")

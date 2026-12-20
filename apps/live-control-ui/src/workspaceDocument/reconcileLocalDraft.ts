@@ -63,6 +63,16 @@ export function reconcileLocalDraft(
         conflictReason: "Local draft is dirty but lacks a trusted base revision fingerprint.",
       };
     }
+    const exactLostSave = snapshot.record.require_processing_intent &&
+      snapshot.record.content_status === "committed" &&
+      localState.base_revision + 1 === snapshot.loaded_revision &&
+      snapshot.record.title === localState.title &&
+      snapshot.markdown === snapshot.committed_markdown &&
+      snapshot.content_sha256 === snapshot.committed_content_sha256 &&
+      localState.exported_markdown === snapshot.markdown &&
+      !localState.exported_markdown_authoritative && !localState.page_presentation_pending &&
+      presentationFingerprint(localState.page_presentation ?? null) === presentationFingerprint(snapshot.page_presentation ?? null);
+    if (exactLostSave) return {kind:"none", markdown:snapshot.markdown, localState:null};
     if (baseMatchesSnapshot(localState, snapshot)) {
       // Post-commit local drafts can remain dirty:true while Markdown already
       // matches the refreshed snapshot (Save succeeded; overlay flag stale).

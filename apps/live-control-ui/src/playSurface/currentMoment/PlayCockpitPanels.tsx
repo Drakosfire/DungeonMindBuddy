@@ -9,16 +9,16 @@ import type {
 } from "../runbook/nativeRunbookProjection";
 import { selectedOptionForChoice } from "./decisionInteractionModel";
 
-export function sceneInAnyBeat(deck: NativeRunbookReadyV2, sceneId: string): NativeRunbookSceneV2 | null {
-  for (const beat of deck.beats) {
-    const scene = beat.scenes.find((entry) => entry.id === sceneId);
-    if (scene) return scene;
+export function locateScene(beats: NativeRunbookReadyV2["beats"], sceneId: string) {
+  for (const beat of beats) {
+    const scene = beat.scenes.find(entry => entry.id === sceneId);
+    if (scene) return { beat, scene };
   }
   return null;
 }
 
-export function beatForScene(deck: NativeRunbookReadyV2, sceneId: string): NativeRunbookReadyV2["beats"][number] | null {
-  return deck.beats.find((beat) => beat.scenes.some((scene) => scene.id === sceneId)) ?? null;
+export function sceneInAnyBeat(deck: NativeRunbookReadyV2, sceneId: string) {
+  return locateScene(deck.beats, sceneId)?.scene ?? null;
 }
 
 function runSceneEntries(deck: NativeRunbookReadyV2, currentSceneId: string | null) {
@@ -73,7 +73,7 @@ export const PlaySceneOutline = memo(function PlaySceneOutline({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const entries = useMemo(() => runSceneEntries(deck, currentSceneId), [deck, currentSceneId]);
+  const entries = useMemo(() => collapsed ? [] : runSceneEntries(deck, currentSceneId), [collapsed, deck, currentSceneId]);
   const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">
@@ -99,12 +99,18 @@ export const PlayRecordedOutcomes = memo(function PlayRecordedOutcomes({
   onInspect: (scene: NativeRunbookSceneV2) => void;
 }) {
   const selections = deck.run.progress.selections;
+  // Resolve only saved targets during the notes scan. Null marks an unresolved scene.
+  let targets: Map<string, NativeRunbookSceneV2 | null> | undefined;
   const decisions = collapsed ? [] : deck.beats.flatMap((beat) => beat.choices.flatMap((choice) => {
     const option = selectedOptionForChoice(choice, selections);
-    return option ? [{ beat, choice, option }] : [];
+    if (!option) return [];
+    if (choice.sceneId) (targets ??= new Map()).set(choice.sceneId, null);
+    return [{ beat, choice, option }];
   }));
   const sceneNotes = collapsed ? [] : deck.beats.flatMap((beat) => beat.scenes.flatMap((scene) => {
-    const note = deck.run.progress.notes_by_element_id[scene.id]?.trim();
+    const id = scene.id;
+    if (targets?.get(id) === null) targets.set(id, scene);
+    const note = deck.run.progress.notes_by_element_id[id]?.trim();
     return note ? [{ beat, scene, note }] : [];
   }));
 
@@ -135,7 +141,7 @@ export const PlayRecordedOutcomes = memo(function PlayRecordedOutcomes({
             ) : (
               <ol className="play-outcome-list" data-testid="play-recorded-choices">
                 {decisions.map(({ beat, choice, option }) => {
-                  const scene = choice.sceneId ? sceneInAnyBeat(deck, choice.sceneId) : null;
+                  const scene = choice.sceneId ? targets?.get(choice.sceneId) : null;
                   return (
                     <li key={choice.id} data-choice-id={choice.id}>
                       <span className="play-outcome-label">{choice.title}</span>

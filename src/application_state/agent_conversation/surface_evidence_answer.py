@@ -324,15 +324,16 @@ def _current_carrier(text, submission_id):
 
 def status_for(segments):
     from .build_draft_answer import DraftDiscussionV1
-    from .native_completion import StatblockPdfClaim
+    from .native_completion import StatblockPdfClaim, RevisionOffer
+    from .world_session_answers import SessionClaim
     partial = any(isinstance(s, t.SurfaceLimitationV1) for s in segments)
     if any(isinstance(s, (t.PlanWorldGraphClaimSegmentV1, t.NativeAssertionClaimV1)) for s in segments): base = 'graph_grounded'
-    elif any(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim)) for s in segments):
+    elif any(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,SessionClaim)) for s in segments):
         base = 'authored_grounded'
     elif any(isinstance(s, (t.SourcePassageClaimV1,t.SavedSourceClaimV1,StatblockPdfClaim)) for s in segments): base = 'source_grounded'
     elif any(isinstance(s, (t.SurfaceAuthoredQuoteV1, t.SessionSummaryV1)) for s in segments): base = 'authored_grounded'
     elif any(isinstance(s, t.PlanWorldGraphProposalSegmentV1) for s in segments): return 'creative_proposal'
-    elif any(isinstance(s,DraftDiscussionV1) for s in segments) and not partial:
+    elif any(isinstance(s,(DraftDiscussionV1, RevisionOffer)) for s in segments) and not partial:
         return 'discussion'
     else: return 'insufficient_evidence'
     return base + ('_partial' if partial else '')
@@ -472,6 +473,49 @@ def authored_selected_segment(row, *, blocks, selectors, selected_blocks, short=
             byte_end=block.byte_end,block_sha256=block.block_sha256)
     raise ValueError('Unknown authored selection kind')
 
+def _ground_relationship(text, available, *, selected=(), excerpts=(), clauses=()):
+    """Keep a missing endpoint anonymous even when citing the edge's source passage."""
+    from .native_corpus import PriorBodyWriterSupport
+    from .native_plan_assertions import NativeAssertionLocationV1
+
+    edges = [read for _, read in available if read.assertion.value.kind == "entity_ref"]
+    if not edges:
+        return text
+    named = {
+        fact.subject_entity_id for _, read in available
+        if (fact := read.assertion).predicate == "dnd5e:name" and fact.value.kind == "literal"
+        and isinstance(fact.value.value, str) and fact.value.value.strip()
+    }
+    pins = {(s.source_artifact_id, s.source_revision_id, s.source_body_sha256,
+             s.clause_start_byte, s.clause_end_byte) for s in clauses}
+    prior = set()
+    for item in excerpts:
+        if isinstance(item, PriorBodyWriterSupport):
+            cite = item.support.original_citation
+            prior.add((cite.source_artifact_id, cite.native_source_revision_id,
+                       cite.content_sha256, cite.excerpt_sha256))
+        else:
+            source = item.catalog.source
+            revision = source.revision
+            section, _ = item.passage()
+            pins.add((source.artifact.source_artifact_id, revision.source_revision_id,
+                      revision.content_sha256, section.byte_start, section.byte_end))
+    for read in edges:
+        fact = read.assertion
+        if {fact.subject_entity_id, fact.value.entity_id} <= named:
+            continue
+        gap = "I found a relationship, but I can’t verify both names from the available evidence."
+        if fact.assertion_id in selected:
+            return gap
+        for span in read.spans:
+            if isinstance(span, NativeAssertionLocationV1):
+                source_key = (span.source_artifact_id, span.source_revision_id, span.body_sha256)
+                if ((*source_key, span.start_byte, span.end_byte) in pins
+                        or (*source_key, span.span_sha256) in prior):
+                    return gap
+    return text
+
+
 def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_identity=None):
     """Resolve native fact selectors once for legacy and shared producing owners."""
     kind = row.get('kind')
@@ -488,6 +532,8 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
             raise ValueError('Native Graph claim requires exact included assertion handles')
         from .native_plan_assertions import citation as assertion_citation
         selected = [assertion_available[h] for h in handles]
+        claim = _ground_relationship(row["text"], assertion_available.values(),
+            selected={read.assertion.assertion_id for _, read in selected})
         metadata = {canonical_sha256(r.assertion.metadata): r.assertion.metadata for _, r in selected}
         labels = sorted({
             ' / '.join((m.claim_mode.rsplit(':', 1)[-1], m.epistemic_basis, m.standing))
@@ -495,7 +541,7 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
             else ' / '.join((m.claim_mode.rsplit(':', 1)[-1], m.epistemic_basis))
             for m in metadata.values()
         })
-        text = 'Graph records (' + '; '.join(labels) + '): ' + row['text']
+        text = 'Graph records (' + '; '.join(labels) + '): ' + claim
         segment = t.NativeAssertionClaimV1(text=text,
             assertion_ids=sorted({r.assertion.assertion_id for _, r in selected}),
             qualifications=[metadata[k] for k in sorted(metadata)])
@@ -508,7 +554,9 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
                 or len(handles) != len(set(handles))):
             raise ValueError('Native source report requires exact included statement handles')
         from .native_plan_statements import citation
-        text = 'Source reports: ' + row['text']
+        claim = _ground_relationship(row["text"], assertion_available.values(),
+            clauses=[statement_available[h].support for h in handles])
+        text = 'Source reports: ' + claim
         segment = t.SourcePassageClaimV1(kind='source_passage_claim', text=text)
         statement_citations.extend(citation(receipt, auth, statement_available[h],
             index=index, pending_identity=pending_identity) for h in handles)
@@ -519,8 +567,10 @@ def native_fact_segment(row, *, policy, receipt, auth, support, index, pending_i
                 or len(set(handles)) != len(handles)):
             raise ValueError('Native body claim requires exact producing excerpt selections')
         from .native_corpus import body_citation
-        segment = t.SourcePassageClaimV1(kind='source_passage_claim', text=row['text'])
-        body_citations.extend(body_citation(body_available[handle], index=index, text=row['text'],
+        text = _ground_relationship(row["text"], assertion_available.values(),
+            excerpts=[body_available[h] for h in handles])
+        segment = t.SourcePassageClaimV1(kind='source_passage_claim', text=text)
+        body_citations.extend(body_citation(body_available[handle], index=index, text=text,
             producer=producer, envelope_sha256=auth.envelope_sha256) for handle in handles)
     else:
         raise ValueError('Native fact is not offered by the producing policy')

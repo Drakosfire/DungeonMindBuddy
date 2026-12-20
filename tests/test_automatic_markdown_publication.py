@@ -278,7 +278,8 @@ def test_rebinding_cannot_commit_a_prepared_packet_in_its_previous_space(world):
         publication.commit_automatic_candidate(None, candidate, binding=changed, source_fence=None)
 
 
-def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path):
+@pytest.mark.parametrize("change", [{"revision_id": "next"}, {"source_epoch": 3}])
+def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path, change):
     raw = b"A keeper guarded Tideglass.\n"
     digest = sha256(raw).hexdigest()
     work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
@@ -294,8 +295,12 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_a, **_k: {("node", "keeper"): journal})
     monkeypatch.setattr(automatic, "initialize_empty_world_graph", lambda *_a, **_k: None)
     monkeypatch.setattr(automatic.native, "binding", lambda *_: {"native_world_id": "native", "binding_version": 1})
-    monkeypatch.setattr(automatic.native, "repository", lambda: None)
-    monkeypatch.setattr(automatic.native, "access_context", lambda *_: (head, None))
+    repo = SimpleNamespace(
+        get_head=lambda space: SimpleNamespace(head_revision_id=head["revision_id"]),
+        open_native_source_view=lambda space: SimpleNamespace(epoch=head["source_epoch"]),
+    )
+    monkeypatch.setattr(automatic.native, "repository", lambda: repo)
+    monkeypatch.setattr(automatic.native, "access_context", lambda *_: pytest.fail("parsed graph on poll"))
     resumed = []
 
     def validate_current_source(*_, **__):
@@ -304,8 +309,17 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
 
     monkeypatch.setattr(automatic.sources, "admit_native_world_source", validate_current_source)
     assert not automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
+    # An explicit operation must settle on the retained decisions even when
+    # the next lease sees the same Graph head and source epoch.
+    for _ in range(2):
+        assert automatic.publish_markdown_run(
+            tmp_path, work, run, 1, is_current=lambda: True, settle_holds=True,
+        )
+    assert journal.state == "deferred"
     assert resumed == []
-    head["source_epoch"] += 1
+    head.update(change)
+    assert automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True, settle_holds=True)
+    assert resumed == []
     with pytest.raises(RuntimeError, match="fresh pin"):
         automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
     assert resumed == [True]
@@ -347,6 +361,7 @@ def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(mo
         return {"response": {"judgments": [{"index": 0, "verdict": "contradicted"}]}}
 
     monkeypatch.setattr(grounding, "_request_assessment", request)
+    monkeypatch.setattr("application_state.ingest.processing_operation.claim_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "read_publication_assessment", lambda work, digest: receipts.get((work, digest)))
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda work, digest, receipt: receipts.update({(work, digest): receipt}))
     assert grounding.assess_markdown_claims(17, "assessor", claims) == ["contradicted"]
@@ -356,6 +371,7 @@ def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(mo
 
 
 def test_source_assessment_rejects_an_incomplete_response_before_saving(monkeypatch):
+    monkeypatch.setattr("application_state.ingest.processing_operation.claim_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "read_publication_assessment", lambda *_: None)
     monkeypatch.setattr(grounding, "_request_assessment", lambda *_: {"response": {"judgments": []}})
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda *_: pytest.fail("Incomplete judgment persisted"))
@@ -417,3 +433,40 @@ def test_recap_reader_does_not_dispatch_after_terminal_or_exhausted_attempt(tmp_
     monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", lambda *args, **kwargs: pytest.fail("unexpected retry"))
     assert automatic_recap_reader.read_saved_recap_run(tmp_path, work, saved, is_current=lambda: True) is retained
     assert attempts == ([1, 2, 3] if lineage.get("failure_kind") == "model" else [1])
+
+
+@pytest.mark.parametrize("change", [
+    "missing", "prepared", "wrong_run", "wrong_binding", "unknown_reason", "missing_pin",
+    "unverified", "empty_result", "unexpected",
+])
+def test_explicit_settlement_requires_complete_same_run_decisions(change):
+    records = [("node", "n", "", None), ("edge", "e", "", None)]
+    result = {"verification": {"exact_child_read_back": True}, "object_results": ["n"]}
+    held = {"reason": "relationship_endpoint_unavailable", "pin": ["head", 1]}
+    journal = {
+        ("node", "n"): PublicationCandidate(7, "node", "n", "run", "", "published", 1,
+                                             {"binding": _BINDING, "result": result}, 3),
+        ("edge", "e"): PublicationCandidate(7, "edge", "e", "run", "", "deferred", 1, held, 3),
+    }
+    assert automatic._review_ready(records, journal, "run", _BINDING)
+    from dataclasses import replace
+    key = ("edge", "e")
+    if change == "missing":
+        del journal[key]
+    elif change == "prepared":
+        journal[key] = replace(journal[key], state="prepared")
+    elif change == "wrong_run":
+        journal[key] = replace(journal[key], run_id="other")
+    elif change == "wrong_binding":
+        journal[key] = replace(journal[key], binding_version=4)
+    elif change == "unknown_reason":
+        held["reason"] = "native_pin_changed"
+    elif change == "missing_pin":
+        del held["pin"]
+    elif change == "unverified":
+        result["verification"]["exact_child_read_back"] = False
+    elif change == "empty_result":
+        del result["object_results"]
+    elif change == "unexpected":
+        journal[("edge", "extra")] = replace(journal[key], candidate_id="extra")
+    assert not automatic._review_ready(records, journal, "run", _BINDING)

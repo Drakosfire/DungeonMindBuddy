@@ -339,6 +339,10 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = _validate_bound_native_packet_writer(execution,provider_attempt_id)
+    if writer.prior_empty_wording is not None:
+        from .revision_output import verified_reassessment
+        if not verified_reassessment(graph_execution, execution):
+            raise ValueError("Rules did not acknowledge the original empty wording")
     # Fresh locked admission only appends the writer declarations after proving
     # the exact request. Recovery and readback prove it against committed state.
     if fresh_packet_proof is None:
@@ -350,7 +354,12 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     operation=selected.operation if selected is not None else None
     creative = (operation in {'propose_build_insertion', 'prepare_build_image'}
                 and placement_question(graph_execution, selected) is None)
-    if creative:
+    if evidence.revision_input is not None:
+        from .revision_output import output_format as revision_format
+        if creative or execution.budget_use.calls or execution.supports or frame.lookups:
+            raise ValueError("A passage revision cannot carry another action or Rules lookup")
+        output_format = revision_format(reassessing=writer.prior_empty_wording is not None)
+    elif creative:
         from application_state.build_proposal.types import BuildComposeOutput, BuildProseBoundaryOutput, ImageDirectionV2
         if execution.budget_use.calls or execution.supports or frame.lookups:
             raise ValueError('Used Rules cannot be silently omitted from Build authoring')
@@ -384,8 +393,16 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
 
         actual_format = body.get("text", {}).get("format", {}).get("name")
         needs_variant_format = evidence.build_local and not frame.lookups and variant_sources(evidence.work_frame)
+        from .revision_offer import DIALOGUE_FORMAT, FORMAT as OFFER_FORMAT, enabled as offers_enabled, offer_version
         version = 1 if retained else 2
-        if needs_variant_format:
+        if (not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
+                history=bool(getattr(receipt.assembled_input, "included_history", ())))
+                # Run guests use the ordinary answer format even with cited history.
+                and (actual_format in (OFFER_FORMAT, DIALOGUE_FORMAT) or (not allow_retained_format
+                     and graph_execution.policy.action.surface_id != "play"))):
+            version = (12 if allow_retained_format and actual_format == OFFER_FORMAT
+                       else offer_version(evidence.work_frame, graph_execution))
+        elif needs_variant_format:
             if not allow_retained_format:
                 version = variant_output_version(evidence.work_frame)
             elif actual_format == VARIANT_PASSAGE_WITNESS_FORMAT:

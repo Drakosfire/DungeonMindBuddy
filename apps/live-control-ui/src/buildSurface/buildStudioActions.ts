@@ -6,6 +6,8 @@ export interface BuildStarterDraft {
   title: string;
   content: JSONContent;
   storageKey: string;
+  generation?: number;
+  allocation?: { id: string; title: string; enrolled?: true };
 }
 export type BuildStudioAction = "image"
   | { kind: "save-draft"; draft: BuildStarterDraft; worldId: string | null };
@@ -43,9 +45,36 @@ export function readStoredBuildStarter(raw: string | null): BuildStarterDraft | 
   try {
     const draft: BuildStarterDraft = JSON.parse(raw);
     return draft?.content?.type === "doc" && typeof draft.title === "string"
+      && (draft.generation === undefined || (Number.isSafeInteger(draft.generation) && draft.generation >= 0))
       && typeof draft.storageKey === "string" && draft.storageKey.startsWith(buildUnsavedStarterPrefix)
       ? draft : null;
   } catch {
     return null;
   }
+}
+
+export function buildDraftKey(status: string, subject: string | null, world: string | null, id: string | null) {
+  const scope = buildDraftScope(status, subject, world);
+  return id ? JSON.stringify([scope, id]) : scope;
+}
+
+export function belongsToBuildScope(key: string, scope: string) {
+  if (!key.startsWith(buildUnsavedStarterPrefix)) return false;
+  const suffix = key.slice(buildUnsavedStarterPrefix.length);
+  if (suffix === scope) return true;
+  try {
+    const value = JSON.parse(suffix);
+    return Array.isArray(value) && value.length === 2 && value[0] === scope
+      && typeof value[1] === "string" && !!value[1];
+  } catch { return false; }
+}
+
+/** Namespace the entire saved editor, including layout, recovery and conflict copies. */
+export function buildPageStorage(scope: string): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  const prefix = "dmb.build.page." + scope + ".";
+  return {
+    getItem: key => localStorage.getItem(prefix + key),
+    setItem: (key, value) => localStorage.setItem(prefix + key, value),
+    removeItem: key => localStorage.removeItem(prefix + key),
+  };
 }

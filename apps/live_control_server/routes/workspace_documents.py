@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.live_control_server.config import (
@@ -22,7 +22,7 @@ from apps.live_control_server.integrations.dungeonmind.native_world_source_admis
     get_native_world_source_status as read_native_world_source_status,
 )
 from apps.live_control_server.services.hosted_native_graph_access import (
-    require_hosted_build_page_inventory,
+    require_hosted_document_inventory,
     require_hosted_build_page_world,
     require_hosted_build_native_source,
     require_hosted_plan_world_context,
@@ -38,6 +38,8 @@ from apps.live_control_server.services.workspace_document_registry import (
     CreateWorldOwnedPlanRequestV2,
     WorldOwnedPlanRecordV2,
     WorldOwnedPlansResponseV2,
+    WorldPlanOptions,
+    get_world_plan_options,
     CreateWorldOwnedRunbookRequestV2,
     WorldOwnedRunbookRecordV2,
     WorldOwnedRunbooksResponseV2,
@@ -47,6 +49,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     create_workspace_document,
     discard_workspace_document,
     get_committed_playable_revision,
+    get_world_runbook_revision,
     get_workspace_document,
     get_workspace_document_snapshot,
     get_committed_page_snapshot,
@@ -71,7 +74,7 @@ from apps.live_control_server.services.tiptap_markdown_write import (
     prepare_tiptap_markdown_write,
 )
 
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.models.connected_page import ConnectedPageRequest
 from apps.live_control_server.services.connected_page_authoring import (
@@ -149,7 +152,7 @@ def get_workspace_page_inventory(
 ) -> WorkspacePageInventoryResponse:
     if title_query is not None and (not world_id or not title_query.strip()):
         raise HTTPException(422, "Title search requires a World and a nonblank query.")
-    require_hosted_build_page_inventory(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
         if before_updated_at is None or before_document_id is None or before_updated_at.utcoffset() is None:
@@ -163,12 +166,15 @@ def get_workspace_page_inventory(
         )
         campaign_tags = None
         if before is None and title_query is None:
-            campaign_tags = list_workspace_page_campaign_tags(
-                world_id=world_id, campaign_id=campaign_id, status=status,
-            )
+            if len(inventory) <= limit:
+                campaign_tags = sorted({row.campaign_id for row in inventory if row.campaign_id is not None})
+            else:
+                campaign_tags = list_workspace_page_campaign_tags(
+                    world_id=world_id, campaign_id=campaign_id, status=status,
+                )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    require_hosted_build_page_inventory(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     response.headers["Cache-Control"] = "no-store"
     records = inventory[:limit]
     boundary = records[-1] if len(inventory) > limit else None
@@ -180,13 +186,42 @@ def get_workspace_page_inventory(
     )
 
 
+def _first_save_document(request: Request, body: CreateWorkspaceDocumentRequest | CreateWorldOwnedPlanRequestV2) -> str | None:
+    """The client names an attempt. Only the host can assign its document identity."""
+    operation, world_id = body.first_save_id, body.world_id
+    if operation is None:
+        return None
+    if world_id and world_id != world_id.strip():
+        raise HTTPException(422, detail="Expected an exact World ID")
+    if not world_id or getattr(request.state, "guest_build_world", None) is not None:
+        raise HTTPException(403, detail="First save requires an authorized World")
+    from apps.live_control_server.services import hosted_auth
+
+    subject = "local"
+    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if isinstance(body, CreateWorkspaceDocumentRequest):
+            require_hosted_build_page_world(request, world_id)
+        subject = request.state.dms_principal.subject
+    return str(uuid5(NAMESPACE_URL, f"buddy:first-save:{subject}:{world_id}:{operation}"))
+
+
 @router.post("/workspace-documents", response_model=WorkspaceDocumentRecord)
 def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Request) -> dict[str, Any]:
     try:
         from apps.live_control_server.services.guest_build_access import guest_write_capacity
         guest = getattr(request.state, "guest_build_world", None)
+        if body.require_processing_intent:
+            import os
+            from apps.live_control_server.services import hosted_auth
+
+            if guest is not None or os.environ.get("DMB_BUILD_AUTOSAVE") != "1":
+                raise HTTPException(403, detail="New Build drafts are unavailable.")
+            if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+                require_hosted_build_page_world(request, body.world_id)
         record = create_workspace_document(
             repo_root(),
+            first_save_document=_first_save_document(request, body),
+            require_processing_intent=body.require_processing_intent,
             **({"authorize_allocation": lambda conn, world: guest_write_capacity(request, conn, world, creating=True)} if guest else {}),
             title=body.title,
             campaign_id=body.campaign_id,
@@ -204,13 +239,11 @@ def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Reque
     return _record_response(record)
 
 
-@router.get(
-    "/workspace-documents/world-plans", response_model=WorldOwnedPlansResponseV2
-)
+@router.get("/workspace-documents/world-plans")
 def get_world_owned_plans(
     world_id: Annotated[str, Query(min_length=1)],
     request: Request,
-) -> dict[str, Any]:
+) -> WorldPlanOptions:
     require_hosted_plan_world_context(request, world_id)
     unsupported = sorted(set(request.query_params.keys()) - {"world_id"})
     if unsupported:
@@ -219,13 +252,12 @@ def get_world_owned_plans(
             detail=f"World Plan inventory accepts only world_id; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        return list_world_owned_plans_v2(
-            _managed_world_root(), world_id=world_id
-        ).model_dump(
-            mode="json"
-        )
+        _managed_world_root()
+        options = get_world_plan_options(world_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    require_hosted_plan_world_context(request, world_id)
+    return options
 
 
 class WorldPlanInventoryPage(WorldOwnedPlansResponseV2):
@@ -244,7 +276,7 @@ def get_world_plan_inventory_page(
 ) -> WorldPlanInventoryPage:
     if title_query is not None and not title_query.strip():
         raise HTTPException(422, "Enter a nonblank document title.")
-    require_hosted_plan_world_context(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
         if before_updated_at is None or before_document_id is None or before_updated_at.utcoffset() is None:
@@ -265,7 +297,7 @@ def get_world_plan_inventory_page(
         next_before_updated_at=boundary.updated_at if boundary else None,
         next_before_document_id=boundary.document_id if boundary else None,
     )
-    require_hosted_plan_world_context(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     return page
 
 
@@ -277,6 +309,7 @@ def post_world_owned_plan(body: CreateWorldOwnedPlanRequestV2, request: Request)
         guest = getattr(request.state, "guest_build_world", None)
         record = create_world_owned_plan_v2(
             _managed_world_root(), world_id=body.world_id, title=body.title,
+            first_save_document=_first_save_document(request, body),
             **({"authorize_allocation": lambda conn, world: guest_write_capacity(request, conn, world, creating=True)} if guest else {}),
         )
     except WorkspaceDocumentRegistryError as exc:
@@ -487,11 +520,9 @@ def get_world_owned_runbook_current_revision(
             detail=f"World Runbook revision read accepts only world_id; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        get_world_owned_runbook_v2(
-            _managed_world_root(), world_id=world_id, document_id=document_id
-        )
-        committed = get_committed_playable_revision(
-            document_id, expected_world_id=world_id, kind="runbook"
+        _managed_world_root()
+        committed = get_world_runbook_revision(
+            document_id, world_id=world_id
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -522,15 +553,12 @@ def get_world_owned_runbook_exact_revision(
             detail=f"World Runbook revision read accepts only world_id and expected_sha256; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        get_world_owned_runbook_v2(
-            _managed_world_root(), world_id=world_id, document_id=document_id
-        )
-        committed = get_committed_playable_revision(
+        _managed_world_root()
+        committed = get_world_runbook_revision(
             document_id,
             revision_n=revision_n,
             expected_sha256=expected_sha256,
-            expected_world_id=world_id,
-            kind="runbook",
+            world_id=world_id,
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -551,42 +579,66 @@ def _require_campaign_workspace_document(document_id: str) -> WorkspaceDocumentR
     return record
 
 
-@router.get(
-    "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
-)
-def get_workspace_document_route(document_id: str) -> dict[str, Any]:
-    try:
-        record = get_workspace_document(repo_root(), document_id)
-    except WorkspaceDocumentRegistryError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+def _require_document_read(request: Request, record: WorkspaceDocumentRecordAny) -> None:
+    from apps.live_control_server.services import hosted_auth
+
     if isinstance(record, WorldOwnedRunbookRecordV2):
         raise HTTPException(
             status_code=404,
             detail="World-owned Runbooks require the World-scoped V2 route",
         )
+    if isinstance(record, WorldOwnedPlanRecordV2):
+        require_hosted_plan_world_context(request, record.world_id)
+    elif hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if record.kind != "worldbuilding_source" or not record.world_id:
+            raise HTTPException(status_code=403, detail="Expected a World Page")
+        require_hosted_build_page_world(request, record.world_id)
+
+
+@router.get(
+    "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
+)
+def get_workspace_document_route(document_id: str, request: Request) -> dict[str, Any]:
+    try:
+        record = get_workspace_document(repo_root(), document_id)
+    except WorkspaceDocumentRegistryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    _require_document_read(request, record)
     return _record_response(record)
+
+
+class SavedPagePassage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    record: WorkspaceDocumentRecord
+    committed_markdown: str | None
+    committed_content_sha256: str | None
 
 
 @router.get(
     "/workspace-documents/{document_id}/snapshot",
-    response_model=WorkspaceDocumentSnapshotAny,
+    response_model=WorkspaceDocumentSnapshotAny | SavedPagePassage,
 )
 def get_workspace_document_snapshot_route(
-    document_id: str, view: Literal["editor", "committed"] = "editor", request: Request = None
-) -> dict[str, Any]:
+    document_id: str, request: Request, background_tasks: BackgroundTasks,
+    view: Literal["editor", "committed", "passage"] = "editor",
+) -> WorkspaceDocumentSnapshotAny | SavedPagePassage:
     try:
-        reader = get_committed_page_snapshot if view == "committed" else get_workspace_document_snapshot
+        reader = get_workspace_document_snapshot if view == "editor" else get_committed_page_snapshot
         snapshot = reader(repo_root(), document_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if isinstance(snapshot.record, WorldOwnedRunbookRecordV2):
-        raise HTTPException(
-            status_code=404,
-            detail="World-owned Runbooks require the World-scoped V2 route",
+    _require_document_read(request, snapshot.record)
+    if view == "editor":
+        from apps.live_control_server.services import conversation_warmup
+
+        conversation_warmup.schedule(background_tasks)
+    if view == "passage":
+        return SavedPagePassage(
+            record=snapshot.record,
+            committed_markdown=snapshot.committed_markdown,
+            committed_content_sha256=snapshot.committed_content_sha256,
         )
-    if isinstance(snapshot.record, WorldOwnedPlanRecordV2):
-        require_hosted_plan_world_context(request, snapshot.record.world_id)
-    return snapshot.model_dump(mode="json")
+    return snapshot
 
 
 @router.get(
@@ -605,7 +657,7 @@ def get_workspace_document_current_committed_revision(
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     with measure_storage("plan_revision_binding"):
         require_hosted_plan_world_context(
-            request, getattr(committed, "world_id", None) if committed.kind == "plan" else None
+            request, getattr(committed, "world_id", None) if committed.kind == "plan" else None, owner_only=True
         )
     phase = timing.phase if timing is not None else nullcontext
     with phase("plan_revision_response"):
@@ -632,6 +684,29 @@ def get_workspace_document_exact_committed_revision(
     return committed.model_dump(mode="json")
 
 
+@router.get("/workspace-documents/{document_id}/recap-campaigns")
+def get_recap_campaigns(document_id: str, request: Request, response: Response) -> dict[str, Any]:
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.managed_world_graph_projection import WorldGraphProjectionServiceError
+    from apps.live_control_server.services.recap_ingest_context import RecapIngestContextError, list_recap_campaigns
+
+    record = _require_campaign_workspace_document(document_id)
+    if (request.query_params or record.kind != "worldbuilding_source" or record.status != "active"
+            or not record.world_id or getattr(request.state, "guest_build_world", None) is not None):
+        raise HTTPException(status_code=403, detail="Campaign listing requires an active World page.")
+    hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
+    if hosted:
+        require_hosted_build_page_world(request, record.world_id)
+    try:
+        token, campaigns = list_recap_campaigns(record.world_id)
+    except (RecapIngestContextError, WorldGraphProjectionServiceError) as exc:
+        raise HTTPException(status_code=exc.status_code, detail="Campaign listing unavailable.") from exc
+    if hosted:
+        require_hosted_build_page_world(request, record.world_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"world_id": record.world_id, "binding": token, "campaign_ids": campaigns, "can_create": True}
+
+
 @router.patch(
     "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
 )
@@ -643,7 +718,7 @@ def patch_workspace_document_metadata(
     from apps.live_control_server.services import hosted_auth
 
     from apps.live_control_server.services.recap_ingest_context import (
-        RecapIngestContextError, register_recap_campaign, resolve_verified_recap_campaign,
+        RecapIngestContextError, recap_binding_token, register_recap_campaign, resolve_verified_recap_campaign,
     )
     from apps.live_control_server.services.managed_world_graph_projection import (
         WorldGraphProjectionServiceError, resolve_managed_world_binding,
@@ -651,7 +726,9 @@ def patch_workspace_document_metadata(
 
     record = _require_campaign_workspace_document(document_id)
     hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
-    fields_set = body.model_fields_set
+    fields_set = body.model_fields_set - {"recap_binding"}
+    if "recap_binding" in body.model_fields_set and (not body.recap_binding or not body.recap_campaign_id):
+        raise HTTPException(status_code=422, detail="A listed campaign requires a World binding.")
     registering = body.register_recap_campaign is True
     if registering and (fields_set != {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}
                          or record.kind != "worldbuilding_source" or record.status != "active"
@@ -659,8 +736,21 @@ def patch_workspace_document_metadata(
                          or body.recap_session is None
                          or record.campaign_id not in {None, record.world_id, body.recap_campaign_id}):
         raise HTTPException(status_code=422, detail="Campaign creation requires an active World page and a valid recap session")
-    if hosted:
-        if record.kind != "worldbuilding_source" or fields_set not in (
+    if getattr(record, "require_processing_intent", False) and body.expected_revision is None:
+        raise HTTPException(422, detail="An enrolled page requires its saved revision.")
+    plan_title = "world_id" in body.model_fields_set
+    if plan_title:
+        if (body.model_fields_set != {"world_id", "title", "expected_revision"}
+                or not isinstance(record, WorldOwnedPlanRecordV2) or record.world_id != body.world_id
+                or record.content_status != "draft" or record.status != "active"
+                or not body.title or not body.title.strip() or not body.expected_revision):
+            raise HTTPException(403, detail="Expected an active World Adventure draft")
+        require_hosted_plan_world_context(request, record.world_id)
+    classify = fields_set == {"document_class", "expected_revision"} and body.document_class == "lore"
+    if hosted and not plan_title:
+        if classify and (not getattr(record, "require_processing_intent", False) or getattr(request.state, "guest_build_world", None) is not None):
+            raise HTTPException(403, detail="Classification requires an enrolled World page")
+        if record.kind != "worldbuilding_source" or not classify and fields_set not in (
             {"title", "expected_revision"}, {"recap_campaign_id", "recap_session", "expected_revision"},
             {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"},
         ):
@@ -681,13 +771,19 @@ def patch_workspace_document_metadata(
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     def authorize_update(world):
-        if hosted:
+        if plan_title:
+            if world != body.world_id:
+                raise HTTPException(403, detail="Adventure World changed")
+            require_hosted_plan_world_context(request, world)
+        elif hosted:
             require_hosted_build_page_world(request, world)
         if recap_context is not None or registering:
             try:
                 binding = resolve_managed_world_binding(world)
             except WorldGraphProjectionServiceError as exc:
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            if body.recap_binding and recap_binding_token(binding) != body.recap_binding:
+                raise HTTPException(status_code=409, detail="World binding changed. Refresh campaigns.")
             if recap_context is not None and (binding.managed_world_id, binding.native_world_id, binding.binding_version) != (
                 recap_context.managed_world_id, recap_context.native_world_id, recap_context.binding_version,
             ):
@@ -722,6 +818,7 @@ def patch_workspace_document_metadata(
             recap_session=body.recap_session,
             recap_campaign_id=body.recap_campaign_id,
             authorize_world=authorize_update,
+            **({"draft_title_only": True} if plan_title else {}),
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

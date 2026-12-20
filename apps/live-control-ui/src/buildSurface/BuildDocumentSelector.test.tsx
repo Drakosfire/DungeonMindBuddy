@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import * as statblockLinks from "../statblocks/savedStatblockLocation";
 import { pdfRegionKey, retainedPdfKey } from "../api/retainedPdfRegions";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { BuildDocumentSelector } from "./BuildDocumentSelector";
@@ -39,13 +40,34 @@ function openCategory(name: string) {
 }
 
 describe("BuildDocumentSelector", () => {
+  it("only reads page rows while open and uses the latest rename on reopen", () => {
+    const page = record(DOC_A, "Original", "longmont-c1");
+    const title = vi.fn(() => page.title);
+    const documents = [{ ...page, get title() { return title(); } }];
+    const selector = () => <BuildDocumentSelector documents={documents} listStatus="ready"
+      activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+      switching={false} onSelect={vi.fn()} />;
+    const view = render(selector());
+    expect(title).not.toHaveBeenCalled();
+    const dialog = within(openCategory("Pages"));
+    expect(dialog.getByRole("button", { name: "Original" })).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Close document picker" }));
+    title.mockClear();
+    page.title = "Renamed";
+    view.rerender(selector());
+    expect(title).not.toHaveBeenCalled();
+    expect(within(openCategory("Pages")).getByRole("button", { name: "Renamed" })).toBeVisible();
+  });
+
   it("finds a saved statblock by title and addresses its exact revision in Build", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => new Response(JSON.stringify(
-      String(url).includes("world-mechanics/associations") ? [
-        { request: { draft_id: "creature", target: { campaign_scope: null } },
-          proof: { locator: { revision_id: "saved-revision" } } },
-      ] : String(url).includes("statblock-reviews") ? {
+      String(url).includes("native-source-inspection/catalog") ? {
+        schema: "dmb_native_source_catalog_v1",
+        scope: { managed_world_id: "elderwyld", scope_mode: "world", campaign_id: null, native_world_id: "native", revision_id: "rev" },
+        catalogue: { space_id: "native", revision_id: "rev", sources: [] },
+      } :
+      String(url).includes("world-mechanics/associations?world_id=elderwyld&view=picker") ? { creature: ["saved-revision"] } : String(url).includes("statblock-reviews") ? {
         reviews: [{ review_id: "sewer-review", name: "Sewer Meat Extraction", draft_id: "unpublished" },
           { review_id: "saved-review", name: "Already saved extraction", draft_id: "creature" }],
       } : String(url).includes("build-pdf-sources") ? {
@@ -85,7 +107,13 @@ describe("BuildDocumentSelector", () => {
       openCategory("All documents");
       expect(catalogCalls()).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "Sewer Giant" })).not.toBeInTheDocument();
-      await userEvent.type(screen.getByRole("searchbox"), "sewer");
+      const href = vi.spyOn(statblockLinks, "buildSavedStatblockHref");
+      try {
+        await userEvent.type(screen.getByRole("searchbox"), "sewer");
+        expect(href).not.toHaveBeenCalled();
+      } finally {
+        href.mockRestore();
+      }
       expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sewer Meat Creature" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Sewer Meat Extraction" })).not.toBeInTheDocument();
@@ -109,14 +137,15 @@ describe("BuildDocumentSelector", () => {
     window.history.replaceState({}, "", path);
     setNativeGraphAccessToken("fixture");
     let holdCatalog = false;
+    let publicationReads = 0;
     let finishCatalog: (() => void) | undefined;
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       const associations = String(url).includes("world-mechanics/associations");
+      if (associations && ++publicationReads === 1) return new Response("{}", { status: 503 });
       if (holdCatalog && associations) await new Promise<void>(resolve => { finishCatalog = resolve; });
       const body = associations
-        ? [{ request: { draft_id: "creature", target: { campaign_scope: null } },
-            proof: { locator: { revision_id: "saved-revision" } } }]
+        ? { creature: ["saved-revision"] }
         : { total: 1, drafts: [{ world_id: "pilot", draft_id: "creature", version: holdCatalog ? 4 : 3, name: "Test creature" }] };
       return new Response(JSON.stringify(body));
     });
@@ -129,7 +158,14 @@ describe("BuildDocumentSelector", () => {
       expect(request).not.toHaveBeenCalled();
       await userEvent.click(directDelete);
       const dialog = screen.getByRole("dialog", { name: "Delete statblock" });
+      expect(await within(dialog).findByText(/unavailable to delete/)).toBeVisible();
+      expect(publicationReads).toBe(1);
+      expect(within(dialog).queryByRole("button", { name: "Permanently delete statblock" })).toBeNull();
+      expect(deletes()).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await userEvent.click(directDelete);
       expect(await within(dialog).findByText(/Permanently delete “Test creature”/)).toBeVisible();
+      expect(publicationReads).toBe(2);
       expect(within(dialog).getByText(/All saved statblock revisions and artwork/)).toBeVisible();
       expect(within(dialog).queryByRole("searchbox")).not.toBeInTheDocument();
       await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -157,6 +193,55 @@ describe("BuildDocumentSelector", () => {
     }
   });
 
+
+  it.each(["PDFs", "search", "missing", "retry"])("limits Recent PDF reads and resumes for %s", async mode => {
+    const key = "buddy:build:recent:picker";
+    const ids = ["first", "second", ...(mode === "missing" ? ["missing"] : [])];
+    localStorage.setItem(key, JSON.stringify(ids.map(id => "/build?world=picker&pdf=" + id)));
+    setNativeGraphAccessToken("fixture");
+    const after: string[] = [];
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (!String(url).includes("build-pdf-sources")) return Response.json([]);
+      const cursor = new URL(String(url), window.location.href).searchParams.get("after")!;
+      after.push(cursor);
+      if (mode === "retry" && cursor === "second") return new Response(null, { status: 503 });
+      if (String(url).includes("/worlds/other/")) return Response.json({
+        next: null, documents: [{ source_revision_id: "third", content_sha256: "other", created_at: "2026-11-12" }],
+      });
+      const id = cursor === "" ? "first" : cursor === "first" ? "second" : "third";
+      return Response.json({ next: id === "third" ? null : id,
+        documents: [{ source_revision_id: id, content_sha256: id, created_at: "2026-11-11" }] });
+    });
+    try {
+      const selector = (worldId: string) => <BuildDocumentSelector worldId={worldId} documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />;
+      const { rerender } = render(selector("picker"));
+      const dialog = within(openCategory("Recent"));
+      expect(await dialog.findByRole("button", { name: /^PDF · .*second/ })).toBeVisible();
+      expect(after).toEqual(mode === "missing" ? ["", "first", "second"] : ["", "first"]);
+      expect(dialog.queryByText(/^PDF · .*third/)).toBeNull();
+      if (mode === "search") fireEvent.change(dialog.getByRole("searchbox"), { target: { value: "third" } });
+      else fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
+      if (mode === "retry") {
+        await dialog.findByText("PDF documents unavailable");
+        fireEvent.click(dialog.getByRole("button", { name: "Recent" }));
+        expect(await dialog.findByRole("button", { name: /^PDF · .*second/ })).toBeVisible();
+        expect(after).toEqual(["", "first", "second", "", "first"]);
+        return;
+      }
+      expect(await dialog.findByRole("button", { name: /^PDF · .*third/ })).toBeVisible();
+      expect(after).toEqual(["", "first", "second"]);
+      if (mode === "search") fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
+      rerender(selector("other"));
+      expect(await dialog.findByRole("button", { name: /^PDF · .*other/ })).toBeVisible();
+      expect(after).toEqual(["", "first", "second", ""]);
+      expect(dialog.queryByText(/^PDF · .*third/)).toBeNull();
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem(key);
+      setNativeGraphAccessToken(null);
+    }
+  });
   it("opens Recent and Pages without unrelated catalogs and only asks for PDFs once", async () => {
     const key = "buddy:build:recent:picker";
     localStorage.setItem(key, JSON.stringify([DOC_A, "/build?world=other&pdf=foreign"]));
@@ -221,7 +306,7 @@ describe("BuildDocumentSelector", () => {
       await dialog.findByText("Ingested text documents unavailable");
       const urls = request.mock.calls.map(([url]) => String(url));
       expect(urls).toHaveLength(4);
-      for (const path of ["world-mechanics/associations", "threat-drafts", "build-pdf-sources", "native-source-inspection/catalog"]) {
+      for (const path of ["world-mechanics/associations", "threat-drafts?world_id=search-world&view=picker", "build-pdf-sources", "native-source-inspection/catalog"]) {
         expect(urls.some(url => url.includes(path))).toBe(true);
       }
       expect(urls.some(url => url.includes("statblock-reviews"))).toBe(false);
@@ -253,10 +338,45 @@ describe("BuildDocumentSelector", () => {
     }
   });
 
+  it("cancels abandoned publication reads and retries only failures on category reentry", async () => {
+    setNativeGraphAccessToken("fixture");
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("statblock-reviews")) return Response.json({
+        reviews: [{ draft_id: "one", review_id: "review", name: "Recovered review" }],
+      });
+      signals.push(init?.signal);
+      if (signals.length === 1) return new Promise<Response>((_, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(new Error("cancelled"))));
+      return signals.length === 2 ? new Response("{}", { status: 503 }) : Response.json({});
+    });
+    try {
+      render(<BuildDocumentSelector worldId="retry" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Statblock drafts"));
+      const switchTo = (name: string) => fireEvent.click(dialog.getByRole("button", { name }));
+      await waitFor(() => expect(signals).toHaveLength(1));
+      switchTo("Pages");
+      expect(signals[0]?.aborted).toBe(true);
+      switchTo("Statblock drafts");
+      await dialog.findByText("Saved statblocks unavailable");
+      expect(signals).toHaveLength(2);
+      switchTo("Pages");
+      switchTo("Statblock drafts");
+      await dialog.findByRole("button", { name: "Recovered review" });
+      expect(signals).toHaveLength(3);
+      expect(request).toHaveBeenCalledTimes(4);
+    } finally {
+      request.mockRestore();
+      setNativeGraphAccessToken(null);
+    }
+  });
+
   it("checks publication without loading threat drafts for PDF extractions", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
-      if (String(url).includes("world-mechanics/associations")) return Response.json([]);
+      if (String(url).includes("world-mechanics/associations")) return Response.json({});
       if (String(url).includes("statblock-reviews")) return Response.json({
         reviews: [{ draft_id: "one", review_id: "review", name: "Unpublished review" }],
       });
@@ -283,7 +403,7 @@ describe("BuildDocumentSelector", () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(
       String(url).includes("world-mechanics/associations")
-        ? [{ request: { draft_id: "creature", target: { campaign_scope: null } }, proof: { locator: { revision_id: "saved" } } }]
+        ? { creature: ["saved"] }
         : { total: 1, drafts: [{ world_id: "published", draft_id: "creature", version: 1, name: "Guardian" }] },
     ));
     try {
@@ -349,7 +469,7 @@ describe("BuildDocumentSelector", () => {
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => new Response(JSON.stringify(
       String(url).includes("build-pdf-sources")
         ? { next: null, documents: [{ source_revision_id: "source", content_sha256: "digest", created_at: "2026-11-11" }] }
-        : String(url).includes("world-mechanics/associations") ? [] : { total: 0, drafts: [] },
+        : String(url).includes("world-mechanics/associations") ? {} : { total: 0, drafts: [] },
     )));
     try {
       render(<BuildDocumentSelector worldId="elderwyld" documents={[]} listStatus="ready"
@@ -486,4 +606,61 @@ describe("BuildDocumentSelector", () => {
     expect(within(dialog).queryByRole("button", { name: "Ironveil Property" })).not.toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Ironveil Manufactory Grounds" })).toHaveAttribute("aria-current", "page");
   });
+});
+
+it("groups only exact registry revisions under the authorized active page", async () => {
+  const page = {...record(DOC_A, "Spa", "winter"), world_id:"elderwyld", revision:5};
+  const source = (id:string, document:string, revision:string, namespace="dungeonbuddy.workspace-document-registry") => ({
+    origin:{namespace, object_id:document, revision_id:revision},
+    navigation:{status:"available", kind:"worldbuilding", label:"Spa"},
+    source_revision:{source_revision_id:id, content_sha256:"a".repeat(64)}, evidence_ref_ids:["ref"],
+  });
+  const sources = [
+    {...source("unavailable", DOC_A, "registry-revision:1"), navigation:{status:"unavailable", label:"Archived"}},
+    source("first", DOC_A, "registry-revision:2"), source("latest", DOC_A, "registry-revision:5"),
+    source("other", DOC_B, "registry-revision:2"), source("import", DOC_A, "registry-revision:2", "independent"),
+    source("future", DOC_A, "registry-revision:6"), source("bad", DOC_A, "other:5"),
+  ];
+  setNativeGraphAccessToken("fixture");
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(
+    String(url).includes("native-source-inspection/catalog") ? {
+      schema:"dmb_native_source_catalog_v1", scope:{managed_world_id:"elderwyld", scope_mode:"world",
+        campaign_id:null, native_world_id:"native", revision_id:"rev"},
+      catalogue:{space_id:"native", revision_id:"rev", sources},
+    } : {drafts:[], total:0, documents:[], next:null}));
+  try {
+    const selector = (parent: WorkspaceDocumentRecord) => <BuildDocumentSelector worldId="elderwyld" documents={[parent]} listStatus="ready"
+      activeDocumentId={null} activeRecord={null} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />;
+    const view = render(selector(page));
+    const dialog = within(openCategory("All documents"));
+    await dialog.findByText("Processing history (2)");
+    expect(dialog.getByRole("button", {name:"Archived"})).toBeVisible();
+    for (const other of [{...page, world_id:"other"}, {...page, status:"discarded" as const}]) {
+      view.rerender(selector(other));
+      expect(dialog.queryByText(/Processing history/)).toBeNull();
+    }
+    view.rerender(selector(page));
+    fireEvent.click(await dialog.findByText("Processing history (2)"));
+    expect(dialog.getAllByRole("button", {name:"Spa"})).toHaveLength(5);
+    for (const [revision, id] of [[2,"first"],[5,"latest"]]) {
+      const item = dialog.getByRole("button", {name:`Source revision ${revision} · Read only`});
+      expect(item).toHaveAttribute("data-document-id", `/build?world=elderwyld&nativeDocument=${id}`);
+    }
+    fireEvent.click(dialog.getByRole("button", {name:"Delete source revision 2 of Spa"}));
+    expect(dialog.getByText(/Delete “Source revision 2 of Spa”/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", {name:"Delete document"}));
+    fireEvent.click(await dialog.findByText("Processing history (1)"));
+    const withdrawals = request.mock.calls.filter(([path]) => String(path).endsWith("/build-source-withdrawals"));
+    expect(withdrawals).toHaveLength(1);
+    expect(JSON.parse(String(withdrawals[0][1]?.body))).toEqual({kind:"text", revision_id:"first"});
+    expect(dialog.getAllByRole("button", {name:"Spa"})).toHaveLength(5);
+    const previous = window.location.href;
+    try {
+      fireEvent.click(dialog.getByRole("button", {name:"Source revision 5 · Read only"}));
+      expect(window.location.search).toBe("?world=elderwyld&nativeDocument=latest");
+    } finally { window.history.replaceState({}, "", previous); }
+  } finally {
+    request.mockRestore();
+    setNativeGraphAccessToken(null);
+  }
 });

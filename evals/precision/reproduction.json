@@ -1,0 +1,28 @@
+{
+  "baseline": "historical-precision-v1",
+  "evidence_sha256": "a1c9a27f3a5251ea039e0f21cbb43925b59a3be1d10598356a6b64bbb1191840",
+  "freeze": {
+    "benchmark": "58ab4b09098e4dce64d69ed5451d1f1db8176baa1f01c39c926b04d0c19947cf",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "scoring": "d3bb9e5d251cb90e3c8953fa1eb9d520b3ffb712e90514ef645d1825d978cbbc",
+    "crosswalk": "3e53d35d745b4dbb3a172d93068c50d907a21980eccf4830e44a4bfb76164db8",
+    "writer": "off"
+  },
+  "inherit": [
+    "search",
+    "knowledge",
+    "index",
+    "passages",
+    "seeds",
+    "reranking",
+    "decomposition",
+    "dependencies",
+    "tables"
+  ],
+  "changes": {},
+  "mode": "reproduction",
+  "question": "Does a maintained implementation reproduce the frozen Historical Precision control without archived script execution?",
+  "prior_work": "3C reproduced the historical script chain. Its 172 packet variants and the 3B control do not validate a maintained implementation.",
+  "success": "Exact ordered final ID sets and route parity across 113 prompts, 436/440 groups and 110 complete. Explain any numeric or timing differences.",
+  "decision": "Reject substitution until the recovered code reproduces the original control."
+}

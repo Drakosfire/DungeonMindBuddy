@@ -66,3 +66,28 @@ def test_captured_session_requires_exact_registered_recap(monkeypatch, change):
     assert display.captured_source_presentation([item], 'world') == {
         ('source', 'revision', 'hash'): (name, 9 if change == 'exact' else 'unestablished',
                                          metadata['campaign_id'] if change in {'exact', 'opaque'} else None)}
+
+
+def test_page_display_selects_distinct_valid_origins_only(monkeypatch):
+    from uuid import uuid4
+    from application_state.content import pages
+
+    ident = uuid4()
+    calls = []
+
+    def inventory(**filters):
+        calls.append(filters)
+        return [N(page=N(work_object_id=ident, world_id="world", title="Harbor",
+                         campaign_id=None, object_revision=2))]
+
+    monkeypatch.setattr(pages, "page_inventory", inventory)
+    items = []
+    for key in (str(ident), "opaque", str(ident)):
+        _, _, item = objects()
+        item.source_artifact.source_classification = "dungeonbuddy.source:worldbuilding"
+        item.origin = N(namespace="dungeonbuddy.workspace-document-registry",
+                        object_id=key, revision_id="registry-revision:2")
+        items.append(item)
+    rows = display.source_display_metadata(items, "world")
+    assert [row["label"] for row in rows] == ["Harbor", None, "Harbor"]
+    assert calls == [dict(world_id="world", status=None, page_ids={ident})]

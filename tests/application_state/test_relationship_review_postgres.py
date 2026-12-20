@@ -14,7 +14,7 @@ def test_installed_relationship_completion_constraint_accepts_only_new_frozen_re
     completion={'schema':'dmb_build_relationship_review_completion_v1','context_receipt_sha256':'a'*64,'answer_basis':'working_draft_context','answer_context_status':'creative_proposal','answer_segments':[{'kind':'connective','text':'Ready for author review.'}],'citation_map':None,'source_citations':[],'collaboration':proposal}
     with psycopg.connect(application_state_dsn) as c:
         installed=c.execute(
-            "SELECT pg_get_functiondef('agent.validate_turn_graph_write()'::regprocedure)"
+            "SELECT pg_get_functiondef('agent.validate_turn_row(text,anyelement,anyelement)'::regprocedure)"
         ).fetchone()[0]
         assert 'dmb_build_relationship_review_completion_v1' in installed
         def allowed(value,profile=policy):

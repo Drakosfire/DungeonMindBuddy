@@ -274,7 +274,9 @@ def verify_selection_records(receipt, execution, event, proof, trace, *, questio
             or (not author_scope and semantic != isinstance(auth, t.PlanRequestedWorkAuthorizedV1))):
         raise ValueError('Plan decision kind differs from its actual producer')
     if author_scope:
-        if event.scope_observation != decode_author_scope_decision(request, result):
+        from .native_retrieval import revision_response
+        if (event.scope_observation != decode_author_scope_decision(request, result)
+                or event.revision_response != revision_response(request, result)):
             raise ValueError('Author scope observation differs from its exact SDK result')
     elif semantic:
         from .plan_authoring import decode_requested_work_decision
@@ -322,6 +324,7 @@ def verify_selection_records(receipt, execution, event, proof, trace, *, questio
                     {k: v.selected for k, v in result.answers.items()}}
                     if type(request) is NativePlanOpeningInputV2 else {}))
             if (any(getattr(event, key) != value for key, value in fields.items())
+                    or getattr(event, "selection_format", None) != fields.get("selection_format")
                     or event.original_capture != (request.original_capture.model_dump(mode='json',by_alias=True) if request.original_capture is not None else None)
                     or event.placement_catalog != (request.placement_catalog.model_dump(mode='json',by_alias=True) if request.placement_catalog is not None else None)
                     or event.original_capture_sha256 != request.target_capture_sha256

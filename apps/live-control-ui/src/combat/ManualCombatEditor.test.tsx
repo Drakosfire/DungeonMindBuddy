@@ -80,7 +80,7 @@ it('leaves the saved roster untouched while typing a name and checks it on Add',
   vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,_revision,draft)=>
     ({...record,revision:2,draft:structuredClone(draft)}));
   fireEvent.click(save);
-  await screen.findByText('Saved · Encounter saved.');
+  await screen.findByText('Saved');
   expect(save).toBeDisabled();
   expect(screen.getByRole('button',{name:'Revert'})).toBeDisabled();
 });
@@ -183,7 +183,6 @@ it('removes the current round anchor without a round jump or dangling group memb
   record.draft.groups=[{id:'crew-group',label:'Crew group',member_ids:[first.id,second.id],collapsed:false}];
   await open(record);
   const crew=within(screen.getByRole('row',{name:'Crew',exact:true}));
-  fireEvent.click(crew.getByText('Notes and participant options'));
   fireEvent.click(crew.getByRole('button',{name:'Remove Crew from encounter draft'}));
   expect(screen.queryByRole('row',{name:'Crew',exact:true})).toBeNull();
   expect(screen.getByText('Round 4')).toBeTruthy();
@@ -215,7 +214,6 @@ it('keeps source projection and edited fields on the same participant through re
   const projection=screen.getByRole('complementary',{name:'Exact source for Crew'});
   expect(projection).toHaveFocus();
   fireEvent.change(screen.getByLabelText('Position for Crew'),{target:{value:'Covered'}});
-  fireEvent.click(within(screen.getByRole('row',{name:'Crew',exact:true})).getByText('Notes and participant options'));
   fireEvent.click(screen.getByRole('button',{name:'Move Crew later'}));
   fireEvent.click(screen.getByRole('button',{name:'Bridge team · 2 participants'}));
   expect(screen.getByRole('row',{name:'Crew',exact:true})).toBeVisible();
@@ -228,4 +226,15 @@ it('keeps source projection and edited fields on the same participant through re
   expect(retained.draft.entities.map((actor:{id:string})=>actor.id)).toEqual([courier.id,crew.id]);
   expect(retained.draft.turn.active_actor_id).toBe(crew.id);
   expect(retained.draft.entities[1].mechanics_snapshot).toEqual(crew.mechanics_snapshot);
+});
+
+it('autosaves manual combat changes and clears acknowledged recovery',async()=>{
+  const {record,saved}=await open();
+  vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,revision,draft)=>
+    ({...record,revision:revision+1,draft}));
+  fireEvent.change(screen.getByLabelText('Stress current for Crew'),{target:{value:'0'}});
+  await waitFor(()=>expect(saved).toHaveBeenCalledTimes(1),{timeout:2500});
+  expect(screen.getByRole('status')).toHaveClass('sr-only');
+  expect(screen.queryByText(/Encounter saved/)).toBeNull();
+  expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
 });

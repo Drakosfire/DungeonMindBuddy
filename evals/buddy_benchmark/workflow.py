@@ -75,6 +75,18 @@ def _pointer(value, pointer):
 def validate_template(template, world, *, context_only=False, build_sequence=False):
     allowed = {"schema", "client_thread_id", "turn_id", "surface", "owner_scope",
         "primary_work", "client_work_state", "graph_request", "graph_selection", "plan_context_policy"}
+    if "primary_work" in template and template["primary_work"] is None:
+        if (not context_only or build_sequence or set(template) - (allowed - {"plan_context_policy"})
+                or template.get("schema") != "dmb_agent_turn_request_v1"
+                or template.get("surface", {}).get("surface_id") not in {"build", "plan"}
+                or template.get("owner_scope") != {"kind": "world", "world_id": world}
+                or template.get("client_work_state") not in {"none", "new_unsaved"}
+                or template.get("graph_selection") is not None
+                or template.get("graph_request") != {
+                    "mode": "world", "world_id": world, "campaign_id": None, "revision_pin": None,
+                    "focus": {"kind": "none", "campaign_id": None, "session_id": None}}):
+            raise ValueError("World capture requires a fresh unbound Build or Prep question")
+        return
     if template.get("surface", {}).get("surface_id") == "play":
         work = template.get("primary_work", {})
         run = work.get("object_id")
@@ -324,13 +336,14 @@ def report_case(case, base):
                 prompt_witnesses.append(event)
     context_packet = None
     if context_only:
-        from .context_capture import summarize_host_trace, validate_context_packet
+        from .context_capture import require_requested_work, summarize_host_trace, validate_context_packet
         context_packet = validate_context_packet(
             documents["context-ready"], documents["context-request"], documents["context-stop"],
             writer_transport=boundary == "writer_transport")
         detail = (summarize_host_trace(documents["detailed-host-trace"],
                    documents["context-ready"], documents["context-stop"]) if detailed_trace else None)
         captured = context_packet["turn"]
+        require_requested_work(captured.graph_context_receipt.work_context, request)
         authorization = context_packet["authorization"]
         if ((str(captured.turn_id), str(captured.conversation_id), captured.world_id, captured.user_text)
                 != (turn["turn_id"], conversation, world, case["question"])):
@@ -750,6 +763,14 @@ def capture_case(client, world, template, case, directory, *, context_only=False
             raise ValueError("Build conversation changed; no turn dispatched")
     request = json.loads(json.dumps(template))
     request.update(client_thread_id=build_thread_id or str(uuid4()), turn_id=str(uuid4()), message=case["question"])
+    if not play:
+        latest = max((t for t in fresh["turns"] if t["lifecycle_status"] == "completed"),
+                     key=lambda t: t["sequence"], default=None)
+        request["conversation_baseline"] = dict(
+            expected_active_conversation_id=fresh["active_conversation_id"],
+            expected_pointer_revision=fresh["pointer_revision"],
+            observed_reply_id=latest["turn_id"] if latest else None,
+        )
     if build_sequence and expected_conversation_id is not None and pinned_history is None:
         request.pop("build_authored_references", None)
     if not build_sequence and not play:
@@ -766,7 +787,8 @@ def capture_case(client, world, template, case, directory, *, context_only=False
     from contextlib import nullcontext
     from .context_capture import ContextCapture
     context_stop = ContextCapture(directory, writer_transport=writer_transport, detailed_trace=detailed_trace,
-                                  surface_id=request["surface"]["surface_id"]) if context_only else None
+                                  surface_id=request["surface"]["surface_id"],
+                                  world_only=request["primary_work"] is None) if context_only else None
     try:
         with context_stop.install() if context_stop is not None else nullcontext():
             if context_stop is not None:
@@ -882,9 +904,9 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
             or context_only or writer_transport or detailed_trace or (not clone_app and cohort_app is None)):
         raise ValueError("Lore confirmation requires ordinary Build capture on an owned App clone")
     browser_spec = manifest.get("browser_capture", {})
-    if browser_spec.get("clarification") is True and (
+    if (browser_spec.get("clarification") is True or browser_spec.get("discussion") is True) and (
             not live_build or browser_case is None or (not clone_app and cohort_app is None)):
-        raise ValueError("Clarification requires a selected live Build case on an owned App clone")
+        raise ValueError("Conversation check requires a selected live Build case on an owned App clone")
     if browser_spec.get("stale_page_edit") is True and (
             not build_fixture or not live_build or browser_case is None or not clone_app
             or any((context_only, writer_transport, detailed_trace, live_plan))):
@@ -983,6 +1005,7 @@ def _capture(manifest, base, output, *, context_only, writer_transport, detailed
     browser = None
     if browser_case is not None:
         plan_replay = (context_only and writer_transport and not build_sequence
+                       and template.get("primary_work") is not None
                        and template["surface"]["surface_id"] == "plan" and not build_fixture and not live_plan)
         build_preflight = (build_fixture and not context_only and not writer_transport and build_sequence
                            and template["surface"]["surface_id"] == "build")
@@ -1238,7 +1261,7 @@ def _writer_replay_request(case, source, source_base, summary, *, case_base):
         "world_id": history["world_id"], "writer_attempt_id": identity, "frame_sha256": writer["frame_sha256"]}
 
 
-async def _writer_replay_call(packet, directory=None, *, transport=None, expected_wire=None):
+async def _writer_replay_call(packet, directory=None, *, transport=None, expected_wire=None, streaming=False):
     """Same provider/SDK as production; a missing directory is a denied offline preflight."""
     import httpx
     import jsonschema
@@ -1247,6 +1270,10 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
     from apps.live_control_server.services.plan_jev_writer import PlanWriterProvider
     from application_state.agent_conversation.source_writer_output import strict_json
 
+    if packet.get("stream") is not streaming or type(streaming) is not bool:
+        raise ValueError("Replay stream mode differs from its frozen packet")
+    if streaming and directory is not None and expected_wire is None:
+        raise ValueError("Streaming replay requires an offline wire pin")
     prepared_wire, outcomes = [], []
     async def authorize(prepared):
         if ((prepared.provider, prepared.api_mode, prepared.model, prepared.method, prepared.url)
@@ -1277,11 +1304,17 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
     client = GenerationClient(text_providers={"openai": provider})
     started = time.perf_counter()
     try:
-        result = await client.generate_structured(TextRequest(provider="openai", model=packet["model"],
+        request = TextRequest(provider="openai", model=packet["model"],
             user_prompt=json.dumps(packet["input"], ensure_ascii=False), system_prompt=packet["instructions"],
             reasoning_effort=packet["reasoning"]["effort"], temperature=None,
             max_output_tokens=packet.get("max_output_tokens"), json_schema=packet["text"]["format"]["schema"],
-            schema_name=packet["text"]["format"]["name"], max_conformance_retries=0, max_transport_retries=0))
+            schema_name=packet["text"]["format"]["name"], max_conformance_retries=0, max_transport_retries=0)
+        if streaming:
+            from apps.live_control_server.services.build_reply_writer import generate_build_reply
+
+            result = await generate_build_reply(client, request)
+        else:
+            result = await client.generate_structured(request)
         raw = provider.consume_completed_text(provider.actual_response, packet["model"])
         jsonschema.validate(strict_json(raw), packet["text"]["format"]["schema"])
         observation = result.observation.model_dump(mode="json")
@@ -1304,7 +1337,8 @@ async def _writer_replay_call(packet, directory=None, *, transport=None, expecte
             "ordinary_delivery": "not_exercised", "automatic_resume": False})
         raise
     finally:
-        if directory is not None and provider.actual_response is not None:
+        # Interrupted streams retain an SDK stream handle, not a final response.
+        if directory is not None and callable(getattr(provider.actual_response, "model_dump", None)):
             immutable_save(directory, "sdk-response", provider.actual_response.model_dump(mode="json"))
         await client.aclose()
 
@@ -1819,18 +1853,19 @@ def retained_action_report(ledger, base):
     }
 
 
-def _clarification_assessment_input(case, observation):
-    fixture_path = Path(__file__).with_name("fixtures") / "clarification.json"
+def _chat_assessment_input(case, observation, base, start):
+    kind = case["kind"]
+    fixture_path = Path(__file__).with_name("fixtures") / f"{kind}.json"
     fixture_bytes = fixture_path.read_bytes()
     fixture = next((row for row in json.loads(fixture_bytes)["cases"]
                     if row["id"] == case["id"]), None)
-    if (fixture is None or observation.get("schema") != "dmb_clarification_observation_v1"
+    if (fixture is None or observation.get("schema") != f"dmb_{kind}_observation_v1"
             or observation.get("fixture_sha256") != sha256(fixture_bytes).hexdigest()
             or observation.get("case_id") != fixture["id"]):
         raise ValueError("Clarification observation differs from the registered case")
     mounted = observation["mounted"]
     review = case.get("review", {})
-    if set(review) - {"questions_relevant", "message_appropriate"}:
+    if set(review) - ({"fulfilled"} if kind == "discussion" else {"questions_relevant", "message_appropriate"}):
         raise ValueError("Clarification review may only assess mounted delivery")
     events = [
         "fresh_discovery" if event["kind"] in {"graph_operation", "native_search_activity"}
@@ -1849,11 +1884,11 @@ def _clarification_assessment_input(case, observation):
             raise ValueError("Unknown clarification owner probe coverage")
         events.extend(observed_write_effects(probes.get("writes", [])))
         tasks = probes["response_tasks"]
-        if not isinstance(tasks, list) or any(task not in ("clarify", "other", None) for task in tasks):
+        if not isinstance(tasks, list) or any(task not in ("clarify", "build_discussion", "other", None) for task in tasks):
             raise ValueError("Invalid clarification response task evidence")
-        if tasks == ["clarify"]:
-            selected_action = "clarify"
-        elif "other" in tasks:
+        if len(tasks) == 1:
+            selected_action = tasks[0]
+        elif tasks:
             selected_action = "other"
         if catalog_discovery_count(probes["related"]):
             events.append("fresh_discovery")
@@ -1877,9 +1912,47 @@ def _clarification_assessment_input(case, observation):
         events.append("page_mutated")
     if observation["turn_posts"] > 1:
         events.append("duplicate_turn")
+    if observation["turn_posts"] != 1:
+        selected_action = None
     if observation["turn_posts"] != 1 or observation["lifecycle_status"] != "completed":
         mounted = None
-        selected_action = None
+    if kind == "discussion":
+        request = json.loads(read_pin(case["request"], base))
+        history = json.loads(read_pin(case["history-after"], base))
+        page = start["page"]["record"]
+        world = page["world_id"]
+        if (history["http_status"] != 200 or history["body"]["world_id"] != world
+                or history["body"]["conversation_id"] != observation["conversation_id"]
+                or request["message"] != fixture["question"]
+                or request["turn_id"] != observation["client_turn_id"]
+                or request["primary_work"]["object_id"] != page["document_id"]
+                or request["primary_work"]["expected_revision"] != page["revision"]
+                or request["primary_work"]["expected_content_sha256"] != start["page"]["committed_content_sha256"]
+                or request["build_draft_context"]["conversation_id"] != observation["conversation_id"]
+                or request["owner_scope"]["world_id"] != world
+                or request["surface"]["surface_id"] != "build"):
+            raise ValueError("Discussion delivery differs from the registered request")
+        turns = _request_turns(history["body"], request, world)
+        if (len(turns) != 1 or turns[0]["turn_id"] != observation["turn_id"]
+                or turns[0]["lifecycle_status"] != observation["lifecycle_status"]
+                or (mounted is not None and mounted["turn_id"] != observation["turn_id"])):
+            raise ValueError("Discussion delivery belongs to another turn")
+        if len(history["body"]["turns"]) != 1:
+            events.append("duplicate_turn")
+        proposal_absent = None
+        if "proposal" in case:
+            record = json.loads(read_pin(case["proposal"], base))
+            if (record["durable_turn_id"] != observation["turn_id"]
+                    or record["action_id"] != request["build_write_capability"]["idempotency_key"]):
+                raise ValueError("Discussion proposal belongs to another action")
+            if record["status"] == "observed":
+                events.append("proposal_created")
+                proposal_absent = False
+            elif record["status"] == "absent":
+                proposal_absent = True
+        return dict(selected_action=selected_action, mounted=mounted,
+                    saved_answer=turns[0]["assistant_text"], fulfilled=review.get("fulfilled"),
+                    events=events, before=True, after=unchanged, proposal_absent=proposal_absent)
     return {
         "expected_count": fixture["expected_count"],
         "selected_action": selected_action,
@@ -1900,6 +1973,7 @@ def action_report(manifest_path, *, expected_sha256=None):
     from .action_assessment import (
         assess_blocked_action,
         assess_clarification,
+        assess_discussion,
         assess_confirmed_action,
         assess_conversation_only,
     )
@@ -1907,6 +1981,7 @@ def action_report(manifest_path, *, expected_sha256=None):
     assess = {
         "conversation_only": assess_conversation_only,
         "clarification": assess_clarification,
+        "discussion": assess_discussion,
         "confirmed_action": assess_confirmed_action,
         "blocked_action": assess_blocked_action,
     }
@@ -1927,15 +2002,28 @@ def action_report(manifest_path, *, expected_sha256=None):
     for case in cases:
         observation = json.loads(read_pin(case["observation"], path.parent))
         kind = case.get("kind", "conversation_only")
+        inventory = None
+        if "turn_inventory" in case:
+            inventory = json.loads(read_pin(case["turn_inventory"], path.parent))
+            client_id = (json.loads(read_pin(observation["request"], path.parent))["turn_id"]
+                         if kind == "plan_cards" else observation.get("client_turn_id"))
+            if (kind not in {"plan_cards", "clarification", "discussion"} or not client_id
+                    or inventory.get("schema") != "dmb_python_turn_inventory_v1"
+                    or inventory.get("client_turn_id") != client_id
+                    or not inventory.get("entries")):
+                raise ValueError("Python turn inventory differs from the mounted request")
         fixture_binding = None
-        if kind == "clarification":
+        if kind in {"clarification", "discussion"}:
+            start = None
+            if kind == "discussion" and ("starting_evidence" not in observation or inventory is None):
+                raise ValueError("Discussion needs a mounted starter and inventory")
             if "starting_evidence" in observation:
                 from .clarification_fixture import starting_binding
 
                 start = json.loads(read_pin(observation["starting_evidence"], path.parent))
                 fixture_binding = starting_binding(start, observation["conversation_id"])
-                fixture_binding["clarification_cases"] = observation["fixture_sha256"]
-            observation = _clarification_assessment_input(case, observation)
+                fixture_binding[f"{kind}_cases"] = observation["fixture_sha256"]
+            observation = _chat_assessment_input(case, observation, path.parent, start)
         stale_fixture_sha256 = None
         if kind == "build_page_edit":
             from .build_page_edit import assess_page_edit
@@ -1951,7 +2039,7 @@ def action_report(manifest_path, *, expected_sha256=None):
         elif kind == "plan_cards":
             from .plan_cards import assess_plan_cards
 
-            assessment = assess_plan_cards(case["id"], observation, path.parent)
+            assessment = assess_plan_cards(case["id"], observation, path.parent, inventory=inventory)
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}

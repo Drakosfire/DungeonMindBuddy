@@ -6,9 +6,9 @@ import { PreparedBuildImage, listPreparedImages, type PreparedImage } from "../.
 import { useEffect, useRef, useState } from 'react';
 import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBuildProposals,
   type BuildProposalRecord } from '../../api/buildDocumentProposalApi';
-import { getAgentNativeBodyExcerpt, getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
+import { getAgentNativeBodyExcerpt } from '../../api/liveApi';
 import type { WorldAgentConversationHistoryResponse } from '../../api/types';
-import type { BuildComposeBridge, CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
+import { NoProsePlacement, type BuildComposeBridge, type CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
 import { admitMarkdownInsertion } from '../../documentEditing/markdownInsertion';
 import { WorldPlanAgentAnswer } from './WorldPlanAgentAnswer';
 import { SourceCitationEvidence } from './SourceCitationEvidence';
@@ -19,15 +19,16 @@ import './BuildComposeProposal.css';
 import { buildProposalMarkdown } from '../../buildSurface/buildProposalMarkdown';
 import { guestBuildActive } from '../../guestWorld/guestBuildSession';
 
-export function useBuildCompose({ worldId, history, bridge, enabled, readHistory = enabled, onHistory, pageDocumentId, onReviewOnPage, onConstructionVisible, sourceKey = '' }: {
+export function useBuildCompose({ worldId, history, reserveConversation, bridge, enabled, readHistory = enabled, pageDocumentId, onReviewOnPage, onConstructionVisible, sourceKey = '' }: {
+  reserveConversation:(pointer: WorldAgentConversationHistoryResponse, turnId: string)=>Promise<WorldAgentConversationHistoryResponse>;
   worldId: string; history: WorldAgentConversationHistoryResponse | null; bridge: BuildComposeBridge | null;
-  onReviewOnPage?:()=>void; onConstructionVisible?:()=>void; enabled: boolean; readHistory?: boolean; pageDocumentId: string | null; sourceKey?: string; onHistory: (history: WorldAgentConversationHistoryResponse) => void;
+  onReviewOnPage?:()=>void; onConstructionVisible?:()=>void; enabled: boolean; readHistory?: boolean; pageDocumentId: string | null; sourceKey?: string;
 }) {
   const scope = enabled || readHistory ? `${worldId}:${history?.conversation_id ?? ''}` : '';
   const generation = useRef({ scope, epoch: 0 });
   if (generation.current.scope !== scope) generation.current = { scope, epoch: generation.current.epoch + 1 };
-  const current = useRef({ scope, epoch: generation.current.epoch, worldId, history, bridge, enabled, onHistory, pageDocumentId, sourceKey });
-  current.current = { scope, epoch: generation.current.epoch, worldId, history, bridge, enabled, onHistory, pageDocumentId, sourceKey };
+  const current = useRef({ scope, epoch: generation.current.epoch, worldId, history, bridge, enabled, pageDocumentId, sourceKey });
+  current.current = { scope, epoch: generation.current.epoch, worldId, history, bridge, enabled, pageDocumentId, sourceKey };
   const constructionScope=JSON.stringify([scope,history?.active_conversation_id,history?.pointer_revision]);
   const constructionView=useRef({sourceKey,pageDocumentId,bridge,scope:constructionScope,epoch:0});
   if(constructionView.current.sourceKey!==sourceKey||constructionView.current.pageDocumentId!==pageDocumentId
@@ -74,14 +75,8 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
       const captured = await start.bridge.capture();
       let pointer = start.history;
       if (!pointer.conversation_id) {
-        const created = await postWorldAgentNewConversation(start.worldId, { schema: 'dmb_agent_new_conversation_v1',
-          command_id: crypto.randomUUID(), expected_pointer_revision: pointer.pointer_revision, expected_active_conversation_id: null });
-        pointer = await getWorldAgentConversationHistory(start.worldId,{includeTurnCorrelation:true});
-        if (created.world_id !== start.worldId || pointer.world_id !== start.worldId
-          || pointer.conversation_id !== created.conversation_id || pointer.active_conversation_id !== created.conversation_id
-          || pointer.pointer_revision !== created.pointer_revision) throw new Error('The active conversation changed. Try again.');
-        if (!mounted.current || current.current.scope !== start.scope || current.current.epoch !== start.epoch) return false;
-        start.onHistory(pointer);
+        pointer = await reserveConversation(pointer, crypto.randomUUID());
+        if (!mounted.current || current.current.bridge !== start.bridge) return false;
         ownerScope = `${start.worldId}:${pointer.conversation_id}`;
         epoch = start.epoch + 1;
       }
@@ -102,7 +97,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     } finally { running.current = false; if (mounted.current) setBusy(false); }
   }
   async function prepareHarnessTurn(turnId:string,discussionOnly=false,requirePassage=false,useImageAbove=false,
-    expectedReferenceImageId?:string,contextualPlacement=false,offerImageMove=false) {
+    expectedReferenceImageId?:string,contextualPlacement=false,offerImageMove=false,passageOnly=false) {
     const start=current.current;
     if(!start.enabled||!start.bridge||!start.history)throw new Error('Open the current page and conversation before sending.');
     const snapshot=await start.bridge.captureContext();
@@ -113,15 +108,19 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
       catch(reason){
         if (offerImageMove) {
           try { selectedImage = Boolean(start.bridge.captureImageMoves?.().selected); }
-          catch { /* A non-image selection retains the normal placement guidance. */ }
+          catch { /* No image move is available. */ }
         }
-        if (!selectedImage) return {placementError:reason instanceof Error?reason.message:'Choose where this writing should go.'};
+        const optionalProse = contextualPlacement && !requirePassage && !useImageAbove && !passageOnly;
+        if (!selectedImage && !(optionalProse && reason instanceof NoProsePlacement))
+          return {placementError:reason instanceof Error?reason.message:'Choose where this writing should go.'};
       }
       if(captured && (captured.basis.world_id!==snapshot.world_id||captured.basis.document_id!==snapshot.document_id
         ||captured.basis.registry_revision!==snapshot.registry_revision||captured.basis.content_sha256!==snapshot.content_sha256
         ||captured.basis.visibility!==snapshot.visibility||captured.basis.draft_sha256!==snapshot.draft_sha256
         ||captured.basis.editor_sha256!==snapshot.editor_sha256||captured.basis.draft_generation!==snapshot.draft_generation))throw new Error('The page changed while preparing this request. Send again.');
     }
+    if(passageOnly && !requirePassage && !useImageAbove && captured?.basis.selection)
+      return {placementError:'Clear the highlight to retry, or choose Continue with selection to revise the highlighted text.'};
     if((requirePassage||useImageAbove)&&!captured?.basis.selection?.text.trim())
       return {placementError:'Select the passage on the page before continuing. Nothing was sent.'};
     let referenceImageId: string | undefined;
@@ -150,63 +149,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
       ||current.current.bridge!==start.bridge)throw new Error('The page or conversation changed before sending.');
     let pointer=start.history;
     const initializedConversation=!pointer.conversation_id;
-    if(!pointer.conversation_id){
-      const key=`dmb:build-initial-conversation:${start.worldId}`;
-      const previous=window.localStorage.getItem(key);
-      const command={schema:'dmb_agent_new_conversation_v1' as const,command_id:turnId,
-        expected_pointer_revision:pointer.pointer_revision,expected_active_conversation_id:null};
-      let pending=command;
-      if(previous){
-        const value:unknown=JSON.parse(previous);
-        if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('The saved conversation start needs recovery.');
-        const row=value as Record<string,unknown>;
-        if(Object.keys(row).sort().join(',')!=='command_id,expected_active_conversation_id,expected_pointer_revision,schema'
-          ||row.schema!==command.schema||typeof row.command_id!=='string'
-          ||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(row.command_id)
-          ||!Number.isSafeInteger(row.expected_pointer_revision)||(row.expected_pointer_revision as number)<0||row.expected_active_conversation_id!==null)
-          throw new Error('The saved conversation start needs recovery.');
-        pending={...command,command_id:row.command_id,expected_pointer_revision:row.expected_pointer_revision as number};
-      }
-      const bytes=JSON.stringify(pending);
-      window.localStorage.setItem(key,bytes);
-      if(window.localStorage.getItem(key)!==bytes)throw new Error('The conversation start could not be preserved.');
-      let confirmed:Awaited<ReturnType<typeof postWorldAgentNewConversation>>|undefined;
-      if(previous){
-        const status=await getWorldAgentNewConversationStatus(start.worldId,pending);
-        if(status.schema!=='dmb_agent_new_conversation_status_v1'||status.world_id!==start.worldId
-          ||status.command_id!==pending.command_id||status.command_kind!=='new'
-          ||status.expected_pointer_revision!==pending.expected_pointer_revision||status.expected_active_conversation_id!==null
-          ||!['confirmed','absent'].includes(status.status)||!/^[a-f0-9]{64}$/.test(status.request_fingerprint))
-          throw new Error('The saved conversation start could not be verified.');
-        if(status.status==='confirmed'){
-          if(status.receipt?.schema!=='dmb_agent_new_conversation_receipt_v1')throw new Error('The saved conversation start has no receipt.');
-          confirmed={schema:'dmb_agent_new_conversation_response_v1',world_id:start.worldId,conversation_id:status.receipt.conversation_id,
-            active_conversation_id:status.receipt.active_conversation_id,pointer_revision:status.receipt.pointer_revision};
-        }else{
-          if(status.receipt!==null)throw new Error('The conversation start status is inconsistent.');
-          const observed=await getWorldAgentConversationHistory(start.worldId,{includeTurnCorrelation:true});
-          if(observed.world_id!==start.worldId)throw new Error('The current conversation could not be verified.');
-          if(observed.pointer_revision!==pending.expected_pointer_revision||observed.active_conversation_id!==null){
-            if(window.localStorage.getItem(key)===bytes)window.localStorage.removeItem(key);
-            if(mounted.current&&current.current.scope===start.scope&&current.current.epoch===start.epoch)start.onHistory(observed);
-            throw new Error('The active conversation changed. Send again to use the current conversation.');
-          }
-        }
-      }
-      const created=confirmed??await postWorldAgentNewConversation(start.worldId,pending);
-      if(created.schema!=='dmb_agent_new_conversation_response_v1'||created.world_id!==start.worldId
-        ||typeof created.conversation_id!=='string'||!created.conversation_id
-        ||!Number.isSafeInteger(created.pointer_revision)||created.pointer_revision<1)
-        throw new Error('The conversation start response could not be verified.');
-      pointer=await getWorldAgentConversationHistory(start.worldId,{includeTurnCorrelation:true});
-      if(pointer.world_id!==start.worldId)throw new Error('The current conversation could not be verified.');
-      if(!mounted.current||current.current.scope!==start.scope||current.current.epoch!==start.epoch
-        ||current.current.bridge!==start.bridge)throw new Error('The page or conversation changed before sending.');
-      if(window.localStorage.getItem(key)===bytes)window.localStorage.removeItem(key);
-      start.onHistory(pointer);
-      if(pointer.conversation_id!==created.conversation_id||pointer.active_conversation_id!==created.conversation_id
-        ||pointer.pointer_revision!==created.pointer_revision)throw new Error('The active conversation changed. Send again to use the current conversation.');
-    }
+    if(initializedConversation) pointer=await reserveConversation(pointer,turnId);
     if(!pointer.conversation_id||pointer.conversation_id!==pointer.active_conversation_id)throw new Error('Open the current World conversation first.');
     const imageMoveCapture = offerImageMove ? await start.bridge.captureImageMoveTurn?.(pointer.conversation_id, pointer.pointer_revision) : null;
     if ((selectedImage && !imageMoveCapture) || (imageMoveCapture &&
@@ -219,14 +162,16 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     const action=crypto.randomUUID();
     const useContextualProse = contextualPlacement && !captured?.basis.selection && !requirePassage && !useImageAbove;
     const proposalCapture = captured && (!useContextualProse || captured.contextualProse) ? captured : undefined;
+    if(passageOnly && !proposalCapture)
+      return {placementError:'Buddy could not read the paragraphs on this page. Nothing was sent.'};
     if(proposalCapture)captures.current.set(action,proposalCapture);
     return {history:pointer,initializedConversation,imageMoveCapture,draftContext:{snapshot,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision},
       capability:proposalCapture?{idempotency_key:action,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision,
         basis:proposalCapture.basis,draft_markdown:proposalCapture.draftMarkdown,
         ...(useContextualProse ? {boundary_editor_json:proposalCapture.editorJson} : {}),
         ...(referenceImageId ? {reference_image_id:referenceImageId} : {}),
-        ...(!requirePassage&&!useImageAbove&&proposalCapture.pageBodyOffer?{page_body_offer:proposalCapture.pageBodyOffer}:{}),
-        ...(!requirePassage&&!useImageAbove&&proposalCapture.pageEndOffer?{page_end_offer:proposalCapture.pageEndOffer}:{})}:undefined};
+        ...(!passageOnly&&!requirePassage&&!useImageAbove&&proposalCapture.pageBodyOffer?{page_body_offer:proposalCapture.pageBodyOffer}:{}),
+        ...(!passageOnly&&!requirePassage&&!useImageAbove&&proposalCapture.pageEndOffer?{page_end_offer:proposalCapture.pageEndOffer}:{})}:undefined};
   }
   const values=records.scope===scope?records.values:[];
   const selected=opened?.documentId===pageDocumentId?opened:null;

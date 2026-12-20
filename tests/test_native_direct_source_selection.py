@@ -350,7 +350,8 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         catalog=next_catalog, principal=GM) == next_excerpt.text
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
+@pytest.mark.parametrize('route', ['named-legacy', 'clarified-name', 'clarified-placement',
+    'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
     from datetime import timedelta
@@ -362,7 +363,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     from apps.live_control_server.services import native_source_display
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
-    published = route != 'named-legacy'
+    published = route != 'named-legacy' and not route.startswith('clarified-')
     event_offers = route.startswith('event-')
     body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
@@ -438,7 +439,18 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     question = ('Where did the caravan disappear?' if route == 'event-only'
                 else 'What happened to the bridge?' if published
                 else 'What happened to the bridge in Session 9 recap?')
-    if route == 'contextual-published':
+    if route.startswith('clarified-'):
+        from types import SimpleNamespace as Record
+        from application_state.agent_conversation.native_corpus import contextual_source_request
+
+        inputs = ('What happened to the bridge?', 'Session 9 recap')
+        if route == 'clarified-placement':
+            inputs += ('After the first paragraph.',)
+        action = Record(clarification_inputs=inputs, intent=Record(message=inputs[-1]))
+        request = contextual_source_request(Record(policy=Record(action=action), events=()), inputs[-1])
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=request.lexical_query, source_scope_text=request.query)
+    elif route == 'contextual-published':
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text='Éphanna repaired',
             source_scope_text='Verify the exact wording about what Éphanna repaired in the played records. Return one passage.')
@@ -772,7 +784,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     prefix_case = route == 'lexical-then-direct-with-body'
     after_direct = route.startswith('broad-after-direct')
     mixed_hint = route == 'direct-published-hint'
-    published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
+    published_geometry = lexical_then_direct or route == 'named' or route.startswith(('direct-published', 'broad'))
     oversized = route.endswith('-oversized')
     if oversized:
         monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', lambda *_: 128_000)
@@ -802,6 +814,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                      expected_slice_sha256=sha256(part).hexdigest())
                 for i, part in enumerate((fragment, second) if lexical else (fragment,))
             ])
+            if not published_geometry:
+                # Even a legacy support span needs the substantive byte limit.
+                spans.append(_recap_source_spans(body, body.encode(), recap_digest)[0])
             if prefix_case:
                 from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
 
@@ -922,7 +937,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                  else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'writer_capacity' if oversized else None,
         with_draft, False, False,
-        message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
+        message=('What happened to the bridge in Session 9 recap?' if route == 'named' or not lexical else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
         authored_source='full_document' if authored_full else None,
         native_source_text=additional if authored_full else body,
@@ -1179,7 +1194,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     publication_lane, tmp_path, monkeypatch, renew_during_capture,
 ):
     from hashlib import sha256
-    from application_state.agent_conversation.native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1
+    from application_state.agent_conversation.native_corpus import NativeInitialSourceSearchAuthorizedV1, NativeBodySearchObservedV1
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
@@ -1189,7 +1204,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
 
     def record_grant(fence, method, **fields):
         result = commit(fence, method, **fields)
-        if method == 'authorize_native_body_search':
+        if method == 'authorize_initial_native_source_search':
             exposed, fresh = result
             private, _ = fence._checkpoint_handoff.committed
             assert fresh and exposed == private and exposed is not private
@@ -1203,7 +1218,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
             active = fence.turn
             durable = fence.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
             grant = durable.graph_context_execution.events[-1]
-            assert type(grant) is NativeBodySearchAuthorizedV1
+            assert type(grant) is NativeInitialSourceSearchAuthorizedV1
             assert grant.query_sha256 == sha256(fields['user_text'].encode()).hexdigest()
             assert not any(type(e) is NativeBodySearchObservedV1 for e in durable.graph_context_execution.events)
             grant_ids.append(grant.event_id)
@@ -1226,7 +1241,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     )
     assert len(grant_ids) == 1
     grant, = (row for trace in traces for row in trace.get('app_storage', ())
-              if row['operation'] == 'authorize_native_body_search')
+              if row['operation'] == 'authorize_initial_native_source_search')
     observation, = (row for trace in traces for row in trace.get('app_storage', ())
                     if row['operation'] == 'observe_native_body_search')
     assert ('turn_decode_validation' in observation['metrics']) is renew_during_capture
@@ -1433,7 +1448,8 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='covered-batch')
     execution = case.turn.graph_context_execution
-    selections = [e for e in execution.events if e.kind == 'native_retrieval_selected_v1']
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+    selections = [e for e in execution.events if type(e) in native_selection_types()]
     assert any(any(h.startswith('native-direct-source:') for h in s.selected_handles)
         and any(h.startswith('native-body:') for h in s.selected_handles) for s in selections)
     reads = acquired_body_reads(execution)
@@ -1715,6 +1731,7 @@ def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_sta
         row['authorization_event_id'] for row in reads[:2]]
     assert all(event.failure_code == 'native_body_unavailable'
                for event in updated.graph_context_execution.events[-2:])
+    assert all(event.passage_policy == "short_prose_v1" for event in updated.graph_context_execution.events[-2:])
     assert settle(updated, reads[:2]) == (updated, False)
     for changed in (reads, reads[2:], tuple(reversed(reads[:2]))):
         with pytest.raises(ApplicationStateValidationError):
@@ -1744,6 +1761,13 @@ def test_direct_source_callback_cannot_mutate_retained_grant(application_state_d
     assert fresh
     retained = next(e for e in updated.graph_context_execution.events if e.event_id == grant['event_id'])
     assert retained.source_revision_id == grant['source_revision_id']
+    stored = case.service.inspect_turn(world_id=updated.world_id, turn_id=updated.turn_id)
+    assert stored.graph_context_execution.events[-1].passage_policy == "short_prose_v1"
+    replay, fresh = case.service.observe_native_direct_source(
+        updated.world_id, updated.conversation_id, updated.turn_id, expected_revision=updated.revision,
+        expected_attempt=updated.attempt, event_id=stored.graph_context_execution.events[-1].event_id,
+        authorization_event_id=grant["event_id"], read=lambda _: pytest.fail("Replayed source read"))
+    assert not fresh and replay == stored
     assert updated.graph_context_execution.events[-1].failure_code == 'native_body_unavailable'
 
 
@@ -2707,3 +2731,41 @@ def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode,
     assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
         captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
     assert tuple(opened) == expected
+
+
+@pytest.mark.parametrize("text, eligible", [
+    ("À l’aube, Néra portait un manteau.\r\n", True),
+    ("One line.\nAlready has two selectable lines.", False),
+    ("A" * 500, True), ("A" * 501, False),
+    ("One account.\n\nAnother account.", False),
+    ("# Account\nA story.", False),
+    ("- An item.", False),
+    ("A story.\n\n[Map](dmb-node:map)", False),
+])
+def test_direct_indivisible_note_keeps_exact_full_source_label(lane, text, eligible):
+    from tests.test_native_corpus_source_access import capture
+    from application_state.agent_conversation import native_corpus as bodies
+    from application_state.agent_conversation.native_writer import body_handle
+
+    admit(lane, body=text)
+    snapshot = capture(lane)
+    catalog, excerpt = bodies.build_native_full_document(snapshot.authority, snapshot.members[0], text)
+    read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
+        catalog=catalog, excerpt=excerpt, failure_code=None, passage_policy="short_prose_v1")
+
+    def project(*events):
+        return bodies.body_frame_and_supports(snapshot.authority, SimpleNamespace(events=events),
+            body_handle, passages_only=True, catalogs={catalog.catalog_sha256: catalog})
+
+    assert not project()[1]
+    assert not project(read.model_copy(update={"passage_policy": None}))[1]
+    frame, supports = project(read)
+    assert bool(supports) == eligible
+    if eligible:
+        row, = frame["excerpts"]
+        assert row["text"] == text and row["extent_kind"] == "full_document"
+        citation = bodies.body_citation(supports[0], index=0, text="Answer", producer=uuid4(), envelope_sha256="a"*64)
+        assert citation.selector_policy == "native_full_document_v1"
+        assert citation.excerpt_sha256 == catalog.source.revision.content_sha256
+        session = catalog.model_copy(update={"source": catalog.source.model_copy(update={"session_scope": 1})})
+        assert not bodies._is_writer_passage(read, session)

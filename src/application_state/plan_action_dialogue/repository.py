@@ -15,6 +15,7 @@ from application_state.agent_conversation.types import WorldPointer
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 from application_state.plan_action_dialogue.types import (
     PlanActionBasis,
+    PlanActionContinuation,
     PrivatePlanActionConsultation,
     decode_consultation,
     PlanActionPlayableTargetReceipt,
@@ -343,43 +344,97 @@ def lock_dispatch(
     return record
 
 
+def resolve_predecessor(
+    conn: psycopg.Connection, current: PlanActionRecord, predecessor_id: UUID,
+    pointer: WorldPointer, surface_instance_id: str, *, lock: bool,
+) -> tuple[PlanActionContinuation, str]:
+    return _resolve_selection_reply(
+        conn, pointer=pointer, predecessor_id=predecessor_id, current_id=current.action_id,
+        basis=current.basis, draft_sha256=current.draft_sha256, draft_matches_basis=current.draft_matches_basis,
+        selected_text_sha256=current.selected_text_sha256, selection_anchor=current.selection_anchor,
+        surface_instance_id=surface_instance_id, lock=lock,
+    )
+
+
+def saved_reply_dialogue(conn, capture, basis: PlanActionBasis, pointer: WorldPointer, *, current_id=None, lock=False):
+    """The original action can have only one successor across both writers."""
+    from application_state.agent_conversation.plan_authoring import text_digest
+
+    if (pointer is None or pointer.active_conversation_id != capture.conversation_id
+            or pointer.revision != capture.expected_pointer_revision
+            or capture.target_kind != "replace_selection" or capture.saved_reply is None
+            or (capture.world_id, capture.document_id, capture.base_revision, capture.base_content_sha256)
+            != (basis.world_id, basis.document_id, basis.object_revision, basis.content_sha256)):
+        raise ApplicationStateConflictError("The Plan or conversation changed before replying")
+    link, question = _resolve_selection_reply(
+        conn, pointer=pointer, predecessor_id=capture.saved_reply.action_id, current_id=current_id,
+        basis=basis, draft_sha256=capture.draft_sha256, draft_matches_basis=capture.draft_sha256 == basis.content_sha256,
+        selected_text_sha256=text_digest(capture.selected_text), selection_anchor=capture.saved_reply.selection_anchor,
+        surface_instance_id=basis.document_id, lock=lock,
+    )
+    if link.clarification_id != capture.saved_reply.clarification_id:
+        raise ApplicationStateConflictError("The reply does not identify this saved question")
+    return [{"role": "user", "content": link.previous_instruction}, {"role": "assistant", "content": question}]
+
+
+def _resolve_selection_reply(
+    conn, *, pointer, predecessor_id, current_id, basis, draft_sha256, draft_matches_basis,
+    selected_text_sha256, selection_anchor, surface_instance_id, lock,
+):
+    """Resolve the exact saved question. Recheck under lock before dispatch."""
+    from application_state.plan_action_dialogue.graph_consultation import consultation_result_digest
+
+    if predecessor_id == current_id:
+        raise ApplicationStateConflictError("action cannot continue itself")
+    predecessor = _get_by_id(conn, predecessor_id, lock=lock)
+    previous = None if predecessor is None else predecessor.consultation
+    if (predecessor is None or predecessor.status != "completed" or previous is None
+            or previous.result is None or previous.result.kind != "clarification"
+            or predecessor.basis != basis
+            or predecessor.draft_matches_basis != draft_matches_basis
+            or predecessor.draft_sha256 != draft_sha256
+            or predecessor.target_kind != "replace_selection"
+            or predecessor.selected_text_sha256 != selected_text_sha256
+            or predecessor.selection_anchor != selection_anchor
+            or pointer.world_id != basis.world_id
+            or previous.receipt.origin_conversation_id != pointer.active_conversation_id
+            or previous.receipt.origin_pointer_revision != pointer.revision
+            or previous.receipt.surface_instance_id != surface_instance_id):
+        raise ApplicationStateConflictError("clarification predecessor differs from the current action basis")
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT action_id FROM plan_action.action WHERE action_id IS DISTINCT FROM %s AND ("
+            "consultation->'receipt'->'continuation'->>'continuation_of_action_id' = %s "
+            "OR authoring_origin->>'continuation_of_action_id' = %s) LIMIT 1",
+            (current_id, str(predecessor_id), str(predecessor_id)),
+        )
+        if cur.fetchone() is not None:
+            raise ApplicationStateConflictError("clarification predecessor is already superseded")
+    return PlanActionContinuation(
+        continuation_of_action_id=predecessor_id,
+        clarification_id=previous.result.result_id,
+        previous_result_sha256=consultation_result_digest(previous.result),
+        previous_instruction=predecessor.instruction,
+    ), previous.result.message
+
+
 def validate_predecessor(
     conn: psycopg.Connection, current: PlanActionRecord, consultation: PrivatePlanActionConsultation,
 ) -> None:
-    from application_state.plan_action_dialogue.graph_consultation import consultation_result_digest
-
     receipt = consultation.receipt
     link = receipt.continuation
     if link is None:
         return
-    if link.continuation_of_action_id == receipt.action_id:
-        raise ApplicationStateConflictError("action cannot continue itself")
-    predecessor = _get_by_id(conn, link.continuation_of_action_id, lock=True)
-    previous = None if predecessor is None else predecessor.consultation
-    if (predecessor is None or predecessor.status != "completed" or previous is None
-            or previous.result is None or previous.result.kind != "clarification"
-            or previous.result.result_id != link.clarification_id
-            or consultation_result_digest(previous.result) != link.previous_result_sha256
-            or predecessor.instruction != link.previous_instruction
-            or predecessor.basis != receipt.basis
-            or predecessor.draft_matches_basis != receipt.draft_matches_basis
-            or predecessor.draft_sha256 != receipt.draft_sha256
-            or predecessor.target_kind != receipt.target_kind
-            or predecessor.selected_text_sha256 != receipt.selected_text_sha256
-            or predecessor.selection_anchor != current.selection_anchor
-            or previous.receipt.origin_conversation_id != receipt.origin_conversation_id
-            or previous.receipt.origin_pointer_revision != receipt.origin_pointer_revision
-            or previous.receipt.surface_id != receipt.surface_id
-            or previous.receipt.surface_instance_id != receipt.surface_instance_id):
-        raise ApplicationStateConflictError("clarification predecessor differs from the current action basis")
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT action_id FROM plan_action.action WHERE action_id <> %s AND "
-            "consultation->'receipt'->'continuation'->>'continuation_of_action_id' = %s LIMIT 1",
-            (receipt.action_id, str(link.continuation_of_action_id)),
-        )
-        if cur.fetchone() is not None:
-            raise ApplicationStateConflictError("clarification predecessor is already superseded")
+    pointer = WorldPointer(
+        world_id=receipt.basis.world_id,
+        active_conversation_id=receipt.origin_conversation_id,
+        revision=receipt.origin_pointer_revision,
+    )
+    expected, _ = resolve_predecessor(
+        conn, current, link.continuation_of_action_id, pointer, receipt.surface_instance_id, lock=True,
+    )
+    if expected != link:
+        raise ApplicationStateConflictError("clarification predecessor differs from the saved question")
 
 
 def write_consultation(
@@ -441,6 +496,22 @@ def list_basis(conn: psycopg.Connection, basis: PlanActionBasis) -> list[PlanAct
         for record in records
     ]
     return list(reversed(reconciled))
+
+
+def consumed_questions(conn, world_id: str, records: list[PlanActionRecord]) -> set[str]:
+    ids = [str(row.action_id) for row in records
+           if row.consultation and row.consultation.result and row.consultation.result.kind == "clarification"]
+    if not ids:
+        return set()
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT parent FROM (SELECT COALESCE("
+            "authoring_origin->>'continuation_of_action_id', "
+            "consultation->'receipt'->'continuation'->>'continuation_of_action_id') AS parent "
+            "FROM plan_action.action WHERE world_id = %s) links WHERE parent = ANY(%s)",
+            (world_id, ids),
+        )
+        return {row[0] for row in cur.fetchall()}
 
 
 def list_conversation(

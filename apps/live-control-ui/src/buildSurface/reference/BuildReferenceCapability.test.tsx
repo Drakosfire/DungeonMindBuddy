@@ -69,13 +69,18 @@ it('inserts an existing reference, roundtrips Markdown and opens the same native
     expect(markdown).toContain('#dmb-ref:graph-node:ent:fellinor');
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
-    await waitFor(() => expect(api.inspectNativeGraph).toHaveBeenCalledWith(pin, { kind: 'entity', entity_id: 'ent:fellinor' }, expect.any(AbortSignal)));
+    // Markdown chips persist the node ID and resolve in the current World.
+    expect(api.inspectCurrentWorldEntity).toHaveBeenCalledWith('w', 'ent:fellinor', expect.any(AbortSignal));
+    expect(api.inspectNativeGraph).not.toHaveBeenCalled();
+    vi.mocked(api.inspectCurrentWorldEntity).mockClear();
     expect(api.postManagedWorldGraphProjection).not.toHaveBeenCalled();
     view.unmount();
     current = session('doc-a', 'w', makeEditor(importMarkdownWithAdapter(markdown).doc));
     render(<Harness />);
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
+    expect(api.inspectCurrentWorldEntity).toHaveBeenCalledWith('w', 'ent:fellinor', expect.any(AbortSignal));
+    expect(api.inspectNativeGraph).not.toHaveBeenCalled();
 });
 it("removes a composed row when its last block is a removed Document Context reference", async () => {
     const ref = { type: "paragraph", content: [
@@ -292,4 +297,26 @@ it('reuses document context across cursor moves and refreshes on content changes
     selection = { kind: 'managed', worldId: 'other' };
     view.rerender(<Harness />);
     expect(screen.queryByRole('complementary', { name: 'Document context' })).toBeNull();
+});
+
+it("allows a matched draft to tag without granting saved tools and withdraws on a World switch", async () => {
+    selection = {kind:"managed", worldId:"w"};
+    const editor = makeEditor();
+    const view = (editable: boolean) => <AgentInteractionProvider>
+        <BuildReferenceCapability documentId={null} draft={{worldId:"w", editor, editable}}>
+            <EditorContent editor={editor}/><Probe />
+        </BuildReferenceCapability>
+    </AgentInteractionProvider>;
+    const mounted = render(view(true));
+    await waitFor(() => expect(publication?.projectionBindings).toEqual([]));
+    expect(api.getNativeGraphObjects).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name:"Add World reference"}));
+    fireEvent.click(await screen.findByRole("button", {name:"Add ent:fellinor"}));
+    expect(exportMarkdownWithAdapter(editor.getJSON())).toContain("#dmb-ref:graph-node:ent:fellinor");
+    mounted.rerender(view(false));
+    expect(screen.queryByRole("button", {name:"Add World reference"})).toBeNull();
+    expect(await screen.findByRole("button", {name:/Open .* in the World viewer/})).toBeVisible();
+    selection = {kind:"managed", worldId:"other"};
+    mounted.rerender(view(true));
+    expect(screen.queryByRole("complementary", {name:"Document context"})).toBeNull();
 });

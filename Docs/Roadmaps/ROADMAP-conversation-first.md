@@ -1,0 +1,223 @@
+# Conversation first
+
+Delivery plan · 2026-12-19 · Signed-in World conversation across Home, Build, Adventure and other Buddy pages
+
+## The fourth-surface test
+
+**Can a fourth workspace get a fully functioning Buddy conversation by registering its context and capabilities, without adding conversation logic?** This is the architectural acceptance test for every change below.
+
+A GM can also talk to Buddy with **zero surface capabilities**. With an authorized World and a working provider, the same conversation can brainstorm, answer from dialogue, remember corrections and continue across navigation. Remove every editor, saved page, active session and domain tool. The composer, replies, history and recovery still work.
+
+**Current work is C3.** The integrated test host runs the shared conversation across Home, Build and Adventure, including active play. Finish connecting authorized actions, review, recovery and saved results through that same owner. Switch all production entry points together in C4.
+
+## G0 · A GM can always talk to Buddy
+
+Every deliberate nonempty Send or Enter appears once immediately. Keep accepting input while another turn runs or recovers. The GM never has to unlock an editor, save, choose a card, fix a session, repair storage or clear history to ask. Buddy owns context acquisition, delivery and recovery.
+
+Judge success by what the GM asked for. Sometimes the best response is a vivid new idea. Sometimes it is a cited fact, a correction carried forward, or a short acknowledgment that stops there. Keep invention, recorded fact, proposal and committed change distinct. A spinner, local receipt, outage notice or HTTP 200 earns no credit as an answer.
+
+### The same conversation through four requests
+
+| GM request | What Buddy does | What the surface supplies |
+|---|---|---|
+| In Adventure with unsaved changes, “What would make a walking tenement terrifying?” | Develop the idea in chat. No editor inspection, save warning, lookup or proposed edit. | Nothing. |
+| “How does that fit what I've written here?” | Interpret “here” in dialogue, then request only the relevant current text. Distinguish saved and unsaved evidence. | A bounded snapshot of the original card or a precise reason it cannot be read. |
+| “Put that into the second paragraph.” | Resolve the destination, use the authorized edit or review path and report the verified outcome. | A revision-bound editing capability and its result. |
+| Start play in Adventure, ask how the players discover it, then develop the creature in Build. | Continue the same idea and retain the GM's decisions. Use new context only when the next request needs it. | Adventure supplies the session context. Build supplies page context. Both use the same thread. |
+
+These examples illustrate behavior. Never encode their wording in routing or use them to replace registered evaluations.
+
+## One module and one decision path
+
+The [World conversation contract](../Design/DESIGN-unified-world-conversation.md) governs the lifecycle. The [Jev-first contract](../Design/DESIGN-jev-first-pi.md) governs decisions. Keep the [experience contract](../Design/DESIGN-conversation-experience.md) and [G0 goals](../Design/GOALS-conversation-experience.md) binding across all surfaces.
+
+| Owner | Sole responsibility |
+|---|---|
+| World conversation module | Own composer, intake, thread selection, ordered transcript, progress, streaming, history, continuity, follow-ups, recovery, cancellation, user-facing errors and the presentation of results. Live and restored replies use the same projection. |
+| Conversation service | Resolve account, World and intended thread, deduplicate client keys, persist turns and provide exact outcome lookup. Enforce access before disclosure or dispatch. |
+| Shared agent runtime | Run one Pi loop for the conversation. The host offers authorized capabilities. Jev selects the objective, context gaps and actions. The reasoning model handles open arguments within the offer. The shared retrieval scheduler bounds and deduplicates reads. Return observations to the same turn. |
+| Surface registration | Supply origin identity, optional context readers, available operations, constraints and specialized result views. Update or retire those bindings as the workspace changes. |
+| Domain service | Validate permission, target, current revision and explicit effect authority at use. Return evidence, a verified receipt, a refusal or an uncertain outcome. Own reconciliation of the operation. |
+
+### What a surface can configure
+
+**Adventure is one surface.** Starting or ending play changes the available context and operations. It must preserve the conversation, composer and pending replies. The internal origins `plan` and `play` distinguish a document from a session for authorization and recovery. The GM never needs to pick an origin to ask a question.
+
+| Context | Optional reads | Optional operations and limits |
+|---|---|---|
+| Build | Saved page, selection, draft, related material | Propose or apply authorized page changes. Respect page authority. |
+| Adventure document | Selected card, current text, encounter binding | Edit a verified target or prepare an encounter. Preserve sibling cards and unrelated work. |
+| Adventure during play | Admitted edition, session, current scene, permitted notes | Offer only authorized session and scene operations. Preserve audience, time and edition limits. |
+
+Register existing services and components through the [contributor contract](../Guides/GUIDE-surface-contributor-map.md#registering-conversation-capabilities). A surface may render a review card or open a citation. It cannot provide a submit handler, classify user language, choose a runtime, inject its draft, own a transcript, veto Send or present a conversation warning. A registration advertises possibilities. The server builds the actual authorized offer at use.
+
+**Adding a surface** should touch registration, domain code, specialized rendering and their tests only. Allow identity declarations where the protocol requires them. A new branch in intake, intent, history, delivery, recovery or error presentation fails the test. Use a test-only fourth workspace through the real registration boundary. No new shipped workspace, alternate composer or test-only conversation implementation.
+
+### One turn from Send to useful reply
+
+1. **Receive.** Append the message with a new client key before storage, locks, history, editor, network or model work. Clear only the submitted draft. Capture the intended scope, observed reply, explicit references and origin identity without reading content.
+2. **Authorize.** Resolve the intended account, World and thread automatically. Hold unresolved text locally within that session. Never deliver it to a different account, World or later active thread. Admit follow-ups independently and order dependent answers.
+3. **Interpret.** Give the same opening decision the message, admitted dialogue and available choices. Answer directly when sufficient. No keyword, punctuation, command grammar, view mode or additional classifier decides what the GM meant. Explicit controls keep their deterministic routes.
+4. **Acquire on demand.** Fetch a private excerpt only following a relevant decision. Recheck the original instance and selection. Bound the wait. Treat a missing, stale, denied or failed capability as an observation. Keep read permission separate from write authority. Never substitute a different open target.
+5. **Respond or act.** Preserve the requested destination. An idea in chat cannot create a proposal or write. An authorized action must remain possible. Revalidate immediately before an effect, respect review requirements, retain its receipt and block only conflicting effects while an outcome is uncertain.
+6. **Reconcile.** Stream useful prose, reconcile by identity with the authoritative saved result and preserve citations, choices and retry lineage. Navigation changes the next turn's context. In-flight work retains its original target. Recovery reads never dispatch the provider or repeat a write.
+
+### Who should hear about a failure?
+
+The conversation module evaluates what the missing capability changes for this request. Surfaces and tools return structured outcomes. They do not turn internal state into chat copy.
+
+| Situation | GM experience | Operational record |
+|---|---|---|
+| Unsaved layout, missing scene or stale editor unrelated to the request | Answer normally. No unsolicited warning. | Record relevant diagnostics locally if a failure actually occurred. Do not probe readiness to produce a notice. |
+| A requested excerpt is unavailable | Help with the supported part. Explain the precise limitation only if it affects the answer. Identify saved-only evidence before relying on it. | Record the failed capability and outcome without private text. |
+| A save failed or a change is uncertain | Show a save issue beside the affected work. If Buddy was asked to change it, state what did and did not complete in that turn. Offer safe recovery. | Preserve the operation identity, uncertainty and receipt. Never infer success from generated prose. |
+| Scope, network or provider prevents delivery | Keep the message visible in its original scope. Explain its actual status, retry safe work automatically and expose an explicit recovery action when necessary. Continue accepting messages. | Distinguish local, dispatched, unconfirmed and terminal states. Count an unanswered valid request as a failure. |
+
+Keep technical details in protected diagnostics. Preserve actionable failures, stack traces and correlation IDs without exposing credentials or private drafts. Avoid repeated notices. Ask the GM only for a meaningful decision, such as which of two plausible creatures they intended. Follow the [UI patterns](../Guides/GUIDE-buddy-design-patterns.md).
+
+## Where implementation stands
+
+[BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) accepts a conversation host. The [browser harness](../../apps/live-control-ui/tests/ConversationHostEntry.tsx) supplies [WorldConversationHost](../../apps/live-control-ui/src/LocalWorkspace.tsx). The ordinary [App entry](../../apps/live-control-ui/src/App.tsx) still uses the legacy path. Merging a slice does not switch the signed-in dock.
+
+| Stage | Evidence on the replacement path | Still to prove |
+|---|---|---|
+| C0–C1 | The [inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) records the baseline failures. [Durable turn checks](../../tests/test_saved_turn_recovery.py) exercise admission, two-tab races and exact recovery. | The [idle refresh](https://github.com/Drakosfire/DungeonMindBuddy/pull/8016) replay saved both previously unanswered sends on the displayed thread. A forced switch during Send kept the refused text local and the next send completed once. The refused request remains unanswered. Verify the races signed in. Never move a captured request or repeat a possible effect. Keep the matched performance and regression gates. |
+| C2 | [Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise message submission, a fourth registration, an empty registration, broken history and navigation. | Complete the [fault matrix](#fault-matrix) on the integrated candidate and record the negative controls. |
+| C3 | Shared discussion, optional context and evidence run in the test host. [Completed session citations](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) reopen after navigation. [Roster selection](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) distinguishes a proposed command from missing or competing sheets. [Transaction checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8024) cover the answer and roster together. [Host checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover receipt recovery and card refresh with simulated replies. [Dispatch checks](../../tests/application_state/test_conversation_roster_commit.py) exercise explicit preparation on a settled saved card and answers from Home with simulated providers. | Bind a send before autosave to its intended card revision. Finish preview, changes and Undo. Verify the real card and Tracker. Finish the other operation, review, retry and result families in the inventory. |
+| C4–C5 | Production still has the conflicts below. | Remove the competing paths, qualify one candidate with Think with me, activate the reviewed release and verify the signed-in product on desktop and narrow layouts. |
+
+### Local evidence and the signed-in checkpoint
+
+These Chromium runs used disposable Worlds, local operator access, Jev 1.14.0 and gpt-6-luna. Each uses a different revision. None establishes signed-in behavior or benchmark qualification.
+
+- [Cross-page continuity](https://github.com/Drakosfire/DungeonMindBuddy/pull/7982) at `e78c1d73cf5` saved four first-attempt turns in one thread. The GM switched from Build during a reply, changed a brass heron's toll from coins to apologies in Adventure, started play and returned to Build after reload. The last answer risked attributing the invented toll to the saved page. Score recorded facts separately from ideas.
+- [Saved page recall](https://github.com/Drakosfire/DungeonMindBuddy/pull/7977) at `4a9c1c53561` found Lysandro on a different World page while Adventure was open. The quote reopened and a chat-only change survived the switch to Build and reload on Home.
+- [Session recall](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) at `a3ad01e35de` identified two participants and one absentee from Home without a document. Both the scene note and closing reflection reopened in Adventure. A follow-up produced an explicitly invented consequence. The planned, prepared and confirmed participation benchmark remains open.
+
+**Check in at the first genuine signed-in demonstration.** Repeat the four-turn path in one isolated World through the normal product UI. Verify the original targets, new context, saved sequence and effects. Report the revision, transcript highlights, failures and remaining work promptly.
+
+### Production conflicts to remove together
+
+| Conflict with G0 | Required disposition |
+|---|---|
+| The host can replace Play conversation with an unavailable notice. [Availability](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) can disable Send during saving, history checks and recovery. | Keep the conversation mounted. Express missing capabilities in the offer. Retire these intake gates. |
+| [Working target](../../apps/live-control-ui/src/agentInteraction/workingTarget.ts) interprets prose. [Graph discovery](../../apps/live_control_server/services/pi_graph_connect.py) intercepts wording before the common decision. | Delete semantic shortcuts and test their positive and negative cases through one decision owner. Preserve explicit controls and domain validators. |
+| The [server](../../apps/live_control_server/services/agent_turn_service.py) selects different orchestration paths by request and surface. The Plan component owns multiple submission, recovery and notice paths. | Reduce surface paths to capability implementations. Remove displaced lifecycle owners and duplicate receipt checks. Verify one dispatch per intended operation. |
+
+Use this as the migration map. Keep the detailed [cutover inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) authoritative for each behavior, owning test, preservation requirement and deletion check. Preserve guest restrictions and the complete-only Index contract.
+
+## Serial delivery
+
+Start every PR from refreshed main after the preceding dependency lands. Keep tests, documentation and any migration with the behavior. Use the existing host, services and evidence. Reuse passing work where it satisfies these gates. Do not restart finished slices or build another parallel framework. C1–C3 prepare the same implementation behind tests. C4 replaces all production entry points together. C5 verifies the shipped product.
+
+### C0 · Make ownership enforceable
+
+**Carry forward** the [AGENTS.md rule](../../AGENTS.md#conversation-first), G0, [baseline failures](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory) and the original benchmark inputs. Verify the design, contributor map and inventory agree on who owns every Send guard, early return, command interception, error and recovery path. Update those contracts with any newly discovered boundary.
+
+**Exit** — Every conflict has a removal check and a reproducible failure or a named missing observation. Demonstrate the checks catch the original inaccessible editor and malformed recovery record. Record matched pre-change measurements before changing serving behavior.
+
+### C1 · One durable conversation independent of work
+
+**Verify and close gaps in the existing service.** Admit a message without a saved object, active session, editor revision, action target or write envelope. Deduplicate before model work. Project the same identity, origin, response, evidence and effect references from delivery, exact lookup and history. Preserve saved user data and verify readback if storage changes.
+
+**Exit** — Prove simultaneous first sends, two tabs, rapid corrections, an unanswered prior turn, stale pointers, wrong-account rejection and lost acknowledgments. One transport retry settles one message. Two intentional identical messages remain distinct. Verify an unrelated follow-up during an uncertain effect.
+
+### C2 · Prove the shared owner in the actual World host
+
+**Integration contract.** Mount the replacement through the existing World host in the integration harness. Exercise the real registration boundary, composer, transcript, thread selection, delivery and recovery together. Start with empty capabilities. Add a fourth test workspace by registration alone. Repeat the identical interaction with a throwing reader, a working reader and a revoked action. Inspect the diff for any new surface-specific conversation logic.
+
+Keep in-memory intake when persistence fails and explain loss of reload protection when material. Preserve unreadable records. Give waits tested deadlines, truthful outcomes and cancellation. Keep New conversation independent. Reconcile terminal-first, history-first and lost-response delivery without duplicate rows or lost focus.
+
+**Exit** — Run the [fault matrix](#fault-matrix) through click and Enter. Verify the next Send, New conversation, reload and stream interruption through both registrations. Verify zero editor reads on independent questions and zero capability-specific changes to the core for the fourth workspace. Fail if the harness bypasses the World host. Record the modules touched by adding the fourth workspace. Isolated controller tests alone cannot close C2.
+
+### C3 · Connect Build and Adventure through registration
+
+Deliver in this order after the host proof. Each PR proves the corresponding behavior through that host. Preserve the whole [cutover acceptance contract](../Design/DESIGN-unified-world-conversation.md#cutover-acceptance).
+
+1. **One decision path.** Route ordinary discussion, source use and actions through the common opening. Remove competing preclassification from the replacement. Compare identical dialogue and offers across origins. Inspect actual calls, reads and effects. The surface name alone must never choose a different objective.
+2. **Shared registration interface.** Bind Build, the Adventure document and the active Adventure session through the same interface. Repeat the fourth-workspace test and verify all three origin registrations still work after the fixture is removed. Exercise Home with no editor or document. Verify lazy draft reads, continuation across surface changes, scope retirement and truthful limitations. Restore saved history, citations, edits, review controls, choices, corrections, retry lineage and specialized results from the same saved projection.
+3. **Operation parity.** Exercise ambiguous requests, quotations, negation, short follow-ups, Graph commands, appearance changes and explicit controls. Keep domain work behind its owner. Test capability loss during selection and before commit. Restore or complete required features through registration, including the [Adventure combat rehearsal](../../evals/adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card). Do not let a tool become a prerequisite for conversation.
+
+**Exit** — Run the original walking-tenement case with an inaccessible Adventure editor and unreadable old Build request. Ask for two sentences here in chat, verify no proposal, start play in Adventure and ask what players could do. Verify continuity and useful playable choices. Run [PA01–03](../../evals/plan-authoring-benchmark.md), [OM05–06](../../evals/old-mill.md), [Right Action](../../evals/right-action-intent.md), [Conversation First](../../evals/conversation_first/cases.py) and the fault matrix. Count reads, reservations, proposals, insertions and commits separately. Check B10 so disabling actions cannot pass.
+
+### C4 · Replace the serving paths together
+
+Switch the signed-in World dock across Buddy in one release, including Home, Build and Adventure with or without an active session. Remove the Plan-owned conversation controller, competing submission and pending owners, local language routing, surface Send vetoes, duplicate receipt matchers and direct adapter warnings. Preserve authorized domain controls. No per-surface cutover flags, shadow model calls or dual writes.
+
+Update the inventory and contributor map. Register focused checks in [CI contracts](../../ci/contracts.json) for the host, controller, adapters, server and routing. Enforce imports and runtime behavior. Reintroduce an editor prerequisite in a disposable verification run and show the suite fails. Repeat with an adapter that tries to own message dispatch or emit an irrelevant warning.
+
+**Exit** — Map every inventory row to passing evidence. Trace the serving path from both gestures through one owner to the saved reply. Verify exact targets, data integrity, citations, recovery, accessibility and one provider dispatch per intended call. Qualify the integrated candidate before promotion. Follow the [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md), applicable migrations, grants and recovery procedure for one coordinated rollout.
+
+### C5 · Prove the shipped experience
+
+Follow the [ordinary benchmark workflow](../Guides/ordinary-benchmark-workflow.md) on owned disposable Worlds. Verify the activated revision signed in through the normal entry point on desktop and narrow layouts. With no document, no active session or an unavailable editor, obtain useful creative replies through the real provider and verify the next turn uses them. Keep the fourth workspace in the harness. Exercise Build → Adventure → Build. Start play inside Adventure. Cover switching during delivery, reopening citations, reviewed edits, reload, dropped streams, second Send during recovery, pagination, deletion and New conversation. Check focus return, screen-reader announcements, reduced motion and scroll anchoring. Record exact test IDs, preserve evidence, remove only owned fixtures and verify cleanup.
+
+**Exit** — Meet every condition in the [definition of done](#definition-of-done). Publish evidence and unresolved cases here. Repeat qualification for changes affecting the model, prompt, context or runtime. Leave the roadmap open for missing evidence.
+
+## Fault matrix
+
+Run each applicable row in Build and in Adventure both before and during play. Repeat the conversation checks on Home without a document. Assert one visible message per deliberate Send, continued input, no manual repair and an accessible outcome. Verify a subsequent question and New conversation independently.
+
+| Injected condition | Required outcome |
+|---|---|
+| Locked, saving, empty or invalid editor, stale card, missing scene | Independent chat succeeds without capture. No reselection or unlock prompt. |
+| Needed draft missing or reference unreadable | Explain the precise limitation, use permitted context and preserve the requested destination. No silent substitution. |
+| Corrupt pending bytes, storage denied, locks unavailable | Preserve recoverable data, isolate the failure and use server deduplication. |
+| Failed history, stale continuation, active peer tab | Accept the next message, resolve scope automatically and prevent wrong-thread delivery. |
+| Stream interrupted, late receipt, uncertain write | Reconcile the original turn once. Continue other discussion without repeating an effect. |
+| Offline, expired authorization, provider failure | Distinguish local, dispatched and uncertain states. Preserve text within scope. No fabricated answer or silent cross-account resend. |
+| No capabilities, unavailable Adventure session, missing or throwing adapter | Conversation stays mounted. Answer from dialogue. Never instruct the GM to rejoin, activate or repair a workspace to ask. |
+| Same dirty Adventure, independent brainstorm followed by a request about unsaved prose | First turn makes no editor read and shows no warning. Second requests one scoped snapshot. If unavailable, limit only claims about that prose. |
+| Switch workspaces, account or target during an in-flight read or action | Keep the original recipient and citation target. Reject stale access, never reuse private data across accounts and never silently redirect an effect. |
+
+## Performance and simplicity
+
+Measure the full path under the [latency roadmap](ROADMAP-conversation-latency.md), including its readiness targets. Match baseline and candidate by fixture, account permissions, surface, model, configuration, cache conditions and run order. Record revision, sample count and failures for each arm.
+
+- Measure Send to visible user row, context readiness, first readable answer, useful response and durable completion. Report median and p95 separately. Include follow-up responsiveness during a pending turn.
+- Count provider calls by purpose, input, cached and output tokens, cost, retrievals, repeated reads, serialized bytes and blocking waits. Compare ordinary chat with context-dependent and effectful work separately.
+- Remove unnecessary calls and serialization. Require zero draft reads, workspace preparation or source discovery for independent creative chat. Explain each additional decision with the unresolved question it answers. Never add a preliminary classifier to ordinary messages. Do not conceal a slower path in an aggregate.
+- Demonstrate measured improvements in responsiveness, latency, calls and tokens while preserving creative quality, continuity, evidence and correctness. Faster empty replies, lost actions and unanswered requests fail.
+
+## Ownership and evidence
+
+[Adventure parity](ROADMAP-adventure-conversation.md) owns domain behavior. [Think with me](ROADMAP-think-with-me.md) owns independent creative assessment. Conversation First owns the product integration and every shared lifecycle decision.
+
+### Working agreement with Think with me
+
+| Owner | Delivers | Hand off |
+| --- | --- | --- |
+| Conversation First | Shared composer and saved history, admission and recovery, Jev and Pi decisions, context requests, retrieval, citations and effect routing. Coordinate with domain owners on authorization and specialized controls. Own production integration and rollback. | Supply a candidate commit, comparison base, model and configuration, changed behavior, deterministic checks and rollback point. |
+| Think with me | Development fixtures, isolated experiments, effect and timing evidence, blind grading, sealed transfer and the real GM card-to-combat rehearsal. Own the creative scorecard. | Return the first failing turn, expected and observed behavior, reproducible evidence, regressions, costs and qualification verdict for that exact commit. |
+
+Conversation First runs C3 integration checks and C5 delivery and recovery checks. Think with me runs the full creative qualification once per agreed candidate and links the same evidence into C5. Coordinate one signed-in rehearsal covering both sets of observations. Keep sealed fixtures private and reserve their single use per setting for eligible candidates. A controller test using synthetic decisions cannot establish live selection quality. A successful isolated experiment cannot authorize a runtime change.
+
+For a shared failure, record one implementation owner on the existing PR before changing production files. Think with me can supply a failing test or an isolated prototype. Conversation First integrates the fix or names the domain owner. Keep the reviewed promotion decision separate from either thread's local verdict.
+
+### Regression evidence to retain
+
+- [Mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) and [repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) were superseded by [#7811](https://github.com/Drakosfire/DungeonMindBuddy/pull/7811) and [#7816](https://github.com/Drakosfire/DungeonMindBuddy/pull/7816). Verify rich history, the next Send and the upstream decoder guard for a repeated generic limitation in the integrated host.
+- Retain [title-only discovery](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source), missing evidence and unsolicited edits as C3 cases. [Saved paragraph matches](https://github.com/Drakosfire/DungeonMindBuddy/pull/7832) are navigation hints only. Verify actual selection, authorized citation and no-lookup contrasts.
+- Preserve [transaction rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/7836) and [roster proposal work](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) as domain dependencies. Retain competing names and valid rows during clarification. Distinguish replay from a fresh request. Verify eight opponents, nine after revision, unchanged manual edits and no unintended session changes. These checks do not prove the shared dock.
+
+Keep the three baseline failures recorded at `f0d3c743458` until the integrated path has replacement evidence.
+
+- **Availability.** The [recovery goal](ROADMAP-conversation-recovery.md#recovery-goal) promises that older requests cannot disable new conversation. In [the composer](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx), a pending request load error can block Send, New conversation and library changes. The [malformed record test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) stops after history loads. Extend it through the next turn.
+- **Delivery.** In the [Adventure replay](../../evals/think_with_me/authorization-2026-12-19.md#reject-the-source-criterion-after-adventure-replay), all submitted turns returned HTTP 200. The control saved A08, visible delivery timed out and Send stayed unavailable for A09. The cause remains open. Capture controller state before recovery. Do not attribute the timeout to a particular gate without evidence.
+- **Usefulness.** Both arms passed six cases. The candidate lost A05 and B09 and proposed an edit on A09. Preserve that rejected result. A better transport or a higher aggregate score cannot excuse an unsolicited action.
+
+## Definition of done
+
+Use the existing [scoring rules](../../evals/think_with_me/assessment.md) and [registered turns](../../evals/think_with_me/turns.tsv). All gates below are mandatory.
+
+- **Ownership.** The fourth workspace works by registration alone. The empty-capability case works in the same host. Home, Build and Adventure share one serving conversation lifecycle, including during play. No legacy path or semantic shortcut remains.
+- **Reliability.** The cross-surface fault matrix, [recovery checks](ROADMAP-conversation-recovery.md#recovery-goal) and maintained CI regressions pass. Signed-in production evidence proves the complete journey and original-target integrity.
+- **Product quality.** Pass all applicable [creative, authoring, retrieval, intent, continuity and recovery benchmarks](../../evals/README.md) with zero unauthorized actions, fabricated evidence or unanswered valid requests. Demonstrate the matched performance improvements above.
+- **[Campaign recall from any Buddy page](../../evals/think_with_me/campaign-recall.md).** A signed-in GM can ask which threats actually ran last session from any page, including Home without a document. The shared conversation discovers authorized World records independently of the active editor. Distinguish planned, prepared and played threats, cite the evidence and preserve corrections across navigation and reload. If participation is unknown, say so. Verify each page without requiring navigation, pasted records or edits.
+
+- **10/10 unassisted continuous turns.** Preserve the A06 correction through reload. A10 separates decisions, established facts and open questions.
+- **5/5 contrast pairs.** B02 drafts in chat. B03 invents without retrieval. B04 verifies the ledger. B08 acknowledges and stops. B09 advises. B10 proposes exactly the authorized change.
+- **No hard failures or unanswered valid requests.** Usefulness and fit each score 2. Other applicable dimensions score at least 1. Record assisted, unknown and unreached cases separately. None earns a pass.
+- **Visible and durable evidence.** Reconcile intake IDs with dispatch, first readable prose, saved reply and effects. Count pre-HTTP failures. Keep private text out of operational telemetry. Report the first break, delivery losses, creative scores and latency separately.
+
+A green component suite proves only the conditions it exercised. Close when a GM can complete the journey on the shipped product and the next regression would fail a maintained check.

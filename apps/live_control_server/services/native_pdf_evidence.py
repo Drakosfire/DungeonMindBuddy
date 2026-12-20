@@ -125,6 +125,9 @@ def register_pdf_regions(repo, space_id, regions, context, access, created_at, *
 
 def register_reviewed_region_text(repo, space_id, regions, context, access, created_at, *, authorize_write=None):
     """Admit extracted text during explicit PDF review, for later text-only retrieval."""
+    if not regions:
+        return context, access, ()
+
     from dungeonmind.application.vnext import open_admitted_native_text, publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.common import LabelsAllVisibility
     from dungeonmind.contracts.vnext.native_source import (
@@ -134,10 +137,11 @@ def register_reviewed_region_text(repo, space_id, regions, context, access, crea
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import AuthorizedTextAdmissionRepository
-    from apps.live_control_server.services.build_pdf_region_render import read_region_text
+    from apps.live_control_server.services.build_pdf_region_render import request_pdf_tools
     from graph_memory.vnext.domain_runtime import GM_LABEL
 
     admission_repository = repo if authorize_write is None else AuthorizedTextAdmissionRepository(repo, authorize_write)
+    _, read_region_text = request_pdf_tools()
     evidence_ids = []
     for region in regions:
         admission_id = pdf_region_text_admission_id(region)

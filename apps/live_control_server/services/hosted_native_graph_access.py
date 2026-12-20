@@ -150,23 +150,29 @@ def _hosted_subject(request: Request) -> str:
 
 
 def _owner_world_candidates(subject: str) -> frozenset[str]:
-    """Combine existing static candidates with current owner-created grants."""
+    candidates, _ = _owner_world_access(subject)
+    return candidates
+
+
+def _owner_world_access(subject: str) -> tuple[frozenset[str], bool]:
+    """Combine static candidates with current owner-created grants and policy."""
     static_ids = frozenset(
         world_id for world_id, subjects in hosted_auth.hosted_world_access().items()
         if subject in subjects
     )
     if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") != "1":
-        return static_ids
-    from application_state.world_catalog.hosted_creation import active_admitted_world_ids
+        return static_ids, False
+    from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        return static_ids | active_admitted_world_ids(subject)
+        dynamic_ids, available = owner_admission(subject)
+        return static_ids | dynamic_ids, available
     except ApplicationStateError:
         # Existing statically admitted Worlds remain available if the dynamic
         # policy store is unavailable. A user with no static fallback sees an
         # unavailable response rather than a falsely empty list.
         if static_ids:
-            return static_ids
+            return static_ids, False
         raise _unavailable() from None
 
 
@@ -461,15 +467,28 @@ async def resolve_hosted_build_insertion_ack(request: Request) -> str:
     return world.world_id
 
 
+def _check_chat_owner(request, subject, world_id, *, history=False):
+    # Open and release on the same pool thread. Preflight and execution
+    # must each authorize again, even when they borrow the same session.
+    from .conversation_connection import turn_connection
+
+    with turn_connection(request, history=history):
+        _require_world_owner(subject, world_id)
+
+
 async def resolve_hosted_conversation_world(request: Request) -> str:
     world_id = getattr(request.state, "hosted_route_world_id", None)
     if not world_id or (request.method == "GET" and await request.body()):
         raise _denied()
     if request.method == "POST" and request.query_params:
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
-    request.state.hosted_conversation_world = world.world_id
-    return world.world_id
+    if (isinstance(request, Request) and request.method == "GET"
+            and request.url.path.endswith("/conversations/active/messages")):
+        await run_in_threadpool(_check_chat_owner, request, _hosted_subject(request), world_id, history=True)
+    else:
+        await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_conversation_world = world_id
+    return world_id
 
 
 async def resolve_hosted_context_trace_world(request: Request) -> str:
@@ -487,9 +506,10 @@ async def resolve_hosted_chat_turn(request: Request) -> str:
     body = AgentTurnRequest.model_validate(await request.json())
     if not isinstance(body.owner_scope, AgentTurnWorldOwner):
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), body.owner_scope.world_id)
-    request.state.hosted_conversation_world = world.world_id
-    return world.world_id
+    world_id = body.owner_scope.world_id
+    await run_in_threadpool(_check_chat_owner, request, _hosted_subject(request), world_id)
+    request.state.hosted_conversation_world = world_id
+    return world_id
 
 
 async def resolve_hosted_native_relationship(request: Request) -> str:
@@ -540,8 +560,16 @@ def require_conversation_access(
         return
     if getattr(request.state, "hosted_conversation_world", None) != world_id:
         raise _denied()
-    subject = _hosted_subject(request)
-    hosted_auth.authorize_world_access(subject, frozenset({world_id}), access=hosted_auth.hosted_world_access())
+    _require_world_owner(_hosted_subject(request), world_id)
+
+
+def _require_world_owner(subject: str, world_id: str) -> None:
+    owned_world_ids = hosted_auth.authorize_world_access(
+        subject, frozenset({world_id}), access=hosted_auth.hosted_world_access(),
+    )
+    if world_id in owned_world_ids:
+        return
+    # Static grants establish access only. Check the current owner separately.
     try:
         owner = catalog.get_world_owner(world_id)
     except Exception:
@@ -555,9 +583,9 @@ async def resolve_hosted_build_pdf_world(request: Request) -> str:
     world_id = getattr(request.state, "hosted_route_world_id", None)
     if not world_id:
         raise _denied()
-    world = _owned_world(subject, world_id)
-    request.state.hosted_build_pdf_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, subject, world_id)
+    request.state.hosted_build_pdf_world = world_id
+    return world_id
 
 
 def require_build_pdf_access(request: Request, world_id: str) -> NativeGraphPrincipal:
@@ -566,7 +594,7 @@ def require_build_pdf_access(request: Request, world_id: str) -> NativeGraphPrin
     if getattr(request.state, "hosted_build_pdf_world", None) != world_id:
         raise _denied()
     subject = _hosted_subject(request)
-    _owned_world(subject, world_id)
+    _require_world_owner(subject, world_id)
     return HostedOwnerGraphPrincipal(
         subject=f"hosted_dms:{subject}",
         dms_subject=subject,
@@ -603,11 +631,25 @@ async def resolve_hosted_build_page_metadata(request: Request) -> str:
     revision = body.get("expected_revision")
     if type(revision) is not int or revision < 1:
         raise _denied()
+    if set(body) == {"world_id", "title", "expected_revision"}:
+        if not isinstance(body["title"], str) or not body["title"].strip() or not isinstance(body["world_id"], str):
+            raise _denied()
+        document_id = getattr(request.state, "hosted_route_document_id", None)
+        world_id = await _owned_build_page(subject, document_id, plan_write_world=body["world_id"])
+        request.state.hosted_plan_context_world = world_id
+        return world_id
     if set(body) == {"title", "expected_revision"}:
         if not isinstance(body["title"], str) or not body["title"].strip():
             raise _denied()
-    elif set(body) in ({"recap_campaign_id", "recap_session", "expected_revision"},
+    elif set(body) == {"document_class", "expected_revision"}:
+        if body["document_class"] != "lore":
+            raise _denied()
+    elif set(body) - {"recap_binding"} in ({"recap_campaign_id", "recap_session", "expected_revision"},
                        {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}):
+        if "recap_binding" in body and (
+            not isinstance(body["recap_binding"], str) or not re.fullmatch(r"[0-9a-f]{64}", body["recap_binding"])
+        ):
+            raise _denied()
         session = body["recap_session"]
         campaign = body["recap_campaign_id"]
         if (not isinstance(campaign, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", campaign)
@@ -675,7 +717,14 @@ async def resolve_hosted_play_read(request: Request) -> str:
     if await request.body():
         raise _denied()
     if request.url.path == "/api/live/world-play-runs/v2":
-        return await _resolve_hosted_play_world(request, optional_keys={"playable_artifact_id", "latest_only"})
+        if request.query_params.get("view") == "library":
+            return await _resolve_hosted_play_world(request, optional_keys={"view", "before_created_at", "before_run_id"})
+        if request.query_params.get("view") == "resume":
+            return await _resolve_hosted_play_world(request, optional_keys={"view", "playable_artifact_id"})
+        keys = {"playable_artifact_id", "latest_only"}
+        if request.query_params.get("view") == "chooser":
+            keys.add("view")
+        return await _resolve_hosted_play_world(request, optional_keys=keys)
     return await _resolve_hosted_play_world(request)
 
 
@@ -787,7 +836,7 @@ async def _owned_build_page(
         record.kind == "worldbuilding_source" or (allow_plan_snapshot and isinstance(record, WorldOwnedPlanRecordV2))
     ):
         raise _denied()
-    await run_in_threadpool(_owned_world, subject, record.world_id)
+    await run_in_threadpool(_require_world_owner if plan_only else _owned_world, subject, record.world_id)
     return record.world_id
 
 
@@ -795,7 +844,11 @@ async def resolve_hosted_statblock_inventory(request: Request) -> str:
     world_id = request.query_params.get("world_id")
     selectors = request.query_params.multi_items()
     allowed = {"world_id"}
-    if request.url.path.endswith("/threat-drafts"):
+    if request.url.path.endswith(("/threat-drafts", "/world-mechanics/associations")) and request.query_params.get("view") == "picker":
+        allowed.add("view")
+    elif request.url.path.endswith("/world-mechanics/associations"):
+        allowed.add("node_id")
+    elif request.url.path.endswith("/threat-drafts"):
         allowed.update({"limit", "offset"})
     if request.url.path.endswith("/saved-statblocks/lookup"):
         if not request.query_params.get("name", "").strip():
@@ -842,6 +895,52 @@ async def resolve_hosted_statblock_revision_save(request: Request) -> str:
     body = SaveMechanicsRevisionRequest.model_validate(await request.json())
     world = await run_in_threadpool(_owned_world, _hosted_subject(request), body.world_id)
     request.state.hosted_build_pdf_world = world.world_id
+    return world.world_id
+
+
+def _workbench_world(draft_id: str | None, candidate_id: str | None) -> str:
+    from apps.live_control_server.config import repo_root
+    from apps.live_control_server.routes.statblock_storage import statblock_data_root
+    from apps.live_control_server.services.threat_draft_store import (
+        ThreatDraftStoreError, find_threat_draft_for_candidate, get_threat_draft,
+    )
+
+    root = statblock_data_root(repo_root())
+    try:
+        if candidate_id and candidate_id == candidate_id.strip():
+            source = find_threat_draft_for_candidate(root, candidate_id)
+            if source is None:
+                raise _denied()
+            draft, _ = source
+        elif draft_id:
+            draft = get_threat_draft(root, draft_id)
+        else:
+            raise _denied()
+    except ThreatDraftStoreError:
+        raise _denied() from None
+    if draft.schema_name != "dmb_threat_draft_v2":
+        raise _denied()
+    return draft.world_id
+
+
+async def resolve_hosted_workbench(request: Request) -> str:
+    from apps.live_control_server.models.threat_draft import CreateWorldThreatDraftRequest
+
+    if request.url.path == "/api/live/statblock-definitions:validate":
+        # Unsaved definitions have no persisted owner. Require one explicit World.
+        if list(request.query_params.keys()) != ["world_id"] or len(request.query_params.multi_items()) != 1:
+            raise _denied()
+        world_id = request.query_params["world_id"]
+    elif request.query_params:
+        raise _denied()
+    elif request.url.path == "/api/live/threat-drafts":
+        world_id = CreateWorldThreatDraftRequest.model_validate(await request.json()).world_id
+    else:
+        world_id = await run_in_threadpool(
+            _workbench_world, request.state.hosted_route_draft_id, request.state.hosted_route_candidate_id,
+        )
+    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
+    request.state.hosted_plan_context_world = world.world_id
     return world.world_id
 
 
@@ -1168,7 +1267,7 @@ def require_hosted_build_page_world(request: Request, world_id: str) -> None:
 
 async def resolve_hosted_saved_artwork(request: Request) -> str:
     from application_state import media
-    from application_state.errors import ApplicationStateError, ApplicationStateNotFoundError
+    from application_state.errors import ApplicationStateError
 
     subject = _hosted_subject(request)
     asset_id = getattr(request.state, "hosted_route_asset_id", None)
@@ -1185,17 +1284,18 @@ async def resolve_hosted_saved_artwork(request: Request) -> str:
     except ValueError:
         raise _denied() from None
 
-    for world_id in sorted(await run_in_threadpool(_owner_world_candidates, subject)):
-        try:
-            await run_in_threadpool(media.get_asset, asset_id, hosted_world_media_owner(world_id))
-        except ApplicationStateNotFoundError:
-            continue
-        except ApplicationStateError:
-            raise _unavailable() from None
-        await run_in_threadpool(_owned_world, subject, world_id)
-        request.state.hosted_saved_artwork = (asset_id, world_id)
-        return world_id
-    raise _denied()
+    candidates = await run_in_threadpool(_owner_world_candidates, subject)
+    worlds = {hosted_world_media_owner(world): world for world in candidates}
+    try:
+        owner = await run_in_threadpool(media.match_asset_owner, asset_id, list(worlds))
+    except ApplicationStateError:
+        raise _unavailable() from None
+    if owner not in worlds:
+        raise _denied()
+    world_id = worlds[owner]
+    await run_in_threadpool(_owned_world, subject, world_id)
+    request.state.hosted_saved_artwork = (asset_id, world_id)
+    return world_id
 
 
 def require_hosted_saved_artwork(request: Request, asset_id: UUID) -> str:
@@ -1231,9 +1331,9 @@ async def resolve_hosted_plan_inventory_page(request: Request) -> str:
             or not keys <= {"world_id", "limit", "title_query"} | cursor
             or (keys & cursor and not cursor <= keys) or await request.body()):
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
-    request.state.hosted_plan_context_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_document_inventory_world = world_id
+    return world_id
 
 
 
@@ -1243,7 +1343,7 @@ async def resolve_hosted_rules_lookup(request: Request) -> str:
     keys = {"world_id"}
     if request.url.path.endswith("/query"):
         keys |= {"corpus", "question", "limit"}
-    elif not request.url.path.endswith("/catalog"):
+    elif not request.url.path.endswith(("/catalog", "/books")):
         keys.add("corpus")
     if not world_id or set(query) != keys or len(query.multi_items()) != len(keys) or await request.body():
         raise _denied()
@@ -1324,7 +1424,9 @@ async def resolve_hosted_plan_world_context(request: Request) -> str:
     return world.world_id
 
 
-def require_hosted_plan_world_context(request: Request | None, world_id: str | None) -> WorldContainerRecord | None:
+def require_hosted_plan_world_context(
+    request: Request | None, world_id: str | None, *, owner_only: bool = False,
+) -> WorldContainerRecord | None:
     """Return the freshly checked owner record when available for this request."""
     if hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT:
         return
@@ -1334,6 +1436,9 @@ def require_hosted_plan_world_context(request: Request | None, world_id: str | N
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(request, world_id)
         return
+    if owner_only:
+        _require_world_owner(_hosted_subject(request), world_id)
+        return None
     return _owned_world(_hosted_subject(request), world_id)
 
 
@@ -1342,32 +1447,21 @@ async def resolve_hosted_build_page_inventory(request: Request) -> str:
     selectors = request.query_params.getlist("world_id")
     if len(selectors) != 1 or not selectors[0] or await request.body():
         raise _denied()
-    world = await run_in_threadpool(_owned_world, subject, selectors[0])
-    request.state.hosted_build_page_inventory_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, subject, selectors[0])
+    request.state.hosted_document_inventory_world = selectors[0]
+    return selectors[0]
 
 
-def require_hosted_build_page_inventory(request: Request, world_id: str | None) -> None:
+def require_hosted_document_inventory(request: Request, world_id: str | None) -> None:
     if hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT:
         return
-    if not world_id or getattr(request.state, "hosted_build_page_inventory_world", None) != world_id:
+    if not world_id or getattr(request.state, "hosted_document_inventory_world", None) != world_id:
         raise _denied()
     if getattr(request.state, "guest_build_world", None) is not None:
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(request, world_id)
         return
-    _owned_world(_hosted_subject(request), world_id)
-
-
-def build_pdf_publication_principal(request: Request, world_id: str) -> NativeGraphPrincipal:
-    if hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS:
-        return enforce_native_graph_gm(request)
-    require_build_pdf_access(request, world_id)
-    subject = _hosted_subject(request)
-    return HostedOwnerGraphPrincipal(
-        subject=f"hosted_dms:{subject}", dms_subject=subject, role="gm",
-        auth_method="hosted_owner", managed_world_id=world_id,
-    )
+    _require_world_owner(_hosted_subject(request), world_id)
 
 
 async def resolve_hosted_world_lookup(request: Request) -> str:
@@ -1375,9 +1469,10 @@ async def resolve_hosted_world_lookup(request: Request) -> str:
     selectors = request.query_params.multi_items()
     if len(selectors) != 1 or selectors[0][0] != "managed_world_id" or await request.body():
         raise _denied()
-    world = _owned_world(subject, selectors[0][1])
-    request.state.hosted_world_lookup_id = world.world_id
-    return world.world_id
+    world_id = selectors[0][1]
+    await run_in_threadpool(_require_world_owner, subject, world_id)
+    request.state.hosted_world_lookup_id = world_id
+    return world_id
 
 
 async def resolve_hosted_graph_initialization(request: Request) -> str:
@@ -1404,7 +1499,7 @@ def _warm_hosted_world_sources(subject: str, world_id: str) -> None:
         return
     started = monotonic()
     try:
-        _owned_world(subject, world_id)
+        _require_world_owner(subject, world_id)
         principal = HostedOwnerGraphPrincipal(
             subject=f"hosted_dms:{subject}", dms_subject=subject, role="gm",
             auth_method="hosted_owner", managed_world_id=world_id,
@@ -1437,7 +1532,7 @@ def read_hosted_world_lookup(
 
 
 async def hosted_owner_collection(request: Request) -> dict:
-    """Authorize the one exact existing-World collection without foreign metadata."""
+    """Admit only the exact listing request. The route resolves current access."""
     _hosted_subject(request)
     if (
         request.method != "GET"
@@ -1446,7 +1541,37 @@ async def hosted_owner_collection(request: Request) -> dict:
         or await request.body()
     ):
         raise _denied()
-    return await run_in_threadpool(revalidate_hosted_owner_collection, request)
+    return {"owner_listing": True}
+
+
+async def hosted_owner_deletion(request: Request) -> dict:
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/deletion" or request.query_params:
+        raise _denied()
+    return {"owner_deletion": True}
+
+
+async def hosted_owner_inventory(request: Request) -> dict:
+    """Authenticate the collection. Only the scoped inventory query may resolve IDs."""
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/inventory" or request.query_params:
+        raise _denied()
+    return {"owner_inventory": True}
+
+
+def read_owner_inventory(request: Request, world_ids: list[str]):
+    from application_state.world_catalog.purge import world_library_impacts
+
+    if getattr(request.state, "hosted_world_collection", None) != {"owner_inventory": True}:
+        raise _denied()
+    subject = _hosted_subject(request)
+    try:
+        allowed = _owner_world_candidates(subject)
+        return world_library_impacts(
+            actor_subject=subject, world_ids=[key for key in world_ids if key in allowed],
+        )
+    except Exception:
+        raise _unavailable() from None
 
 
 async def hosted_owner_creation(request: Request) -> dict:
@@ -1462,13 +1587,13 @@ async def hosted_owner_creation(request: Request) -> dict:
     return {"owner_creation": True}
 
 
-def revalidate_hosted_owner_collection(request: Request) -> dict:
+def revalidate_hosted_owner_collection(request: Request) -> WorldContainersListResponse:
     """Read current owner-filtered metadata after collection request admission."""
     subject = _hosted_subject(request)
     try:
-        allowed_ids = list(_owner_world_candidates(subject))
+        allowed_ids, available = _owner_world_access(subject)
         records = sorted(
-            (stored.record for stored in catalog.list_owned_worlds(subject, allowed_ids)),
+            (stored.record for stored in catalog.list_owned_worlds(subject, list(allowed_ids))),
             key=lambda record: (record.name.casefold(), record.world_id),
         )
         permitted = [
@@ -1478,15 +1603,7 @@ def revalidate_hosted_owner_collection(request: Request) -> dict:
         ]
     except Exception:
         raise _unavailable() from None
-    available = False
-    if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") == "1":
-        from application_state.world_catalog.hosted_creation import creation_enabled
-        try:
-            available = creation_enabled()
-        except ApplicationStateError:
-            # Do not block existing static Worlds when creation policy is down.
-            available = False
-    return WorldContainersListResponse(records=permitted, creation_available=available).model_dump(mode="json")
+    return WorldContainersListResponse(records=permitted, creation_available=available)
 
 
 async def resolve_hosted_worldbuilding_review_context(request: Request) -> str:
@@ -1773,10 +1890,19 @@ async def resolve_hosted_source_evidence_extension(request: Request) -> str:
 
 
 async def resolve_hosted_build_recap_recovery(request: Request) -> str:
+    return await _owned_build_read(request, {"document_id", "managed_world_id"})
+
+
+async def resolve_hosted_document_findings(request: Request) -> str:
+    fields = {"document_id", "managed_world_id", "operation_id", "revision", "run_id"}
+    if "finding_key" in request.query_params:
+        fields.add("finding_key")
+    return await _owned_build_read(request, fields)
+
+
+async def _owned_build_read(request: Request, fields: set[str]) -> str:
     selectors = request.query_params.multi_items()
-    if len(selectors) != 2 or {key for key, _ in selectors} != {
-        "document_id", "managed_world_id",
-    } or await request.body():
+    if len(selectors) != len(fields) or {key for key, _ in selectors} != fields or await request.body():
         raise _denied()
     world_id = await _owned_build_page(_hosted_subject(request), request.query_params.get("document_id"))
     if request.query_params.get("managed_world_id") != world_id:

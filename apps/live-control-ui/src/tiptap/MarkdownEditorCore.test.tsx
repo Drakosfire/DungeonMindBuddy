@@ -20,6 +20,21 @@ const starterContent: Content = {
 };
 
 describe("MarkdownEditorCore", () => {
+  it.each(["shiftKey", "ctrlKey"])("continues headings but preserves inline paragraph breaks with %s", async modifier => {
+    const change = vi.fn<(editor: Editor | null) => void>();
+    render(<MarkdownEditorCore content={starterContent} onEditorChange={change} />);
+    await waitFor(() => expect(change).toHaveBeenCalled());
+    const editor = change.mock.calls.at(-1)?.[0]!;
+    editor.view.setProps({handleScrollToSelection: () => true});
+    act(() => { editor.commands.setTextSelection(8); });
+    const newline = () => fireEvent.keyDown(editor.view.dom, {key:"Enter", code:"Enter", [modifier]:true});
+    newline();
+    expect(editor.state.selection.$from.parent.type.name).toBe("paragraph");
+    act(() => { editor.commands.insertContent("First"); });
+    newline();
+    expect(editor.state.selection.$from.nodeBefore?.type.name).toBe("hardBreak");
+  });
+
   it("inserts Read Aloud at a right-click location without replacing the selected text", async () => {
     const change = vi.fn<(editor: Editor | null) => void>();
     const { container } = render(<MarkdownEditorCore content={starterContent} editorBlockContextMenu onEditorChange={change} />);

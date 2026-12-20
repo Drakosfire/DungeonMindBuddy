@@ -1,3 +1,4 @@
+import "./IngestionModule.css";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type {RecapIngestRequest} from "../api/types";
 import {RecapNameReview} from "../ingestion/RecapNameReview";
@@ -35,7 +36,7 @@ import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 
 import { NativeGraphAccessControl } from "../chrome/NativeGraphAccessControl";
 
-interface IngestionModuleProps {
+export interface IngestionModuleProps {
   campaignId: string;
   session: number;
   managedWorldId?: string;

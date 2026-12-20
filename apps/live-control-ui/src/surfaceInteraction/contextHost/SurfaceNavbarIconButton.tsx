@@ -3,7 +3,7 @@ import "./surfaceNavbar.css";
 
 /** Shared compact authoring actions; owners retain callbacks and admission rules. */
 export function SurfaceNavbarIconButton({ icon, label, showLabel = false, visibleLabel, className = "", title, ...props }: Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & {
-  icon: "save" | "new" | "import" | "play" | "stop" | "reset" | "move" | "remove" | "lookup" | "statblock" | "link" | "image" | "outline";
+  icon: "toolbox" | "save" | "new" | "import" | "play" | "stop" | "reset" | "move" | "remove" | "lookup" | "statblock" | "link" | "image" | "outline";
   label: string;
   showLabel?: boolean;
   visibleLabel?: string;
@@ -11,7 +11,8 @@ export function SurfaceNavbarIconButton({ icon, label, showLabel = false, visibl
   return <button {...props} type="button" className={`surface-context-action surface-navbar-icon surface-navbar-icon--${icon} ${showLabel ? "surface-navbar-icon--labeled" : ""} ${className}`}
     aria-label={label} title={title ?? label}>
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {icon === "lookup" ? <><circle cx="10" cy="10" r="5" /><path d="m14 14 5 5" /></>
+      {icon === "toolbox" ? <path d="M8 7V4h8v3M2 10l2-3h16l2 3v10H2zM2 12h20M7 11v3m10-3v3" />
+        : icon === "lookup" ? <><circle cx="10" cy="10" r="5" /><path d="m14 14 5 5" /></>
         : icon === "statblock" ? <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></>
         : icon === "link" ? <><path d="m10 13 4-4m-6 5-1 1a3 3 0 0 0 4 4l3-3a3 3 0 0 0 0-4m2-2 1-1a3 3 0 0 0-4-4l-3 3a3 3 0 0 0 0 4" /></>
         : icon === "image" ? <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8" cy="9" r="1.3" /><path d="m4 17 5-4 3 3 4-5 4 5" /></>

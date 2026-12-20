@@ -269,9 +269,10 @@ def hosted(monkeypatch, request):
     app.include_router(worlds_router)
     app.include_router(inspection_router)
 
-    from apps.live_control_server.routes.agent import get_build_pdf_sources, post_build_pdf_source
+    from apps.live_control_server.routes.agent import get_build_pdf_sources, post_build_pdf_source, post_open_build_pdf_source
 
     app.add_api_route(access.BUILD_PDF_SOURCES_PATH, get_build_pdf_sources, methods=["GET"])
+    app.add_api_route(f"{access.BUILD_PDF_SOURCES_PATH}/open", post_open_build_pdf_source, methods=["POST"])
     app.add_api_route(access.BUILD_PDF_SOURCES_PATH, post_build_pdf_source, methods=["POST"])
 
     from apps.live_control_server.routes import play_prepared_tables, play_runs
@@ -284,6 +285,7 @@ def hosted(monkeypatch, request):
     from apps.live_control_server.routes import agent as agent_routes, conversation_library
 
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation", agent_routes.get_world_conversation_history, methods=["GET"])
+    app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/draft-reply", agent_routes.post_draft_reply, methods=["POST"])
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/new", agent_routes.post_new_world_conversation, methods=["POST"])
     app.add_api_route("/api/live/agent/worlds/{world_id}/conversation/commands/{command_id}", agent_routes.get_new_world_conversation_status, methods=["GET"])
     app.add_api_route(
@@ -299,6 +301,10 @@ def hosted(monkeypatch, request):
     app.add_api_route(
         "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-body-excerpts/{citation_index}",
         agent_routes.get_world_turn_native_body_excerpt, methods=["GET"],
+    )
+    app.add_api_route(
+        "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage",
+        agent_routes.get_saved_passage, methods=["GET"],
     )
     app.add_api_route(
         "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin",
@@ -326,6 +332,7 @@ def hosted(monkeypatch, request):
     replay_path = "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}"
     app.add_api_route(replay_path + "/identities", agent_routes.get_world_replay_identities, methods=["GET"])
     authored_path = "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}"
+    app.add_api_route(authored_path + "/session-records/{segment_index}/{read_id}", agent_routes.get_world_session_quote, methods=["GET"])
     app.add_api_route(authored_path + "/related-pages/{read_id}", agent_routes.get_world_turn_related_page, methods=["GET"])
     from apps.live_control_server.routes import workspace_lifecycle
 
@@ -350,6 +357,8 @@ def hosted(monkeypatch, request):
         "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}",
         agent_routes.get_world_turn_native_source_section, methods=["GET"],
     )
+    from apps.live_control_server.routes import players
+    app.include_router(players.router)
     app.include_router(combat_encounters.router)
     app.include_router(threat_drafts.router)
     app.include_router(world_mechanics_associations.router)
@@ -394,6 +403,8 @@ def hosted(monkeypatch, request):
     app.include_router(graph_authoring.router)
     app.include_router(live.router)
     app.include_router(graph_preview.router)
+    from apps.live_control_server.routes import document_receipts
+    app.include_router(document_receipts.router, prefix="/api/live/graph-preview")
     from apps.live_control_server.routes import pdf_adventure_events
 
     app.include_router(pdf_adventure_events.router)
@@ -420,7 +431,10 @@ def hosted(monkeypatch, request):
         app,
         world_scope_resolvers={
             **{key: resolver for key, resolver in HOSTED_WORLD_SCOPE_RESOLVERS.items()
-               if "/variant-reviews/{review_id}" in key[1]
+               if resolver is access.resolve_hosted_workbench
+               or key[1].endswith("/conversation/draft-reply")
+               or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
+               or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
@@ -447,6 +461,7 @@ def hosted(monkeypatch, request):
             ("POST", access.FIRST_WORLD_PREPARE_PATH): access.resolve_hosted_first_world,
             ("POST", access.FIRST_WORLD_CONFIRM_PATH): access.resolve_hosted_first_world,
             ("GET", access.BUILD_PDF_SOURCES_PATH): access.resolve_hosted_build_pdf_world,
+            ("POST", f"{access.BUILD_PDF_SOURCES_PATH}/open"): access.resolve_hosted_build_pdf_world,
             ("POST", access.BUILD_PDF_SOURCES_PATH): access.resolve_hosted_build_pdf_world,
             ("GET", access.BUILD_PAGE_INVENTORY_PATH): access.resolve_hosted_build_page_inventory,
             ("POST", "/api/live/graph-preview/extraction-runs"): access.resolve_hosted_build_extraction,
@@ -458,6 +473,8 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/graph-preview/extraction-runs/{run_id}"): access.resolve_hosted_exact_extraction_read,
             ("GET", "/api/live/world-workspace/trash"): HOSTED_WORLD_SCOPE_RESOLVERS[("GET", "/api/live/world-workspace/trash")],
             ("GET", "/api/live/rules/catalog"): access.resolve_hosted_rules_lookup,
+            ("GET", "/api/live/rules/books"): access.resolve_hosted_rules_lookup,
+            ("POST", "/api/live/rules/worlds/{world_id}/ask"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/rules/query"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/passages/{citation_id}"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/plan-view"): access.resolve_hosted_plan_world_context,
@@ -518,7 +535,13 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions/{operation_id}"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/world-graph/managed-projection"): access.resolve_hosted_managed_projection,
+            ("GET", "/api/live/graph-preview/document-processing/{request_id}"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-receipts"): access.resolve_hosted_build_recap_recovery,
+            ("GET", "/api/live/graph-preview/document-findings"): access.resolve_hosted_document_findings,
+            ("GET", "/api/live/graph-preview/document-receipts/{reference}"): access.resolve_hosted_build_recap_recovery,
             ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
+            ("POST", "/api/live/graph-preview/document-processing"): access.resolve_hosted_build_extraction,
             ("POST", "/api/live/graph-preview/build-recap-launches"): access.resolve_hosted_build_extraction,
             ("POST", "/api/live/graph-preview/build-worldbuilding-launches"): access.resolve_hosted_build_extraction,
             ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): access.resolve_hosted_build_recap_recovery,
@@ -563,6 +586,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/media/images/preparations/{action_id}/asset"): access.resolve_hosted_image_world,
             ("GET", "/api/live/media/images/preparations/{action_id}"): access.resolve_hosted_image_preparation,
             ("GET", "/api/live/media/images/{asset_id}/metadata"): access.resolve_hosted_saved_artwork,
+            ("DELETE", "/api/live/media/images/{asset_id}"): access.resolve_hosted_saved_artwork,
             ("POST", "/api/live/media/images/{asset_id}/save"): access.resolve_hosted_saved_artwork,
             ("POST", "/api/live/media/images/{asset_id}/regenerate"): access.resolve_hosted_saved_artwork,
             ("GET", "/api/live/media/images/{asset_id}/original"): access.resolve_hosted_saved_artwork,
@@ -575,6 +599,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page,
             ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_metadata,
             ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): access.resolve_hosted_build_page,
+            ("GET", "/api/live/workspace-documents/{document_id}/recap-campaigns"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("GET", "/api/live/threat-drafts"): access.resolve_hosted_statblock_inventory,
@@ -603,6 +628,7 @@ def hosted(monkeypatch, request):
                 for method in ("GET", "PUT")
                 for key in [(method, "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/name")]
             },
+            ("POST", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/undo"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/retry-attempts"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns/{turn_id}/discussion-retry-input"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversations/{conversation_id}/retry-context"): access.resolve_hosted_conversation_world,
@@ -613,9 +639,11 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/prompt"): access.resolve_hosted_conversation_world,
             ("POST", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/inserted"): access.resolve_hosted_build_insertion_ack,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}"): access.resolve_hosted_conversation_world,
+            ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): access.resolve_hosted_conversation_world,
+            ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/source-passages/{source_read_event_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/identities"): access.resolve_hosted_conversation_world,
@@ -666,7 +694,11 @@ def hosted(monkeypatch, request):
             ("GET", access.WORLD_LOOKUP_PATH): access.resolve_hosted_world_lookup,
             ("POST", access.WORLD_INITIALIZE_GRAPH_PATH): access.resolve_hosted_graph_initialization,
         },
-        collection_authorizers={("GET", COLLECTION): access.hosted_owner_collection},
+        collection_authorizers={
+            ("GET", COLLECTION): access.hosted_owner_collection,
+            ("POST", f"{COLLECTION}/inventory"): access.hosted_owner_inventory,
+            ("POST", f"{COLLECTION}/deletion"): access.hosted_owner_deletion,
+        },
     )
     unrelated_calls = []
 
@@ -711,7 +743,29 @@ def _assert_unchanged(x, before, journal):
     assert InMemoryExplorerStore.rows == journal
 
 
-def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
+@pytest.mark.parametrize("key", ["managed", "native"])
+def test_graph_open_refuses_world_removal_before_native_access(hosted, monkeypatch, application_state_dsn, key):
+    import psycopg
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from tests.application_state.test_purge_journal import _insert
+
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
+    )
+    hosted.records["managed"] = hosted.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, "managed" if key == "managed" else "unrelated",
+                reserved.native_world_id if key == "native" else "other", target_kind="world")
+    monkeypatch.setattr(source, "_repository", lambda: pytest.fail("opened a claimed Graph"))
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    response = hosted.client.request("POST", path)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "graph_initialization_failed"
+    assert hosted.records["managed"].native_graph_binding == reserved
+
+
+def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -722,10 +776,28 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
+
+    def check_exclusion():
+        import psycopg
+        from tests.application_state.test_purge_journal import _insert
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for world, space in (("managed", "other"), ("other", reserved.native_world_id)):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, world, space, target_kind="world")
+            with conn.transaction(force_rollback=True):
+                _insert(conn, "unrelated", "unrelated", target_kind="world")
+
+    def open_repository():
+        check_exclusion()
+        return repository
+
+    monkeypatch.setattr(source, "_repository", open_repository)
+
     def save(record, *, expected_revision):
+        check_exclusion()
         assert expected_revision == 1
         x.records[record.world_id] = record
         return StoredWorld(record, 2)
@@ -786,7 +858,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
                for edge in reopened.json()["graph"]["edges"])
 
 
-def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch):
+def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -819,7 +891,7 @@ def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activatio
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -844,7 +916,7 @@ def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
+def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, application_state_dsn):
     from hashlib import sha256
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
@@ -888,7 +960,7 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
     assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
 
 
-def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch, application_state_dsn):
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
@@ -922,7 +994,7 @@ def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypa
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch):
+def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -945,6 +1017,59 @@ def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeyp
     assert x.records["managed"].native_graph_binding.status == "provisioning"
     assert x.records["managed"].native_graph_binding.provisioning_id == "provision:" + "7" * 32
     assert repository.get_head(reserved.native_world_id) is not None
+
+
+def test_owner_inventory_scopes_one_batch_and_rechecks_access(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    calls = []
+
+    def inventory(*, actor_subject, world_ids):
+        calls.append((actor_subject, world_ids))
+        return {"managed": purge.WorldLibraryImpact(1, 2, 3, 4, 5, 6, 7, 8)} if "managed" in world_ids else {}
+
+    monkeypatch.setattr(purge, "world_library_impacts", inventory)
+    path = f"{COLLECTION}/inventory"
+    body = {"world_ids": ["managed", "foreign", "not-allowlisted"]}
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert list(response.json()) == ["managed"]
+    assert response.json()["managed"]["turns"] == 8
+    assert calls == [(OWNER, ["managed", "foreign"])]
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+    assert hosted.client.request("POST", path, json=body).json() == {}
+    assert calls[-1] == (OWNER, ["foreign"])
+
+
+def test_owner_inventory_store_failure_leaves_the_whole_batch_unresolved(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    calls = []
+
+    def unavailable(*, actor_subject, world_ids):
+        calls.append((actor_subject, world_ids))
+        raise RuntimeError("private storage detail")
+
+    monkeypatch.setattr(purge, "world_library_impacts", unavailable)
+    response = hosted.client.request("POST", f"{COLLECTION}/inventory",
+                                     json={"world_ids": ["managed", "not-allowlisted"]})
+    assert calls == [(OWNER, ["managed"])]
+    assert response.status_code == 503
+    assert response.json() == {"detail": {"code": "world_authorization_unavailable"}}
+
+
+def test_owner_inventory_rejects_ambiguous_or_unauthenticated_requests(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    monkeypatch.setattr(purge, "world_library_impacts", lambda **_: pytest.fail("unexpected inventory"))
+    path = f"{COLLECTION}/inventory"
+    for ids in ([], ["managed"] * 2, [" managed"], list(map(str, range(65)))):
+        assert hosted.client.request("POST", path, json={"world_ids": ids}).status_code == 422
+    body = {"world_ids": ["managed"]}
+    assert hosted.client.request("POST", path, json=body, session=None).status_code == 401
+    assert hosted.client.request("POST", path + "?scope=all", json=body).status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "actor": OWNER}).status_code == 422
 
 
 def test_owner_collection_returns_only_allowlisted_owned_sanitized_records(hosted):
@@ -1546,22 +1671,27 @@ def test_collection_revalidates_ownership_after_middleware_admission(
 ):
     x = hosted
     original = catalog.list_owned_worlds
+    read_collection = access.revalidate_hosted_owner_collection
     calls = []
 
-    def transfer_after_snapshot(*args):
-        result = original(*args)
+    def track(*args):
         calls.append(True)
-        if len(calls) == 1:
-            x.records["managed"] = x.records["managed"].model_copy(
-                update={"owner_subject": OTHER_OWNER}
-            )
-        return result
+        return original(*args)
 
-    monkeypatch.setattr(catalog, "list_owned_worlds", transfer_after_snapshot)
+    def transfer_before_route_read(request):
+        assert request.state.hosted_world_collection == {"owner_listing": True}
+        assert calls == []
+        x.records["managed"] = x.records["managed"].model_copy(
+            update={"owner_subject": OTHER_OWNER}
+        )
+        return read_collection(request)
+
+    monkeypatch.setattr(catalog, "list_owned_worlds", track)
+    monkeypatch.setattr(access, "revalidate_hosted_owner_collection", transfer_before_route_read)
     response = x.client.request("GET", COLLECTION)
     assert response.status_code == 200, response.text
     assert response.json()["records"] == []
-    assert len(calls) >= 2
+    assert len(calls) == 1
 
 
 def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch):
@@ -1948,6 +2078,18 @@ def _inspection_payload(x, entity_id="ent:guessed"):
     }
 
 
+def _inspection_entity(request, **fields):
+    pin = request["scope"]
+    entity_id = request["selection"]["entity_id"]
+    return SimpleNamespace(
+        identity=SimpleNamespace(space_id=pin["native_world_id"], revision_id=pin["revision_id"], entity_id=entity_id),
+        entity=SimpleNamespace(entity_id=entity_id),
+        found=True,
+        assertions=[{"metadata": {}}],
+        **fields,
+    )
+
+
 def _create_entity(x):
     response = x.client.post("confirm", json=_prepare(x))
     assert response.status_code == 200, response.text
@@ -2068,15 +2210,14 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
     evidence_id = "pdf-region:fixture"
     request = _inspection_payload(hosted, entity_id)
 
-    def pinned(scope, principal, *, parsed_cache=None, verification_cache=None):
+    def pinned(scope, principal, *, reuse_revision=False):
         return inspection_service.native.binding(scope.managed_world_id), None, None, scope, None
 
     class FixtureEntityReader:
         def get_complete_entity(self, read, selected_id):
             assert selected_id == entity_id
-            return SimpleNamespace(
-                found=True,
-                assertions=[{"metadata": {}}],
+            return _inspection_entity(
+                request,
                 evidence=[{"evidence_ref_id": evidence_id, "evidence_role": "support"}],
             )
 
@@ -2222,7 +2363,8 @@ def test_entity_inspection_result_is_withheld_after_midread_revocation(
     before, journal = _snapshot(x.lane.repo), copy.deepcopy(InMemoryExplorerStore.rows)
     record = x.records["managed"]
 
-    def read_repository_and_revoke():
+    def read_repository_and_revoke(*, verification_cache):
+        assert verification_cache is not None
         update = (
             {"owner_subject": OTHER_OWNER}
             if revoke == "owner"
@@ -2242,6 +2384,43 @@ def test_entity_inspection_result_is_withheld_after_midread_revocation(
     assert response.status_code == (403 if revoke == "owner" else 409), response.text
     assert "entity" not in response.json()
     _assert_unchanged(x, before, journal)
+
+
+def test_exact_world_lookup_reads_full_metadata_only_for_response(hosted, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    reads = []
+    original = catalog.get_world
+
+    def full_record(world_id):
+        reads.append(world_id)
+        return original(world_id)
+
+    monkeypatch.setattr(catalog, "get_world", full_record)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *_: (None, None))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
+    assert response.status_code == 200
+    assert reads == ["managed"]
+    assert hosted.catalog_reads == ["managed"] * 3
+
+
+def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    original = catalog.get_world
+    warmed = []
+
+    def transfer_before_warmup(world_id):
+        result = original(world_id)
+        hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return result
+
+    monkeypatch.setattr(catalog, "get_world", transfer_before_warmup)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *args: warmed.append(args))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
+    assert response.status_code == 200
+    assert hosted.catalog_reads == ["managed"] * 3
+    assert not warmed
 
 
 def test_exact_world_lookup_returns_the_same_public_record(hosted):
@@ -2278,14 +2457,14 @@ def test_exact_world_lookup_rejects_unowned_or_ambiguous_selection(hosted, query
 
 
 def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch):
-    original = catalog.get_world
+    original = catalog.get_world_owner
 
     def transfer_after_admission(world_id):
-        record = original(world_id)
+        owner = original(world_id)
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
-        return record
+        return owner
 
-    monkeypatch.setattr(catalog, "get_world", transfer_after_admission)
+    monkeypatch.setattr(catalog, "get_world_owner", transfer_after_admission)
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 403, response.text
     assert hosted.catalog_reads == ["managed", "managed"]
@@ -2328,7 +2507,6 @@ def test_build_page_inventory_is_scoped_to_owned_world(hosted, monkeypatch, quer
         return []
 
     monkeypatch.setattr(workspace_documents, "list_workspace_documents", list_pages)
-    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", lambda **_: [])
     response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?{query}", session=session)
     assert response.status_code == expected, response.text
     assert calls == (["managed"] if expected == 200 else [])
@@ -2336,29 +2514,84 @@ def test_build_page_inventory_is_scoped_to_owned_world(hosted, monkeypatch, quer
         assert response.headers["cache-control"] == "no-store"
 
 
-def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, monkeypatch):
-    def list_pages(*_, **__):
+@pytest.mark.parametrize("overflow", [False, True])
+def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, monkeypatch, overflow):
+    def transfer():
         hosted.records["managed"] = hosted.records["managed"].model_copy(
             update={"owner_subject": OTHER_OWNER},
         )
-        return []
+
+    def list_pages(*_, **__):
+        if not overflow:
+            transfer()
+        return [SimpleNamespace(campaign_id="private-tag")] * (2 if overflow else 1)
+
+    def tags(**_):
+        assert overflow
+        transfer()
+        return ["private-tag"]
 
     monkeypatch.setattr(workspace_documents, "list_workspace_documents", list_pages)
-    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", lambda **_: ["private-tag"])
-    response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?world_id=managed")
+    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", tags)
+    response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?world_id=managed&limit=1")
     assert response.status_code == 403, response.text
     assert "private-tag" not in response.text
 
-def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypatch):
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, monkeypatch, during_recheck):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 
-    def list_revisions(*_args, **_kwargs):
+    calls = []
+    binding = SimpleNamespace(native_world_id="managed-native")
+
+    def resolve(_, world_id):
+        if during_recheck and calls:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return binding
+
+    def read(world_id, body, request, *, hosted_read, allow_document):
+        assert hosted_read and allow_document
+        original = resolve(None, world_id)
+        calls.append(world_id)
+        if not during_recheck:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return b"private", None, None, original
+
+    monkeypatch.setattr(sources, "_source_world_binding", resolve)
+    monkeypatch.setattr(agent, "_read_build_pdf", read)
+    path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + "/open"
+    body = {"document_revision_id": "srev:test"}
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, json=body, origin=None).status_code == 403
+    assert not calls
+    response = hosted.client.request("POST", path, json=body)
+    assert calls == ["managed"]
+    assert response.status_code == 403 and b"private" not in response.content
+
+
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypatch, during_recheck):
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    listed = False
+
+    def transfer():
         hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+
+    def list_revisions(*_args, **_kwargs):
+        nonlocal listed
+        listed = True
+        if not during_recheck:
+            transfer()
         return []
 
-    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
-    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: SimpleNamespace(native_world_id="managed-native"))
+    def resolve(*_):
+        if listed and during_recheck:
+            transfer()
+        return SimpleNamespace(native_world_id="managed-native")
+
+    monkeypatch.setattr(sources, "_source_world_binding", resolve)
     monkeypatch.setattr(sources, "_repository", lambda: SimpleNamespace(list_public_native_pdf_revisions=list_revisions))
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed")
     response = hosted.client.request("GET", path)
@@ -2366,26 +2599,50 @@ def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypat
     assert "documents" not in response.json()
 
 
-@pytest.mark.parametrize("session, origin, suffix, expected", [
-    ("owner-session", FRONTEND_ORIGIN, "", 200),
-    ("other-session", FRONTEND_ORIGIN, "", 403),
-    ("owner-session", "https://outside.example", "", 403),
-    ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403),
-    ("owner-session", FRONTEND_ORIGIN, "/open", 403),
+@pytest.mark.parametrize("session, origin, suffix, expected, transfer", [
+    ("owner-session", FRONTEND_ORIGIN, "", 200, False),
+    ("owner-session", FRONTEND_ORIGIN, "", 403, True),
+    ("other-session", FRONTEND_ORIGIN, "", 403, False),
+    ("owner-session", "https://outside.example", "", 403, False),
+    ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403, False),
+    ("owner-session", FRONTEND_ORIGIN, "/open", 403, False),
 ])
-def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected):
+def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer, application_state_dsn):
     from hashlib import sha256
     from apps.live_control_server.routes import agent
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 
     calls = []
 
+    owner = catalog.get_world_owner
+    checks = []
+
+    def assert_worker():
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+
+    def checked_owner(world_id):
+        assert_worker()
+        checks.append(world_id)
+        return owner(world_id)
+
+    def verified(world_id):
+        assert_worker()
+        return world_id
+
+    def binding(_, world_id):
+        assert_worker()
+        if transfer:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return SimpleNamespace(native_world_id="managed-native")
+
     def retain(command, raw):
         calls.append(raw)
         return SimpleNamespace(source_revision_id="retained", content_sha256=sha256(raw).hexdigest())
 
-    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
-    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: SimpleNamespace(native_world_id="managed-native"))
+    monkeypatch.setattr(catalog, "get_world_owner", checked_owner)
+    monkeypatch.setattr(agent, "_verified_world_id", verified)
+    monkeypatch.setattr(sources, "_source_world_binding", binding)
     monkeypatch.setattr(sources, "_repository", lambda: SimpleNamespace(get_head=lambda _: object(), retain_native_pdf_source=retain))
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + suffix
     path += ("&" if "?" in path else "?") + f"admission_id={uuid4()}"
@@ -2402,6 +2659,7 @@ def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, ses
     assert calls == ([payload] if expected == 200 else [])
     if expected == 200:
         assert response.json()["source_revision_id"] == "retained"
+        assert checks == ["managed"] * 3
 
 
 @pytest.mark.parametrize("session, suffix, expected", [
@@ -2719,6 +2977,61 @@ def test_hosted_first_world_prepare_uses_stored_world_and_rechecks_before_prepar
     assert prepared == ["owned"]
 
 
+@pytest.mark.parametrize("suffix, reader", [
+    ("", "get_workspace_document"),
+    ("/snapshot", "get_workspace_document_snapshot"),
+    ("/snapshot?view=committed", "get_committed_page_snapshot"),
+    ("/snapshot?view=passage", "get_committed_page_snapshot"),
+])
+def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypatch, suffix, reader):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(world_id="managed", title="Private Page")
+    document = str(page.page.work_object_id)
+    pages.commit_page(document, "Private content", world_id="managed",
+                      expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+    read = getattr(workspace_documents, reader)
+
+    def transfer_after_read(*args, **kwargs):
+        result = read(*args, **kwargs)
+        hosted.records["managed"] = hosted.records["managed"].model_copy(
+            update={"owner_subject": OTHER_OWNER},
+        )
+        return result
+
+    monkeypatch.setattr(workspace_documents, reader, transfer_after_read)
+    response = hosted.client.request("GET", f"/api/live/workspace-documents/{document}{suffix}")
+    assert response.status_code == 403
+    assert "Private" not in response.text
+
+
+def test_hosted_passage_returns_only_saved_text(hosted, application_state_dsn):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(world_id="managed", title="Passage")
+    document = str(page.page.work_object_id)
+    url = f"/api/live/workspace-documents/{document}/snapshot"
+    text = "# Scene\nA lantern glows.\n" * 1000
+    saved, revision = pages.commit_page(document, text, world_id="managed",
+        expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+    pages.save_draft(document, "Private draft", world_id="managed",
+        expected_revision=saved.page.object_revision,
+        expected_working_copy_revision=pages.committed_page(document, world_id="managed").working_copy_revision)
+    original = hosted.client.request("GET", url + "?view=committed")
+    assert original.status_code == 200
+    passage = hosted.client.request("GET", url + "?view=passage")
+    assert passage.status_code == 200, passage.text
+    assert passage.headers["cache-control"] == "no-store"
+    assert passage.json() == {
+        "record": original.json()["record"],
+        "committed_markdown": revision.markdown,
+        "committed_content_sha256": revision.content_sha256,
+    }
+    assert hosted.client.request("GET", url + "?view=passage", session="other-session").status_code == 403
+
+
 def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_state_dsn, monkeypatch):
     registered = catalog.create_world(name="managed", owner_subject=OWNER)
     assert registered.record.world_id == "managed"
@@ -2810,6 +3123,24 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
 
     binding = SimpleNamespace(managed_world_id="managed", native_world_id="managed-native", binding_version=1)
 
+    listing = f"{document}/recap-campaigns"
+    calls = []
+    token = recap_ingest_context.recap_binding_token(binding)
+
+    def campaigns(world):
+        calls.append(world)
+        return token, ["winter-campaign"]
+
+    monkeypatch.setattr(recap_ingest_context, "list_recap_campaigns", campaigns)
+    assert hosted.client.request("GET", listing, session="other-session").status_code == 403
+    assert hosted.client.request("GET", listing + "?world_id=elsewhere").status_code == 403
+    assert calls == []
+    listed = hosted.client.request("GET", listing)
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == {"world_id": "managed", "binding": token, "campaign_ids": ["winter-campaign"], "can_create": True}
+    assert calls == ["managed"]
+    recap["recap_binding"] = token
+
     def verified_recap_context(*, managed_world_id, campaign_id):
         assert managed_world_id == "managed"
         if campaign_id != "winter-campaign":
@@ -2840,6 +3171,9 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
             lambda _: SimpleNamespace(managed_world_id="managed", native_world_id="new-native", binding_version=2),
         )
         assert hosted.client.request("PATCH", document, json=recap).status_code == 409
+    for registration in ({}, {"register_recap_campaign": True}):
+        stale = {**recap, **registration, "recap_binding": "0" * 64}
+        assert hosted.client.request("PATCH", document, json=stale).status_code == 409
     saved_recap = hosted.client.request("PATCH", document, json=recap)
     assert saved_recap.status_code == 200, saved_recap.text
     assert hosted.client.request("PATCH", document, json=recap).status_code == 409
@@ -2988,7 +3322,6 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
 
 
 def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkeypatch):
-    from dataclasses import dataclass
     from uuid import uuid4
 
     import dungeonmind.application.vnext as core
@@ -2998,14 +3331,9 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
     entity = "ent:depiction-fixture"
     body = _inspection_payload(hosted, entity)
 
-    @dataclass
-    class EntityResult:
-        assertions: tuple
-        found: bool
-
     class EntityReader:
         def get_complete_entity(self, read, selected_id):
-            return EntityResult(({"metadata": {}},), True) if selected_id == entity else EntityResult((), False)
+            return _inspection_entity(body) if selected_id == entity else SimpleNamespace(assertions=(), found=False)
 
     def pinned(scope, principal, **kwargs):
         bound = inspection_service.native.binding(scope.managed_world_id)
@@ -3023,13 +3351,18 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
         authorize(None)
         saved.append((target, media_owner, asset_id, previous_asset_id))
 
-    def links(target, *, media_owner):
+    from contextlib import nullcontext
+    conn = object()
+    monkeypatch.setattr(inspection_service, "unit_of_work", lambda: nullcontext(conn))
+
+    def links(target, *, media_owner, connection=None):
+        assert connection is None or connection is conn
         assert (target, media_owner) == saved[0][:2]
         return (graph_depictions.GraphDepiction(asset, "a" * 64, "image/png", 3, 3),)
 
     monkeypatch.setattr(graph_depictions, "save_graph_depiction", save)
     monkeypatch.setattr(graph_depictions, "list_graph_depictions", links)
-    monkeypatch.setattr(map_publication, "map_evidence_links", lambda _: {})
+    monkeypatch.setattr(map_publication, "map_evidence_links", lambda *a, **kw: pytest.fail("no visual regions"))
     assert hosted.client.request("POST", path, json=update, session="other-session").status_code == 403
     assert hosted.client.request("POST", path, json=update, origin=None).status_code == 403
     assert hosted.client.request("POST", path, json={**update, "expected_revision_id": "stale"}).status_code == 409
@@ -3043,6 +3376,7 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
     inspection = hosted.client.request("POST", INSPECTION, json=body)
     assert inspection.status_code == 200, inspection.text
     assert inspection.json()["depictions"] == result.json()["depictions"]
+    assert inspection.json()["map_evidence_regions"] == {}
 
 
 def test_hosted_image_import_is_private_and_idempotent(hosted, application_state_dsn):
@@ -3084,6 +3418,18 @@ def test_hosted_image_import_is_private_and_idempotent(hosted, application_state
     original = f"/api/live/media/images/{record['asset_id']}/original"
     assert hosted.client.request("GET", original).content == payload
     assert hosted.client.request("GET", original, session="other-session").status_code == 403
+
+    asset_path = original.removesuffix("/original")
+    headers = {"If-Match": f'"{record["created_at"]}/staged"'}
+    assert hosted.client.request("DELETE", asset_path, headers=headers, session="other-session").status_code == 403
+    assert hosted.client.request("DELETE", asset_path, headers=headers, origin=None).status_code == 403
+    assert hosted.client.request("DELETE", asset_path).status_code == 412
+    deleted = hosted.client.request("DELETE", asset_path, headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    assert hosted.client.request("GET", original).status_code == 403
+    assert hosted.client.request("POST", path, content=payload).status_code == 200
+    assert hosted.client.request("DELETE", asset_path, headers=headers).status_code == 409
+    assert hosted.client.request("GET", original).content == payload
 
     with unit_of_work() as conn:
         conn.execute("UPDATE workspace.managed_world SET owner_subject = %s WHERE world_id = %s", (OTHER_OWNER, world_id))
@@ -3223,6 +3569,7 @@ def test_plan_context_rechecks_ownership_after_admission(hosted, monkeypatch):
 
 
 def test_hosted_plan_inventory_reopens_an_exact_owned_plan(hosted, application_state_dsn, tmp_path):
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
     from apps.live_control_server.services.workspace_document_registry import create_world_owned_plan_v2
 
     plan = create_world_owned_plan_v2(tmp_path, world_id="managed", title="Hosted session plan")
@@ -3231,7 +3578,10 @@ def test_hosted_plan_inventory_reopens_an_exact_owned_plan(hosted, application_s
     snapshot = f"{base}/{plan.document_id}/snapshot"
     listed = hosted.client.request("GET", inventory)
     assert listed.status_code == 200, listed.text
-    assert [r["document_id"] for r in listed.json()["records"]] == [plan.document_id]
+    assert listed.json() == {
+        "world_id": "managed",
+        "records": [{"document_id": plan.document_id, "title": plan.title, "revision": plan.revision}],
+    }
     read = hosted.client.request("GET", snapshot)
     assert read.status_code == 200, read.text
     assert read.json()["record"]["document_id"] == plan.document_id
@@ -3344,6 +3694,7 @@ def test_hosted_owner_saves_exact_world_plan(hosted, application_state_dsn, tmp_
 
 
 def test_hosted_owner_creates_lists_and_reopens_plan(hosted, application_state_dsn):
+    catalog.save_world(hosted.records["managed"], expected_revision=0)
     base = "/api/live/workspace-documents"
     create = f"{base}/world-plans"
     body = {
@@ -3447,7 +3798,44 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     assert opened["playable_work_revision_id"] == body["expected_playable_work_revision_id"]
     listed = hosted.client.request("GET", f"{runs}?world_id=managed").json()
     assert [record["run_id"] for record in listed["records"]] == [run_id]
+    assert hosted.client.request("GET", f"{runs}?world_id=managed&view=guest-example").status_code == 403
+    library = f"{runs}?world_id=managed&view=library"
+    response = hosted.client.request("GET", library)
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["items"] == [{
+        **{key: opened[key] for key in ("world_id", "run_id", "run_revision", "playable_artifact_id", "created_at")},
+        "title": listed["source_titles"][str(plan.document_id)],
+    }]
+    more = library + f"&before_run_id={run_id}&before_created_at={opened['created_at']}"
+    assert hosted.client.request("GET", more).json() == {"items": [], "has_more": False}
+    assert hosted.client.request("GET", more, session="other-session").status_code == 403
+    assert hosted.client.request("GET", library, session="other-session").status_code == 403
+    for extra in ("&world_id=foreign", "&view=library", "&latest_only=true", f"&playable_artifact_id={plan.document_id}"):
+        assert hosted.client.request("GET", library + extra).status_code == 403
+
+    from apps.live_control_server.routes import play_runs
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
     selected = f"{runs}?world_id=managed&playable_artifact_id={plan.document_id}"
+    chooser = selected + "&view=chooser"
+    assert hosted.client.request("GET", chooser).json() == listed
+    resume = selected + "&view=resume"
+    assert hosted.client.request("GET", resume).json()["run_id"] == run_id
+    assert hosted.client.request("GET", resume, session="other-session").status_code == 403
+    for target in (library, chooser, resume):
+        with monkeypatch.context() as patch:
+            read_runs = play_runs.list_world_play_runs
+
+            def revoke_after_read(**kwargs):
+                result = read_runs(**kwargs)
+                patch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
+                return result
+
+            patch.setattr(play_runs, "list_world_play_runs", revoke_after_read)
+            denied = hosted.client.request("GET", target)
+            assert denied.status_code == 403
+            assert run_id not in denied.text and "Play source" not in denied.text
+
     assert hosted.client.request("GET", selected).json() == listed
     assert hosted.client.request("GET", selected + "&latest_only=true").json() == listed
     assert hosted.client.request("GET", selected + "&latest_only=true&latest_only=false").status_code == 403
@@ -3889,13 +4277,34 @@ def test_hosted_statblock_picker_reads_only_owned_world(hosted, application_stat
         ))
     drafts = "/api/live/threat-drafts?world_id=managed&limit=100&offset=0"
     associations = "/api/live/world-mechanics/associations?world_id=managed"
-    for path in (drafts, associations):
+    picker = "/api/live/threat-drafts?world_id=managed&view=picker"
+    revisions = associations + "&view=picker"
+    for path in (drafts, associations, picker, revisions):
         result = hosted.client.request("GET", path)
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
         assert hosted.client.request("GET", path, session="other-session").status_code == 403
         assert hosted.client.request("GET", path + "&world_id=foreign").status_code == 403
-    assert [row["world_id"] for row in hosted.client.request("GET", drafts).json()["drafts"]] == ["managed"]
+    for path in (drafts, picker):
+        assert [row["world_id"] for row in hosted.client.request("GET", path).json()["drafts"]] == ["managed"]
+    for extra in ("&offset=0", "&limit=100", "&view=picker", "&campaign_id=foreign"):
+        assert hosted.client.request("GET", picker + extra).status_code == 403
+        assert hosted.client.request("GET", revisions + extra).status_code == 403
+
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
+    def revoke_after_scan(*args, patch=monkeypatch):
+        patch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
+        return [{"name": "must not escape"}]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world_mechanics_associations, "list_associations", lambda world: revoke_after_scan(patch=patch))
+        assert hosted.client.request("GET", revisions).status_code == 403
+
+    monkeypatch.setattr(threat_drafts, "world_picker_drafts", revoke_after_scan)
+    denied = hosted.client.request("GET", picker)
+    assert denied.status_code == 403, denied.text
+    assert "must not escape" not in denied.text
 
 
 @pytest.mark.parametrize("owned_copy", [False, True])
@@ -4509,6 +4918,21 @@ def test_hosted_chat_turn_reaches_executor_with_exact_world_principal(hosted, mo
     assert principal.managed_world_id == "managed"
     assert principal.subject == execute.call_args.kwargs["operator_subject"]
 
+    from application_state.agent_conversation import AgentConversationService
+
+    service = AgentConversationService()
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: service)
+    reference = dict(conversation_id=str(uuid4()), turn_id=str(uuid4()), revision=4)
+    body["continuation"] = reference
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    assert execute.call_count == 1
+    assert hosted.client.request("POST", path, json=body).status_code == 200
+    scoped = execute.call_args.kwargs["conversation_service"]
+    assert scoped.continuation.client_turn_id == body["turn_id"]
+    assert str(scoped.continuation.turn_id) == reference["turn_id"]
+    assert service.continuation is None
+    assert "continuation" not in execute.call_args.args[0].model_dump()
+
 
 def test_hosted_native_excerpt_passes_exact_world_principal(hosted, monkeypatch):
     from unittest.mock import Mock
@@ -4574,6 +4998,26 @@ def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):
     assert response.headers["cache-control"] == "no-store"
     assert response.json()["records"] == []
     proposal_service.list.assert_called_once_with("managed", conversation_id)
+
+
+def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import agent
+
+    deliver = Mock(return_value=True)
+    monkeypatch.setattr(agent, "deliver_draft", deliver)
+    path = "/api/live/agent/worlds/managed/conversation/draft-reply"
+    body = dict(request_id=str(uuid4()), client_turn_id="ask", turn_id=str(uuid4()),
+                attempt=1, surface_id="build", instance_id="page", draft=None)
+    assert hosted.client.request("POST", path, origin=None, json=body).status_code == 403
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    deliver.assert_not_called()
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 204, response.text
+    deliver.assert_called_once()
+    subject, world, received = deliver.call_args.args
+    assert subject.startswith("hosted_dms:") and world == "managed"
+    assert received.model_dump(mode="json") == body
 
 
 def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch):
@@ -4747,6 +5191,17 @@ def test_hosted_creature_catalog_and_association_read_are_world_scoped(hosted, m
             return result
         return lookup
 
+    selected = Mock(return_value=[])
+    monkeypatch.setattr(routes.state, "list_current", selected)
+    path = base + "?world_id=managed&node_id=ent%3Aone"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    for extra in ("&node_id=other", "&view=picker", "&world_id=foreign"):
+        assert hosted.client.request("GET", path + extra).status_code == 403
+    assert hosted.client.request("GET", path).json() == []
+    selected.assert_called_once_with(world_id="managed", node_ids={"ent:one"})
+    selected.side_effect = transfer_after_lookup([])
+    assert hosted.client.request("GET", path).status_code == 403
+
     catalog.side_effect = transfer_after_lookup(catalog.return_value)
     find.side_effect = transfer_after_lookup(find.return_value)
     for suffix in ("creatures", f"requests/{request_id}"):
@@ -4779,7 +5234,7 @@ def test_hosted_deletes_exact_statblock_and_retries_cleanup(prepared, hosted):
         before, _ = threat_draft_store.list_threat_drafts(fixture.root, world_id=world)
         assert len(before) == 1
         owner_record = hosted.records[world]
-        load_draft = threat_draft_store._load_draft_unlocked
+        load_draft = threat_draft_store._read_draft_file
 
         def transfer_during_lookup(*args):
             draft = load_draft(*args)
@@ -4787,7 +5242,7 @@ def test_hosted_deletes_exact_statblock_and_retries_cleanup(prepared, hosted):
             return draft
 
         with patch.context() as transfer:
-            transfer.setattr(threat_draft_store, "_load_draft_unlocked", transfer_during_lookup)
+            transfer.setattr(threat_draft_store, "_read_draft_file", transfer_during_lookup)
             denied = hosted.client.request("DELETE", path)
         assert denied.status_code == 403, denied.text
         visible, _ = threat_draft_store.list_threat_drafts(fixture.root, world_id=world)
@@ -6098,6 +6553,88 @@ def test_hosted_frozen_source_spans_checks_owned_run_before_read(hosted, monkeyp
     assert "Private frozen source" not in denied.text
 
 
+def test_hosted_plan_options_recheck_owner_after_read(hosted, monkeypatch):
+    from apps.live_control_server.routes import workspace_documents
+
+    def transfer_during_read(world_id):
+        hosted.records[world_id] = hosted.records[world_id].model_copy(
+            update={"owner_subject": OTHER_OWNER},
+        )
+        row = SimpleNamespace(document_id="one", title="Private title", revision=1)
+        return SimpleNamespace(world_id=world_id, records=[row])
+
+    monkeypatch.setattr(workspace_documents, "get_world_plan_options", transfer_during_read)
+    denied = hosted.client.request("GET", "/api/live/workspace-documents/world-plans?world_id=managed")
+    assert denied.status_code == 403, denied.text
+    assert "Private title" not in denied.text
+
+
+@pytest.mark.parametrize("path", [access.BUILD_PAGE_INVENTORY_PATH, "/api/live/workspace-documents/world-plans/page"])
+def test_document_inventory_owner_projection(hosted, monkeypatch, path):
+    def forbidden(*args):
+        pytest.fail("inventory authorization loaded full World metadata")
+
+    monkeypatch.setattr(catalog, "get_world", forbidden)
+    monkeypatch.setattr(workspace_documents, "list_workspace_documents", lambda *a, **kw: [])
+    monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2",
+                        lambda *a, **kw: SimpleNamespace(world_id="managed", records=[]))
+    hosted.catalog_reads.clear()
+    result = hosted.client.request("GET", path + "?world_id=managed&title_query=Warehouse")
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    assert hosted.catalog_reads == ["managed"] * 3
+
+
+@pytest.mark.parametrize("committed", [True, False])
+def test_draft_adventure_title_refuses_existing_body(monkeypatch, committed):
+    from contextlib import nullcontext
+    from application_state.content import service
+    from application_state.errors import ApplicationStateConflictError
+
+    record = SimpleNamespace(kind="plan", world_id="managed", status="active", object_revision=2,
+                             current_revision_id=uuid4() if committed else None)
+    monkeypatch.setattr(service, "checked_unit_of_work", nullcontext)
+    monkeypatch.setattr(service.repo, "lock_work_object", lambda *_: record)
+    monkeypatch.setattr(service.repo, "get_working_copy", lambda *_: object())
+    with pytest.raises(ApplicationStateConflictError, match="no longer an empty draft"):
+        service.update_plan_metadata(str(uuid4()), title="After", expected_revision=2, draft_title_only=True)
+
+
+def test_hosted_draft_adventure_title(hosted, monkeypatch):
+    from apps.live_control_server.routes import workspace_documents as routes
+    from apps.live_control_server.services import workspace_document_registry as registry
+
+    document_id = "81234567-1111-4111-8111-111111111111"
+    record = registry.WorldOwnedPlanRecordV2(
+        document_id=document_id, world_id="managed", title="Before",
+        created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z",
+    )
+    calls = []
+
+    def update(root, key, **kwargs):
+        assert kwargs["draft_title_only"]
+        kwargs["authorize_world"](record.world_id)
+        calls.append((key, kwargs["title"], kwargs["expected_revision"]))
+        return record.model_copy(update={"title": kwargs["title"], "revision": 2})
+
+    monkeypatch.setattr(routes, "get_workspace_document", lambda *_: record)
+    monkeypatch.setattr(registry, "get_workspace_document", lambda *_: record)
+    monkeypatch.setattr(routes, "update_workspace_document_metadata", update)
+    path = f"/api/live/workspace-documents/{document_id}"
+    body = {"world_id": "managed", "title": "After", "expected_revision": 1}
+    assert hosted.client.request("PATCH", path, session="other-session", json=body).status_code == 403
+    for change in ({"world_id": "foreign"}, {"expected_revision": 0}, {"title": " "}, {"target_session": 1}):
+        assert hosted.client.request("PATCH", path, json={**body, **change}).status_code == 403
+    record.content_status = "committed"
+    assert hosted.client.request("PATCH", path, json=body).status_code == 403
+    record.content_status = "draft"
+    assert not calls
+    result = hosted.client.request("PATCH", path, json=body)
+    assert result.status_code == 200, result.text
+    assert result.json()["title"] == "After"
+    assert calls == [(document_id, "After", 1)]
+
+
 def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypatch):
     from apps.live_control_server.routes import workspace_documents
 
@@ -6131,7 +6668,7 @@ def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypa
     monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2", transfer_during_inventory)
     denied = hosted.client.request("GET", path + "&limit=2")
     assert denied.status_code == 403, denied.text
-    assert calls == [("managed", 3, None), ("managed", 3, None)]
+    assert calls == [("managed", 3, None, None), ("managed", 3, None, "Warehouse"), ("managed", 3, None, None)]
 
 
 def test_hosted_worldbuilding_review_context_binds_exact_source(hosted, monkeypatch):
@@ -6468,6 +7005,28 @@ def test_hosted_historical_recap_projection_retirement_preserves_owner_and_valid
     assert response.json()["detail"]["code"] == "exact_run_graph_retired"
     hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
     assert hosted.client.request("GET", path + "?managed_world_id=managed").status_code == 403
+
+
+def test_hosted_saved_passage_requires_owner(hosted, monkeypatch):
+    from unittest.mock import Mock
+
+    from application_state.agent_conversation import revision_commit
+    from apps.live_control_server.routes import agent
+
+    service = Mock()
+    read = Mock(return_value={"start_line": 3})
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: service)
+    monkeypatch.setattr(revision_commit, "passage_location", read)
+    turn = uuid4()
+    path = f"/api/live/agent/worlds/managed/conversation/turns/{turn}/saved-passage"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "?world_id=foreign").status_code == 403
+    read.assert_not_called()
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    read.assert_called_once_with(service, "managed", turn)
 
 
 def test_hosted_connected_page_origin_reads_exact_saved_turn(hosted, monkeypatch):
@@ -7919,11 +8478,15 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         monkeypatch.setattr(access, "revalidate_hosted_owner_collection", owner_collection)
         monkeypatch.setattr(access, "_owned_world", owned_world)
 
+        monkeypatch.setattr(access, "_require_world_owner", owned_world)
+        lookup = get_request(access.WORLD_LOOKUP_PATH, b"managed_world_id=elderwyld")
+        assert await access.resolve_hosted_world_lookup(lookup) == "elderwyld"
+        assert lookup.state.hosted_world_lookup_id == "elderwyld"
         collection = await access.hosted_owner_collection(get_request(access.WORLD_COLLECTION_PATH))
         inventory = get_request(access.BUILD_PAGE_INVENTORY_PATH, b"world_id=elderwyld")
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
-        assert inventory.state.hosted_build_page_inventory_world == "elderwyld"
-        assert collection == {"records": []}
+        assert inventory.state.hosted_document_inventory_world == "elderwyld"
+        assert collection == {"owner_listing": True}
         assert len(catalog_threads) == 2
         assert all(thread != event_loop_thread for thread in catalog_threads)
 
@@ -8081,3 +8644,641 @@ def test_hosted_document_delete_requires_world_owner(hosted, application_state_d
     result = hosted.client.request("POST", remove, json=body)
     assert result.status_code == 200, result.text
     assert hosted.client.request("GET", preview).status_code == 404
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_owner_first_save_replays_one_world_allocation(hosted, application_state_dsn, surface):
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    base = "/api/live/workspace-documents"
+    path = base if surface == "build" else base + "/world-plans"
+    body = {"world_id": "managed", "first_save_id": str(uuid4()), "title": "Beacon"}
+    if surface == "build":
+        body.update(kind="worldbuilding_source", campaign_id="managed", source_domain="worldbuilding",
+                    document_class="lore", authority_state="draft", visibility_state="internal")
+
+    def send(**changes):
+        return hosted.client.request("POST", path, json={**body, **changes})
+
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    first = send()
+    assert first.status_code == 200, first.text
+    saved = first.json()
+    assert saved["document_id"] != body["first_save_id"]
+    assert saved["revision"] == 1 and saved["content_status"] == "draft"
+    replay = send()
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == saved
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert send(title="Another title").status_code == 409
+    if surface == "build":
+        assert send(document_class="location").status_code == 409
+        rename = hosted.client.request("PATCH", f"{base}/{saved['document_id']}",
+                                       json={"title": "Changed", "expected_revision": 1})
+        assert rename.status_code == 200, rename.text
+        assert send().status_code == 409
+    else:
+        listed = hosted.client.request("GET", path + "?world_id=managed")
+        assert [row["document_id"] for row in listed.json()["records"]] == [saved["document_id"]]
+    key = str(uuid4())
+    distinct = send(first_save_id=key)
+    assert distinct.status_code == 200 and distinct.json()["document_id"] != saved["document_id"]
+    folder = "pages" if surface == "build" else "adventures"
+    url = f"/api/live/world-workspace/{folder}/{distinct.json()['document_id']}"
+    preview = url + "/deletion?world_id=managed"
+    confirmation = hosted.client.request("GET", preview).json()["confirmation"]
+    deleted = hosted.client.request("POST", url + "/delete?world_id=managed", json={"confirmation": confirmation})
+    assert deleted.status_code == 200, deleted.text
+    assert send(first_save_id=key).status_code == 409
+    assert hosted.client.request("GET", preview).status_code == 404
+
+
+def test_first_save_rejects_padded_world():
+    from fastapi import HTTPException
+    from apps.live_control_server.routes.workspace_documents import CreateWorldOwnedPlanRequestV2, _first_save_document
+
+    body = CreateWorldOwnedPlanRequestV2(world_id=" managed ", title="Beacon", first_save_id=uuid4())
+    with pytest.raises(HTTPException) as error:
+        _first_save_document(None, body)
+    assert error.value.status_code == 422
+
+
+def test_hosted_undo_requires_current_world_owner(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.services import conversation_opening
+
+    turn, conversation = uuid4(), uuid4()
+    path = f"/api/live/agent/worlds/managed/conversations/{conversation}/turns/{turn}/undo"
+    reverse = Mock(return_value={"operation_id": str(uuid4()), "receipt": "1"})
+    monkeypatch.setattr(conversation_opening, "undo_action", reverse)
+    assert hosted.client.request("POST", path, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path + "?world_id=foreign").status_code == 403
+    reverse.assert_not_called()
+    result = hosted.client.request("POST", path)
+    assert result.status_code == 200, result.text
+    assert reverse.call_args.args[:3] == ("managed", conversation, turn)
+    assert reverse.call_args.args[-1].auth_method == "hosted_owner"
+
+
+def test_processing_recovery_and_submission_require_owned_page(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import document_processing as routes
+    from apps.live_control_server.services import workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    key = "00000000-0000-4000-8000-000000000002"
+    payload = dict(document_id=doc, request_id=key, managed_world_id="managed", expected_revision=1,
+                   expected_content_sha256="a"*64, binding="b"*64, kind="worldbuilding")
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    launch, lookup = Mock(), Mock(return_value={"state": "queued"})
+    monkeypatch.setattr(routes, "request_processing", launch)
+    monkeypatch.setattr(routes, "lookup", lookup)
+    base = "/api/live/graph-preview/document-processing"
+    query = f"?document_id={doc}&managed_world_id=managed"
+    for session in (None, "other-session"):
+        assert hosted.client.request("POST", base, json=payload, session=session).status_code in (401, 403)
+        for route in (base, f"{base}/{key}"):
+            assert hosted.client.request("GET", route+query, session=session).status_code in (401, 403)
+    assert hosted.client.request("POST", base, json=payload | {"managed_world_id":"foreign"}).status_code == 403
+    assert hosted.client.request("GET", base+query+"&document_id="+doc).status_code == 403
+    launch.assert_not_called()
+    lookup.assert_not_called()
+    result = hosted.client.request("POST", base, json=payload)
+    assert result.status_code == 200, result.text
+    assert launch.call_args.kwargs["subject"] == OWNER
+    for route in (base, f"{base}/{key}"):
+        assert hosted.client.request("GET", route+query).status_code == 200
+    assert launch.call_count == 1 and lookup.call_count == 3
+
+
+def test_document_receipts_recheck_owner_after_read(hosted, monkeypatch):
+    from apps.live_control_server.routes import document_receipts
+    from apps.live_control_server.services import workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    reads = []
+
+    def transfer(world, document_id, subject, reference):
+        reads.append((world, str(document_id), subject))
+        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return {"run_id": "private-run"}
+
+    monkeypatch.setattr(document_receipts, "read_receipts", transfer)
+    path = f"/api/live/graph-preview/document-receipts?document_id={doc}&managed_world_id=managed"
+    for session in (None, "other-session"):
+        assert hosted.client.request("GET", path, session=session).status_code in (401, 403)
+    assert hosted.client.request("GET", path + "&document_id=" + doc).status_code == 403
+    assert hosted.client.request("GET", path.replace("=managed", "=foreign")).status_code == 403
+    assert not reads
+    result = hosted.client.request("GET", path)
+    assert reads == [("managed", doc, OWNER)]
+    assert result.status_code == 403 and "private-run" not in result.text
+
+
+def test_document_findings_require_owner_before_and_after_history(hosted, monkeypatch):
+    from apps.live_control_server.services import document_findings, workspace_document_registry
+
+    doc = "00000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(workspace_document_registry, "get_workspace_document",
+                        lambda *_: SimpleNamespace(kind="worldbuilding_source", world_id="managed"))
+    reads = []
+
+    def read(world, document_id, subject, operation, revision, run, key):
+        reads.append((world, str(document_id), subject))
+        if key:
+            hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return {"quote": "private-passage"}
+
+    monkeypatch.setattr(document_findings, "read_findings", read)
+    path = (f"/api/live/graph-preview/document-findings?document_id={doc}&managed_world_id=managed"
+            f"&operation_id={doc}&run_id={doc}&revision=5")
+    for session in (None, "other-session"):
+        assert hosted.client.request("GET", path, session=session).status_code in (401, 403)
+    for wrong in (path + "&revision=6", path + "&campaign_id=other", path.replace("=managed", "=foreign")):
+        assert hosted.client.request("GET", wrong).status_code == 403
+    assert not reads
+    assert hosted.client.request("GET", path).status_code == 200
+    result = hosted.client.request("GET", path + "&finding_key=" + "a"*64)
+    assert reads == [("managed", doc, OWNER)]*2
+    assert result.status_code == 403 and "private-passage" not in result.text
+
+
+def test_hosted_workbench_uses_stored_world(hosted, tmp_path, monkeypatch):
+    from apps.live_control_server.routes import threat_drafts, statblock_storage
+
+    for module in (threat_drafts, statblock_storage):
+        monkeypatch.setattr(module, "statblock_data_root", lambda _: tmp_path)
+    monkeypatch.setattr(threat_drafts, "_admit_world_scope", lambda *_: None)
+    body = dict(scope_mode="world", world_id="managed", campaign_id=None,
+                name="Scout", description="Forest scout", threat_kind="creature", created_by="gm",
+                generation_intent={"ruleset": {"system": "dnd5e", "edition": "2024"}},
+                graph_context_snapshot={"graph_revision_id": None})
+    call = hosted.client.request
+    base = "/api/live/threat-drafts"
+    assert call("POST", base, json=body, session="other-session").status_code == 403
+    result = call("POST", base, json=body)
+    assert result.status_code == 200, result.text
+    path = base + "/" + result.json()["draft_id"]
+    assert call("GET", path).headers["cache-control"] == "no-store"
+    assert call("GET", path, session="other-session").status_code == 403
+    assert call("GET", path + "?world_id=foreign").status_code == 403
+    for suffix in ("candidates:generate", "candidates:revise", "mechanics:accept"):
+        url = path + "/" + suffix
+        assert call("POST", url, json={}, session="other-session").status_code == 403
+        assert call("POST", url, json={}).status_code == 422
+    assert call("GET", "/api/live/statblock-candidates/cand_missing").status_code == 403
+    validate = "/api/live/statblock-definitions:validate"
+    assert call("POST", validate, json={}).status_code == 403
+    assert call("POST", validate + "?world_id=managed", json={}).status_code == 422
+    assert call("POST", validate + "?world_id=managed", json={}, session="other-session").status_code == 403
+
+    from apps.live_control_server.models.threat_draft import ThreatDraftCandidateRefV1
+    from apps.live_control_server.services.threat_draft_store import append_candidate_ref
+    from apps.live_control_server.routes import statblock_candidates
+    from apps.live_control_server.models.statblock_candidate_workflow import ReadStatblockCandidateResponseV1
+
+    append_candidate_ref(tmp_path, draft_id=result.json()["draft_id"], expected_version=1,
+                         candidate_ref=ThreatDraftCandidateRefV1(
+                             candidate_id="cand_owned", generated_from_draft_version=1,
+                             request_id="request-1", created_at="2026-01-01T00:00:00Z"))
+    reads = []
+
+    def read(root, *, candidate_id):
+        reads.append(candidate_id)
+        return ReadStatblockCandidateResponseV1(candidate_id=candidate_id, status="expired")
+
+    monkeypatch.setattr(statblock_candidates, "read_candidate", read)
+    candidate = "/api/live/statblock-candidates/cand_owned"
+    assert call("GET", candidate, session="other-session").status_code == 403
+    assert reads == []
+    assert call("GET", candidate).status_code == 200
+    assert reads == ["cand_owned"]
+    operation = path + "/acceptance-operations/operation-1"
+    assert call("GET", operation, session="other-session").status_code == 403
+    assert call("POST", operation + ":reconcile", session="other-session").status_code == 403
+
+
+@pytest.mark.parametrize("session,expected", [("owner-session", 200), ("other-session", 403)])
+def test_players_owner_routes(hosted, monkeypatch, session, expected):
+    from apps.live_control_server.routes import players
+
+    path = "/api/live/worlds/managed/players"
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "test", "binding_version": 1})
+    monkeypatch.setattr(players, "catalog", lambda *_: {})
+    monkeypatch.setattr(players.store, "history", lambda *_: [])
+    monkeypatch.setattr(players.store, "source", lambda *_: b"%PDF-test")
+    assert hosted.client.request("GET", path, session=session).status_code == expected
+    assert hosted.client.request("GET", path + "/source?pc_id=test&revision=1", session=session).status_code == expected
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    monkeypatch.setattr(players.store, "history", lambda scope, pc: [{"pc_id": pc or "test"}])
+    for suffix in ("?view=sheets", "?pc_id=test&view=sheets"):
+        fast = hosted.client.request("GET", path + suffix, session=session)
+        assert fast.status_code == expected
+        if expected == 200:
+            assert fast.json()["graph_revision"] is None
+            assert fast.json()["sheets"] == [{"pc_id": "test"}]
+    binary = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
+                                   headers={"Content-Type": players.SHEET_MEDIA_TYPE}, content=b"{}\n%PDF-test")
+    assert binary.status_code == (422 if expected == 200 else 403)
+    result = hosted.client.request("POST", path, session=session, origin=FRONTEND_ORIGIN,
+                                   headers={"Content-Type": "application/json"}, content=b"{}")
+    assert result.status_code == (422 if expected == 200 else 403), result.text
+
+
+@pytest.mark.parametrize("session, expected", [("owner-session", 200), ("other-session", 403)])
+def test_players_visual_import_is_owner_only(hosted, monkeypatch, session, expected):
+    from apps.live_control_server.routes import players
+    from apps.live_control_server.services import player_import
+
+    calls = []
+
+    async def extract(pages, recheck):
+        await recheck()
+        calls.append(pages)
+        return {"name": "Test"}
+
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: {"native_world_id": "test", "binding_version": 1})
+    monkeypatch.setattr(players, "validate_pdf", lambda _: 1)
+    monkeypatch.setattr(player_import, "render", lambda *_: ["page"])
+    monkeypatch.setattr(player_import, "extract", extract)
+    result = hosted.client.request(
+        "POST", "/api/live/worlds/managed/players/extract", session=session, origin=FRONTEND_ORIGIN,
+        headers={"Content-Type": "application/pdf"}, content=b"%PDF-illustration",
+    )
+    assert result.status_code == expected, result.text
+    assert calls == ([["page"]] if expected == 200 else [])
+
+
+def test_character_reading_owner_round_trip(hosted, monkeypatch, application_state_dsn):
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet, widget, NameObject
+
+    path = "/api/live/worlds/managed/players/reading"
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    pdf, _ = sheet([widget("Actions", "Jump - Move.", FT=NameObject("/Tx"))])
+    saved = players.store.append(
+        players.store.Scope(world_id="managed", native_world_id="test"), pc_id="pc",
+        operation_id=uuid4(), expected=0, pdf=pdf,
+        sheet=players.store.Sheet(name="Pilot", level=4, extraction="widgets"),
+    )
+    pin = dict(**binding, pc_id="pc", revision=1)
+    preview = dict(pin, digest=saved.digest)
+    call = hosted.client.request
+    index = path + "/inventory"
+    assert call("GET", index, params=binding, session="other-session").status_code == 403
+    assert call("GET", index, params=dict(binding, binding_version=3)).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setattr(players.store, "source", lambda *_: pytest.fail("unexpected PDF"))
+        response = call("GET", index, params=binding)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()[0]["base"] is None
+    for method, suffix, kwargs in [
+        ("GET", "", dict(params=pin)),
+        ("POST", "/preview", dict(json=preview)),
+        ("POST", "/accept", dict(json={})),
+    ]:
+        assert call(method, path + suffix, session="other-session", **kwargs).status_code == 403
+    assert call("POST", path + "/preview", json=preview, origin="https://else.invalid").status_code == 403
+    assert call("POST", path + "/preview", json=dict(preview, binding_version=2)).status_code == 409
+    assert call("POST", path + "/preview", json=dict(preview, digest="a"*64)).status_code == 409
+    response = call("POST", path + "/preview", json=preview)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["reading"]["interpretation"]["review"] == "draft"
+    assert call("GET", path, params=pin).json() is None
+    assert call("GET", path, params=dict(pin, base=data["base"])).json() == data
+    body = dict(pin, expected=None, base=data["base"], changes=[], operation_id=str(uuid4()))
+    assert call("POST", path + "/accept", json=dict(body, author="forged")).status_code == 422
+    monkeypatch.setattr(players.store, "source", lambda *_: pytest.fail("unexpected PDF read"))
+    with monkeypatch.context() as patch:
+        publish = players.readings.publish
+        def revoke(pin, *, recheck, **kwargs):
+            def before_commit():
+                patch.delitem(hosted.records, "managed")
+                recheck()
+            return publish(pin, recheck=before_commit, **kwargs)
+        patch.setattr(players.readings, "publish", revoke)
+        assert call("POST", path + "/accept", json=body).status_code == 403
+    assert call("GET", path, params=pin).json() is None
+    accepted = call("POST", path + "/accept", json=body)
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["interpretation"]["review"] == "accepted"
+    assert call("POST", path + "/accept", json=body).json() == accepted.json()
+    first = accepted.json()["interpretation"]["version"]
+    edit = dict(body, expected=first, operation_id=str(uuid4()), changes=[
+        dict(change=dict(kind="label", target="e0", replacement="Sprint"), assertion="My title")
+    ])
+    changed = call("POST", path + "/accept", json=edit)
+    assert changed.status_code == 200, changed.text
+    result = call("GET", path, params=pin)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json()["reading"]["interpretation"]["entries"][0]["label"] == "Sprint"
+    assert call("GET", path, params=dict(pin, version=first)).json()["reading"] == accepted.json()
+    assert call("POST", path + "/accept", json=dict(edit, operation_id=str(uuid4()))).status_code == 409
+    binding["binding_version"] = 2
+    assert call("GET", path, params=pin).status_code == 409
+
+
+def test_character_reading_visual_review_after_empty_preview(hosted, monkeypatch, application_state_dsn):
+    from uuid import uuid4
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet
+
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    pdf, _ = sheet([], [])
+    saved = players.store.append(
+        players.store.Scope(world_id="managed", native_world_id="test"), pc_id="scan",
+        operation_id=uuid4(), expected=0, pdf=pdf,
+        sheet=players.store.Sheet(name="Test", level=3, extraction="manual"),
+    )
+    path = "/api/live/worlds/managed/players/reading"
+    pin = dict(**binding, pc_id="scan", revision=1)
+    preview = dict(pin, digest=saved.digest)
+    call = hosted.client.request
+    first = call("POST", path + "/preview", json=preview).json()
+    assert first["exceptions"][0]["text"].strip() == "Unplaced text"
+    decision = dict(pin, expected=None, base=first["base"], changes=[], operation_id=str(uuid4()))
+    assert call("POST", path + "/accept", json=decision).status_code == 422
+    assert call("GET", path, params=pin).json() is None
+    region = dict(page=1, path=["Notes"], text="Unplaced text", locator=dict(rectangle=[0, 0, 1, 1]))
+    for invalid in [[region], [dict(region, text=" "), dict(region, page=2, text=" ")]]:
+        assert call("POST", path + "/preview", json=dict(preview, regions=invalid)).status_code == 422
+    preview["regions"] = [region, dict(region, page=2)]
+    second = call("POST", path + "/preview", json=preview)
+    assert second.status_code == 200, second.text
+    accepted = call("POST", path + "/accept", json=dict(decision, base=second.json()["base"]))
+    assert accepted.status_code == 200, accepted.text
+    assert len(accepted.json()["evidence"]["spans"]) == 2
+
+
+def test_character_reading_unsaved_upload(hosted, monkeypatch):
+    from hashlib import sha256
+    from apps.live_control_server.routes import players
+    from tests.test_character_evidence import sheet, widget, NameObject
+
+    path = "/api/live/worlds/managed/players/reading/upload"
+    binding = {"native_world_id": "test", "binding_version": 1}
+    monkeypatch.setattr(players.graph, "_resolve_binding", lambda _: binding.copy())
+    monkeypatch.setattr(players.readings, "stage", lambda *a, **k: pytest.fail("stored preview"))
+    monkeypatch.setattr(players, "catalog", lambda *_: pytest.fail("unexpected graph projection"))
+    pdf, _ = sheet([widget("Actions", "Jump - Move.", FT=NameObject("/Tx"))])
+
+    def upload(content=pdf, mime="application/pdf", **kwargs):
+        return hosted.client.request("POST", path, content=content,
+                                     headers={"Content-Type": mime}, **kwargs)
+
+    assert upload(session="other-session").status_code == 403
+    assert upload(origin="https://else.invalid").status_code == 403
+    assert upload(params={"world_id": "elsewhere"}).status_code == 403
+    assert upload(mime="text/plain").status_code == 415
+    assert upload(content=b"%PDF-broken").status_code == 422
+    assert upload(content=b"x" * (20 * 1024 * 1024 + 1)).status_code == 413
+    result = upload()
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    data = result.json()
+    assert data["binding_version"] == 1
+    reading = data["reading"]
+    source = reading["evidence"]["source"]
+    assert source["draft"] and source["revision"] is None
+    assert source["sha256"] == sha256(pdf).hexdigest()
+    assert reading["interpretation"]["entries"][0]["label"] == "Jump"
+    interpret = players.interpret
+
+    def rebind(extraction):
+        binding["binding_version"] = 2
+        return interpret(extraction)
+
+    monkeypatch.setattr(players, "interpret", rebind)
+    assert upload().status_code == 409
+
+
+@pytest.mark.parametrize("dynamic,transfer", [(True, False), (False, False), (True, True), (False, True)])
+def test_committed_plan_owner_rechecked_without_materializing_world(monkeypatch, dynamic, transfer):
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock, Mock
+    from apps.live_control_server.services import workspace_document_registry as registry
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(access, "_hosted_subject", lambda request: OWNER)
+    document_id = str(uuid4())
+    record = registry.WorldOwnedPlanRecordV2(document_id=document_id, title="Fixture",
+        world_id="managed", created_at="today", updated_at="today")
+    request = SimpleNamespace(query_params={}, body=AsyncMock(return_value=b""),
+                              state=SimpleNamespace(hosted_route_document_id=document_id))
+    monkeypatch.setattr(registry, "get_workspace_document", lambda root, doc: record)
+    monkeypatch.setattr(access, "get_world_container", lambda *_: pytest.fail("loaded full World"))
+    granted = frozenset({"managed"}) if dynamic else frozenset()
+    admission = Mock(side_effect=[granted, HTTPException(403) if dynamic and transfer else granted])
+    monkeypatch.setattr(auth, "authorize_world_access", admission)
+    owner = Mock(side_effect=[OWNER, "another" if transfer else OWNER])
+    monkeypatch.setattr(catalog, "get_world_owner", owner)
+    assert asyncio.run(access.resolve_hosted_committed_plan(request)) == "managed"
+    committed = SimpleNamespace(kind="plan", world_id="managed", model_dump=lambda **kwargs: {"ok": True})
+    monkeypatch.setattr(workspace_documents, "get_committed_playable_revision", lambda doc: committed)
+    read = workspace_documents.get_workspace_document_current_committed_revision
+    if transfer:
+        with pytest.raises(HTTPException) as denied:
+            read(document_id, request)
+        assert denied.value.status_code == 403
+    else:
+        assert read(document_id, request) == {"ok": True}
+    assert admission.call_count == 2
+    assert owner.call_count == (0 if dynamic else 2)
+
+
+@pytest.mark.parametrize("submit", [False, True])
+@pytest.mark.parametrize("dynamic", [False, True])
+@pytest.mark.parametrize("transfer", [False, True])
+def test_conversation_admission_without_world_hydration(monkeypatch, submit, dynamic, transfer):
+    from fastapi import HTTPException
+    from unittest.mock import AsyncMock, Mock
+
+    auth = access.hosted_auth
+    monkeypatch.setattr(auth, "deployment_environment", lambda: auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(access, "_hosted_subject", lambda request: OWNER)
+    monkeypatch.setattr(access, "get_world_container", lambda *_: pytest.fail("loaded full World"))
+    granted = frozenset({"managed"}) if dynamic else frozenset()
+    admission = Mock(side_effect=[granted, HTTPException(403) if dynamic and transfer else granted])
+    monkeypatch.setattr(auth, "authorize_world_access", admission)
+    owner = Mock(side_effect=[OWNER, "another" if transfer else OWNER])
+    monkeypatch.setattr(catalog, "get_world_owner", owner)
+    request = SimpleNamespace(method="POST" if submit else "GET", query_params={},
+        state=SimpleNamespace(hosted_route_world_id="managed"), body=AsyncMock(return_value=b""),
+        json=AsyncMock(return_value={
+            "schema": "dmb_agent_turn_request_v1", "client_thread_id": "thread", "turn_id": "turn",
+            "surface": {"surface_id": "build", "instance_id": "build"},
+            "owner_scope": {"kind": "world", "world_id": "managed"},
+            "primary_work": None, "client_work_state": "none",
+            "graph_request": {"mode": "none"}, "graph_selection": None, "message": "Question",
+        }))
+    resolve = access.resolve_hosted_chat_turn if submit else access.resolve_hosted_conversation_world
+    assert asyncio.run(resolve(request)) == "managed"
+    def verify():
+        access.require_conversation_access(request, "managed", authorize_local=lambda _: pytest.fail("local"))
+    if transfer:
+        with pytest.raises(HTTPException) as denied:
+            verify()
+        assert denied.value.status_code == 403
+    else:
+        verify()
+    assert admission.call_count == 2
+    assert owner.call_count == (0 if dynamic else 2)
+
+
+def test_published_rules_catalog_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules
+    path = "/api/live/rules/books?world_id=managed"
+    monkeypatch.setattr(published_rules, "catalog", lambda: {"books": []})
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&world_id=foreign").status_code == 403
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"books": []}
+
+
+def test_published_rules_question_requires_world_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules as books
+    path = "/api/live/rules/worlds/managed/ask"
+    body = {"book":"new", "edition":"b"*64, "history":[], "question":"Hello?"}
+    monkeypatch.setattr(books, "retrieve", lambda *_: books.Packet(edition="b"*64, passages=[]))
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"kind":"answer", "passages":[], "segments":[]}
+
+
+def test_owner_deletion_default_disabled_and_transport(hosted):
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is False
+    path = COLLECTION + "/deletion"
+    body = dict(action="preview", world_ids=["managed"])
+    post = hosted.client.request
+    assert post("POST", path, json=body, session=None).status_code == 401
+    assert post("POST", path, json=body, origin="https://foreign.example.test").status_code == 403
+    assert post("POST", path+"?scope=all", json=body).status_code == 403
+    recovery = dict(body, action="recover", operation_ids=[str(uuid4())])
+    large = dict(action="recover", world_ids=["w"*60 + str(n) for n in range(64)],
+                 operation_ids=[str(uuid4()) for _ in range(64)])
+    for payload in (dict(action="pending"), body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
+        response = post("POST", path, json=payload)
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] == "world_deletion_disabled"
+    for payload in (dict(body, owner=OWNER), dict(body, world_ids=["managed"]*2),
+                    dict(recovery, operation_ids=[]), dict(recovery, operation_ids=["bad"]),
+                    dict(recovery, action="confirm"), dict(recovery, confirmation="a"*64)):
+        assert post("POST", path, json=payload).status_code == 422
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_owner_deletion_review_confirm_and_recovery(interrupt, hosted, application_state_dsn, monkeypatch, tmp_path):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.world_catalog import service
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+    from apps.live_control_server.services.world_local_review import local_inventory
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
+    service.save_world(_record("managed", OWNER, "native:managed"), expected_revision=0)
+    counts = dict(objects=0, assertions=0, evidence_refs=0, source_records=0, source_bytes=0,
+                  citations=0, publications=0, revisions=0, receipts=0)
+    calls = []
+
+    def preview(*, actor_subject, operation_id, local):
+        from dataclasses import asdict
+        calls.append(("preview", actor_subject, str(operation_id)))
+        request = dict(asdict(local.binding), operation_id=str(operation_id), target_kind="world",
+                       target_id=local.binding.space_id, expected_revision_id="head",
+                       inventory_sha256=canonical_sha256(local_inventory(local)))
+        native = dict(schema_version="dm_deletion_preview_v1", request=request)
+        native["preview_sha256"] = canonical_sha256(native)
+        provider = dict(owner_id=actor_subject, target=dict(space_id=local.binding.space_id), blockers=[],
+                        authority_version=native["preview_sha256"], affected=counts, protected_shared=counts,
+                        confirmation="private-confirmation", purge_id="purge:"+operation_id.hex*2)
+        return native, provider
+
+    def dispatch(*, actor_subject, operation_id):
+        calls.append(("dispatch", actor_subject, str(operation_id)))
+        if not interrupt:
+            finish(operation_id)
+
+    def readback(*, actor_subject, operation_id):
+        calls.append(("readback", actor_subject, str(operation_id)))
+
+    def settle(*, actor_subject, operation_id):
+        calls.append(("settle", actor_subject, str(operation_id)))
+        finish(operation_id)
+
+    def finish(operation_id):
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            key, digest, version = conn.execute("""SELECT purge_id,request_sha256,preview_sha256
+                FROM workspace.purge_operation WHERE operation_id=%s""", (operation_id,)).fetchone()
+            receipt = dict(request_sha256=digest, preview_sha256=version, purge_id=key)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (canonical_sha256(receipt), operation_id))
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))
+
+    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, readback, settle)
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
+    path = COLLECTION + "/deletion"
+    post = hosted.client.request
+    assert post("POST", path, json=dict(action="pending", subject=OWNER)).status_code == 422
+    response = post("POST", path, json=dict(action="pending"))
+    assert response.json() == {"subject": OWNER, "operations": []}
+    assert response.headers["cache-control"] == "no-store"
+    oversized = json.dumps(dict(action="preview", world_ids=["managed"])).ljust(16385)
+    assert post("POST", path, content=oversized, headers={"Content-Type": "application/json"}).status_code == 403
+    assert not calls
+    response = post("POST", path, json=dict(action="preview", world_ids=["managed", "not-allowlisted"]))
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "private-confirmation" not in response.text
+    assert response.json()["unavailable"] == ["not-allowlisted"]
+    summary = response.json()["eligible"]
+    op = summary["worlds"][0]["operation_id"]
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
+    assert post("POST", path, json=dict(confirm, confirmation="0"*64)).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+        assert post("POST", path, json=confirm).status_code == 409
+    assert calls == [("preview", OWNER, op)] * 2
+    assert post("POST", path, json=recovery).json() == {"managed": "not_started"}
+    assert post("POST", path, json=confirm).json() == {"managed": "unavailable"}
+    assert calls == [("preview", OWNER, op)] * 3
+    calls.clear()
+    fresh = post("POST", path, json=dict(action="preview", world_ids=["managed"]))
+    summary = fresh.json()["eligible"]
+    previous, op = op, summary["worlds"][0]["operation_id"]
+    assert previous != op
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
+    expected = [("preview", OWNER, op)] * 2 + [("dispatch", OWNER, op)]
+    if interrupt:
+        assert post("POST", path, json=confirm).json() == {"managed": "recover_native"}
+        expected.append(("readback", OWNER, op))
+        assert calls == expected
+        assert post("POST", path, json=recovery).json() == {"managed": "complete"}
+        expected.append(("settle", OWNER, op))
+    else:
+        assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    # The same response as stale consent can follow a successful first dispatch.
+    replay = post("POST", path, json=confirm)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "world_review_changed"
+    with psycopg.connect(application_state_dsn) as conn:
+        assert not conn.execute("SELECT FROM workspace.expired_world_review WHERE world_id='managed'").fetchall()
+    assert post("POST", path, json=recovery).json() == {"managed": "complete"}
+    assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
+    assert calls == expected

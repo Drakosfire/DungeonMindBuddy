@@ -1,3 +1,4 @@
+import {isSessionRecordClaim} from "./sessionRecordClaim";
 import {isContextualChoiceRequests} from './sourcePassageProtocol';
 import {isBuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
 import {MEDIA_ASSET_ID} from '../media/mediaReferences';
@@ -61,7 +62,8 @@ export function isSurfaceNativeReceipt(v:unknown,validateWork:(work:unknown)=>wo
       && text(q.question) && isNativePlanRequestAdmission(v.assembled_input);
   }
   if (exact(a, ['schema', 'managed_world_id', 'question']) && a.schema === 'dmb_native_play_world_pending_v1') {
-    return v.work_context.surface_id === 'play' && a.managed_world_id === world && text(a.question)
+    return (v.work_context.surface_id === 'play' || v.work_context.surface_id === 'world')
+      && a.managed_world_id === world && text(a.question)
       && exact(q, ['schema', 'managed_world_id', 'question']) && q.schema === a.schema
       && q.managed_world_id === world && q.question === a.question
       && isNativeProviderInput(v.assembled_input, 'surface_native_initial_v1');
@@ -94,8 +96,11 @@ function isLorePageDraft(value: unknown): boolean {
     && !/[\r\n]/.test(value.destination.title);
 }
 
+// opening_dialogue_sha256([]) in native_plan_opening.py.
+const emptyDialogueDigest = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
+
 export function isSurfaceNativeCompletion(
-  v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,
+  v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,authorMessage?:unknown,
 ):v is SurfaceNativeCompletionV1 {
   if(!exact(v,['schema','surface_id','context_receipt_sha256','producing_provider_attempt_id','answer_basis','answer_context_status','answer_segments','collaboration','saved_source_citations','native_body_citations','native_clause_citations','native_assertion_citations',
     ...(v && typeof v === 'object' && Object.hasOwn(v,'contextual_choice_requests') ? ['contextual_choice_requests'] : [])])
@@ -147,6 +152,19 @@ export function isSurfaceNativeCompletion(
   const sources=new Set<number>(),graphs=new Map<number,string[]>(),saved=new Set<number>(),blocks=new Set<string>();
   let authored=false,buildAuthored=false,proposal=false,partial=false,discussion=false,pdf=false;
   const work=r.work_context;
+  // Adventure corrections can end before Graph acquisition. Saved links are validated separately.
+  const runDiscussion=work.surface_id==='play' && q?.schema==='dmb_native_play_world_pending_v1'
+    && v.collaboration===null && membership===undefined
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
+  // Follow-up dialogue may explain an authored passage. Each passage must still
+  // bind to the submitted work below. This grants no Graph or editing authority.
+  const sceneDialogue=q?.schema==='dmb_native_plan_graph_query_pending_v1'
+    && membership===undefined && 'dialogue_sha256' in r.assembled_input
+    && hash(r.assembled_input.dialogue_sha256) && r.assembled_input.dialogue_sha256!==emptyDialogueDigest
+    && v.answer_segments.every(row=>['discussion','limitation','authored_excerpt','session_summary','revision_offer','proposal'].includes(row?.kind));
+  const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
+    && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
+    && (sceneDialogue || v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer'));
   for(const [i,s] of v.answer_segments.entries()) {
     if(!s||typeof s!=='object'||!text(s.text))return false;
     if(s.kind==='source_passage_claim') {if(!exact(s,['kind','text']))return false;sources.add(i);}
@@ -161,7 +179,7 @@ export function isSurfaceNativeCompletion(
           ||q.source_kind==='session'&&s.kind==='session_summary'&&q.checkpoint_content_sha256!==work.play_basis.content_sha256)return false;
       }
       if(s.kind==='authored_excerpt'){if(blocks.has(s.block_handle))return false;blocks.add(s.block_handle);}authored=true;
-    } else if(s.kind==='proposal') {if(!exact(s,['kind','text','label'])||!['invented_idea','image_prompt'].includes(String(s.label)))return false;proposal=true;}
+    } else if(s.kind==='proposal') {if(!exact(s,['kind','text','label'])||(s.label!=='invented_idea'&&s.label!=='image_prompt'))return false;proposal=true;}
     else if(s.kind==='limitation') {if(!exact(s,['kind','text','code','question_phrase'])||!['missing_requested_details','partial_retrieval','unresolved_conflict'].includes(String(s.code))||!(s.question_phrase===null||text(s.question_phrase)))return false;partial=true;}
     else if(work.surface_id==='build'&&s.kind==='statblock_pdf_claim') {
       if(!exact(s,['kind','text','scope','assertion_id','evidence_ref_id'])
@@ -172,9 +190,25 @@ export function isSurfaceNativeCompletion(
         ||!text(s.assertion_id)||typeof s.evidence_ref_id!=='string'||!/^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(s.evidence_ref_id))return false;
       pdf=true;
     }
-    else if((work.surface_id==='build'||work.surface_id==='world')&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
+    else if(s.kind==='revision_offer') {
+      if (v.collaboration != null) return false;
+      if (!exact(s,['kind','text','author_quote','basis_quote']) || [...s.text].length > 2000
+        || ![s.author_quote,s.basis_quote].every(q => text(q) && [...q].length <= 500)
+        || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;
+      if (work.surface_id==='plan'||work.surface_id==='play') {
+        const question=q?.schema==='dmb_native_plan_query_unavailable_v1' ? authorMessage
+          : q && 'question' in q ? q.question : null;
+        if (!text(question) || !text(s.author_quote) || !question.includes(s.author_quote)) return false;
+      }
+      discussion=true;
+    }
+    else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion||runDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
-    else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {
+    else if(work.surface_id==='world'&&s.kind==='session_record_claim') {
+      if(!isSessionRecordClaim(s,nativeWorkWorld(work)))return false;
+      buildAuthored=true;
+    }
+    else if((work.surface_id==='build'||work.surface_id==='plan'||work.surface_id==='world')&&s.kind==='related_page_claim') {
       if(!isRelatedPageClaim(s,nativeWorkWorld(work)))return false;buildAuthored=true;
     } else if(work.surface_id==='build'&&s.kind==='saved_source_claim') {if(!isSavedSourceClaim(s,work.source_basis.content_sha256))return false;saved.add(i);}
     else return false;
@@ -359,7 +393,7 @@ export function isPlanGraphClarification(v:unknown,r:SurfaceNativeContextReceipt
 /** The shared response envelope is independent of the surface-owned work shape. */
 export function isSurfaceNativeContext(
   v:unknown, validateWork:(work:unknown)=>work is SurfaceNativeWorkContextV1,
-  validateExecution:(execution:unknown)=>boolean, history=false,
+  validateExecution:(execution:unknown)=>boolean, history=false, authorMessage?:unknown,
 ):v is import('../api/types').AgentSurfaceNativeContextResponseV1 {
   const buildMembership=typeof v==='object'&&v!==null&&'deferred_build_citations' in v;
   const settledWorld=typeof v==='object'&&v!==null&&'settled_world_graph' in v;
@@ -372,7 +406,7 @@ export function isSurfaceNativeContext(
     ||settledWorld&&v.receipt.native_query.schema!=='dmb_native_plan_graph_query_pending_v1'
       &&v.receipt.native_query.schema!=='dmb_native_play_world_pending_v1'
     ||v.execution!==null&&!validateExecution(v.execution)||typeof v.delivery_replay!=='boolean'
-    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,settledWorld?v.settled_world_graph:v.deferred_build_citations)
+    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,settledWorld?v.settled_world_graph:v.deferred_build_citations,authorMessage)
       ||!membership&&isPlanGraphClarification(v.completion,v.receipt)
       ||!membership&&v.receipt.work_context.surface_id==='build'&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildGraphReferenceCompletion(v.completion,v.receipt.context_receipt_sha256)

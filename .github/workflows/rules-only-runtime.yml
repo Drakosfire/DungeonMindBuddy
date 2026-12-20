@@ -14,10 +14,18 @@ on:
       - tests/__init__.py
       - tests/conftest.py
       - tests/application_state/**
+      # Independent suites only. Retain shared helpers, fixtures and new files.
+      - '!tests/application_state/test_session_evidence_consumers.py'
+      - '!tests/application_state/test_play_run_editions_postgres.py'
+      - '!tests/application_state/test_play_runtime_world_runs_migration.py'
+      - '!tests/application_state/test_play_runtime_demolition.py'
+      - '!tests/application_state/test_plan_work_object_postgres.py'
+      - '!tests/application_state/test_runbook_work_object_postgres.py'
       - tests/test_agent_turn_route.py
       - tests/test_rules_only_parent.py
-      - scripts/prepare_patched_hermes.py
-      - patches/hermes-agent/**
+      - scripts/ci_contract.py
+      - ci/contracts.json
+      - scripts/ci_app_postgres.sh
       - pyproject.toml
       - uv.lock
       - .github/actions/install-locked-python/**
@@ -36,21 +44,9 @@ jobs:
   rules-only-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: dungeonmind
-          POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: dungeonbuddy_app_state_test_seed
-        ports: ['54329:5432']
-        options: >-
-          --health-cmd "pg_isready -U dungeonmind -d postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       DMB_APPLICATION_STATE_TEST_DATABASE_URL: postgresql://dungeonmind@127.0.0.1:54329/postgres
       DMB_CI_APP_TEMPLATE_DATABASE: dungeonbuddy_app_state_test_seed
-      DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,12 +54,10 @@ jobs:
       - uses: ./.github/actions/setup-python-toolchain
       - uses: ./.github/actions/install-locked-python
 
-      - name: Install matching PostgreSQL clients
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Full owning regression and lint
+        env:
+          DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: |
+          source scripts/ci_app_postgres.sh
           uv run --locked python scripts/ci_contract.py run rules-only-runtime
           uv run --locked ruff check apps/live_control_server/services/rules_only_runtime.py tests/test_rules_only_parent.py

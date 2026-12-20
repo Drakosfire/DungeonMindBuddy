@@ -1,3 +1,5 @@
+import {exactSelectionAnchor} from "./planSelectionAnchor";
+import type {WorldPlanSelectionAnchorV1} from "./types";
 import {canonical,exact} from '../shared/sourcePassageProtocol';
 import {authenticatedApiFetch} from './liveApi';
 import {presentationFingerprint, type PagePresentation} from '../tiptap/pageComposer/presentation';
@@ -7,6 +9,7 @@ export interface PlanOriginalAuthoringCapture {
   expected_pointer_revision:number;world_id:string;document_id:string;base_revision:number;base_content_sha256:string;
   draft_markdown:string;draft_sha256:string;editor_json:string;editor_sha256:string;selection_json:string;selection_sha256:string;
   from:number;to:number;draft_generation:number;selection_generation:number;
+  saved_reply?:{action_id:string;clarification_id:string;selection_anchor:WorldPlanSelectionAnchorV1};
   target_kind:'insert_at_caret'|'replace_selection'|'replace_playable_body';selected_text:string;
   playable_target:{kind:'scene'|'beat'|'choice'|'option';id:string;marker_grammar_version:'v1'|'v2';
     body_scope:'heading_body'|'beat_direct_body'|'option_item_content';
@@ -63,7 +66,7 @@ export type PlanPlacementCatalog = PlanPlacementCatalogV1 | PlanPlacementCatalog
 
 export interface PlanAuthoredProposal {
   schema:'dmb_plan_authored_proposal_v1';capture:PlanAuthoringCapture;replacement_markdown:string;
-  origin:{schema:'dmb_plan_jev_proposal_origin_v1';action_id:string;idempotency_key:string;conversation_id:string;turn_id:string;
+  origin:{schema:'dmb_plan_jev_proposal_origin_v1';continuation_of_action_id?:string;action_id:string;idempotency_key:string;conversation_id:string;turn_id:string;
     action_request_fingerprint:string;action_fence:number;product_attempt:number;expected_pointer_revision:number;
     context_receipt_sha256:string;execution_policy_sha256:string;capture_sha256:string;controller_attempt_id:string;
     selection_event_id:string;expected_turn_revision:number;writer_attempt_id:string;writer_envelope_sha256:string;
@@ -155,8 +158,16 @@ function isPlanSlotAddress(value: unknown): value is PlanSlotAddress {
   return (relation === 'before' || relation === 'after') && isPlanSlotParagraph(paragraph);
 }
 
+function isSavedReply(value:unknown, editor:string, anchor:number, head:number) {
+  if (!exact(value,['action_id','clarification_id','selection_anchor'])
+    || !uuid(value.action_id) || !uuid(value.clarification_id)) return false;
+  const a=value.selection_anchor;
+  return exactSelectionAnchor(a) && a.editor_json_sha256===editor && a.anchor===anchor && a.head===head;
+}
+
 function isCapture(v: unknown): v is PlanAuthoringCapture | PlanComposedSnapshot {
   const schema = v && typeof v === 'object' && 'schema' in v ? v.schema : null;
+  const reply = Boolean(v && typeof v==='object' && Object.hasOwn(v,'saved_reply'));
   const boundary = schema === 'dmb_plan_authoring_boundary_capture_v1';
   const opening = schema === 'dmb_plan_authoring_composed_snapshot_v1';
   const slot = schema === 'dmb_plan_authoring_slot_boundary_capture_v1';
@@ -167,7 +178,7 @@ function isCapture(v: unknown): v is PlanAuthoringCapture | PlanComposedSnapshot
   if(!exact(v,['schema','idempotency_key','conversation_id','expected_pointer_revision','world_id','document_id','base_revision',
     'base_content_sha256','draft_markdown','draft_sha256','editor_json','editor_sha256','selection_json','selection_sha256',
     'from','to','draft_generation','selection_generation','target_kind','selected_text','playable_target',
-    ...(boundary?['root_boundary']:[]), ...composedFields])
+    ...(boundary?['root_boundary']:[]), ...composedFields, ...(reply?['saved_reply']:[])])
     ||(!boundary&&!opening&&!slot&&schema!=='dmb_plan_authoring_capture_v1')||!uuid(v.idempotency_key)||!uuid(v.conversation_id)
     ||!positive(v.expected_pointer_revision)||typeof v.world_id!=='string'||!v.world_id||typeof v.document_id!=='string'||!v.document_id
     ||!positive(v.base_revision)||!hash(v.base_content_sha256)||!hash(v.draft_sha256)||!hash(v.editor_sha256)||!hash(v.selection_sha256)
@@ -176,6 +187,8 @@ function isCapture(v: unknown): v is PlanAuthoringCapture | PlanComposedSnapshot
     ||typeof v.selected_text!=='string'||!targetKinds.includes(String(v.target_kind)))return false;
   try {const doc=JSON.parse(v.editor_json),selection=JSON.parse(v.selection_json);
     if(doc?.type!=='doc'||!Array.isArray(doc.content)||selection?.type!=='text'||!nonnegative(selection.anchor)||!nonnegative(selection.head))return false;
+    if(reply && (v.target_kind!=='replace_selection'
+      || !isSavedReply(v.saved_reply,v.editor_sha256,selection.anchor,selection.head)))return false;
     if(!boundary&&v.target_kind!=='replace_playable_body'&&(v.from!==Math.min(selection.anchor,selection.head)||v.to!==Math.max(selection.anchor,selection.head)))return false;
   }catch{return false;}
   if(boundary)return nonnegative(v.root_boundary)&&v.from===v.to&&v.selected_text===''&&v.playable_target===null;
@@ -230,7 +243,9 @@ export function isPlanAuthoredProposal(v:unknown):v is PlanAuthoredProposal {
   const o=v.origin,c=v.capture;
   if(!exact(o,['schema','action_id','idempotency_key','action_request_fingerprint','action_fence','basis','conversation_id','turn_id',
     'product_attempt','expected_pointer_revision','context_receipt_sha256','execution_policy_sha256','capture_sha256','controller_attempt_id',
-    'selection_event_id','expected_turn_revision','writer_attempt_id','writer_envelope_sha256','raw_reply_sha256','evidence_event_ids','replacement_markdown_sha256'])
+    'selection_event_id','expected_turn_revision','writer_attempt_id','writer_envelope_sha256','raw_reply_sha256','evidence_event_ids','replacement_markdown_sha256',
+    ...(c.saved_reply?['continuation_of_action_id']:[])])
+    ||o.continuation_of_action_id!==c.saved_reply?.action_id
     ||o.schema!=='dmb_plan_jev_proposal_origin_v1'
     ||!['action_id','idempotency_key','conversation_id','turn_id','controller_attempt_id','selection_event_id','writer_attempt_id'].every(k=>uuid(o[k]))
     ||!['action_request_fingerprint','context_receipt_sha256','execution_policy_sha256','capture_sha256','writer_envelope_sha256','raw_reply_sha256','replacement_markdown_sha256'].every(k=>hash(o[k]))

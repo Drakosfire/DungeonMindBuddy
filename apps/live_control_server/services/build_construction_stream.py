@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from contextvars import ContextVar
 import json
-from typing import Callable
+from typing import Callable, NamedTuple
 from threading import Lock
 
 from fastapi import HTTPException
@@ -18,6 +18,18 @@ construction_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('const
 deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
     'deferred_construction_sink', default=None,
 )
+
+
+class DocumentActivity(NamedTuple):
+    surface: str
+    world_id: str
+    conversation_id: str
+    document_id: str
+    idempotency_key: str
+    turn_id: str
+
+
+activity_sink: ContextVar[Callable[..., None] | None] = ContextVar("activity_sink", default=None)
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
 retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
 retrieval_names_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
@@ -28,6 +40,15 @@ _name_slot = Lock()
 _MAX_RETRIEVAL_FRAMES = 40
 _STREAM_HEARTBEAT_SECONDS = 15
 _running: set[asyncio.Task] = set()
+
+
+async def drain_turns(*, timeout: float = 110) -> int:
+    """After HTTP shutdown, wait for detached work without cancelling its owner."""
+    active = tuple(_running)
+    if not active:
+        return 0
+    _, pending = await asyncio.wait(active, timeout=timeout)
+    return len(pending)
 
 
 def observe_retrieval(value: dict) -> None:
@@ -53,9 +74,11 @@ def observe_retrieval_exclusions(recorded) -> None:
         pass  # Projection is optional and runs only after the selection is recorded.
 
 
-def observe_native_discovery(query, *, context=None) -> None:
+def observe_native_discovery(query, *, context=None, start_trail=False) -> None:
     if retrieval_sink.get() is None or not getattr(query, 'discovery_hops', ()):
         return
+    if start_trail:
+        observe_retrieval({'stage': 'native_retrieval'})
     try:
         endpoints = {node for hop in query.discovery_hops for node in (hop.from_node_id, hop.to_node_id)}
         labels = {match.entity_id: match.label[:128] for match in query.object_matches if match.entity_id in endpoints}
@@ -237,7 +260,7 @@ class MarkdownStringProgress:
 
 def turn_stream(
     execute: Callable[[], dict], client_turn_id: str, *, include_reply=False, include_retrieval=False,
-    include_construction=True, timing: AgentTurnHttpTiming | None = None,
+    include_construction=True, include_activity=False, draft_subject=None, timing: AgentTurnHttpTiming | None = None,
 ) -> StreamingResponse:
     """One owned execution, continued after observer disconnect; no replay/cache."""
     async def events():
@@ -248,6 +271,7 @@ def turn_stream(
         terminal = None
         retired = False
         wake_pending = False
+        activity_pending = False
         reply_ready = False
         reply_deltas: list[str] = []
         reply_sequence = 0
@@ -273,6 +297,16 @@ def turn_stream(
                     return
                 wake_pending = True
                 loop.call_soon_threadsafe(wake.set)
+
+        def publish_activity(identity: DocumentActivity | None = None):
+            nonlocal activity_pending, wake_pending
+            with lock:
+                if retired or terminal is not None or loop.is_closed():
+                    return
+                activity_pending = identity if type(identity) is DocumentActivity else True
+                if not wake_pending:
+                    wake_pending = True
+                    loop.call_soon_threadsafe(wake.set)
 
         def publish_reply(text: str | None) -> None:
             nonlocal reply_ready, wake_pending
@@ -327,7 +361,19 @@ def turn_stream(
             except RuntimeError:
                 _name_slot.release()
 
+        from .discussion_draft import DraftChannel, draft_sink
+        draft_frame = None
+
+        def publish_draft(frame):
+            nonlocal draft_frame
+            draft_frame = frame
+            wake.set()
+
+        channel = DraftChannel(loop, publish_draft, draft_subject, client_turn_id) if draft_subject else None
+
         def work():
+            draft_token = draft_sink.set(channel)
+            activity_token = activity_sink.set(publish_activity if include_activity else None)
             reply_token = reply_sink.set(publish_reply if include_reply else None)
             retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
             names_token = retrieval_names_sink.set(publish_names if include_retrieval else None)
@@ -342,8 +388,10 @@ def turn_stream(
             except Exception:
                 pass  # The route/service already owns durable uncertainty and diagnostics.
             finally:
+                draft_sink.reset(draft_token)
                 retrieval_names_sink.reset(names_token)
                 retrieval_sink.reset(retrieval_token)
+                activity_sink.reset(activity_token)
                 reply_sink.reset(reply_token)
                 deferred_construction_sink.reset(deferred_token)
                 construction_sink.reset(token)
@@ -368,9 +416,15 @@ def turn_stream(
                     yield ': keepalive\n\n'
                     continue
                 wake.clear()
+                if draft_frame is not None:
+                    frame, draft_frame = draft_frame, None
+                    if not channel.reply.done():
+                        yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                            'client_turn_id': client_turn_id, **frame}) + '\n\n'
                 with lock:
                     value, latest = latest, None
                     end = terminal
+                    activity, activity_pending = activity_pending, False
                     ready, reply_ready = reply_ready, False
                     deltas, reply_deltas = reply_deltas, []
                     retrieval, retrieval_frames = retrieval_frames, []
@@ -383,6 +437,10 @@ def turn_stream(
                 if value is not None:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'construction', 'progress': value}) + '\n\n'
+                if activity:
+                    yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
+                        'client_turn_id': client_turn_id, 'kind': 'activity_available',
+                        **({'claim': activity._asdict()} if isinstance(activity, DocumentActivity) else {})}) + '\n\n'
                 if ready:
                     yield 'data: ' + json.dumps({'schema': 'dmb_build_turn_stream_v1',
                         'client_turn_id': client_turn_id, 'kind': 'reply_context_ready'}) + '\n\n'
@@ -406,6 +464,8 @@ def turn_stream(
                         timing.mark("stream_terminal_delivery_end")
                     return
         finally:
+            if channel is not None:
+                channel.close()
             with lock:
                 retired = True
                 latest = terminal = None

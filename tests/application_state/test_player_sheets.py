@@ -1,0 +1,289 @@
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from application_state.errors import (
+    ApplicationStateConflictError,
+    ApplicationStateValidationError,
+)
+from application_state.player_sheets import Scope, Sheet, append, history, source
+
+
+def test_private_revision_lineage(application_state_dsn):
+    scope = Scope(world_id="test", native_world_id="one")
+    sheet = Sheet(name="Scout", level=4, extraction="widgets", current_hp=0)
+    request = dict(
+        pc_id="pc1", expected=0, operation_id=uuid4(), sheet=sheet, pdf=b"%PDF-first"
+    )
+    first = append(scope, **request)
+    assert first.sheet.current_hp == 0 and first.sheet.max_hp is None
+    correction = append(
+        scope,
+        **(
+            request
+            | dict(
+                expected=1,
+                operation_id=uuid4(),
+                sheet=sheet.model_copy(update={"max_hp": 31}),
+            )
+        ),
+    )
+    latest = append(
+        scope,
+        **(
+            request
+            | dict(
+                expected=2,
+                operation_id=uuid4(),
+                pdf=b"%PDF-next",
+                sheet=sheet.model_copy(update={"level": 5, "max_hp": 39}),
+            )
+        ),
+    )
+    assert history(scope) == [latest]
+    assert history(scope, "pc1") == [latest, correction, first]
+    assert append(scope, **request) == first
+    assert source(scope, "pc1", 1) == source(scope, "pc1", 2) == request["pdf"]
+    assert source(scope, "pc1", 3) == b"%PDF-next"
+    assert source(scope, "pc2", 1) is None
+    for other in [
+        Scope(world_id="other", native_world_id="one"),
+        Scope(world_id="test", native_world_id="two"),
+    ]:
+        assert history(other) == [] and source(other, "pc1", 1) is None
+    for changed in [
+        dict(operation_id=uuid4()),
+        dict(pdf=b"%PDF-other"),
+        dict(sheet=correction.sheet),
+        dict(pc_id="pc2"),
+    ]:
+        with pytest.raises(ApplicationStateConflictError):
+            append(scope, **(request | changed))
+    with pytest.raises(ApplicationStateValidationError):
+        append(scope, **(request | dict(pdf=b"invalid")))
+    assert history(scope) == [latest]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"name": " "},
+        {"level": 0},
+        {"current_hp": False},
+        {"abilities": {"foo": 10}},
+        {"extra": "unknown"},
+    ],
+)
+def test_closed_snapshot(override):
+    with pytest.raises(ValidationError):
+        Sheet.model_validate(
+            dict(name="Scout", level=4, extraction="manual") | override
+        )
+
+
+def test_two_writers_cannot_fork_history(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    scope = Scope(world_id="test", native_world_id="one")
+    ready = Barrier(2, timeout=10)
+
+    def save(hp):
+        ready.wait()
+        try:
+            return append(
+                scope, pc_id="pc1", expected=0, operation_id=uuid4(),
+                sheet=Sheet(name="Scout", level=1, extraction="manual", max_hp=hp),
+                pdf=b"%PDF-example",
+            )
+        except ApplicationStateConflictError:
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(save, [10, 11]))
+    assert results.count(None) == 1
+    assert history(scope, "pc1") == [result for result in results if result]
+
+
+def test_reservation_precedes_graph_dispatch(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from application_state.player_sheets import reserve
+
+    scope = Scope(world_id="test", native_world_id="one")
+    key = uuid4()
+    ready = Barrier(2, timeout=10)
+
+    def attempt(digest):
+        ready.wait()
+        try:
+            with reserve(scope, key, digest):
+                return digest
+        except ApplicationStateConflictError:
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(attempt, ["create", "link"]))
+    assert results.count(None) == 1
+    with reserve(scope, key, next(result for result in results if result)):
+        pass
+
+
+def test_player_runtime_grants(application_state_dsn, application_state_database):
+    import psycopg
+    from psycopg import sql
+    from application_state.cli import upgrade_to_head
+    from tests.application_state.database_fixture import empty_app_state
+
+    with psycopg.connect(application_state_dsn) as conn:
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").fetchone():
+            pytest.skip("Isolated database does not provision the hosted App role")
+
+    # The pristine fixture is restored without ACLs. Exercise the real migration.
+    with empty_app_state(application_state_database) as dsn:
+        upgrade_to_head(dsn=dsn)
+        with psycopg.connect(dsn) as conn:
+            conn.execute("SET LOCAL ROLE dmb_app_runtime")
+            for table in ("player_sheet_source", "player_sheet_save", "player_sheet_revision", "character_draft", "character_decision"):
+                name = sql.Identifier("public", table)
+                conn.execute(sql.SQL("INSERT INTO {} SELECT * FROM {} WHERE false").format(name, name))
+                for denied in ("DELETE FROM {} WHERE false", "UPDATE {} SET world_id=world_id WHERE false"):
+                    with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                        conn.execute(sql.SQL(denied).format(name))
+
+
+def test_level_free_history_and_mixed_roster(application_state_dsn):
+    scope = Scope(world_id="pilot-test", native_world_id="one")
+    for pc, level in (("Scout", 4), ("Pilot", None)):
+        append(scope, pc_id=pc, expected=0, operation_id=uuid4(),
+               sheet=Sheet(name=pc, level=level, extraction="manual"), pdf=b"%PDF-test")
+    assert {row.pc_id: row.sheet.level for row in history(scope)} == {
+        "Scout": 4, "Pilot": None,
+    }
+    assert history(scope, "Pilot")[0].sheet.level is None
+
+
+def _character(conn, scope, owner):
+    conn.execute("""INSERT INTO public.character_draft
+        (world_id,native_world_id,pc_id,revision,owner_id,base,original)
+        VALUES (%s,%s,'scout',1,%s,'base','{}')""", (*scope.params(), owner))
+    conn.execute("""INSERT INTO public.character_decision
+        (world_id,native_world_id,pc_id,revision,owner_id,base,sequence,version,operation_id,decision)
+        VALUES (%s,%s,'scout',1,%s,'base',1,'version',gen_random_uuid(),'{}')""", (*scope.params(), owner))
+
+
+def _sheet(scope):
+    return append(scope, pc_id="scout", expected=0, operation_id=uuid4(),
+                  sheet=Sheet(name="Scout", level=4, extraction="widgets"), pdf=b"%PDF-same")
+
+
+def _player_world():
+    from application_state.world_catalog import service
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    world = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    service.save_world(world, expected_revision=0)
+    return Scope(world_id="reviewed", native_world_id="native:reviewed")
+
+
+def test_world_player_cleanup_keeps_identical_pdf_and_rolls_back(application_state_dsn):
+    import psycopg
+    from application_state.player_sheets import reserve
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    other = Scope(world_id="other", native_world_id="native:other")
+    old = Scope(world_id="reviewed", native_world_id="native:previous")
+    for target in (scope, other, old):
+        _sheet(target)
+        with psycopg.connect(application_state_dsn) as conn:
+            _character(conn, target, "hosted_dms:owner")
+    key = uuid4()
+    from tests.application_state.test_purge_journal import _insert
+    with reserve(scope, key, "a"*64), psycopg.connect(application_state_dsn, autocommit=True) as peer:
+        assert peer.execute("SELECT operation_id FROM public.player_sheet_save").fetchone() == (key,)
+        with pytest.raises(psycopg.errors.LockNotAvailable, match="concurrent writer"):
+            _insert(peer, "reviewed", "native:reviewed", target_kind="world")
+    operation = _receipt(application_state_dsn)
+    with pytest.raises(ApplicationStateConflictError, match="being removed"):
+        with reserve(scope, key, "a"*64):
+            pytest.fail("late dispatch")
+    with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        _sheet(Scope(world_id="reviewed", native_world_id="native:late"))
+    mark = "UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s"
+    with _guard() as (conn, _):
+        with conn.transaction(force_rollback=True):
+            conn.execute(mark, (operation,))
+            assert conn.execute("SELECT world_id FROM public.player_sheet_source").fetchall() == [("other",)]
+        assert conn.execute("SELECT count(*) FROM public.character_decision").fetchone() == (3,)
+        conn.execute(mark, (operation,))
+    with psycopg.connect(application_state_dsn) as conn:
+        for table in ("character_decision", "character_draft", "player_sheet_revision", "player_sheet_source"):
+            assert conn.execute(f"SELECT world_id FROM public.{table}").fetchall() == [("other",)]
+        assert conn.execute("SELECT count(*) FROM public.player_sheet_save").fetchone() == (0,)
+    assert source(other, "scout", 1) == b"%PDF-same"
+
+
+def test_foreign_character_blocks_preview_and_claim(application_state_dsn):
+    import psycopg
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    _sheet(scope)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
+        _character(conn, scope, "hosted_dms:another")
+    with _guard() as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="another owner"):
+            world_content_stamp(conn, binding)
+    with pytest.raises(psycopg.errors.CheckViolation, match="another owner"):
+        _receipt(application_state_dsn)
+    assert source(scope, "scout", 1) == b"%PDF-same"
+
+
+def test_player_cleanup_uses_only_journal_permissions(application_state_dsn):
+    import psycopg
+    from psycopg import sql
+    from tests.application_state.test_world_saved_work_cleanup import _receipt, _guard
+
+    scope = _player_world()
+    _sheet(scope)
+    operation = _receipt(application_state_dsn)
+    role = sql.Identifier("player_cleanup_" + uuid4().hex)
+    with _guard() as (conn, _):
+        with conn.transaction(force_rollback=True):
+            conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
+            conn.execute(sql.SQL("GRANT USAGE ON SCHEMA workspace,public TO {}").format(role))
+            conn.execute(sql.SQL("GRANT SELECT,UPDATE(cleaned_at) ON workspace.purge_operation TO {}").format(role))
+            conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                conn.execute("DELETE FROM public.player_sheet_source")
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
+            conn.execute("RESET ROLE")
+            assert conn.execute("SELECT count(*) FROM public.player_sheet_source").fetchone() == (0,)
+    assert source(scope, "scout", 1) == b"%PDF-same"
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE workspace.managed_world SET owner_subject='another' WHERE world_id='reviewed'",
+    "UPDATE workspace.world_native_binding SET native_world_id='native:other' WHERE world_id='reviewed'",
+])
+def test_player_cleanup_rechecks_authority(application_state_dsn, change):
+    import psycopg
+    from tests.application_state.test_world_saved_work_cleanup import _receipt
+
+    scope = _player_world()
+    _sheet(scope)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        # A stale operation predating catalog protection still cannot finish.
+        assert conn.execute(change).rowcount == 1
+        operation = _receipt(application_state_dsn)
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            conn.execute(change)
+        with pytest.raises(psycopg.errors.CheckViolation, match="binding changed"):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+    assert source(scope, "scout", 1) == b"%PDF-same"

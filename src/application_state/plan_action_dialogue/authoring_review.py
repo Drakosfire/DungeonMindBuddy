@@ -26,6 +26,7 @@ from application_state.agent_conversation.plan_authoring import (
 )
 from application_state.agent_conversation.plan_slot_layout import require_exact_slot_insertion
 from application_state.content import page_presentation
+from application_state.agent_conversation.plan_scene import is_scene, require_scene_review
 from application_state.content.page_presentation import PagePresentation
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -450,11 +451,17 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                     current.work_revision_id != application.base_work_revision_id
                     or current.revision_n != application.base_revision_n):
                     raise ApplicationStateConflictError("The saved Plan no longer proves the before-copy")
+                scene = is_scene(proposal)
+                if scene:
+                    # The checked current copy can retire a stale application.
+                    # It is never a new placement for a selected Scene.
+                    capture = application.capture
                 # This retires confirmation authority, not browser text. The
                 # original local before/after copies remain inspectable.
                 outcome = "not_applied" if isinstance(command, ResolveBeforeReview) else "superseded"
                 cancelled = application.model_copy(update={"outcome": outcome})
-                updates.update(state="editing", capture=capture,
+                state = "discarded" if scene and outcome == "superseded" else "editing"
+                updates.update(state=state, capture=capture,
                     applications=review.applications[:-1] + (cancelled,))
             else:
                 if review.state == "applying":
@@ -471,6 +478,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                     if review.state != "editing":
                         raise ApplicationStateConflictError("Reopen the discarded Plan suggestion first")
                     if isinstance(command, SaveReview):
+                        require_scene_review(proposal, review.capture, command.markdown)
                         updates.update(markdown=command.markdown,
                             markdown_sha256=text_digest(command.markdown))
                     elif isinstance(command, MoveReview):
@@ -482,6 +490,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             review.capture, PlanAuthoringSlotBoundaryCaptureV1
                         ):
                             raise ApplicationStateConflictError("Plan placement changed the review layout type")
+                        require_scene_review(proposal, capture, review.markdown)
                         _locked_capture(conn, capture)
                         updates.update(capture=capture)
                     elif isinstance(command, PrepareReview):
@@ -514,6 +523,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             )
                         else:
                             application = PlanReviewApplicationV1(**application_data)
+                        require_scene_review(proposal, review.capture, review.markdown, application=application)
                         updates.update(state="applying", applications=review.applications + (application,))
             candidate = PlanAuthoringReviewV1.model_validate(
                 review.model_dump(mode="python", by_alias=True) | updates

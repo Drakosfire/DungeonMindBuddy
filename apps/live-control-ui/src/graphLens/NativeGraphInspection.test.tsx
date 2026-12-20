@@ -4,8 +4,8 @@ import {LoadedWorldGraphExplorer} from './LoadedWorldGraphExplorer';
 import {NativeGraphInspection} from './NativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 import type {NativeGraphObjectIndex,NativeGraphEntity,NativeGraphSource,NativeAssertion} from '../api/nativeGraphInspection';
-import {getNativeGraphObjects,listWorldMechanicsAssociations,inspectNativeGraph} from '../api/liveApi';
-vi.mock('../api/liveApi',()=>({listWorldMechanicsAssociations:vi.fn().mockResolvedValue([]),getNativeGraphObjects:vi.fn(),inspectNativeGraph:vi.fn()}));
+import {listWorkspacePageInventory,getNativeGraphObjects,listWorldMechanicsAssociations,inspectNativeGraph} from '../api/liveApi';
+vi.mock('../api/liveApi',()=>({listWorkspacePageInventory:vi.fn(),listWorldMechanicsAssociations:vi.fn().mockResolvedValue([]),getNativeGraphObjects:vi.fn(),inspectNativeGraph:vi.fn()}));
 vi.mock('../selectedWorld/SelectedWorldContext',()=>({useSelectedWorld:()=>({kind:'managed',worldId:'w',name:'World'})}));
 beforeAll(()=>{HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','')};HTMLDialogElement.prototype.close=function(){this.removeAttribute('open')};});
 afterEach(cleanup);
@@ -101,7 +101,7 @@ it('keeps selection labels distinct for duplicate names without repeating unname
 
 it('keeps local detail defaults with linked statblocks and explicitly opened supporting sources',async()=>{
  render(<NativeGraphObjectDetails detail={detail()} entityId="e0" label="Object 0"/>);
- await waitFor(()=>expect(listWorldMechanicsAssociations).toHaveBeenCalledWith('w'));
+ await waitFor(()=>expect(listWorldMechanicsAssociations).toHaveBeenCalledWith('w','e0',expect.any(AbortSignal)));
  expect(await screen.findByText('No statblock linked in this view.')).toBeInTheDocument();
  expect(inspectNativeGraph).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Read supporting source'}));
@@ -237,4 +237,41 @@ it('puts exact names and aliases ahead of more than 50 longer matches', async ()
  expect(rows[1]).toHaveTextContent('Object / Object 51');
  expect(rows[2]).toHaveTextContent('Object 0');
  expect(list.getByRole('button', {name:'Show all 52 objects'})).toBeVisible();
+});
+
+it("indexes supporting sources once for the selected records across label changes", async () => {
+ const packet = detail();
+ const role = vi.fn(() => "support");
+ packet.entity.evidence = [{evidence_ref_id:"ev", get evidence_role() { return role(); }}];
+ packet.entity.assertions = Array.from({length: 12}, (_,i) => ({...record(0), assertion_id:String(i)}));
+ const props = {detail:packet, entityId:"e0", label:"Object 0"};
+ const {rerender} = render(<NativeGraphObjectDetails {...props} />);
+ await screen.findByText(/No statblock linked/);
+ expect(screen.getAllByLabelText("Reviewed Graph record")).toHaveLength(12);
+ expect(role).toHaveBeenCalledTimes(1);
+ rerender(<NativeGraphObjectDetails {...props} label="Renamed" />);
+ expect(role).toHaveBeenCalledTimes(1);
+});
+
+it("returns to the matching page already open behind the World atlas", async () => {
+ const original = window.location.href;
+ window.history.replaceState({}, "", "/build?world=w&documentId=page&campaign=w");
+ try {
+  vi.mocked(listWorkspacePageInventory).mockResolvedValueOnce({
+   schema_version: "dmb_workspace_document_registry_v1",
+   records: [{ title: "Object 0", document_id: "page", world_id: "w", kind: "worldbuilding_source",
+    status: "active", content_status: "committed" }],
+  } as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
+  render(<LoadedWorldGraphExplorer/>);
+  const launcher = screen.getByRole("button", {name:"Explore graph"});
+  fireEvent.click(launcher);
+  fireEvent.click(await screen.findByRole("button", {name:"Object 0"}));
+  const link = await screen.findByRole("link", {name:"Open matching page · Object 0"});
+  fireEvent.click(link);
+  expect(launcher).toHaveAttribute("aria-expanded","false");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.search).toBe("?world=w&documentId=page&campaign=w");
+ } finally {
+  window.history.replaceState({}, "", original);
+ }
 });

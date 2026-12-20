@@ -217,7 +217,7 @@ def test_play_graph_history_uses_play_context_projection(
 
     class HistoryService:
         def read_active_turn_page(self, _world_id: str, **_kwargs: Any):
-            return pointer, conversation, [turn]
+            return pointer, conversation, [turn], {}
 
     monkeypatch.setattr(route, "enforce_native_graph_gm", lambda _request: None)
     monkeypatch.setattr(route, "_verified_world_id", lambda world_id: world_id)
@@ -289,7 +289,7 @@ def _mock_atomic_play_context_snapshot(monkeypatch: Any) -> None:
         )
         manifest = play.get_world_play_run_reference_manifest(world_id=world_id, run_id=run_id)
         return play.RunContextSnapshot(
-            run, content, manifest.model_dump(mode="json", exclude_none=True), committed.object_revision,
+            run, content, manifest, committed.object_revision,
         )
 
     monkeypatch.setattr(play, "read_context_snapshot", snapshot)
@@ -1205,7 +1205,7 @@ def test_policy_predispatch_failure_has_strict_typed_projection(
         )
     ))
     with pytest.raises(HTTPException) as caught:
-        agent_route.post_agent_turn(body, SimpleNamespace(app=SimpleNamespace(), headers={}))
+        agent_route.post_agent_turn(body, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()), headers={}))
     assert caught.value.status_code == status_code
     assert caught.value.detail["code"] == failure_code
     assert caught.value.detail["plan_context_failure"] == {
@@ -3904,6 +3904,7 @@ def test_plan_resolver_fails_stale_pin_before_agent_dispatch(monkeypatch: Any) -
 
     assert exc_info.value.code == "plan_revision_changed"
     assert exc_info.value.status_code == 409
+    assert exc_info.value.provider_dispatched is False
 
 
 def test_plan_agent_route_dispatches_only_atomic_committed_content(
@@ -3995,8 +3996,9 @@ def test_plan_agent_route_dispatches_only_atomic_committed_content(
     assert markdown not in json.dumps(response)
 
 
+@pytest.mark.parametrize(("status", "code"), [(409, "plan_revision_changed"), (404, "plan_missing")])
 def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
-    tmp_path: Path, monkeypatch: Any
+    tmp_path: Path, monkeypatch: Any, status: int, code: str
 ) -> None:
     from fastapi import HTTPException
 
@@ -4010,18 +4012,24 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
     def stale_read(*_args: Any, **_kwargs: Any) -> Any:
         raise agent_route.WorkspaceDocumentRegistryError(
             "World Plan current revision does not match the requested pin",
-            status_code=409,
+            status_code=status,
         )
 
     monkeypatch.setattr(agent_route, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent_route, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent_route, "get_current_world_plan_revision", stale_read)
+    monkeypatch.setattr(agent_route, "_conversation_service", lambda _request: agent_route.AgentConversationService())
     runtime = FakeRuntime()
     request = AgentTurnRequest.model_validate(
         {
             **_payload(),
             "surface": {"surface_id": "plan", "instance_id": "plan-pane"},
             "owner_scope": {"kind": "world", "world_id": managed_world.world_id},
+            "conversation_baseline": {
+                "expected_active_conversation_id": None,
+                "expected_pointer_revision": 0,
+                "observed_reply_id": None,
+            },
             "primary_work": {
                 "kind": "plan",
                 "object_id": "plan-1",
@@ -4037,8 +4045,15 @@ def test_plan_agent_route_rejects_stale_pin_before_runtime_dispatch(
     with pytest.raises(HTTPException) as exc_info:
         agent_route.post_agent_turn(request, SimpleNamespace(app=app, headers={}))
 
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.detail["code"] == "plan_revision_changed"
+    assert exc_info.value.status_code == status
+    assert exc_info.value.detail["code"] == code
+    assert exc_info.value.detail["plan_context_failure"] == {
+        "schema": "dmb_plan_world_graph_context_failure_v1",
+        "status": "pre_dispatch_failed",
+        "failure_code": code,
+        "provider_dispatched": False,
+        "automatic_downgrade": False,
+    }
     assert runtime.invocations == []
     assert not (tmp_path / "sessions" / "hermes_thread_pointers.json").exists()
 
@@ -4312,17 +4327,22 @@ def test_full_application_http_route_and_legacy_route_cardinality(
     from apps.live_control_server.routes import agent as agent_route
     from apps.live_control_server.routes import live as live_route
 
-    from apps.live_control_server.services import hermes_agent_runtime
-    from tests.test_hermes_agent_runtime import _FakeHost, _hermes_ok_result
+    from apps.live_control_server.services.saved_discussion import SavedDiscussion
+    calls = []
 
+    def reply(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={"status": "completed", "output": [
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello"}]}]})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(SavedDiscussion, "__init__", lambda self: setattr(self, "transport", httpx.MockTransport(reply)))
     monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "development")
     monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
-    auth_token = "test-index-local-operator-token"
+    auth_token = "test-index-local-operator-token-001"
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
     monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "development")
     monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", auth_token)
-    host = _FakeHost(_hermes_ok_result())
-    monkeypatch.setattr(hermes_agent_runtime, "get_hermes_graph_agent_host", lambda: host)
     monkeypatch.setattr(agent_route, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(agent_route, "session_dir", lambda: tmp_path / "sessions")
     monkeypatch.setattr(agent_route, "_owner_resolver", lambda _body: None)
@@ -4366,7 +4386,7 @@ def test_full_application_http_route_and_legacy_route_cardinality(
 
     async def post_turn() -> httpx.Response:
         # ASGITransport exercises the full HTTP app without starting its
-        # provider-worker lifespan; only the Hermes host is simulated.
+        # provider-worker lifespan; only provider HTTP is simulated.
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(
             transport=transport, base_url="http://127.0.0.1"
@@ -4381,10 +4401,9 @@ def test_full_application_http_route_and_legacy_route_cardinality(
     assert body["surface"]["surface_id"] == "index"
     assert body["graph"]["status"] == "not_requested"
     assert body["answer"]["graph_grounded"] is False
-    dispatched, = host.calls
-    assert dispatched.capability_policy.graph_scope is None
-    assert dispatched.capability_policy.enabled_tool_names == ()
-    assert not dispatched.provider_authorization_required
+    dispatched, = calls
+    assert "tools" not in dispatched
+    assert dispatched["input"] == [{"role": "user", "content": _payload()["message"]}]
 
 
 
@@ -4537,13 +4556,13 @@ def test_reset_receipt_status_auth_precedes_world_and_receipt_lookup(monkeypatch
     assert error.value.status_code == 403
 
 
-def _selected_consumer_context(tmp_path, monkeypatch, *, unavailable=False, legacy=False, claims=True, neighbor=False, flip_binding_after_index=False, head_updates=None, store_calls=None, corpus_present=True, relocated_hint=False, hint_change_during=None, binding_change_during_search=False, initial_binding="active", registered=True):
+def _selected_consumer_context(tmp_path, monkeypatch, *, unavailable=False, legacy=False, claims=True, neighbor=False, flip_binding_after_index=False, head_updates=None, store_calls=None, corpus_present=True, relocated_hint=False, hint_change_during=None, binding_change_during_search=False, initial_binding="active", registered=True, span_id=None):
     from tests.test_world_graph_retrieval_contract import _selected_native_fixture
     from apps.live_control_server.routes import agent as route
     from apps.live_control_server.integrations.dungeonmind import world_graph_reads as direct
     from apps.live_control_server.services import world_container_registry as registry
     from apps.live_control_server.services.agent_turn_service import _freeze_policy_receipt, _plan_message
-    services, request, revision = _selected_native_fixture(unrelated=0 if legacy else 513, unavailable=unavailable, claims=claims, neighbor=neighbor)
+    services, request, revision = _selected_native_fixture(unrelated=0 if legacy else 513, unavailable=unavailable, claims=claims, neighbor=neighbor, span_id=span_id)
     managed = registry.create_world_container(name="Selected consumer fixture")
     (tmp_path / managed.source_root_relpath).mkdir(parents=True, exist_ok=True)
     binding = registry.NativeGraphBindingRecord(native_world_id=request.world_id, binding_version=1,
@@ -5114,7 +5133,7 @@ def test_pending_classic_graph_turn_without_frozen_reference_fails_closed(tmp_pa
     assert exc.value.code == "turn_receipt_unverifiable"
 
 
-@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
 def test_world_question_uses_verified_world_without_document(surface, monkeypatch):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads
@@ -5126,7 +5145,7 @@ def test_world_question_uses_verified_world_without_document(surface, monkeypatc
              "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
     payload = {**_payload(), "surface": {"surface_id": surface, "instance_id": "empty"},
                "owner_scope": {"kind": "world", "world_id": "world-a"},
-               "client_work_state": "new_unsaved", "graph_request": graph}
+               "client_work_state": "none" if surface in {"play", "workspace"} else "new_unsaved", "graph_request": graph}
     for change in ({"owner_scope": None}, {"graph_request": {**graph, "world_id": "other"}},
                    {"graph_request": {**graph, "campaign_id": "other"}},
                    {"graph_request": {**graph, "revision_pin": "old"}},
@@ -5135,6 +5154,11 @@ def test_world_question_uses_verified_world_without_document(surface, monkeypatc
         with pytest.raises(ValueError):
             AgentTurnRequest.model_validate({**payload, **change})
     body = AgentTurnRequest.model_validate(payload)
+    if surface in {"play", "workspace"}:
+        for change in ({"client_work_state": "new_unsaved"},
+                       {"working_text": {"title": "Private", "text": "draft", "selection": "", "truncated": False}}):
+            with pytest.raises(ValueError):
+                AgentTurnRequest.model_validate({**payload, **change})
     calls = []
     def prepare(world_id, question, actor, **options):
         calls.append((world_id, question, actor, options["resolve_event_source_scope"]))

@@ -10,7 +10,7 @@ import "./worldContextPanel.css";
 
 export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId,
   material, matchingPageScope }: {
-  title: "Scene context" | "Plan context" | "Document context";
+  title: "Adventure context" | "Card context" | "Scene context" | "Plan context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
   onRemove?: (reference: WorldContextReference) => void;

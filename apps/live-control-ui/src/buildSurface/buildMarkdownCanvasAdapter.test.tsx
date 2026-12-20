@@ -49,6 +49,7 @@ describe("Build source draft recovery", () => {
     const dialog = openConfirmation();
     expect(dialog).toHaveAccessibleDescription(/saved source will not change/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("button", { name: "Discard draft" })).toHaveFocus();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(discard).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
@@ -70,6 +71,7 @@ describe("Build source draft recovery", () => {
     session(true);
     render(<Controls />);
     fireEvent(openConfirmation(), new Event("cancel", { cancelable: true }));
+    expect(screen.getByRole("button", { name: "Discard draft" })).toHaveFocus();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(discard).not.toHaveBeenCalled();
   });
@@ -144,6 +146,7 @@ describe("protected Build draft review in navigation", () => {
     expect(dialog).toHaveTextContent("Local wording");
     expect(dialog).toHaveTextContent("# Preserved source");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel review" }));
+    expect(screen.getByRole("button", { name: "Review protected draft" })).toHaveFocus();
     expect(confirm).not.toHaveBeenCalled();
     expect(discard).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
@@ -155,6 +158,8 @@ describe("protected Build draft review in navigation", () => {
     render(<Controls hideFooterSave />);
     fireEvent.click(screen.getByRole("button", { name: "Restore protected draft" }));
     await screen.findByRole("dialog",{name:"Review retained drafts"});
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+    expect(screen.getByRole("button", { name: "Restore protected draft" })).toHaveFocus();
     expect(prepare).toHaveBeenCalledOnce();
     expect(restore).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();

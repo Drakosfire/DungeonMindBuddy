@@ -7,9 +7,10 @@ export function MatchingBuildPageLink({ worldId, label, onOpen }: { worldId: str
   const key = JSON.stringify([worldId, name]);
   const [match, setMatch] = useState<{ key: string; id: string; title: string }>();
   useEffect(() => {
+    setMatch(undefined);
     if (!name) return;
     const abort = new AbortController();
-    void loadMatchingBuildPages(worldId, abort.signal).then(pages => {
+    void loadMatchingBuildPages(worldId, abort.signal, name).then(pages => {
       if (abort.signal.aborted) return;
       const page = pages.get(name);
       setMatch(page ? { key, ...page } : undefined);

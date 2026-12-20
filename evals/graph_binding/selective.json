@@ -1,0 +1,28 @@
+{
+  "baseline": "om03-connect-v1",
+  "evidence_sha256": "aefee69e94b34ecbdb4d72ccf4b22f921552bed63fba839111878e562fece923",
+  "freeze": {
+    "cases": "f58cb600636d4c0c8993d11af56a8096b6f5fcfedeb6052865ca949471478008",
+    "scoring": "77645cfb53899f203738d8a37b440dfcb02ddf68293e1af53af81cfdd585b15d",
+    "runner": "917f34981789f69d26005fe46a38446066c86fd7780e969e62927c1993faca05",
+    "control": "e8ef5ec3f6c8657505a39db611b334cbd8deeb861087f569f8aa7824edcccb7d"
+  },
+  "mode": "comparison",
+  "question": "Which binding policy preserves directed commands and handles ordinary and contextual Graph requests without proposing unintended effects?",
+  "prior_work": "OM03 saved 4/4 commands and 0/4 natural requests across origins. Held PR 7332 reversed a patron fact when label options grew. Previous probes omitted matched structured extraction and this 16-case panel.",
+  "decision": "Choose a binding approach for further implementation and browser proof only. Reject any unintended or incorrect effect. No production promotion.",
+  "success": "Exact direction and predicate for all ten positive cases including all command controls. No proposed effect on all six negatives. Compare calls, tokens, available cost and p50/p95 decision latency. Prefer lower p95 among exact policies.",
+  "inherit": [
+    "jev",
+    "writer",
+    "attempts",
+    "predicates",
+    "effects"
+  ],
+  "changes": {
+    "binding": {
+      "to": "selective",
+      "why": "Measure whether a small Jev destination decision plus constrained extraction on authorized relationships preserves no-write contrasts and corrects span failures."
+    }
+  }
+}

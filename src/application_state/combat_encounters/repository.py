@@ -17,7 +17,7 @@ from application_state.combat_encounters.types import CombatEncounterPickerRecor
 from application_state.errors import ApplicationStateValidationError
 from application_state.errors import ApplicationStateIntegrityError
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
-from application_state.pdf_statblock_review import lock_review_inventory, require_writable_reviews, review_source_ids
+from application_state.pdf_statblock_review import LockedPdfInventory, require_writable_reviews
 
 _COLUMNS = """
     encounter_id, world_id, campaign_id, session_n, revision,
@@ -80,38 +80,35 @@ def _guard_pdf_draft(conn, world_id, draft):
         require_writable_reviews(conn, world_id, regions)
 
 
-def locked_pdf_encounters(conn, *, world_id, source_revision_id=None):
+def locked_pdf_encounters(scope: LockedPdfInventory):
     """Return unique encounter revisions, including session copies and historical templates."""
     from application_state.combat_encounters.scene_templates import digest
     from application_state.combat_encounters.service import _require_integrity
 
-    lock_review_inventory(conn, world_id, source_revision_id)
     matches = set()
 
     def inspect(record):
         _require_integrity(record)
-        regions = _pdf_regions(world_id, (
+        regions = _pdf_regions(scope.world_id, (
             actor.mechanics_snapshot.resource for actor in record.draft.entities
             if actor.mechanics_snapshot is not None
         ))
-        if regions:
-            ids = review_source_ids(regions)
-            if source_revision_id is None or source_revision_id in ids:
-                matches.add((str(record.encounter_id), record.revision))
+        if regions and scope.matches_regions(regions):
+            matches.add((str(record.encounter_id), record.revision))
 
     # The picker intentionally omits templates and run instances. Check all heads.
-    with conn.cursor(row_factory=dict_row) as cur:
-        with closing(cur.stream(f"SELECT {_COLUMNS} FROM combat.encounter WHERE world_id=%s", (world_id,))) as rows:
+    with scope.conn.cursor(row_factory=dict_row) as cur:
+        with closing(cur.stream(f"SELECT {_COLUMNS} FROM combat.encounter WHERE world_id=%s", (scope.world_id,))) as rows:
             for row in rows:
                 inspect(_record(row))
         with closing(cur.stream(
             """SELECT v.encounter_id, v.revision, v.payload, COALESCE(v.redacted_digest, v.digest) AS expected
                FROM combat.scene_template_version v JOIN combat.scene_template t USING (encounter_id)
-               WHERE t.world_id=%s""", (world_id,),
+               WHERE t.world_id=%s""", (scope.world_id,),
         )) as rows:
             for row in rows:
                 record = decode_combat_record(row["payload"])
-                if (record.encounter_id != row["encounter_id"] or record.world_id != world_id
+                if (record.encounter_id != row["encounter_id"] or record.world_id != scope.world_id
                         or record.revision != row["revision"] or digest(row["payload"]) != row["expected"]):
                     raise ApplicationStateIntegrityError("Prepared encounter version identity/digest is invalid")
                 inspect(record)

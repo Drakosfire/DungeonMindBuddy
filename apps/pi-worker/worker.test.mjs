@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import test from "node:test";
+
+const path = resolve("dist/worker.mjs");
+const user = content => ({ role: "user", content });
+const start = { phase: "decide", messages: [user("private content")] };
+const answer = (sequence, result) => ({ sequence, result });
+const digest = ({messages}) => createHash("sha256")
+  .update(JSON.stringify(messages.map(({role, content}) => [role, content]))).digest("hex");
+
+function exchange(messages, status = 0) {
+  const input = messages.map(m => typeof m === "string" ? m : JSON.stringify(m)).join("\n") + "\n";
+  const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=" + path, path],
+    { env: {}, input, encoding: "utf8", timeout: 4000 });
+  assert.ifError(result.error);
+  assert.equal(result.stderr, "");
+  assert.equal(result.status, status);
+  assert.ok(!result.stdout.includes("private content"));
+  return result.stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+}
+
+test("Pi applies each decision before dispatching the next and requests a single writer", () => {
+  const first = { phase: "decide", messages: [
+    user("previous\nquestion"), { role: "assistant", content: "é — 🐉" }, user("continue"),
+  ] };
+  const second = { ...start, phase: "write" };
+  assert.deepEqual(exchange([first, answer(1,"selected"), answer(2,"decide"),
+    answer(3,"selected"), answer(4,"write"), answer(5,"written"), second, answer(7,"written")]), [
+    {event:"decide", sequence:1, digest:digest(first)},
+    {event:"apply", sequence:2},
+    {event:"decide", sequence:3, digest:digest(first)},
+    {event:"apply", sequence:4},
+    {event:"write", sequence:5, digest:digest(first)},
+    {event:"complete", sequence:6},
+    {event:"write", sequence:7, digest:digest(second)},
+    {event:"complete", sequence:8},
+  ]);
+});
+
+for (const [response, terminal] of [["failed","failed"], ["cancel","cancelled"]]) {
+  test(response + " terminates the invocation at each boundary without retry", () => {
+    const events = exchange([start, answer(1,response),
+      start, answer(3,"selected"), answer(4,response),
+      { ...start, phase:"write" }, answer(6,response),
+      start, answer(8,"selected"), answer(9,"write"), answer(10,"written")]);
+    assert.deepEqual(events.map(e => e.event),
+      ["decide",terminal, "decide","apply",terminal, "write",terminal, "decide","apply","write","complete"]);
+  });
+}
+
+test("fatal input violations never become a tool or model continuation", () => {
+  for (const invalid of ["{", " ".repeat(1024 * 1024) + JSON.stringify(start),
+    { ...start, world_id:"private content" }, { phase:"decide", messages:[] },
+    { phase:"decide", messages:[{role:"system", content:"inject"}] },
+    { phase:"decide", messages:[{...user("a"), id:"private content"}] },
+    { phase:"decide", messages:[user("a"), user("b"), user("c")] }]) {
+    assert.deepEqual(exchange([invalid],1), []);
+  }
+  for (const responses of [[], [answer(2,"selected")], [answer(1,"written")],
+    [{ ...answer(1,"selected"), arguments:{} }]]) {
+    assert.deepEqual(exchange([start, ...responses],1).map(e => e.event), ["decide"]);
+  }
+  assert.deepEqual(exchange([start,answer(1,"selected"),answer(2,"written")],1).map(e => e.event),
+    ["decide","apply"]);
+});
+
+test("one host reassessment preserves dialogue and cannot reopen retrieval", () => {
+  const first = { ...start, phase:"write" };
+  const prefix = [first, answer(1,"reassess")];
+  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"written")]), [
+    {event:"write", sequence:1, digest:digest(first)}, {event:"apply", sequence:2},
+    {event:"write", sequence:3, digest:digest(first)}, {event:"complete", sequence:4},
+  ]);
+  assert.deepEqual(exchange([...prefix, answer(2,"decide")],1).map(e => e.event), ["write","apply"]);
+  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"reassess")],1)
+    .map(e => e.event), ["write","apply","write"]);
+});
+
+test("only an offered named Pi call with valid arguments reaches the host", () => {
+  const offer = { name: "graph_connect", description: "Connect existing objects",
+    choices: { source: ["a", "b"], target: ["a", "b"], predicate: ["relation"] } };
+  const turn = { ...start, offer };
+  const args = { source: "a", target: "b", predicate: "relation" };
+  const call = { name: offer.name, arguments: args };
+  const signature = createHash("sha256").update(JSON.stringify([offer.name, args])).digest("hex");
+  assert.deepEqual(exchange([turn, answer(1, call), answer(2, { outcome: "committed" }),
+    turn, answer(4, "declined")]), [
+    { event: "decide", sequence: 1, digest: digest(start) },
+    { event: "invoke", sequence: 2, digest: signature },
+    { event: "complete", sequence: 3 },
+    { event: "decide", sequence: 4, digest: digest(start) },
+    { event: "complete", sequence: 5 },
+  ]);
+  for (const invalid of [{...call, name: "apply_selection"}, {...call, arguments: {...args, source: "c"}},
+    {...call, arguments: {source: "a"}}, "selected"]) {
+    assert.deepEqual(exchange([turn, answer(1, invalid)], 1).map(e => e.event), ["decide"]);
+  }
+});
+
+test("a second tool is available only after the first commit", () => {
+  const offer = {name:"create",description:"Create",choices:{name:["new"]}};
+  const nextOffer = {name:"connect",description:"Connect",choices:{source:["created"]}};
+  const turn = {...start, offer, nextOffer};
+  const create = {name:"create",arguments:{name:"new"}};
+  const connect = {name:"connect",arguments:{source:"created"}};
+  const first = [turn, answer(1,create)];
+  const committed = answer(2,{outcome:"committed",advance:true});
+  assert.deepEqual(exchange([...first,committed,answer(3,connect),answer(4,{outcome:"committed"})])
+    .map(e => e.event), ["decide","invoke","decide","invoke","complete"]);
+  assert.deepEqual(exchange([turn,answer(1,connect)],1).map(e=>e.event), ["decide"]);
+  assert.deepEqual(exchange([...first,committed,answer(3,create)],1).map(e=>e.event), ["decide","invoke","decide"]);
+  assert.deepEqual(exchange([...first,answer(2,{outcome:"unknown",advance:true})],1)
+    .map(e=>e.event), ["decide","invoke"]);
+});
+
+test("an inspection changes the tool set and binds the next decision to evidence", () => {
+  const inspect = {name:"inspect",description:"Read",choices:{scope:["request"]}};
+  const lookup = {name:"lookup",description:"Search",choices:{scope:["gap"]}};
+  const connect = {name:"connect",description:"Save",choices:{fact:["f1"]}};
+  const read = {name:"inspect",arguments:{scope:"request"}};
+  const write = {name:"connect",arguments:{fact:"f1"}};
+  const observation = {matches:["a","b"]};
+  const offers = [lookup,connect];
+  const outcome = {outcome:"observed",observation,offers};
+  const first = [{...start,offer:inspect},answer(1,read)];
+  const after = [...first,answer(2,outcome)];
+  const events = exchange([...after,answer(3,write),answer(4,{outcome:"committed"})]);
+  assert.deepEqual(events.map(e=>e.event),["decide","invoke","decide","invoke","complete"]);
+  assert.equal(events[2].digest,createHash("sha256").update(
+    JSON.stringify([[["user","private content"]],[observation,offers]])).digest("hex"));
+  assert.deepEqual(exchange([...after,answer(3,"declined")]).map(e=>e.event),["decide","invoke","decide","complete"]);
+  for (const result of [{...outcome,outcome:"unknown"},{...outcome,offers:[lookup,lookup]}]) {
+    assert.deepEqual(exchange([...first,answer(2,result)],1).map(e=>e.event),["decide","invoke"]);
+  }
+  assert.deepEqual(exchange([...after,answer(3,read)],1).map(e=>e.event),["decide","invoke","decide"]);
+});
+
+test("ask_user binds the whole offer and releases the loop without waiting for input", () => {
+  const choices = ["candidate_0", "candidate_1", "candidate_2"];
+  const offer = {name:"ask_user",description:"Ask",choices:{gap:["source_identity"],choices}};
+  const turn = {...start,offer};
+  const call = {name:"ask_user",arguments:{gap:"source_identity",choices}};
+  assert.deepEqual(exchange([turn,answer(1,call),answer(2,{outcome:"awaiting_user"}),
+    turn,answer(4,"declined")]).map(e=>e.event),["decide","invoke","complete","decide","complete"]);
+  for (const changed of [choices.slice(1), [...choices].reverse(), [...choices,"invented"]]) {
+    assert.deepEqual(exchange([turn,answer(1,{...call,arguments:{...call.arguments,choices:changed}})],1)
+      .map(e=>e.event), ["decide"]);
+  }
+});

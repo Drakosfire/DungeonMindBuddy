@@ -38,6 +38,8 @@ from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
+from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection, validate_selection_history
+from .world_session_selection import WorldSessionRead, require_selection as require_session_selection
 from .native_play_source_settlement import (
     NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
 )
@@ -70,6 +72,12 @@ class NativeBuildActionV1(Strict):
     contextual_source_search: ContextualBuildSearchV1 | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
+    clarification_inputs: tuple[str, ...] | None = Field(default=None, min_length=2, exclude_if=lambda v: v is None)
+
+    @field_validator("clarification_inputs", mode="before")
+    @classmethod
+    def immutable_inputs(cls, value):
+        return tuple(value) if isinstance(value, list) else value
 
     @field_validator("capabilities", mode="before")
     @classmethod
@@ -91,6 +99,9 @@ class NativeBuildActionV1(Strict):
     @model_validator(mode="after")
     def captured_work(self):
         search = self.contextual_source_search
+        if self.clarification_inputs is not None and (
+                (self.intent.clarification_choice is None and self.intent.retry_of is None) or search is not None):
+            raise ValueError("A clarified request requires a bound answer without a second search owner")
         if search is not None:
             search.require_request(world_id=self.intent.world_id, original_message=self.intent.message)
             if self.intent.retry_of is not None or self.intent.reviewed_step is not None:
@@ -168,6 +179,8 @@ class NativePlanActionV2(NativePlanActionV1):
     """Current Plan freezes the same saved-page capability used by Build."""
     action_version: Literal['plan_saved_authored_pages_v2'] = 'plan_saved_authored_pages_v2'
     related_page_catalog: tuple[PagePointer, ...] | None
+    prior_graph_save_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$",
+                                                exclude_if=lambda value: value is None)
 
     @field_validator("related_page_catalog", mode="before")
     @classmethod
@@ -330,15 +343,51 @@ class BuildPendingExecutionPolicyV1(Strict):
         return self
 
 
+class SavedDiscussionExcerpt(Strict):
+    """Bounded projection of one authorized saved original. Only prose reaches the writer."""
+    world_id: str = Field(min_length=1)
+    target: t.DiscussionOriginWorkV1
+    title: str = Field(max_length=512)
+    text: str = Field(min_length=1, max_length=8000)
+    truncated: bool = Field(strict=True)
+
+    def require_target(self, intent):
+        if self.world_id != intent.world_id or self.target != intent.origin_work:
+            raise ValueError("Saved discussion excerpt changed its World or origin")
+
+
+def requested_saved_origin(execution):
+    if execution.policy.action.surface_id == "world":
+        for event in execution.events:
+            if isinstance(event, NativeRetrievalSelectedV1) and event.saved_origin:
+                return event.saved_origin
+    return None
+
+
+def requested_draft_origin(execution):
+    if execution.policy.action.surface_id == "world":
+        for event in execution.events:
+            if isinstance(event, NativeRetrievalSelectedV1) and event.draft_origin:
+                return event.draft_origin
+    return None
+
+
 class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     """One native producing frame and exact read set for every new surface.
 
     When recorded, its response_sha256 commits the selected assistant text UTF8,
     not the enclosing SDK HTTP response object.
     """
+    # Rebuild an admitted, unstarted request without consulting a changed editor.
+    discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    discussion_draft: t.WorkingText | Literal["unavailable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    prior_empty_wording: str | None = Field(default=None, max_length=512, exclude_if=lambda value: value is None)
     kind: Literal["native_writer_authorized_v1"] = "native_writer_authorized_v1"
     frame_sha256: Digest
     native_read_event_ids: tuple[UUID, ...]
+    plan_dialogue: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     compact_plan_editor_prose: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     compact_plan_graph_qualifications: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
@@ -348,6 +397,8 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
 
     @model_validator(mode="after")
     def exact_read_ids(self):
+        if isinstance(self.discussion_draft, t.WorkingText) and self.discussion_draft.requested_change:
+            raise ValueError("A discussion read cannot request an edit")
         if self.native_read_event_ids != tuple(sorted(set(self.native_read_event_ids), key=str)):
             raise ValueError("Native writer read IDs must be sorted and unique")
         return self
@@ -377,7 +428,9 @@ class NativePlanOpeningSelectedV1(NativePlanRequestedWorkSelectedV3, NativeRetri
 
     @model_validator(mode='after')
     def applicable_read_plan(self):
-        active = self.requested_work in {'discuss', 'clarify'}
+        active = self.requested_work in {'discuss', 'clarify'} or (
+            type(self) is NativePlanOpeningSelectedV1 and self.requested_work == 'write_current_page'
+            and self.operation == 'finish_retrieval' and not self.selected_handles)
         if active != (self.operation is not None and self.post_read_plan is not None):
             raise ValueError('Opening read plan differs from its actual work branch')
         if not active and (self.operation is not None or self.post_read_plan is not None or self.selected_handles):
@@ -405,7 +458,8 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
     scope_document_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    captured_selection_version: Literal["v1"] | None = Field(
+    selection_format: Literal["ordinary", "scene"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    captured_selection_version: Literal["v1", "v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     source_placement_relation: str | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_description_matches: dict[int, tuple[str, ...]] | None = Field(
@@ -445,6 +499,11 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
             raise ValueError('Contextual selection requires its original captured catalog')
         capture = PlanAuthoringCaptureV1.model_validate(self.original_capture)
         catalog = decode_plan_placement_catalog(self.placement_catalog)
+        if self.selection_format is not None:
+            from .plan_scene import can_promote
+            if (self.author_scope_binding is None or not can_promote(capture)
+                    or self.requested_work != "write_current_page" or self.placement_selector != "captured"):
+                raise ValueError("Plan format requires the exact captured paragraph")
         if self.author_scope_binding is not None:
             fields = resolve_author_scope_targets(capture, catalog, self.requested_intent,
                 self.source_placement_relation, self.author_scope_binding.observation,
@@ -700,7 +759,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
-    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1
+    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1 | WorldSessionRead
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
@@ -711,6 +770,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
+    | RevisionBallot | RevisionInvalidated | RevisionSelection
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
@@ -739,6 +799,7 @@ NATIVE_EXECUTION_EVENT_LIMIT = 2048
 # is confined to its admitted retained closure and empty acquired catalog.
 BuildPendingPrefixEventV1 = Annotated[
     BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
+    | RevisionBallot | RevisionInvalidated | RevisionSelection
     | t.ProviderAttemptAuthorizedEventV5 | BuildSourceScopeAuthorizedV1 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1 | t.BuildOpeningIntentSelectedV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
@@ -823,6 +884,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
     """Prove the existing Build action sequence independently of its storage root."""
     t.validate_provider_execution(execution)
     validate_reasoning_history(execution)
+    validate_selection_history(execution)
     from .build_intentional_response import validate_native_action_events
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
@@ -849,7 +911,13 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 t.RelatedPagesSelection, t.RelatedPageRead) and any(
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
-        if writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
+        if type(event) in NATIVE_WRITER_TYPES and (event.discussion_draft is not None or event.discussion_saved is not None):
+            raise ValueError("Build writer cannot carry a World discussion draft")
+        if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
+            from .revision_output import producing_writer
+            if producing_writer(execution) != event:
+                raise ValueError("Unexpected revision reassessment")
+        elif writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
                 and event.provider_attempt_id == writer.provider_attempt_id):
             raise ValueError('Pending writer closes all further acquisition and dispatch')
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):
@@ -861,8 +929,12 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             elif type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection':
                 from .build_source_free import validate_pending_writer_selection_authorization
                 validate_pending_writer_selection_authorization(execution, event)
+            elif type(event) is RevisionBallot:
+                if event.build_context is None:
+                    raise ValueError("Build revision ballot requires its dispatch context")
             elif type(event) is NativeRetrievalAuthorizedV1:
                 if ((not settled and not (app_catalog and app_catalog.shared_ballot is True))
+                        or (page_reads and app_catalog and app_catalog.shared_ballot is True and not app_retrieval)
                         or event.build_context is None
                         or (event.provider, event.model, event.api_mode)
                         != execution.policy.provider_roles.controller.identity()):
@@ -913,7 +985,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             from .build_source_free import pending_source_work
             if app_catalog_observed or settled:
                 raise ValueError("Pending App catalog may be observed once before native settlement")
-            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
+            work = pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True, app_catalog=True)
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
@@ -1012,7 +1084,7 @@ class SurfaceNativeExecutionV1(Strict):
             raise ValueError("Native execution policy differs from its frozen commitment")
         if self.policy.build_request_opening:
             if any(type(event) not in (
-                    *REASONING_EVENTS, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
+                    *REASONING_EVENTS, RevisionBallot, RevisionInvalidated, RevisionSelection, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
                     NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
@@ -1050,6 +1122,7 @@ class SurfaceNativeExecutionV1(Strict):
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
         t.validate_provider_execution(self)
+        validate_selection_history(self)
         roles = self.policy.provider_roles
         action = self.policy.action
         contextual_selection = None
@@ -1125,6 +1198,10 @@ class SurfaceNativeExecutionV1(Strict):
                 settlements = [row for row in prefix if type(row) is NativePlanGraphQuerySettledV1
                                or (source_needed and type(row) is NativePlanGraphQueryClosedV1)]
                 authority = [*saved_page_intents, *settlements]
+                if event.sessions and (not source_needed or saved_page_intents
+                        or len({pin.run_id for pin in event.sessions}) != len(event.sessions)
+                        or any(pin.world_id != action.intent.world_id for pin in event.sessions)):
+                    raise ValueError("Plan sessions require distinct reviews from the admitted World")
                 if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
                         or action.related_page_catalog is not None
                         or len(authority) != 1 or authority[0].event_id != event.source_decision_event_id
@@ -1134,7 +1211,19 @@ class SurfaceNativeExecutionV1(Strict):
                                or str(page.document_id) == str(action.intent.primary_work.object_id)
                                for page in event.pages)):
                     raise ValueError("Plan page catalog differs from the settled source-seeking work")
-            if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3):
+            if type(event) is WorldSessionRead:
+                require_session_selection(self, event)
+            if type(event) is NativePlaySourceSettledV1 and event.world_sessions is not None:
+                if (type(self.policy.action) is not NativeWorldActionV1
+                        or event.world_sessions.world_id != self.policy.action.intent.world_id):
+                    raise ValueError("Completed sessions require the admitted World")
+            if type(event) is NativePlaySourceSettledV1 and event.world_pages:
+                if (type(self.policy.action) is not NativeWorldActionV1
+                        or any(page.world_id != self.policy.action.intent.world_id for page in event.world_pages)
+                        or len({page.document_id for page in event.world_pages}) != len(event.world_pages)):
+                    raise ValueError("Saved page discovery requires distinct pages in the admitted World")
+            if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (
+                    NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativeWorldActionV1):
                 raise ValueError("Saved-page read lacks its actual surface capability")
             if isinstance(event, _PLAN_WORK_EVENTS) and not isinstance(self.policy.action, NativePlanActionV1):
                 raise ValueError("Plan work event cannot acquire another action family")
@@ -1143,13 +1232,26 @@ class SurfaceNativeExecutionV1(Strict):
                 if type(event) in NATIVE_WRITER_TYPES:
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
+                    prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    saved_origin = requested_saved_origin(prefix)
+                    if bool(saved_origin) != (event.discussion_saved is not None):
+                        raise ValueError("Saved discussion text must match the preceding World choice")
+                    if saved_origin:
+                        intent = self.policy.action.intent
+                        if (not intent.origin_work or saved_origin != intent.surface_id or intent.working_text
+                                or event.discussion_draft is not None):
+                            raise ValueError("Saved discussion requires its original target alone")
+                        if isinstance(event.discussion_saved, SavedDiscussionExcerpt):
+                            event.discussion_saved.require_target(intent)
+                    if bool(requested_draft_origin(prefix)) != (event.discussion_draft is not None):
+                        raise ValueError("Discussion draft must match the preceding World draft choice")
                     writer_role = roles.writer
                     if identity != writer_role.identity():
                         raise ValueError("Shared native inclusion belongs only to its exact writer role")
                     reads = native_read_event_ids(self.events[:event.sequence])
                     if event.native_read_event_ids != reads:
                         raise ValueError("Native writer changed its exact settled read inclusion set")
-                if type(event) is NativeRetrievalAuthorizedV1:
+                if type(event) in (NativeRetrievalAuthorizedV1, RevisionBallot):
                     if not isinstance(roles,t.GraphControllerWriterRolesV1) or identity!=roles.controller.identity():
                         raise ValueError("Native retrieval belongs only to its actual controller role")
                     if (isinstance(self.policy.action,NativeBuildActionV1)) != (event.build_context is not None):
@@ -1184,7 +1286,7 @@ class SurfaceNativeExecutionV1(Strict):
                     validate_selection_origin(self,event)
                     if event.source_event_ids:
                         raise ValueError('Native World evidence cannot acquire a second classic source inclusion set')
-        elif type(self.policy.action) in (NativePlanActionV2, NativePlanActionV3):
+        elif type(self.policy.action) in (NativePlanActionV2, NativePlanActionV3, NativeWorldActionV1):
             from .build_related_pages import validate_events as validate_related_events
             validate_related_events(self)
         if isinstance(roles, t.GraphControllerWriterRolesV1):
@@ -1400,10 +1502,10 @@ def validate_turn_fields(receipt, execution, provenance, intent_fingerprint, com
     if (t.canonical_sha256(provenance) != receipt.provenance_sha256
             or t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent) != intent_fingerprint):
         raise ValueError("Stored shared native request or provenance differs from admission")
-    _join_turn_fields(receipt, execution, completion, assistant_text)
+    _join_turn_fields(receipt, execution, completion, assistant_text, provenance=provenance)
 
 
-def _join_turn_fields(receipt, execution, completion, assistant_text):
+def _join_turn_fields(receipt, execution, completion, assistant_text, *, provenance=None):
     """Complete the structural join after the caller has checked the context binding."""
     if uses_build_source_observation(execution):
         from .build_source_free import _join_build_turn_completion
@@ -1430,6 +1532,18 @@ def _join_turn_fields(receipt, execution, completion, assistant_text):
         raise ValueError('Shared native completion requires exact retained text and binding')
     from .native_completion import _join_retained_completion
 
+    if execution.policy.action.surface_id == "plan" and getattr(completion, "answer_segments", None):
+        if provenance is None:
+            raise ValueError("Plan answers require their original provenance")
+        from .build_related_pages import plan_session_references
+        owners = {(ref.object_id, ref.revision, ref.content_sha256)
+                  for ref in plan_session_references(execution, provenance)}
+        for segment in getattr(completion, "answer_segments", ()):
+            supports = segment.supports if isinstance(segment, t.SessionSummaryV1) else (segment,)
+            for support in supports:
+                if (isinstance(support, t.SurfaceAuthoredQuoteV1) and support.source_kind == "session"
+                        and (support.object_id, support.revision, support.owner_sha256) not in owners):
+                    raise ValueError("Plan citation differs from its frozen session review")
     binding = bindings[0]
     _join_retained_completion(completion, receipt, execution, binding.provider_attempt_id, binding.claim_graph_event_ids)
 

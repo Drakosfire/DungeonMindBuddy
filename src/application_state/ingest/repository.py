@@ -291,29 +291,25 @@ def cas_update_run_lineage(
     return None if row is None else _run_from_row(row)
 
 
-def connected_run_ids(conn: psycopg.Connection, run_ids: set[str], *, world_id: str | None = None) -> set[str]:
-    with conn.cursor() as cur:
-        cur.execute(
-            """SELECT run_id FROM ingest.run
-               WHERE (run_id = ANY(%s) OR supersedes_run_id = ANY(%s)
-                      OR superseded_by_run_id = ANY(%s))"""
-            + (f" AND {_SOURCE_SCOPE_SQL}" if world_id is not None else ""),
-            (list(run_ids), list(run_ids), list(run_ids)) + ((world_id,) if world_id is not None else ()),
-        )
-        return {str(row[0]) for row in cur.fetchall()}
-
-
-def get_runs_by_ids(conn: psycopg.Connection, run_ids: set[str], *, world_id: str | None = None) -> list[ExtractionRun]:
-    if not run_ids:
-        return []
+def run_lineage(
+    conn: psycopg.Connection, run_id: str, *, world_id: str | None = None
+) -> list[ExtractionRun]:
+    # Valid links are reciprocal. Following incoming links also catches stray
+    # references. An unmatched outgoing link fails validation as a missing peer.
+    # UNION deduplicates IDs so even a cycle terminates before validation.
+    scope = f" AND {_SOURCE_SCOPE_SQL}" if world_id is not None else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
-            SELECT {_RUN_COLUMNS}
-            FROM ingest.run
-            WHERE run_id = ANY(%s)
-            """ + (f" AND {_SOURCE_SCOPE_SQL}" if world_id is not None else ""),
-            (list(run_ids), world_id) if world_id is not None else (list(run_ids),),
+            WITH RECURSIVE linked(id) AS (
+                SELECT run_id FROM ingest.run WHERE run_id = %s{scope}
+                UNION
+                SELECT run_id FROM linked JOIN ingest.run
+                  ON (supersedes_run_id = linked.id OR superseded_by_run_id = linked.id)
+                  {scope}
+            )
+            SELECT {_RUN_COLUMNS} FROM ingest.run JOIN linked ON run_id = linked.id
+            """,
+            (run_id, world_id, world_id) if world_id is not None else (run_id,),
         )
-        rows = cur.fetchall()
-    return [_run_from_row(row) for row in rows]
+        return [_run_from_row(row) for row in cur]

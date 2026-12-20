@@ -98,7 +98,11 @@ def test_combined_catalog_retains_distinct_current_and_checkpoint_note_owners(ap
         NativePlayInputV6(submission_id=sub.idempotency_key,message=sub.user_text,source_frame=large_frame,session_evidence=large_packets,answer_instructions=PLAN_INSTRUCTIONS)
 
 
-def test_native_summary_delivers_and_reopens_both_exact_citations(application_state_dsn):
+def test_native_summary_delivers_and_reopens_both_exact_citations(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.agent_conversation.service import reuse_turn_connection
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.storage_observation import observe_storage
     from application_state.agent_conversation.native_rules_output import NativeRulesOutputProofV1,normalize_unused_native_output
     from application_state.agent_conversation.rules_authority_events import RulesProviderAuthorizedV1,RulesProviderIncludedV1,RulesNativeProviderOutcomeV1
     from tests.application_state.test_plan_jev_decision_admission import rules_scope
@@ -125,11 +129,19 @@ def test_native_summary_delivers_and_reopens_both_exact_citations(application_st
     with pytest.raises(ValueError):producing_authored(turn,producer,raw+' ')
     output=json.dumps(dict(schema=PLAN_POLICY,limitations=[],requested_detail_gaps=[],answer_segments=[dict(kind='session_summary',text='The saved rehearsal note is retained; the reflection leaves battle unresolved and proposes talking next.',selection_ids=ids)]))
     capture=SimpleNamespace(authorization_id='synthetic-play',api_request_id='synthetic-answer',provider=producer.provider,model=producer.model,api_mode=producer.api_mode,request_sha256=producer.envelope_sha256,status='answered',finish_reason='stop',text=output,text_sha256=sha256(output.encode()).hexdigest(),text_utf8_bytes=len(output.encode()),tool_calls=())
-    ledger=service.append_rules_provider_event(scope,expected_turn_revision=turn.revision,expected_ledger_revision=ledger.revision,event=RulesNativeProviderOutcomeV1.from_capture(capture,event_id=uuid4(),sequence=len(ledger.execution.events),execution_id=scope.execution_id,provider_attempt_id=producer.provider_attempt_id,request_envelope_sha256=producer.envelope_sha256))
-    proof=NativeRulesOutputProofV1.from_capture(capture,prepared_request_json=raw,rules_execution_id=scope.execution_id,producing_provider_attempt_id=producer.provider_attempt_id)
-    completion,bindings,text=normalize_unused_native_output(turn,ledger.execution,proof)
-    result=t.TurnResult(world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,expected_revision=turn.revision,assistant_text=text,completion=completion,producing_provider_attempt_id=producer.provider_attempt_id,claim_graph_event_ids=bindings)
-    completed=service.complete_native_base_turn(result,output_proof=proof,expected_rules_revision=ledger.revision)
+    with reuse_turn_connection(), observe_storage() as metrics:
+        ledger=service.append_rules_provider_event(scope,expected_turn_revision=turn.revision,expected_ledger_revision=ledger.revision,event=RulesNativeProviderOutcomeV1.from_capture(capture,event_id=uuid4(),sequence=len(ledger.execution.events),execution_id=scope.execution_id,provider_attempt_id=producer.provider_attempt_id,request_envelope_sha256=producer.envelope_sha256))
+        proof=NativeRulesOutputProofV1.from_capture(capture,prepared_request_json=raw,rules_execution_id=scope.execution_id,producing_provider_attempt_id=producer.provider_attempt_id)
+        completion,bindings,text=normalize_unused_native_output(turn,ledger.execution,proof)
+        result=t.TurnResult(world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,expected_revision=turn.revision,assistant_text=text,completion=completion,producing_provider_attempt_id=producer.provider_attempt_id,claim_graph_event_ids=bindings)
+        with monkeypatch.context() as stale:
+            stale.setattr(cli, "_alembic_head", lambda: "unexpected_test_head")
+            guarded = AgentConversationService(authorize_transaction=lambda *_a, **_kw: pytest.fail("stale schema"))
+            with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
+                guarded.complete_native_base_turn(result, output_proof=proof, expected_rules_revision=ledger.revision)
+        completed=service.complete_native_base_turn(result,output_proof=proof,expected_rules_revision=ledger.revision)
+    assert metrics["connection"].count == 1
+    assert metrics["commit"].count == 2
     reopened=AgentConversationService().inspect_turn(world_id=turn.world_id,turn_id=turn.turn_id)
     assert reopened==completed and completion.surface_id=='play' and completion.schema_=='dmb_surface_evidence_completion_v4'
     supports=completion.answer_segments[0].supports

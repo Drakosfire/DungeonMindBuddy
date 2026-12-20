@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import lru_cache
 from hashlib import sha256
 import json
 from threading import Lock
@@ -12,7 +13,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 from pydantic_core import to_json
@@ -51,7 +52,7 @@ from application_state.agent_conversation.types import (
     request_fingerprint as model_fingerprint,
 )
 from .rules_authority_reads import MixedCompletedTurnV1, MixedHistoryAttributionV1, TurnReadModel
-from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError
 from application_state.storage_observation import storage_phase
 
 _CONVERSATION_COLS = """
@@ -79,9 +80,15 @@ def _rules_summary_select(owner: str) -> str:
         WHERE x.turn_id={owner}.turn_id AND x.product_attempt={owner}.attempt) AS rules_summary"""
 
 
+def journal_root_select(owner: str) -> str:
+    """Only a separately journaled write can cross turns. Local effects own their claim directly."""
+    return f"(SELECT g.root_turn_id FROM agent.turn_graph_write g WHERE g.turn_id = {owner}.turn_id)"
+
+
 def graph_write_select(owner: str) -> str:
-    return f"""(SELECT g.root_turn_id FROM agent.turn_graph_write g
-                 WHERE g.turn_id = {owner}.turn_id) AS graph_write_root_turn_id,
+    return f"""(SELECT c.capability FROM agent.capability_claim c
+                 WHERE c.turn_id = {owner}.turn_id) AS capability_key,
+               {journal_root_select(owner)} AS graph_write_root_turn_id,
                (SELECT g.receipt FROM agent.turn_graph_write g
                  WHERE g.turn_id = {owner}.turn_id) AS graph_write_receipt"""
 
@@ -239,6 +246,19 @@ def _activate_plan_checkpoint(conn, turn):
         len(turn.graph_context_execution.events), start=True)[2]
 
 
+def _insert_plan_checkpoint(conn, turn_id, revision, attempt, count):
+    expected = (turn_id, revision, attempt, count, count)
+    inserted = conn.execute(
+        "INSERT INTO agent.plan_execution_checkpoint "
+        "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
+        "RETURNING turn_id, revision, attempt, base_count, event_count",
+        expected,
+    ).fetchone()
+    if inserted != expected:
+        raise ApplicationStateIntegrityError("Plan checkpoint creation differs from its locked root")
+    return inserted[1:]
+
+
 def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=False):
     """Bind the marker to a root the caller already holds locked."""
     checkpoint = conn.execute(
@@ -247,16 +267,7 @@ def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=Fals
         (turn_id,),
     ).fetchone()
     if checkpoint is None and start:
-        expected = (turn_id, revision, attempt, count, count)
-        inserted = conn.execute(
-            "INSERT INTO agent.plan_execution_checkpoint "
-            "(turn_id, revision, attempt, base_count, event_count) VALUES (%s,%s,%s,%s,%s) "
-            "RETURNING turn_id, revision, attempt, base_count, event_count",
-            expected,
-        ).fetchone()
-        if inserted != expected:
-            raise ApplicationStateIntegrityError("Plan checkpoint creation differs from its locked root")
-        return inserted[1:]
+        return _insert_plan_checkpoint(conn, turn_id, revision, attempt, count)
     if checkpoint is None or checkpoint[:2] != (revision, attempt) or checkpoint[3] != count:
         raise ApplicationStateIntegrityError("Plan event append differs from its checkpoint")
     return checkpoint
@@ -440,11 +451,11 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
         raise ApplicationStateIntegrityError("Plan event append requires a nonempty suffix")
     checkpoint = _lock_plan_checkpoint(conn, turn_id, prior["revision"], prior["attempt"], prior_count,
         start=start_checkpoint)
-    started = database_clock(conn)
     root_ack = conn.execute(
         "UPDATE agent.turn SET revision = revision + 1, updated_at = clock_timestamp() "
         "WHERE world_id=%s AND turn_id=%s AND status='running' AND revision=%s "
-        "AND attempt=%s AND claim_expires_at>clock_timestamp() RETURNING revision, updated_at",
+        "AND attempt=%s AND claim_expires_at>clock_timestamp() RETURNING revision, updated_at, "
+        "updated_at BETWEEN statement_timestamp() AND clock_timestamp()",
         (world_id, turn_id, prior["revision"], prior["attempt"]),
     ).fetchone()
     if root_ack is None:
@@ -480,10 +491,9 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
     after = _lock_plan_session_image(conn, world_id, turn_id)
-    finished = database_clock(conn)
     if (after is None or after[1:] != before[1:] or root_ack[0] != prior["revision"] + 1
             or dict(after[0]) != prior | {"revision": root_ack[0], "updated_at": root_ack[1]}
-            or not started <= root_ack[1] <= finished):
+            or root_ack[2] is not True):
         raise ApplicationStateIntegrityError("Plan event acknowledgement changed its locked storage image")
     return RetrievalCheckpointImage(after, marker_ack[3], marker_ack[5:])
 
@@ -527,7 +537,7 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
     root = dict(after.storage[0])
     updated = previous.model_copy(update={"revision": root["revision"],
         "updated_at": root["updated_at"], "graph_context_execution": execution})
-    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
+    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text, provenance=updated.provenance)
     _join_turn_lifecycle(updated)
     return updated, after
 
@@ -563,7 +573,6 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
     if before is None or before[:2] != session_image[:2]:
         raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
     prior = dict(before[0])
-    started = database_clock(conn)
     # An exact marker has already proven this private prefix under the root
     # lock. Committed suffix rows are append-only. Bind the writer append to
     # the same marker, and let PostgreSQL assemble the final inline execution.
@@ -604,6 +613,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
                 "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
                 "RETURNING revision, updated_at, "
+                "updated_at BETWEEN statement_timestamp() AND clock_timestamp() AS clock_ok, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -626,6 +636,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
                 "pg_catalog.jsonb_send(jsonb_set(expected.execution, '{events}', "
                 "(expected.execution->'events') - (-1))) "
                 "RETURNING revision, updated_at, "
+                "updated_at BETWEEN statement_timestamp() AND clock_timestamp() AS clock_ok, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -643,7 +654,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
     expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
                         "graph_context_execution": bytes(ack["expected"])}
     if (after is None or dict(after[0]) != expected or after[1:] != before[1:]
-            or not started <= ack["updated_at"] <= database_clock(conn)):
+            or ack["clock_ok"] is not True):
         raise ApplicationStateIntegrityError("Plan writer settlement changed its locked storage image")
     # The writer admission already ran the full prospective execution codec.
     # The final locked image proves all other Turn fields and provenance stayed
@@ -655,7 +666,7 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
         "graph_context_execution": execution,
     })
     _join_turn_fields(settled.graph_context_receipt, execution,
-                      settled.completion, settled.assistant_text)
+                      settled.completion, settled.assistant_text, provenance=settled.provenance)
     _join_turn_lifecycle(settled)
     return settled
 
@@ -678,6 +689,38 @@ def _references_from_rows(rows):
     )
 
 
+def load_action_receipts(conn, rows):
+    """Project only committed local operations in this bounded history page."""
+    from . import surface_action_catalog as catalog
+
+    batches = {}
+    for row in rows:
+        key = row.get("capability_key")
+        if not key or row["status"] != "completed":
+            continue
+        registration = catalog.CAPABILITIES.get(key)
+        if registration and registration.atomic:
+            batches.setdefault((key, row["world_id"], row["conversation_id"]), {})[row["turn_id"]] = row
+    for (key, world, conversation), candidates in batches.items():
+        owner = catalog.CAPABILITIES[key].atomic
+        with conn.cursor(row_factory=tuple_row) as cur:
+            committed = cur.execute(
+                """SELECT turn_id FROM agent.objective_transition
+                   WHERE turn_id=ANY(%s) AND capability=%s AND outcome='committed'""",
+                (list(candidates), key),
+            ).fetchall()
+        if not committed:
+            continue
+        answers = {ident: candidates[ident]["assistant_text"] for ident, in committed}
+        for ident, receipt in owner.load(conn, world, conversation, answers).items():
+            row = candidates[ident]
+            if owner.history_field in row or any(row.get(field) is not None for field in (
+                "graph_write_receipt", "revision_receipt", "revision_replay", "pending_question",
+            )):
+                raise ApplicationStateIntegrityError("Multiple results on one saved turn")
+            row[owner.history_field] = receipt
+
+
 def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
     """Batch only IDs admitted by the bounded owning turn query, never caller IDs."""
     if not rows:
@@ -689,6 +732,7 @@ def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
     admitted = {row["turn_id"]: [] for row in rows}
     if len(admitted) != len(rows):
         raise ApplicationStateIntegrityError("turn page contains duplicate identities")
+    load_action_receipts(conn, rows)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT admitted.turn_id,r.*
@@ -715,6 +759,7 @@ def turn_provenance(row, references):
     primary, supporting, selected = references
     graph_write_root = row.get("graph_write_root_turn_id")
     return TurnProvenance(
+        capability_reply=True if row.get("capability_key") and graph_write_root is None else None,
         direct_graph_write=True if graph_write_root is not None else None,
         graph_write_root_turn_id=graph_write_root,
         world_id=row["world_id"],
@@ -727,13 +772,27 @@ def turn_provenance(row, references):
     )
 
 
+# One recent 50-turn opening plus some overlap. Only the pure decoder is
+# memoized. Never expose its mutable result or bypass a fresh database read.
+# Large native executions in the 50-turn Adventure sample reached 75,912 bytes.
+_OPENING_MAX_BYTES = 80 * 1024
+
+
+@lru_cache(maxsize=64)
+def _validated_opening_turn(wire: bytes) -> Turn:
+    return Turn.model_validate_json(wire)
+
+
 def _turn_from_row(
-    conn: psycopg.Connection, row: dict[str, Any], *, references=None, proposal_payloads=None
+    conn: psycopg.Connection, row: dict[str, Any], *, references=None, proposal_payloads=None,
+    opening=False, project_only=False,
 ) -> TurnReadModel:
     from .rules_authority_reads import (
         CompletedTurnEnvelopeV1,
         MixedCompletedTurnV1,
     )
+    if references is None:
+        load_action_receipts(conn, [row])
     provenance = turn_provenance(
         row,
         references
@@ -748,6 +807,7 @@ def _turn_from_row(
             "surface_resolution",
             "surface_id",
             "surface_instance_id",
+            "capability_key",
             "graph_write_root_turn_id",
             "answer_composition_kind",
             "rules_summary",
@@ -817,7 +877,19 @@ def _turn_from_row(
     if shared_base:
         try:
             with storage_phase("turn_decode_validation"):
-                shared_turn = Turn.model_validate_json(to_json(fields))
+                wire = to_json(fields)
+                # A failed attempt can stay in every opening window until retried.
+                # Its exact wire includes status, attempt, revision and failure.
+                if (opening and len(wire) <= _OPENING_MAX_BYTES
+                        and matched_codecs.get("graph_context_execution") is SurfaceNativeExecutionV1
+                        and ((row["status"] == "completed"
+                              and matched_codecs.get("completion") is SurfaceNativeCompletionV1)
+                             or (row["status"] in {"failed", "interrupted"} and row["completion"] is None))):
+                    shared_turn = _validated_opening_turn(wire)
+                    if not project_only:
+                        shared_turn = shared_turn.model_copy(deep=True)
+                else:
+                    shared_turn = Turn.model_validate_json(wire)
         except ValidationError as exc:
             # Preserve component-codec error priority before summary/root checks,
             # without a second decode of either the components or the Turn.
@@ -970,24 +1042,26 @@ def _draft_from_row(conn: psycopg.Connection, row: dict[str, Any]) -> Draft:
     )
 
 
-def ensure_world_state(conn: psycopg.Connection, world_id: str, now: datetime) -> None:
-    conn.execute(
-        """
-        INSERT INTO agent.world_state (world_id, active_conversation_id, pointer_revision, updated_at)
-        VALUES (%s, NULL, 0, %s)
-        ON CONFLICT (world_id) DO NOTHING
-        """,
-        (world_id, now),
-    )
-
-
-def lock_world_state(conn: psycopg.Connection, world_id: str) -> WorldPointer:
+def lock_world_state(
+    conn: psycopg.Connection, world_id: str, *, initialize_at: datetime | None = None,
+) -> WorldPointer:
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"SELECT {_WORLD_COLS} FROM agent.world_state WHERE world_id = %s FOR UPDATE",
-            (world_id,),
-        )
+        lock = f"SELECT {_WORLD_COLS} FROM agent.world_state WHERE world_id = %s FOR UPDATE"
+        cur.execute(lock, (world_id,))
         row = cur.fetchone()
+        if row is None and initialize_at is not None:
+            # Another first command can win the insert. Lock its committed
+            # pointer in a fresh statement before checking the revision.
+            cur.execute(
+                """
+                INSERT INTO agent.world_state (world_id, active_conversation_id, pointer_revision, updated_at)
+                VALUES (%s, NULL, 0, %s)
+                ON CONFLICT (world_id) DO NOTHING
+                """,
+                (world_id, initialize_at),
+            )
+            cur.execute(lock, (world_id,))
+            row = cur.fetchone()
     if row is None:
         raise ApplicationStateIntegrityError("World state lock row was not created")
     return WorldPointer.model_validate(row)
@@ -1184,15 +1258,119 @@ def list_conversations(
     return [Conversation.model_validate(row) for row in rows]
 
 
+# Only an unclaimed World discussion can time out before dispatch. Other
+# owners (notably Graph writes) retain their own recovery protocols. Use
+# the same predicate at observation, first claim and conversation removal.
+WORLD_OPENING_SECONDS = 60
+
+
+def _world_opening_expired():
+    return f"""accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
+                AND graph_context_execution #>> '{{policy,action,surface_id}}' = 'world'"""
+
+
+def delivery_status_sql():
+    """Effective delivery of t, independent of its durable retry/claim state."""
+    return f"""CASE
+        WHEN t.status='completed' THEN 'completed'
+        WHEN t.status='running' AND t.claim_expires_at > clock_timestamp() THEN 'running'
+        WHEN t.status='accepted' AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) > clock_timestamp()
+            THEN 'accepted'
+        WHEN EXISTS (SELECT 1 FROM agent.turn_graph_write w WHERE w.turn_id=t.turn_id)
+            THEN 'effect_uncertain'
+        WHEN t.status='running' THEN 'expired'
+        WHEN t.status='accepted' AND ({_world_opening_expired()}) THEN 'abandoned'
+        ELSE t.status::text END"""
+
+
+def history_delivery_overrides(conn, world_id, turns):
+    """Resolve only pending envelopes. Never change the turn used for authorizing retries."""
+    envelopes = (getattr(turn, "envelope", turn) for turn in turns)
+    pending = {
+        meta.turn_id: meta.revision for meta in envelopes
+        if meta.status in ("accepted", "running")
+        or (meta.status != "completed" and meta.provenance.direct_graph_write)
+    }
+    if not pending:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"""SELECT turn_id,revision,status,{delivery_status_sql()} AS delivery_status
+                         FROM agent.turn t WHERE world_id=%s AND turn_id=ANY(%s)""",
+                    (world_id, list(pending)))
+        rows = cur.fetchall()
+    overrides = confirm_history_delivery(world_id, rows)
+    observed = {row["turn_id"]: row["revision"] for row in rows}
+    for key, revision in pending.items():
+        if observed.get(key) != revision:
+            overrides[key] = "checking"
+    return overrides
+
+
+def confirm_history_delivery(world_id, rows):
+    """Confirm apparent lease loss without blocking the page or granting retry.
+
+    Only stale candidates need a second connection. A read-only snapshot cannot
+    lock a worker. A locked or replaced revision must be observed again.
+    """
+    candidates = {r["turn_id"]: r["revision"] for r in rows
+                  if r["delivery_status"] in ("expired", "abandoned", "effect_uncertain")}
+    if not candidates:
+        return {}
+    from application_state.unit_of_work import checked_unit_of_work
+    with checked_unit_of_work() as current:
+        confirmed = dict(current.execute(f"""
+            SELECT turn_id,revision FROM agent.turn t
+            WHERE world_id=%s AND turn_id=ANY(%s)
+              AND ({delivery_status_sql()}) IN ('abandoned','expired','effect_uncertain')
+            FOR SHARE OF t SKIP LOCKED""", (world_id, list(candidates))).fetchall())
+    return {key: "unconfirmed" if confirmed.get(key) == revision else "checking"
+            for key, revision in candidates.items()}
+
+
+def turn_delivery_status(conn, world_id: str, key: UUID):
+    """Serialize with in-flight renewal/completion before reporting lease loss.
+
+    No execution decoding, retry projection, pointer switch or claim acquisition.
+    A locked worker can still commit, so a timeout is never evidence of loss.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            SELECT t.turn_id, t.conversation_id, t.revision, t.surface_id, t.surface_instance_id,
+                   i.client_turn_id, g.root_turn_id IS NOT NULL AS graph_write,
+                   {delivery_status_sql()} AS status
+              FROM agent.turn t
+              LEFT JOIN agent.turn_client_identity i ON i.turn_id=t.turn_id
+              LEFT JOIN agent.turn_graph_write g ON g.turn_id=t.turn_id
+             WHERE t.world_id=%s AND t.idempotency_key=%s
+             FOR SHARE OF t NOWAIT
+            """, (world_id, key),
+        )
+        return cur.fetchone()
+
+
+def retire_abandoned_openings_for_erasure(conn, world_id: str, conversation_id: UUID):
+    # The erasure trigger protects all accepted turns. Retire only openings
+    # already fenced from their first claim, atomically with deletion.
+    conn.execute(
+        f"""UPDATE agent.turn SET status='interrupted', revision=revision+1,
+                   failure_code='opening_abandoned', completed_at=clock_timestamp(), updated_at=clock_timestamp()
+             WHERE world_id=%s AND conversation_id=%s AND status='accepted' AND attempt=0
+               AND ({_world_opening_expired()})
+               AND NOT EXISTS (SELECT 1 FROM agent.turn_graph_write g WHERE g.turn_id=agent.turn.turn_id)""",
+        (world_id, conversation_id),
+    )
+
+
 def conversation_has_live_reply(
     conn: psycopg.Connection, *, world_id: str, conversation_id: UUID,
 ) -> bool:
     return conn.execute(
-        """SELECT EXISTS(
-            SELECT 1 FROM agent.turn
+        f"""SELECT EXISTS(
+            SELECT 1 FROM agent.turn t
             WHERE world_id=%s AND conversation_id=%s
-              AND (status='accepted'
-                OR (status='running' AND claim_expires_at>clock_timestamp()))
+              AND status IN ('accepted','running')
+              AND ({delivery_status_sql()}) IN ('accepted','running','effect_uncertain')
         )""",
         (world_id, conversation_id),
     ).fetchone()[0]
@@ -1359,11 +1537,11 @@ def lock_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnRea
             # original statement snapshot. Read the suffix after taking the lock.
             cur.execute(
                 "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, "
-                "graph_context_execution) AS execution FROM agent.turn "
+                f"graph_context_execution) AS graph_context_execution, {graph_write_select('agent.turn')} FROM agent.turn "
                 "WHERE world_id=%s AND turn_id=%s",
                 (world_id, turn_id),
             )
-            row["graph_context_execution"] = cur.fetchone()["execution"]
+            row.update(cur.fetchone())
         if row is not None and row["status"] == "completed" and row["graph_write_root_turn_id"] is not None:
             # A completion that held this lock may have saved its receipt
             # after the lock waiter's original statement snapshot.
@@ -1380,18 +1558,82 @@ def list_turn_page(
     limit: int,
     before_sequence: int | None,
     lookahead: bool,
+    opening: bool = False,
 ) -> tuple[list[TurnReadModel], bool]:
     rows, references, proposals, more = _turn_page_inputs(
         conn, world_id, conversation_id, limit=limit,
-        before_sequence=before_sequence, lookahead=lookahead,
+        before_sequence=before_sequence, lookahead=lookahead, opening=opening,
     )
     return [
-        _turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
+        _turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals,
+                       opening=opening)
         for row in rows
     ], more
 
 
-def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence, lookahead):
+def opening_context(conn, world_id, conversation_id, *, before_sequence):
+    """Project inside the repository. No mutable cached turn may escape."""
+    from copy import deepcopy
+    from .dialogue_projection import opening_dialogue
+    from .native_plan_opening import prior_graph_save
+    from .offer_lineage import WORLD_HISTORY_LIMIT
+
+    rows, references, proposals, _ = _turn_page_inputs(
+        conn, world_id, conversation_id, limit=WORLD_HISTORY_LIMIT,
+        before_sequence=before_sequence, lookahead=False, opening=True,
+    )
+    if not rows and get_conversation(conn, world_id, conversation_id) is None:
+        raise ApplicationStateNotFoundError("conversation not found in verified World")
+    turns = [_turn_from_row(conn, row, references=references[row["turn_id"]],
+                            proposal_payloads=proposals, opening=True, project_only=True)
+             for row in rows]
+    dialogue, objective = opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id)
+    # Dialogue contains fresh role/content dicts. An objective can reference
+    # retained execution evidence, so detach it before giving it to the caller.
+    return dialogue, deepcopy(objective), prior_graph_save(turns)
+
+
+def _offer_quote(row):
+    if row["status"] != "completed" or not isinstance(row["completion"], dict):
+        return None
+    return next((item["basis_quote"] for item in row["completion"].get("answer_segments") or ()
+                 if isinstance(item, dict) and item.get("kind") == "revision_offer"), None)
+
+
+def _include_offer_accounts(conn, world_id, conversation_id, page):
+    """Reopen only clipped, cited answers for offers in this descending opening page."""
+    from .offer_lineage import WORLD_HISTORY_LIMIT
+
+    oldest = page[-1]["sequence"]
+    quotes = {}
+    for row in page:
+        quote = _offer_quote(row)
+        start = max(1, row["sequence"] - WORLD_HISTORY_LIMIT)
+        if quote and start < oldest:
+            quotes[quote] = min(start, quotes.get(quote, oldest))
+    if not quotes:
+        return page
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""SELECT {_TURN_READ_COLS} FROM agent.turn
+                WHERE world_id=%s AND conversation_id=%s AND status='completed'
+                  AND sequence >= %s AND sequence < %s
+                  AND EXISTS (
+                    SELECT 1 FROM jsonb_each_text(%s::jsonb) q
+                    WHERE sequence >= q.value::bigint AND strpos(assistant_text, q.key) > 0
+                  )
+                  AND (completion @? '$.saved_source_citations[0]'
+                       OR completion @? '$.answer_segments[*] ? (@.kind == "related_page_claim")'
+                       OR completion @? '$.native_body_citations[0]'
+                       OR completion @? '$.native_assertion_citations[0]'
+                       OR completion @? '$.native_clause_citations[0]')
+                ORDER BY sequence DESC""",
+            (world_id, conversation_id, min(quotes.values()), oldest, Jsonb(quotes)),
+        )
+        return [*page, *cur.fetchall()]
+
+
+def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence, lookahead, opening=False):
     clauses = ["world_id = %s", "conversation_id = %s"]
     params: list[Any] = [world_id, conversation_id]
     if before_sequence is not None:
@@ -1408,6 +1650,8 @@ def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence
         )
         rows = cur.fetchall()
     page = rows[:limit]
+    if opening and page and page[-1]["sequence"] > 1:
+        page = _include_offer_accounts(conn, world_id, conversation_id, page)
     references = _turn_reference_page(conn, page)
     action_ids = set()
     for row in page:
@@ -1438,26 +1682,18 @@ _build_dialogue_lock = Lock()
 
 
 def _build_dialogue_item(turn):
-    envelope = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
-    completion = getattr(envelope, "completion", None)
-    collaboration = getattr(completion, "collaboration", None)
-    object_only = getattr(completion, "schema_", None) in {
-        "dmb_build_intentional_response_completion_v1",
-        "dmb_build_intentional_response_completion_v2",
-        "dmb_build_intentional_response_completion_v3",
-        "dmb_surface_native_completion_v1",
-    } and collaboration is not None
-    if envelope.status != "completed" or (not turn.assistant_text and not object_only):
+    from .dialogue_projection import completed_pair
+    from .native_statement_input import digest
+
+    result = completed_pair(turn)
+    if result is None:
         return None
-    result = {
-        "turn_id": str(envelope.turn_id), "user": envelope.user_text, "assistant": turn.assistant_text,
-        "user_sha256": sha256(envelope.user_text.encode()).hexdigest(),
-        "assistant_sha256": sha256(turn.assistant_text.encode()).hexdigest(),
-    }
-    if object_only:
-        from .native_statement_input import digest
-        payload = collaboration.model_dump(mode="json")
-        result.update(collaboration=payload, collaboration_sha256=digest(payload))
+    envelope = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
+    result.update(turn_id=str(envelope.turn_id),
+        user_sha256=sha256(result["user"].encode()).hexdigest(),
+        assistant_sha256=sha256(result["assistant"].encode()).hexdigest())
+    if "collaboration" in result:
+        result["collaboration_sha256"] = digest(result["collaboration"])
     return result
 
 
@@ -1478,7 +1714,11 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
             _build_dialogue_cache.move_to_end(key)
     if cached is not None:
         return json.loads(cached)
-    item = _build_dialogue_item(_turn_from_row(conn, row, references=references, proposal_payloads=proposals))
+    # completed_pair returns fresh dialogue and serializes cards. Keep the
+    # execution private like opening_context, without copying it to discard it.
+    item = _build_dialogue_item(_turn_from_row(
+        conn, row, references=references, proposal_payloads=proposals, opening=True, project_only=True,
+    ))
     encoded = to_json(item)
     if len(encoded) <= _BUILD_DIALOGUE_VALUE_BYTES:
         with _build_dialogue_lock:
@@ -1489,13 +1729,31 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
     return item
 
 
-def list_build_dialogue(conn, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]:
+def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None, with_objective=False, prose_retry_id=None):
+    from .dialogue_projection import project_opening
+    from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
-        conn, world_id, conversation_id, limit=6, before_sequence=None, lookahead=False,
+        conn, world_id, conversation_id, limit=BUILD_HISTORY_LIMIT, before_sequence=before_sequence,
+        lookahead=False, opening=True,
     )
-    return [item for row in rows if (item := _cached_build_dialogue_item(
+    latest = (rows[-1].get("graph_context_execution") or {}) if rows and with_objective else {}
+    if any(_offer_quote(row) for row in rows) or any(
+            event.get("revision_response") for event in latest.get("events", ())):
+        turns = [_turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
+                 for row in rows]
+        result = project_opening(turns, world_id=world_id, conversation_id=conversation_id,
+                                 limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item, objectives=with_objective)
+        if with_objective and prose_retry_id:
+            from .revision_objective import retry_offer
+            return result[0], retry_offer(turns, prose_retry_id, world_id=world_id, conversation_id=conversation_id)
+        return result
+    pairs = [item for row in rows if (item := _cached_build_dialogue_item(
         conn, row, references[row["turn_id"]], proposals,
     )) is not None]
+    return (pairs, None) if with_objective else pairs
+
+
+_FLAT_REVIEW_PATH = "$.events[*].history[*].proposal_context[0]"
 
 
 def list_retained_build_turns(conn, current):
@@ -1516,6 +1774,9 @@ def list_retained_build_turns(conn, current):
             WHERE s.world_id=%s AND s.conversation_id=%s AND s.sequence<%s
               AND s.status='completed' AND s.answer_composition_kind='base'
               AND s.graph_context_execution @? '$.events[*] ? (@.kind == "build_prior_body_evidence_admitted_v2" || @.kind == "build_prior_body_evidence_admitted_v3")'
+              -- A flat review cannot reconstruct its options. Reopen the original
+              -- turns once, then resume prefix reuse with the typed admission.
+              AND NOT (s.graph_context_execution @? '{_FLAT_REVIEW_PATH}')
               AND NOT EXISTS (
                 SELECT 1 FROM agent.turn p
                 LEFT JOIN LATERAL (
@@ -1881,6 +2142,12 @@ def insert_turn(
     graph_context_receipt = getattr(submission, "graph_context_receipt", None)
     graph_context_execution = getattr(submission, "graph_context_execution", None)
     play_context_receipt = getattr(submission, "play_context_receipt", None)
+    # Start the initial claim window at database insertion, after any
+    # admission and lock waits. Keep the other owners' timestamp contract.
+    world_opening = (type(graph_context_execution) is SurfaceNativeExecutionV1
+                     and graph_context_execution.policy.action.surface_id == "world"
+                     and status == "accepted")
+    admission_time = None if world_opening else now
     native_ack = (reuse_native_submission and type(submission) is TurnSubmission
         and type(graph_context_receipt) is SurfaceNativeContextReceiptV1
         and type(graph_context_execution) is SurfaceNativeExecutionV1
@@ -1907,7 +2174,7 @@ def insert_turn(
                 %s, %s, %s, %s, %s, %s,
                 1, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s,
-                %s, NULL, %s, %s, %s
+                %s, NULL, COALESCE(%s, statement_timestamp()), %s, COALESCE(%s, statement_timestamp())
             )
             RETURNING {_TURN_COLS}
             """,
@@ -1934,20 +2201,23 @@ def insert_turn(
                 Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
                 Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
                 attempt,
-                now,
+                admission_time,
                 now if status in {"completed", "failed", "interrupted"} else None,
-                now,
+                admission_time,
             ),
         )
         row = cur.fetchone()
     if (client_turn_id := getattr(submission, "client_turn_id", None)) is not None:
         baseline = submission.conversation_baseline
+        intent = submission.submitted_intent_v2 or submission.submitted_intent_v1
         conn.execute(
             """
-            INSERT INTO agent.turn_client_identity (turn_id, client_turn_id, conversation_baseline_sha256)
-            VALUES (%s, %s, %s)
+            INSERT INTO agent.turn_client_identity
+                (turn_id, client_turn_id, conversation_baseline_sha256, client_thread_id)
+            VALUES (%s, %s, %s, %s)
             """,
-            (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None),
+            (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None,
+             intent.client_thread_id if intent is not None else None),
         )
     if provenance.direct_graph_write:
         root_turn_id = provenance.graph_write_root_turn_id or turn_id
@@ -1956,13 +2226,12 @@ def insert_turn(
             (turn_id, root_turn_id),
         )
         row["graph_write_root_turn_id"] = root_turn_id
-    _insert_turn_reference(conn, turn_id, "primary", 0, provenance.primary_work)
-    for ordinal, reference in enumerate(provenance.supporting_work):
-        _insert_turn_reference(conn, turn_id, "supporting", ordinal, reference)
-    _insert_turn_reference(conn, turn_id, "selected", 0, provenance.selected_object)
+    _insert_turn_references(conn, turn_id, provenance)
     if row is None:
         raise ApplicationStateIntegrityError("turn insert did not persist")
     if native_ack:
+        if world_opening:
+            now = row["accepted_at"]
         # The ordinary acceptance owner has a private validated submission.
         # The deployed turn and reference write guards do not rewrite these
         # inserted rows. Reuse their typed values after checking the returned
@@ -1977,12 +2246,12 @@ def insert_turn(
                 submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
                 completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
-                answer_composition_kind='base', rules_summary=None, graph_write_root_turn_id=None,
+                answer_composition_kind='base', rules_summary=None, capability_key=None, graph_write_root_turn_id=None,
                 graph_write_receipt=None, **payloads,
             )
             if row != expected:
                 raise ApplicationStateIntegrityError("Fresh native Turn differs from its admitted submission")
-            fields = {name: row[name] for name in Turn.model_fields if name != "provenance"}
+            fields = {name: row[name] for name in row.keys() & Turn.model_fields.keys()}
             fields.update(provenance=provenance, graph_context_receipt=graph_context_receipt,
                           graph_context_execution=graph_context_execution, play_context_receipt=play_context_receipt)
             turn = Turn.model_construct(**fields)
@@ -1993,21 +2262,24 @@ def insert_turn(
     return _turn_from_row(conn, row)
 
 
-def _insert_turn_reference(
-    conn: psycopg.Connection,
-    turn_id: UUID,
-    role: str,
-    ordinal: int,
-    reference: HistoricalReference,
+def _insert_turn_references(
+    conn: psycopg.Connection, turn_id: UUID, provenance: TurnProvenance,
 ) -> None:
+    # Primary and selected are always present, even for absent resolutions.
+    # Supporting work is bounded at 32. Only placeholders enter the SQL.
+    rows = [(turn_id, "primary", 0, *_reference_values(provenance.primary_work))]
+    rows.extend((turn_id, "supporting", ordinal, *_reference_values(reference))
+                for ordinal, reference in enumerate(provenance.supporting_work))
+    rows.append((turn_id, "selected", 0, *_reference_values(provenance.selected_object)))
+    values = ", ".join(["(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"] * len(rows))
     conn.execute(
-        """
+        f"""
         INSERT INTO agent.turn_reference (
             turn_id, reference_role, ordinal, resolution, kind, object_id, revision,
             content_sha256, object_revision, work_revision_id, revision_n
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES {values}
         """,
-        (turn_id, role, ordinal, *_reference_values(reference)),
+        tuple(value for row in rows for value in row),
     )
 
 
@@ -2029,6 +2301,7 @@ def claim_turn(
     lease_seconds: int,
     locked_turn: Turn | None = None,
     resume_attempt: bool = False,
+    resume_opening: bool = False,
 ) -> Turn | None:
     from .native_execution import SurfaceNativeExecutionV1
 
@@ -2055,7 +2328,8 @@ def claim_turn(
                 completed_at = NULL, updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND revision = %s
               AND (
-                    status IN ('accepted', 'failed', 'interrupted')
+                    (status = 'accepted' AND (%s OR ({_world_opening_expired()}) IS NOT TRUE))
+                    OR status IN ('failed', 'interrupted')
                     OR (
                         status = 'running'
                         AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp())
@@ -2063,7 +2337,7 @@ def claim_turn(
               )
             RETURNING {columns}
             """,
-            (0 if resume_attempt else 1, lease_seconds, world_id, turn_id, expected_revision),
+            (0 if resume_attempt else 1, lease_seconds, world_id, turn_id, expected_revision, resume_opening and reuse),
         )
         row = cur.fetchone()
     if row is None:
@@ -2101,6 +2375,66 @@ def lock_turn_claim_owner(
         """,
         (world_id, conversation_id, turn_id),
     ).fetchone() is not None
+
+
+def graph_opening_excerpt(conn, turn):
+    from .types import WorkingText
+
+    if turn.turn_id != turn.provenance.graph_write_root_turn_id:
+        return None
+    row = conn.execute(
+        """SELECT opening #> '{execution,policy,action,intent,working_text}'
+             FROM agent.capability_claim
+            WHERE turn_id = %s""",
+        (turn.turn_id,),
+    ).fetchone()
+    return WorkingText.model_validate(row[0]) if row and row[0] is not None else None
+
+
+def claim_capability(conn, turn, capability, actor, pending, answer_to, *, continuation=None, preview=False):
+    """Close the unused read path. Keep the submitted fingerprint, attempt, trace and turn key."""
+    finish_retrieval_checkpoint(conn, turn)
+    origin = pending.origin_turn if continuation else turn.turn_id
+    if continuation:
+        prior = conn.execute(
+            """SELECT grant_basis FROM agent.capability_claim
+               WHERE turn_id=%s AND origin_turn=%s AND actor_key=%s AND capability=%s""",
+            (answer_to, origin, actor, capability.key),
+        ).fetchone()
+        if not prior or prior[0] not in ("instruction", "preview"):
+            raise ApplicationStateConflictError("This answer has no matching instruction")
+        preview = prior[0] == "preview"
+        if continuation.change == "apply":
+            if not preview or type(pending) is not capability.proposal_type:
+                raise ApplicationStateConflictError("Apply needs a matching proposal")
+            preview = False
+    conn.execute(
+        """INSERT INTO agent.capability_claim
+               (turn_id, capability, actor_key, origin_turn, grant_basis, answer_to, opening)
+           SELECT turn_id, %s, %s, %s, %s, %s, jsonb_build_object(
+               'attempt', attempt, 'receipt', graph_context_receipt, 'execution', graph_context_execution)
+               || %s::jsonb
+           FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
+        (capability.key, actor, origin, "preview" if preview else "instruction", answer_to, Jsonb({"continuation": continuation.model_dump(mode="json")} if continuation else {}),
+         turn.world_id, turn.turn_id),
+    )
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            UPDATE agent.turn
+               SET graph_context_receipt = NULL, graph_context_execution = NULL,
+                   revision = revision + 1, updated_at = clock_timestamp()
+             WHERE world_id = %s AND turn_id = %s AND status = 'running'
+               AND revision = %s AND attempt = %s AND claim_expires_at > clock_timestamp()
+               AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id = %s)
+            RETURNING {_TURN_COLS}
+            """,
+            (turn.world_id, turn.turn_id, turn.revision, turn.attempt, turn.turn_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise ApplicationStateConflictError("Capability request claim expired before transfer")
+    return _turn_from_row(conn, row), preview
 
 
 def renew_turn_claim(
@@ -2214,7 +2548,7 @@ def complete_claimed_turn(
                 raise ApplicationStateIntegrityError("Graph write receipt lost its admitted turn")
             row["graph_write_receipt"] = receipt
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="completed", closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -2274,7 +2608,7 @@ def complete_prepared_build_turn(
         ).fetchone()
         if trace_row is None or trace_row[0] is None:
             close_context_trace_locked(
-                conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+                conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
                 status="completed", closed_at=row["completed_at"],
             )
     return None if row is None else _turn_from_row(conn, row)
@@ -2377,7 +2711,7 @@ def acknowledge_plan_opening_outcome(conn, turn, execution):
         raise ApplicationStateIntegrityError("Plan outcome changed its historical references")
     updated = turn.model_copy(update=dict(revision=ack["revision"], updated_at=ack["updated_at"],
                                           graph_context_execution=execution))
-    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
+    _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text, provenance=updated.provenance)
     _join_turn_lifecycle(updated)
     return updated
 
@@ -2418,7 +2752,7 @@ def interrupt_expired_graph_execution(
     if row is not None:
         _retire_plan_checkpoint(conn, turn_id, expected_revision, expected_attempt)
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="interrupted", closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -2455,7 +2789,7 @@ def fail_claimed_turn(
     if row is not None:
         _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=expected_attempt)
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status=status, closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -2851,7 +3185,7 @@ def complete_mixed_claimed_turn(
         return None
     completed = _turn_from_row(conn, row)
     close_context_trace_locked(
-        conn,
+        conn, terminal_row=row,
         world_id=world_id,
         turn_id=turn_id,
         attempt=expected_attempt,
@@ -2880,7 +3214,7 @@ def interrupt_expired_rules_claim(
         conn, row, prior_revision=expected_revision, prior_attempt=expected_attempt,
     )
     close_context_trace_locked(
-        conn,
+        conn, terminal_row=row,
         world_id=world_id,
         turn_id=turn_id,
         attempt=expected_attempt,

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 import pytest
 from tests.test_world_mechanics_associations import prepared
+from tests.application_state.test_world_catalog_postgres import stamp_dsn
 from apps.live_control_server.services import statblock_saved_revision as service
 from apps.live_control_server.services.threat_draft_store import get_threat_draft
 from apps.live_control_server.integrations.dungeonmind_statblocks.models import ExactRevisionResourceV1
@@ -480,12 +481,9 @@ def test_lookup_rejects_a_different_opened_locator(revision_case, monkeypatch):
 
 
 def test_lookup_does_not_open_an_ambiguous_name(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    rows = [SimpleNamespace(draft_id=str(i), revision_id="rev_test") for i in range(2)]
-    monkeypatch.setattr(service, "saved_mechanics_draft_ids", lambda *a, **kw: tuple(row.draft_id for row in rows))
-    proof = SimpleNamespace(request_body={"definition": {"identity": {"name": "Meat Mind"}}})
-    monkeypatch.setattr(service, "_origin_with_proof", lambda *a: (rows[int(a[-1])], rows[0], proof))
+    monkeypatch.setattr(service, "iter_saved_mechanics", lambda *a, **kw: [
+        ("Meat Mind", "draft-1", None), ("Meat Mind", "draft-2", None),
+    ])
     assert service.find_saved_version(
         tmp_path, world_id="elderwyld", name="  meat   mind ",
     ) == {"status": "ambiguous"}
@@ -592,3 +590,459 @@ def test_delayed_pdf_append_leaves_no_portrait_or_intent(revision_case, applicat
             assert pdf_portraits.read(**portrait) is None
             assert service.operations.read(**key, operation_id=request.operation_id) is None
             assert p.manual.appends == 0
+
+
+def test_saved_inventory_reads_each_draft_once_and_rechecks_proof(revision_case, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    p = revision_case
+    reads = []
+    read = store._read_draft_file
+
+    def counted(root, key):
+        reads.append(key)
+        return read(root, key)
+
+    monkeypatch.setattr(store, "_read_draft_file", counted)
+    assert len(list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))) == 1
+    assert reads.count(p.draft.draft_id) == 1
+    monkeypatch.setattr(service, "list_acceptance_operations_for_draft", lambda *a, **kw: [])
+    with pytest.raises(service.ApplicationStateIntegrityError, match="unique acceptance proof"):
+        list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))
+
+
+def test_history_page_includes_pending_beyond_page_without_empty_continuation(revision_case):
+    from application_state.storage_observation import observe_storage
+
+    p = revision_case
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    params = {"world_id": p.draft.world_id, "limit": 1}
+    p.manual.timeout = True
+    second = deepcopy(p.request)
+    second.update(operation_id=str(uuid4()), base=saved["result"])
+    second["definition"]["identity"]["name"] = "Another keeper"
+    pending = p.client.post(p.url, json=second).json()
+    assert pending["state"] == "outcome_unknown"
+
+    with observe_storage() as counters:
+        first = service.list_versions(p.root, draft_id=p.draft.draft_id, **params)
+    assert first["next_offset"] == 1
+    assert [row["operation_id"] for row in first["operations"]] == [saved["operation_id"]]
+    assert first["pending"]["operation_id"] == second["operation_id"]
+    last = p.client.get(p.url, params={**params, "offset": 1}).json()
+    assert last["operations"] == [first["pending"]]
+    assert last["next_offset"] is None
+    assert counters["connection"].count == 1
+
+
+def test_world_provider_plan_batches_archived_and_edited_drafts(revision_case):
+    from application_state.storage_observation import observe_storage
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft
+    from apps.live_control_server.services.world_statblock_inventory import locked_statblock_review, plan_world_statblocks
+    from tests.test_world_mechanics_associations import accept_test_creature
+
+    p = revision_case
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    second, _, original = accept_test_creature(p.root, p.request["definition"], number=42)
+    archive_saved_threat_draft(p.root, world_id=second.world_id, draft_id=second.draft_id,
+                              expected_version=get_threat_draft(p.root, second.draft_id).version)
+    with observe_storage() as counters, checked_unit_of_work() as conn:
+        with locked_statblock_review(p.root, p.draft.world_id) as review:
+            before = counters["sql_select"].count
+            plans = plan_world_statblocks(conn, review)
+            assert counters["sql_select"].count - before == 1
+    by_id = {plan.draft_id: plan for plan in plans}
+    assert set(by_id) == {p.draft.draft_id, second.draft_id}
+    assert [item.revision_id for item in by_id[p.draft.draft_id].lineage] == [
+        p.revision.revision_id, saved["result"]["revision_id"],
+    ]
+    assert [item.revision_id for item in by_id[second.draft_id].lineage] == [original.revision_id]
+
+
+@pytest.mark.parametrize("damage", ["pending", "missing_proof", "foreign_portrait", "detached"])
+def test_world_provider_plan_rejects_unknown_or_unowned_history(revision_case, damage):
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services.world_statblock_inventory import locked_statblock_review, plan_world_statblocks
+
+    p = revision_case
+    if damage == "pending":
+        p.manual.timeout = True
+        assert p.client.post(p.url, json=p.request).json()["state"] == "outcome_unknown"
+    if damage == "missing_proof":
+        path, = (acceptance.acceptance_root(p.root) / p.draft.draft_id).glob("*.json")
+        path.unlink()
+    with checked_unit_of_work() as conn, locked_statblock_review(p.root, p.draft.world_id) as review:
+        if damage in {"foreign_portrait", "detached"}:
+            conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+                (world_id, draft_id, statblock_id, review_id, jpeg) VALUES (%s,%s,%s,%s,%s)""",
+                ("other" if damage == "foreign_portrait" else p.draft.world_id, uuid4(),
+                 p.revision.statblock_id if damage == "foreign_portrait" else "sb_other", uuid4(), b"jpeg"))
+        with pytest.raises((service.ApplicationStateConflictError, service.ApplicationStateIntegrityError)):
+            plan_world_statblocks(conn, review)
+
+
+def test_world_provider_plan_protects_detached_acceptance(revision_case):
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+    from live_store import load_json, write_json
+
+    p = revision_case
+    base = acceptance.acceptance_root(p.root)
+    path, = (base / p.draft.draft_id).glob("*.json")
+    detached = str(uuid4())
+    destination = base / detached / path.name
+    destination.parent.mkdir()
+    write_json(destination, load_json(path) | {"source_draft_id": detached})
+    review = review_world_statblocks(p.root, {p.draft.world_id})[p.draft.world_id]
+    assert review.blockers == ("Verify competing statblock acceptance records before deletion.",)
+
+
+def test_world_provider_plan_protects_foreign_draft_lineage(revision_case):
+    from apps.live_control_server.models.threat_draft import ThreatDraftCandidateRefV1
+    from apps.live_control_server.services import threat_draft_store as store
+    from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+    from tests.test_threat_draft_store import _world_create_request
+
+    p = revision_case
+    other = store.create_threat_draft(p.root, _world_create_request(world_id="other"))
+    ref = ThreatDraftCandidateRefV1(
+        candidate_id="cand_derived", request_id="derived", generated_from_draft_version=1,
+        created_at=other.created_at, lineage=dict(
+            revise_request_id="derived", source_origin_kind="accepted_revision", created_at=other.created_at,
+            instruction_options_digest="sha256:" + "a" * 64, accepted_revision=p.body["locator"],
+        ),
+    )
+    with store._store_lock(p.root):
+        store._save_draft_unlocked(
+            p.root, other.model_copy(update={"candidate_refs": [ref]}), as_draft_id=other.draft_id,
+        )
+    review = review_world_statblocks(p.root, {p.draft.world_id})[p.draft.world_id]
+    assert review.blockers == ("Another World references a saved statblock.",)
+
+
+def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.mechanics_revisions.purge import _lock, require_available_statblocks
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.world_statblock_inventory import (
+        confirm_world_statblocks, locked_statblock_review, plan_world_statblocks,
+    )
+
+    p = revision_case
+    world = p.draft.world_id
+    with locked_statblock_review(p.root, world) as review, checked_unit_of_work() as conn:
+        preview = plan_world_statblocks(conn, review)
+    key = preview[0].lineage[-1].statblock_id
+    with checked_unit_of_work() as writer:
+        _lock(writer, key)
+        with pytest.raises(ApplicationStateConflictError, match="Retry World deletion"):
+            with locked_statblock_review(p.root, world) as review, checked_unit_of_work() as conn:
+                confirm_world_statblocks(conn, review, preview)
+
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    with locked_statblock_review(p.root, world) as review:
+        with pytest.raises(ApplicationStateConflictError, match="Review World deletion"):
+            with checked_unit_of_work() as conn:
+                confirm_world_statblocks(conn, review, preview)
+        with checked_unit_of_work() as conn:
+            current = plan_world_statblocks(conn, review)
+            target, = confirm_world_statblocks(conn, review, current)
+            assert target.expected_revision_id == saved["result"]["revision_id"]
+            assert str(target.draft_id) == p.draft.draft_id
+            assert target.world_id == world and target.statblock_id == key
+            with checked_unit_of_work() as other:
+                with pytest.raises(ApplicationStateConflictError, match="changing"):
+                    require_available_statblocks(other, [key], wait=False)
+        with checked_unit_of_work() as other:
+            require_available_statblocks(other, [key], wait=False)
+
+
+@pytest.mark.parametrize("reserved", [False, True], ids=["active", "reserved"])
+@pytest.mark.parametrize("loss", ["provider", "database"])
+def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_dsn, monkeypatch, loss, reserved):
+    application_state_dsn = stamp_dsn
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from apps.live_control_server.services import world_statblock_erasure as erasure
+    from apps.live_control_server.services.world_statblock_inventory import provider_targets
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.application_state.test_world_statblock_erasure import _reserve
+    from tests.test_world_mechanics_associations import accept_test_creature
+
+    p = revision_case
+    if reserved:
+        from application_state.world_catalog.service import save_world
+        from tests.application_state.test_world_catalog_postgres import _catalog, _world
+        record = _world(binding=_catalog().records[3].native_graph_binding, owner="owner")
+        save_world(record.model_copy(update={"access_grants": []}), expected_revision=0)
+    else:
+        _managed_world()
+    assert p.client.post(p.url, json=p.request).json()["state"] == "committed"
+    accept_test_creature(p.root, p.request["definition"], number=42)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (statblock_id,world_id,draft_id,review_id,jpeg) VALUES
+            (%s,'elderwyld',%s,gen_random_uuid(),%s),
+            ('sb_other','other',gen_random_uuid(),gen_random_uuid(),%s)""",
+            (p.revision.statblock_id, p.draft.draft_id, b'jpeg', b'kept'))
+    world = p.draft.world_id
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    binding, manifest = preview.binding, preview.files
+    targets = provider_targets(preview.plans)
+    with confirm_local_world(actor_subject="owner", world_id=world, expected=preview) as (conn, evidence):
+        operation = _reserve(conn, reversed(targets), manifest, evidence=evidence)
+    expected = [(t.statblock_id, t.expected_revision_id) for t in sorted(targets, key=lambda t: t.draft_id)]
+    assert len(expected) == 2
+    calls = []
+
+    def remove(key, revision):
+        calls.append((key, revision))
+        if loss == "provider" and len(calls) == 1:
+            raise erasure.StatblockIntegrationError("timeout", "lost acknowledgement")
+
+    client = SimpleNamespace(purge_statblock_revisions=remove, close=lambda: None)
+    monkeypatch.setattr(erasure, "build_statblock_v1_client", lambda: client)
+    args = dict(actor_subject="owner", world_id=world, operation_id=operation)
+    with pytest.raises(ApplicationStateConflictError, match="receipt"):
+        erasure.erase_world_provider_statblocks(**args, verified_receipt={})
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING receipt""").fetchone()[0]
+        for actor, proof, rev in [("other", receipt, expected[0][1]), ("owner", {}, expected[0][1]),
+                                  ("owner", receipt, "rev_wrong")]:
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute("SELECT workspace.ack_world_statblock(%s,%s,%s,%s,%s,%s)",
+                             (operation, actor, world, Jsonb(proof), expected[0][0], rev))
+        conn.execute("SELECT pg_advisory_lock(hashtextextended(%s,0))", ("world-statblock-erasure:" + world,))
+        assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    draft_path = p.root / manifest["files"][-1][0]
+    original = draft_path.read_bytes()
+    draft_path.write_bytes(original + b" ")
+    with pytest.raises(ApplicationStateConflictError, match="files changed"):
+        erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    draft_path.write_bytes(original)
+    import asyncio
+    from apps.live_control_server.services.world_local_cleanup import finish_local_world
+
+    assert not calls
+    if loss == "database":
+        # Fail the second acknowledgement after the provider returned success.
+        execute = psycopg.Connection.execute
+
+        def fail_second_ack(self, query, *args, **kwargs):
+            if "SELECT workspace.ack_world_statblock" in str(query) and len(calls) == 2:
+                raise psycopg.OperationalError("lost database connection")
+            return execute(self, query, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(psycopg.Connection, "execute", fail_second_ack)
+            with pytest.raises(psycopg.OperationalError, match="lost database"):
+                erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    else:
+        assert not asyncio.run(finish_local_world(**args, verified_receipt=receipt))
+    assert calls == expected
+    with pytest.raises(ApplicationStateConflictError, match="provider cleanup"):
+        erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    assert draft_path.exists()
+    assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+    assert calls == expected + (expected[:1] if loss == "provider" else expected[1:])
+
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        for actor, proof, files in [("other", receipt, manifest), ("owner", {}, manifest),
+                                    ("owner", receipt, dict(manifest, files=[]))]:
+            with pytest.raises(psycopg.errors.CheckViolation, match="exact statblock file manifest"):
+                conn.execute("SELECT workspace.ack_world_statblock_files(%s,%s,%s,%s,%s)",
+                             (operation, actor, world, Jsonb(proof), Jsonb(files)))
+            assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE files_removed").fetchone() == (0,)
+            with pytest.raises(psycopg.errors.CheckViolation, match="provider cleanup"):
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    unlink = type(draft_path).unlink
+
+    def interrupt(path, *a, **kw):
+        if path == draft_path:
+            raise OSError("interrupted last draft")
+        return unlink(path, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(draft_path), "unlink", interrupt)
+        with pytest.raises(erasure.drafts.ThreatDraftStoreError, match="Cannot verify draft storage"):
+            erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    assert all(not (p.root / name).exists() for name, _ in manifest["files"])
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.pdf_portrait").fetchone() == (2,)
+        finish_world_cleanup(binding, operation, receipt)
+        finish_world_cleanup(binding, operation, receipt)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
+        assert conn.execute("SELECT jpeg FROM mechanics_revision.pdf_portrait").fetchall() == [(b'kept',)]
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE complete").fetchone() == (2,)
+
+
+def test_local_world_review_rejects_changed_revision_and_owner(revision_case, stamp_dsn):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+
+    _managed_world()
+    p = revision_case
+    world = p.draft.world_id
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    with pytest.raises(ApplicationStateConflictError, match="another owner"):
+        with confirm_local_world(actor_subject="other", world_id=world, expected=preview):
+            pytest.fail("wrong owner")
+    assert p.client.post(p.url, json=p.request).json()["state"] == "committed"
+    with pytest.raises(ApplicationStateConflictError, match="Saved statblocks changed"):
+        with confirm_local_world(actor_subject="owner", world_id=world, expected=preview):
+            pytest.fail("stale plan")
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    with checked_unit_of_work() as conn:
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (statblock_id,world_id,draft_id,review_id,jpeg)
+            VALUES (%s,%s,%s,gen_random_uuid(),%s)""",
+            (p.revision.statblock_id, world, p.draft.draft_id, b'jpeg'))
+    with pytest.raises(ApplicationStateConflictError, match="World contents changed"):
+        with confirm_local_world(actor_subject="owner", world_id=world, expected=preview):
+            pytest.fail("stale content")
+    with checked_unit_of_work() as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+def test_local_world_review_empty_then_draft_invalidates(stamp_dsn, tmp_path, monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.threat_draft_store import create_threat_draft
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.test_threat_draft_store import _world_create_request
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _managed_world()
+    args = dict(actor_subject="owner", world_id="elderwyld")
+    preview = review_local_world(**args)
+    with confirm_local_world(**args, expected=preview) as (_, evidence):
+        assert evidence["statblock_targets"] == []
+        assert evidence["statblock_files"]["files"] == []
+    create_threat_draft(tmp_path, _world_create_request(world_id="elderwyld"))
+    with pytest.raises(ApplicationStateConflictError, match="World contents changed"):
+        with confirm_local_world(**args, expected=preview):
+            pytest.fail("stale draft inventory")
+
+
+def test_local_cleanup_mixed_provider_retry(revision_case, stamp_dsn, monkeypatch):
+    import asyncio
+    import psycopg
+    from apps.live_control_server.services import world_local_cleanup as cleanup
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_image_erasure import _stage_images
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.application_state.test_world_statblock_erasure import _reserve
+
+    _managed_world()
+    p = revision_case
+    args = dict(actor_subject="owner", world_id=p.draft.world_id)
+    _stage_images(monkeypatch, p.draft.world_id)
+    preview = review_local_world(**args)
+    with confirm_local_world(**args, expected=preview) as (conn, evidence):
+        operation = _reserve(conn, (), evidence=evidence)
+    with psycopg.connect(stamp_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING receipt""").fetchone()[0]
+    args.update(operation_id=operation, verified_receipt=receipt)
+    calls = []
+
+    def mechanics(**kwargs):
+        calls.append("mechanics")
+        if len(calls) == 1:
+            return False
+        tip = preview.plans[0].lineage[-1]
+        from psycopg.types.json import Jsonb
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("SELECT workspace.ack_world_statblock(%s,'owner','elderwyld',%s,%s,%s)",
+                         (operation, Jsonb(receipt), tip.statblock_id, tip.revision_id))
+        return True
+
+    async def images(**kwargs):
+        calls.append("images")
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("""SELECT workspace.ack_world_image(%s,'owner','elderwyld',asset_id,receipt)
+                FROM media.storage JOIN media.asset USING (asset_id)
+                WHERE owner_id='hosted_world:elderwyld' AND state='ready'""", (operation,))
+        return True
+
+    monkeypatch.setattr(cleanup, "erase_world_provider_statblocks", mechanics)
+    monkeypatch.setattr(cleanup, "erase_world_images", images)
+    assert not asyncio.run(cleanup.finish_local_world(**args))
+    assert all((p.root / name).exists() for name, _ in preview.files["files"])
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id='elderwyld'").fetchone()
+    assert asyncio.run(cleanup.finish_local_world(**args))
+    assert calls == ["mechanics", "images", "mechanics"]
+    assert not any((p.root / name).exists() for name, _ in preview.files["files"])
+
+
+def test_world_consent_binds_exact_provider_and_local_inventory(revision_case, stamp_dsn):
+    from dataclasses import asdict
+    import psycopg
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+    from apps.live_control_server.services.world_local_review import local_inventory, review_local_world
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge, worldkeeper_preview
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+
+    _managed_world()
+    actor = dict(actor_subject="owner", world_id=revision_case.draft.world_id)
+    preview = review_local_world(**actor)
+    operation = uuid4()
+    inventory = canonical_sha256(local_inventory(preview))
+    request = dict(asdict(preview.binding), operation_id=str(operation), expected_revision_id="head",
+                   target_kind="world", target_id=preview.binding.space_id, inventory_sha256=inventory)
+    native = dict(schema_version="dm_deletion_preview_v1", request=request, counts={}, protected_shared={},
+                  state_sha256="a"*64)
+    native["preview_sha256"] = canonical_sha256(native)
+    provider = dict(owner_id="owner", target=dict(space_id=preview.binding.space_id), blockers=[],
+                    authority_version=native["preview_sha256"], affected={}, protected_shared={},
+                    confirmation="confirm this version", purge_id="purge:"+"b"*64)
+    args = dict(actor, operation_id=operation, expected=preview, native_preview=native,
+                provider_preview=provider, confirmation=provider["confirmation"])
+    for change in (dict(confirmation="wrong"), dict(operation_id=uuid4()),
+                   dict(native_preview=dict(native, counts={"rows": 2})),
+                   dict(provider_preview=dict(provider, blockers=[{"code": "blocked"}])),
+                   dict(provider_preview=dict(provider, target={"space_id": "other"}))):
+        with pytest.raises(ApplicationStateConflictError):
+            claim_world_purge(**(args | change))
+    stale = dict(native, request=dict(request, inventory_sha256="f"*64))
+    del stale["preview_sha256"]
+    stale["preview_sha256"] = canonical_sha256(stale)
+    with pytest.raises(ApplicationStateConflictError, match="Native request"):
+        claim_world_purge(**(args | dict(native_preview=stale, provider_preview=dict(
+            provider, authority_version=stale["preview_sha256"]))))
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.purge").fetchone() == (0,)
+    claim_world_purge(**args)
+    with psycopg.connect(stamp_dsn) as conn:
+        row, = conn.execute("""SELECT owner_preview, native_preview, confirmation, receipt
+                              FROM workspace.purge_operation""").fetchall()
+        assert row[1:] == (native, dict(confirmed_by="owner", confirmation=provider["confirmation"]), None)
+        assert worldkeeper_preview(row[0], inventory) == provider
+        with pytest.raises(ApplicationStateIntegrityError):
+            worldkeeper_preview(dict(row[0], statblock_targets=[]), inventory)
+        assert conn.execute("SELECT world_operation_id FROM mechanics_revision.purge").fetchall() == [(operation,)]

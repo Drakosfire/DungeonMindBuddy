@@ -97,24 +97,90 @@ def _submission(
     )
 
 
-def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application_state_dsn: str) -> None:
+def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application_state_dsn: str, application_state_database) -> None:
     from application_state.authority import _fingerprint_table
 
     service = AgentConversationService()
     world = "world-chat-graph-migration"
     conversation = _new_conversation(service, world)
     service.accept_turn(_submission(world, conversation.conversation_id, uuid4()))
-    config = alembic_config()
-    command.downgrade(config, "20261210_0229")
+    from tests.application_state.database_fixture import empty_app_state
+
+    # Seed the predecessor directly. Later Connect records forbid downgrade.
     with psycopg.connect(application_state_dsn) as conn:
-        before = _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
-    assert before.row_count == 1
-    command.upgrade(config, "head")
-    with psycopg.connect(application_state_dsn) as conn:
-        assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
+        snapshot = {
+            table: conn.execute(f"SELECT jsonb_agg(r)::text FROM agent.{table} r WHERE world_id=%s", (world,)).fetchone()[0]
+            for table in ("conversation", "world_state", "turn")
+        }
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, "20261210_0229")
+        with psycopg.connect(dsn) as conn:
+            for table, rows in snapshot.items():
+                conn.execute(f"INSERT INTO agent.{table} SELECT * FROM jsonb_populate_recordset(NULL::agent.{table}, %s)", (rows,))
+            before = _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
+        assert before.row_count == 1
+        command.upgrade(config, "head")
+        with psycopg.connect(dsn) as conn:
+            assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
 
 
-def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
+def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import library, repository
+    from application_state.unit_of_work import checked_unit_of_work
+
+    service = AgentConversationService()
+    world = "graph-uncertain"
+    conversation = _new_conversation(service, world)
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, conversation.conversation_id, key,
+        provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    message, = library.read_active_messages(world)["messages"]
+    assert message["status"] == "unconfirmed"
+    assert message["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert "graph_write_receipt" not in message
+    assert service.inspect_turn(world_id=world, turn_id=accepted.turn_id).status == "accepted"
+    service.begin_turn(world, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision)
+    with checked_unit_of_work() as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (accepted.turn_id,))
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    assert library.read_active_messages(world)["messages"] == [{**message, "revision": message["revision"] + 1}]
+
+
+def test_chat_graph_write_unverified_failure_has_no_fresh_attempt(application_state_dsn):
+    from application_state.agent_conversation import library
+    from application_state.agent_conversation.types import TurnFailure
+
+    service = AgentConversationService()
+    world = "graph-unverified"
+    cid = _new_conversation(service, world).conversation_id
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, cid, key, provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    running = service.begin_turn(world, cid, accepted.turn_id, expected_revision=accepted.revision)
+    service.fail_turn(TurnFailure(
+        world_id=world, conversation_id=cid, turn_id=running.turn_id,
+        expected_revision=running.revision, failure_code="conversation_graph_write_unverified",
+    ))
+    assert library.read_active_messages(world)["messages"][0]["status"] == "unconfirmed"
+    assert library.read_turns(world, cid)["turns"][0]["status"] == "unconfirmed"
+    outcome = library.read_saved_outcome(world, key)
+    assert outcome["status"] == "unconfirmed"
+    assert outcome["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert outcome["failure_code"] == "conversation_graph_write_unverified"
+
+
+@pytest.mark.parametrize("assertion_id", ["assertion:g6-edge", None])
+def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str, assertion_id) -> None:
     from application_state.agent_conversation.library import read_active_messages
 
     service = AgentConversationService()
@@ -128,7 +194,7 @@ def test_chat_graph_write_retains_operation_root_after_reload(application_state_
     running = service.begin_turn(
         world_id, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision,
     )
-    receipt = ConversationGraphWriteReceipt(node_id="entity:g6-node", assertion_id="assertion:g6-edge")
+    receipt = ConversationGraphWriteReceipt(node_id="entity:g6-node", assertion_id=assertion_id)
     service.complete_turn(TurnResult(
         world_id=world_id, conversation_id=conversation.conversation_id, turn_id=accepted.turn_id,
         expected_revision=running.revision, assistant_text="The Graph change was saved.",
@@ -393,3 +459,49 @@ def test_0011_fails_closed_on_legacy_duplicate_world_keys(
             "SELECT count(*) FROM agent.turn WHERE world_id = %s AND idempotency_key = %s",
             ("world-legacy-key-collision", key),
         ).fetchone()[0] == 2
+
+
+def test_continuation_fences_racing_observers_and_retired_worker(application_state_dsn):
+    from application_state.agent_conversation.service import TurnContinuation
+    from application_state.agent_conversation.types import world_turn_key
+
+    service = AgentConversationService()
+    world = "graph-claim-race"
+    cid = _new_conversation(service, world).conversation_id
+    key = world_turn_key(world, "original")
+    submission = _submission(
+        world, cid, key, provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ).model_copy(update={"client_turn_id": "original"})
+    accepted = service.accept_turn(submission)
+    original = service.begin_turn(world, cid, accepted.turn_id, expected_revision=accepted.revision)
+    fence = TurnContinuation(cid, original.turn_id, original.revision, "original")
+    scoped = service.for_continuation(fence)
+    with pytest.raises(ApplicationStateConflictError):
+        scoped.reconcile_turn(world, key, submission.submitted_intent_v1)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (original.turn_id,))
+    from application_state.errors import ApplicationStateUnavailableError
+
+    with psycopg.connect(application_state_dsn) as peer:
+        peer.execute("SELECT 1 FROM agent.conversation WHERE conversation_id=%s FOR UPDATE", (cid,))
+        with pytest.raises(ApplicationStateUnavailableError):
+            scoped.claim_turn(world, cid, original.turn_id, expected_revision=original.revision)
+    barrier = Barrier(2)
+
+    def claim():
+        assert scoped.reconcile_turn(world, key, submission.submitted_intent_v1).revision == original.revision
+        barrier.wait(timeout=5)
+        return scoped.claim_turn(world, cid, original.turn_id, expected_revision=original.revision)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = [f.result() for f in [pool.submit(claim), pool.submit(claim)]]
+    assert sorted(o.disposition for o in outcomes) == ["claimed", "pending"]
+    winner, = [o.turn for o in outcomes if o.disposition == "claimed"]
+    result = TurnResult(world_id=world, conversation_id=cid, turn_id=original.turn_id,
+                        expected_revision=original.revision, assistant_text="Saved.",
+                        graph_write_receipt=ConversationGraphWriteReceipt(node_id="entity:one", assertion_id="assertion:one"))
+    with pytest.raises(ApplicationStateConflictError):
+        service.complete_turn(result)
+    scoped.complete_turn(result.model_copy(update={"expected_revision": winner.revision}))
+    saved, = service.list_turns(world, cid)
+    assert saved.graph_write_receipt == result.graph_write_receipt

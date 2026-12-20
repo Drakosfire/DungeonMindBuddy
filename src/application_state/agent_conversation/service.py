@@ -7,13 +7,13 @@ import json
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from functools import cache
-from threading import get_ident
+from threading import Lock, get_ident
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
+from psycopg import Connection, Error as DatabaseError
 from psycopg.errors import CheckViolation
 from psycopg.pq import TransactionStatus
 
@@ -37,6 +37,7 @@ from application_state.agent_conversation.types import (
     CompletedPlanAskPair,
     CompletionBindingEventV1,
     Conversation,
+    world_turn_key,
     ConversationBaseline,
     ConversationCommand,
     ConversationCommandReceipt,
@@ -246,8 +247,7 @@ def _receipt_replay(
 
 
 def _lock_pointer(conn, world_id: str) -> WorldPointer:
-    repo.ensure_world_state(conn, world_id, _now())
-    return repo.lock_world_state(conn, world_id)
+    return repo.lock_world_state(conn, world_id, initialize_at=_now())
 
 
 def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None:
@@ -256,8 +256,26 @@ def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None
         or pointer.active_conversation_id != command.expected_active_conversation_id
     ):
         raise ApplicationStateConflictError(
-            "World active conversation changed; refresh before retrying"
+            "World active conversation changed"
         )
+
+
+@dataclass(frozen=True)
+class ConversationAdmission:
+    """Server-only binding. No draft, Plan, transcript or model can choose the conversation."""
+    world_id: str
+    actor: str
+    client_turn_id: str
+    conversation: Conversation
+    pointer_revision: int
+    observed_reply_id: UUID | None
+    question_turn: UUID | None
+    question_capability: str | None
+
+    @property
+    def pointer(self) -> WorldPointer:
+        return WorldPointer(world_id=self.world_id, active_conversation_id=self.conversation.conversation_id,
+                            revision=self.pointer_revision)
 
 
 class ConversationBaselineConflict(ApplicationStateConflictError):
@@ -320,36 +338,199 @@ def _ready_dsn() -> str:
     return dsn
 
 
-_source_append_connection = ContextVar("_source_append_connection", default=None)
+# PostgreSQL DISCARD ALL sequence except DISCARD PLANS. Keep internal
+# trigger plans, never named statements or the previous turn's session state.
+# https://www.postgresql.org/docs/current/sql-discard.html
+_RESET_TURN_SESSION = """
+    CLOSE ALL;
+    SET SESSION AUTHORIZATION DEFAULT;
+    RESET ALL;
+    DEALLOCATE ALL;
+    UNLISTEN *;
+    SELECT pg_catalog.pg_advisory_unlock_all();
+    DISCARD TEMP;
+    DISCARD SEQUENCES;
+"""
+
+
+class IdleTurnConnection:
+    """One reset session per slot. Concurrent turns never wait for a lease."""
+
+    def __init__(self, *, retain_catalog: bool = False):
+        # A hosted Send may need a current grant while its writer holds locks.
+        self.catalog = IdleTurnConnection() if retain_catalog else None
+        self._lock = Lock()
+        self._idle: tuple[str, Connection] | None = None
+        self._closed = False
+
+    def warm_admission(self) -> None:
+        """Compile the shared validator for the real row type without creating a turn."""
+        from psycopg.conninfo import make_conninfo
+
+        target = load_runtime_dsn()
+        conn = connect(make_conninfo(target, connect_timeout=5), observe_later=True)
+        try:
+            conn.prepare_threshold = None
+            with conn.transaction():
+                conn.execute("SET TRANSACTION READ ONLY")
+                conn.execute("SET LOCAL statement_timeout = '2s'")
+                assert_connection_at_head(conn)
+                conn.execute("SELECT agent.validate_turn_row('INSERT', NULL::agent.turn, NULL::agent.turn)")
+            # A real request may already have returned its session during startup.
+            self.release(target, conn)
+        except BaseException:
+            conn.close()
+            raise
+
+    def take(self, target: str) -> Connection:
+        with self._lock:
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            previous, conn = idle
+            if previous == target and not conn.closed:
+                try:
+                    # Detect a server-side idle disconnect before any turn SQL.
+                    # Avoid separate BEGIN and COMMIT round trips for the probe.
+                    # A failed connection is closed below and never handed out.
+                    conn.autocommit = True
+                    conn.execute("SELECT 1")
+                    conn.autocommit = False
+                    return conn
+                except DatabaseError:
+                    pass
+            conn.close()
+        conn = connect(target, observe_later=True)
+        # DEALLOCATE ALL drops server statements. Never retain client-side names.
+        conn.prepare_threshold = None
+        return conn
+
+    def release(self, target: str, conn: Connection) -> None:
+        if not conn.closed and conn.info.transaction_status == TransactionStatus.IDLE:
+            try:
+                conn.autocommit = True
+                conn.execute(_RESET_TURN_SESSION, prepare=False)
+                conn.autocommit = False
+            except DatabaseError:
+                pass
+            else:
+                with self._lock:
+                    if not self._closed and self._idle is None:
+                        self._idle = target, conn
+                        return
+        conn.close()
+
+    def close(self) -> None:
+        if self.catalog is not None:
+            self.catalog.close()
+        with self._lock:
+            self._closed = True
+            idle, self._idle = self._idle, None
+        if idle is not None:
+            idle[1].close()
+
+
+@dataclass(repr=False)
+class _ConversationSession:
+    thread: int
+    source_only: bool
+    idle: IdleTurnConnection | None
+    active: bool = True
+    dsn: str | None = None
+    connection: Connection | None = None
+    catalog: tuple[str, Connection] | None = None
+
+
+_session = ContextVar("_conversation_session", default=None)
+
+
+@contextmanager
+def reuse_turn_connection(*, source_only=False, idle: IdleTurnConnection | None = None):
+    """Reuse a session across independent turn writes and hosted catalog reads."""
+    from application_state.world_catalog.service import use_world_read_transaction
+
+    session = _ConversationSession(get_ident(), source_only, idle)
+    token = _session.set(session)
+    try:
+        with use_world_read_transaction(lambda: _turn_write(catalog_read=True)) if idle is not None else nullcontext():
+            yield
+    except BaseException:
+        session.idle = None
+        raise
+    finally:
+        _session.reset(token)
+        session.active = False
+        if session.catalog is not None:
+            target, catalog = session.catalog
+            if session.idle is not None and session.idle.catalog is not None and target == session.dsn:
+                session.idle.catalog.release(target, catalog)
+            else:
+                catalog.close()
+        if session.connection is not None:
+            if session.idle is not None and session.dsn is not None:
+                session.idle.release(session.dsn, session.connection)
+            else:
+                session.connection.close()
 
 
 @contextmanager
 def reuse_source_append_connection():
-    """Lease one App connection for synchronous source appends in a selection."""
-    with ExitStack() as scope:
-        @cache
-        def open_connection():
-            return scope.enter_context(closing(connect(load_runtime_dsn())))
-
-        token = _source_append_connection.set((get_ident(), open_connection))
-        try:
+    current = _session.get()
+    if current and current.active and current.thread == get_ident():
+        yield
+    else:
+        with reuse_turn_connection(source_only=True):
             yield
-        finally:
-            _source_append_connection.reset(token)
+
+
+def evidence_connection():
+    """Borrow only an idle turn connection so registration commits before file I/O."""
+    session = _session.get()
+    if (session is not None and session.active and session.thread == get_ident()
+            and not session.source_only and session.connection is not None
+            and session.dsn == load_runtime_dsn() and not session.connection.closed
+            and session.connection.info.transaction_status == TransactionStatus.IDLE):
+        return nullcontext(session.connection)
+    return closing(connect())
+
+
+@contextmanager
+def _turn_write(dsn=None, *, source_append=False, catalog_read=False):
+    session = _session.get()
+    if (session is None or not session.active or session.thread != get_ident()
+            or (session.source_only and not source_append)):
+        with unit_of_work(dsn) as conn:
+            yield conn
+        return
+
+    target = dsn if dsn is not None else load_runtime_dsn()
+    conn = session.connection
+    if conn is None or conn.closed:
+        session.connection = conn = (session.idle.take(target) if session.idle is not None
+                                     else connect(target, observe_later=True))
+        session.dsn = target
+    # A grant must see peer revocation even inside a repeatable-read write.
+    # Reuse only the connection, never its transaction or a grant decision.
+    if (catalog_read and session.dsn == target and session.idle is not None
+            and conn.info.transaction_status != TransactionStatus.IDLE):
+        if session.catalog is None or session.catalog[1].closed:
+            slot = session.idle.catalog
+            session.catalog = target, (slot.take(target) if slot is not None else connect(target, observe_later=True))
+        if session.catalog[0] == target:
+            conn = session.catalog[1]
+    if session.dsn != target or conn.info.transaction_status != TransactionStatus.IDLE:
+        # A nested operation must still have its own commit, never a savepoint.
+        with unit_of_work(target) as independent:
+            yield independent
+        return
+    with conn.transaction():
+        yield conn
 
 
 @contextmanager
 def _execution_append_transaction(measure, *, source_append=False, validate_transaction=None):
     with ExitStack() as stack:
         with measure("first_jev_send_transaction_open"):
-            lease = _source_append_connection.get() if source_append else None
-            if lease is not None and lease[0] == get_ident():
-                conn = lease[1]()
-                if conn.info.transaction_status != TransactionStatus.IDLE:
-                    raise ApplicationStateIntegrityError("Source append connection is not idle")
-                stack.enter_context(conn.transaction())
-            else:
-                conn = stack.enter_context(unit_of_work(load_runtime_dsn()))
+            conn = stack.enter_context(_turn_write(load_runtime_dsn(), source_append=source_append))
         with measure("first_jev_send_schema_check"):
             assert_connection_at_head(conn)
         yield conn
@@ -474,7 +655,7 @@ def _validate_completion_app_access(conn, context, pointer, authorize_current_ac
 @storage_phase("completion_binding_validation")
 def _validated_base_execution_locked(
     conn, turn: Turn, result: TurnResult, *, prepared_recovery: bool = False,
-    mixed_output_context=None, native_output_verified=False,
+    mixed_output_context=None, native_output_verified=False, revision_result=None,
 ):
     """Validate the unchanged base-domain completion without committing a Turn."""
     from .native_execution import SurfaceNativeExecutionV1, BuildPendingExecutionV1
@@ -486,6 +667,8 @@ def _validated_base_execution_locked(
         if result is None or result.completion is None or result.claim_graph_event_ids != {} or result.build_section_bindings:
             raise ApplicationStateValidationError('Shared native completion requires its exact native binding')
         binding=CompletionBindingEventV1(kind='completion_binding',event_id=uuid4(),
+            revision_no_change=revision_result if isinstance(revision_result, str) else None,
+            revision_receipt=None if isinstance(revision_result, str) else revision_result,
             sequence=len(turn.graph_context_execution.events),provider_attempt_id=result.producing_provider_attempt_id,
             completion_sha256=canonical_sha256(result.completion),claim_graph_event_ids={})
         try:
@@ -662,8 +845,92 @@ def _retained_authored_authorizer(conn, world_id):
     return authorize_authored
 
 
+@dataclass(frozen=True)
+class TurnContinuation:
+    conversation_id: UUID
+    turn_id: UUID
+    revision: int
+    client_turn_id: str
+
+    @staticmethod
+    def frozen_intent(turn, submitted, *, conn=None):
+        """The browser deliberately keeps the editor excerpt out of local storage."""
+        from .native_execution import NativeWorldActionV1
+        from .types import WorldQuestionIntentV1
+
+        if type(submitted) is WorldQuestionIntentV1 and submitted.working_text is None:
+            execution = getattr(turn, "graph_context_execution", None)
+            action = getattr(getattr(execution, "policy", None), "action", None)
+            if type(action) is NativeWorldActionV1:
+                return submitted.model_copy(update={"working_text": action.intent.working_text})
+            if conn is not None and isinstance(turn, Turn) and turn.provenance.direct_graph_write:
+                # The Graph owner retained the opening. Fill only the omitted
+                # excerpt for the fingerprint check, never for a new dispatch.
+                excerpt = repo.graph_opening_excerpt(conn, turn)
+                if excerpt is not None:
+                    return submitted.model_copy(update={"working_text": excerpt})
+        return submitted
+
+    @staticmethod
+    def candidate(turn):
+        """Offer only checkpoint continuation or a receipt lookup. Claim checks remain mandatory."""
+        from .native_execution import NativeBuildActionV1
+        from .native_plan_session import unstarted_opening
+        from .native_writer import recoverable_writer_handoff
+        from .writer_evidence_selection import safe_reclaimable_anchored_references
+
+        if not isinstance(turn, Turn):
+            return False
+        action = getattr(getattr(turn.graph_context_execution, "policy", None), "action", None)
+        return (turn.provenance.direct_graph_write or unstarted_opening(turn)
+                or recoverable_writer_handoff(turn) or safe_reclaimable_anchored_references(turn)
+                or (type(action) is NativeBuildActionV1 and action.write_capability is not None))
+
+    def verify(self, conn, turn):
+        from psycopg.errors import LockNotAvailable
+
+        try:
+            self._verify(conn, turn)
+        except LockNotAvailable as exc:
+            from application_state.errors import ApplicationStateUnavailableError
+
+            raise ApplicationStateUnavailableError("The original request is changing") from exc
+
+    def _verify(self, conn, turn):
+        if turn is None:
+            raise ApplicationStateConflictError("The original request is unavailable")
+        meta = getattr(turn, "envelope", turn)
+        if (meta.turn_id, meta.conversation_id) != (self.turn_id, self.conversation_id):
+            raise ApplicationStateConflictError("The original request identity changed")
+        row = repo.turn_delivery_status(conn, meta.world_id, meta.idempotency_key)
+        if not row or row["client_turn_id"] != self.client_turn_id or row["turn_id"] != self.turn_id:
+            raise ApplicationStateConflictError("The original client identity is unavailable")
+        if meta.status == "completed":
+            return
+        if (meta.revision != self.revision or row["revision"] != self.revision
+                or row["status"] not in ("expired", "effect_uncertain", "abandoned")):
+            raise ApplicationStateConflictError("This revision cannot be continued")
+        if not conn.execute(
+            "SELECT 1 FROM agent.world_state w JOIN agent.conversation c "
+            "ON c.world_id=w.world_id AND c.conversation_id=w.active_conversation_id "
+            "WHERE w.world_id=%s AND c.conversation_id=%s AND c.status='active' "
+            "AND c.next_turn_sequence=%s FOR SHARE OF w,c NOWAIT",
+            (meta.world_id, self.conversation_id, meta.sequence + 1),
+        ).fetchone():
+            raise ApplicationStateConflictError("The active conversation has moved on")
+
+
 class AgentConversationService:
     """Stateless storage boundary. World verification belongs to the caller."""
+
+    continuation: TurnContinuation | None = None
+
+    def for_continuation(self, fence: TurnContinuation):
+        from copy import copy
+
+        scoped = copy(self)
+        scoped.continuation = fence
+        return scoped
 
     def __init__(self, *, authorize_transaction=None, authorize_new_conversation=None,
                  authorize_new_turn=None, validate_transaction=None):
@@ -673,11 +940,14 @@ class AgentConversationService:
         self._validate_transaction = validate_transaction
 
     @contextmanager
-    def _transaction(self, dsn=None, *, read_only=False):
+    def _transaction(self, dsn=None, *, read_only=False, check_schema=False):
         """Authorize retained state on the connection that owns its transaction."""
-        with unit_of_work(dsn) as conn:
+        transaction = unit_of_work if read_only else _turn_write
+        with transaction(dsn) as conn:
             if read_only:
                 conn.execute("SET TRANSACTION READ ONLY")
+            if check_schema:
+                assert_connection_at_head(conn)
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=read_only)
             yield conn
@@ -878,6 +1148,50 @@ class AgentConversationService:
             world_id=world_id, active_conversation_id=None, revision=0
         )
 
+    def admit_conversation(self, world_id: str, actor: str, client_turn_id: str,
+                           baseline: ConversationBaseline, *, accepted=None, message=None,
+                           requires_reservation=False) -> ConversationAdmission:
+        """Bind the submitted pointer once. accept_turn rechecks it under the World lock."""
+        from .conversation_objective import visible_question
+
+        world_id = _world_id(world_id)
+        target, revision = baseline.expected_active_conversation_id, baseline.expected_pointer_revision
+        if target is None:
+            command = baseline.first_send_command(world_id, client_turn_id)
+            if requires_reservation or accepted is not None:
+                receipt = self.get_new_conversation_receipt(command)
+                if receipt is None:
+                    raise ConversationBaselineConflict("Missing first-send reservation")
+            else:
+                receipt = self.new_conversation(command)
+            target, revision = receipt.conversation_id, receipt.pointer_revision
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            if accepted is None:
+                pointer, active = repo.get_active_conversation_snapshot(conn, world_id)
+                active = self._checked_active(pointer, active)
+                if not active or active.conversation_id != target or pointer.revision != revision:
+                    raise ConversationBaselineConflict("The submitted World conversation pointer changed")
+            else:
+                # reconcile_turn already verified the immutable submitted intent and baseline.
+                if (accepted.world_id != world_id or accepted.conversation_id != target
+                        or accepted.idempotency_key != world_turn_key(world_id, client_turn_id)):
+                    raise ConversationBaselineConflict("Wrong accepted conversation")
+                active = repo.get_conversation(conn, world_id, target)
+                if active is None:
+                    raise ConversationBaselineConflict("The accepted conversation is unavailable")
+            question, question_capability = visible_question(conn, world_id, target, actor, baseline.observed_reply_id,
+                                        before_sequence=accepted.sequence if accepted else None)
+            answer = baseline.question_answer
+            if answer:
+                from .conversation_objective import current_question
+                pending, _ = current_question(conn, world_id, target, actor)
+                if not pending or pending.question_turn != question or answer.question_turn != question:
+                    raise ConversationBaselineConflict("That question is no longer active")
+                if not pending.accepts(answer, message):
+                    raise ConversationBaselineConflict("The answer does not match the current question")
+            return ConversationAdmission(world_id, actor, client_turn_id, active, revision,
+                                         baseline.observed_reply_id, question, question_capability)
+
     def get_active_conversation(self, world_id: str) -> Conversation | None:
         world_id = _world_id(world_id)
         dsn = _ready_dsn()
@@ -897,7 +1211,7 @@ class AgentConversationService:
 
     def read_active_turn_page(
         self, world_id: str, *, limit: int, before_sequence: int | None,
-    ) -> tuple[WorldPointer, Conversation | None, list[TurnReadModel]] | None:
+    ) -> tuple[WorldPointer, Conversation | None, list[TurnReadModel], dict[UUID, str]] | None:
         """Return None if the active pointer changed during this read attempt."""
         world_id = _world_id(world_id)
         _validate_turn_page(limit, before_sequence)
@@ -921,7 +1235,7 @@ class AgentConversationService:
                 return None
             return after or WorldPointer(
                 world_id=world_id, active_conversation_id=None, revision=0
-            ), active, turns
+            ), active, turns, repo.history_delivery_overrides(conn, world_id, turns)
 
     def get_conversation(self, world_id: str, conversation_id: UUID) -> Conversation:
         world_id = _world_id(world_id)
@@ -1270,6 +1584,7 @@ class AgentConversationService:
                 conn, world_id=world_id, active_conversation_id=None if is_current else pointer.active_conversation_id,
                 pointer_revision=pointer.revision + 1, now=now,
             )
+            repo.retire_abandoned_openings_for_erasure(conn, world_id, target.conversation_id)
             try:
                 erased = conn.execute(
                     """DELETE FROM agent.conversation
@@ -1295,6 +1610,8 @@ class AgentConversationService:
     def accept_turn(
         self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None
     ) -> TurnReadModel:
+        if self.continuation is not None:
+            raise ApplicationStateConflictError("Continuation cannot create a turn")
         # StrictModel/model_copy is mutable. Re-run the submission owner before
         # fingerprints, idempotent replay or any database mutation. JSON mode
         # also checks copied dictionary fields through their actual wire codecs.
@@ -1510,20 +1827,23 @@ class AgentConversationService:
             raise ApplicationStateValidationError(
                 "submitted intent World does not match verified World"
             )
+        with self._transaction(check_schema=True) as conn:
+            existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
+            if self.continuation is not None:
+                self.continuation.verify(conn, existing[0] if existing else None)
+            if existing is None:
+                return None
+            turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
+            turn_meta = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
+            _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
+            if self.continuation is not None:
+                submitted_intent = self.continuation.frozen_intent(turn, submitted_intent, conn=conn)
         if isinstance(submitted_intent, GovernedTurnIntent):
             digest_v1 = None
             digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)
         else:
             digest_v1 = submitted_turn_intent_fingerprint_v1(submitted_intent)
             digest_v2 = None
-        dsn = _ready_dsn()
-        with self._transaction(dsn) as conn:
-            existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
-            if existing is None:
-                return None
-            turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
-            turn_meta = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
-            _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
         if stored_digest is None and stored_digest_v2 is None:
             raise ApplicationStateConflictError(
                 "legacy-receipt-unverifiable: the stored turn has no submitted-intent fingerprint"
@@ -1566,6 +1886,11 @@ class AgentConversationService:
             confirmation=confirmation, verify_source=verify_source,
         )
 
+    def effect_owner(self, world_id, turn_id):
+        from .conversation_objective import effect_owner
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            return effect_owner(conn, _world_id(world_id), turn_id)
+
     def inspect_turn(self, *, world_id: str, turn_id: UUID) -> TurnReadModel:
         """Load one historical turn in its verified World; no pointer/head lookup."""
         world_id = _world_id(world_id)
@@ -1579,7 +1904,7 @@ class AgentConversationService:
                               adopt_existing_execution_id: bool = False) -> RulesLedgerRecordV1:
         """Internal parent port; caller already admitted current operator/World."""
         from .rules_authority_store import open_execution_locked
-        with self._transaction(_ready_dsn()) as conn:
+        with self._transaction(check_schema=True) as conn:
             record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision,
                 adopt_existing_execution_id=adopt_existing_execution_id)
         return record
@@ -1592,19 +1917,24 @@ class AgentConversationService:
         from .native_execution import NativeBuildSourceSettledV1
         from .build_intentional_response import is_anchored_discussion
         from .native_corpus import prior_conversation_work
-        from .types import BuildPriorBodyEvidenceAdmittedV3
+        from .types import BuildPriorBodyEvidenceAdmittedV3, RelatedPageRead
+        from .build_source_free import current_page_only
         if (not callable(authorize_current_access) or type(expected_turn_revision) is not int
                 or expected_turn_revision < 1 or type(scope.product_attempt) is not int or scope.product_attempt < 1):
             raise ApplicationStateValidationError('Pending Rules requires exact revision/attempt and current App access')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             scope.world_id, scope.conversation_id, scope.turn_id, expected_turn_revision, scope.product_attempt,
-            final_event_types=(NativeBuildSourceSettledV1, BuildPriorBodyEvidenceAdmittedV3))
+            final_event_types=(NativeBuildSourceSettledV1, BuildPriorBodyEvidenceAdmittedV3, RelatedPageRead))
+        if guarded_prefix is not None:
+            events = guarded_prefix[0].graph_context_execution.events
+            if type(events[-1]) is RelatedPageRead and not current_page_only(events):
+                guarded_prefix = None
         if (guarded_prefix is not None
                 and type(guarded_prefix[0].graph_context_execution.events[-1]) is BuildPriorBodyEvidenceAdmittedV3
                 and not is_anchored_discussion(prior_conversation_work(
                     guarded_prefix[0].graph_context_execution.events, allow_discussion=True))):
             guarded_prefix = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, scope.world_id, scope.conversation_id, scope.turn_id,
                 expected_revision=expected_turn_revision, expected_attempt=scope.product_attempt,
                 guarded_prefix=guarded_prefix)
@@ -1668,7 +1998,7 @@ class AgentConversationService:
                                     prepared_request_json: str | None = None) -> RulesLedgerRecordV1:
         """Internal exact-input/lifecycle append; no dispatch permission on failure."""
         from .rules_authority_store import append_provider_event_locked
-        with self._transaction(_ready_dsn()) as conn:
+        with self._transaction(check_schema=True) as conn:
             record, _ = append_provider_event_locked(conn, scope,
                 expected_turn_revision=expected_turn_revision,
                 expected_ledger_revision=expected_ledger_revision, event=event,
@@ -1702,20 +2032,28 @@ class AgentConversationService:
         *,
         limit: int = 50,
         before_sequence: int | None = None,
+        opening: bool = False,
     ) -> list[TurnReadModel]:
         turns, _ = self.list_turn_page(
             world_id, conversation_id, limit=limit, before_sequence=before_sequence,
-            lookahead=False,
+            lookahead=False, opening=opening,
         )
         return turns
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]:
-        """Exact dialogue from the newest six owned turn slots."""
+    def opening_context(self, world_id: str, conversation_id: UUID, *, before_sequence=None):
+        from .offer_lineage import WORLD_HISTORY_LIMIT
         world_id = _world_id(world_id)
-        with self._transaction(_ready_dsn()) as conn:
+        _validate_turn_page(WORLD_HISTORY_LIMIT, before_sequence)
+        with self._transaction(check_schema=True) as conn:
+            return repo.opening_context(conn, world_id, conversation_id, before_sequence=before_sequence)
+
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None):
+        """Six recent slots plus cited answers for visible offers."""
+        world_id = _world_id(world_id)
+        with self._transaction(check_schema=True) as conn:
             if repo.get_conversation(conn, world_id, conversation_id) is None:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
-            return repo.list_build_dialogue(conn, world_id, conversation_id)
+            return repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective, prose_retry_id=prose_retry_id)
 
     def list_turn_page(
         self,
@@ -1725,28 +2063,31 @@ class AgentConversationService:
         limit: int,
         before_sequence: int | None,
         lookahead: bool = True,
+        opening: bool = False,
         connection=None,
     ) -> tuple[list[TurnReadModel], bool]:
         world_id = _world_id(world_id)
         _validate_turn_page(limit, before_sequence)
         if connection is None:
-            with self._transaction(_ready_dsn()) as conn:
+            with self._transaction(check_schema=True) as conn:
                 return self.list_turn_page(
                     world_id, conversation_id, limit=limit,
-                    before_sequence=before_sequence, lookahead=lookahead,
+                    before_sequence=before_sequence, lookahead=lookahead, opening=opening,
                     connection=conn,
                 )
-        conn = connection
-        if repo.get_conversation(conn, world_id, conversation_id) is None:
-            raise ApplicationStateNotFoundError("conversation not found in verified World")
-        return repo.list_turn_page(
-            conn,
+        turns, more = repo.list_turn_page(
+            connection,
             world_id,
             conversation_id,
             limit=limit,
             before_sequence=before_sequence,
-            lookahead=lookahead,
+            lookahead=lookahead, opening=opening,
         )
+        # Each returned turn has a composite foreign key to this conversation
+        # and World. Only an empty page needs to distinguish absent from empty.
+        if not turns and repo.get_conversation(connection, world_id, conversation_id) is None:
+            raise ApplicationStateNotFoundError("conversation not found in verified World")
+        return turns, more
 
     def retained_graph_navigation(self, *, world_id, conversation_id, authority, previous_turns):
         """Read a metadata projection of the caller's one canonical history page."""
@@ -1881,7 +2222,12 @@ class AgentConversationService:
         view = _detach_retrieval_suffix(claimed, view)
         if view != claimed:
             raise ApplicationStateConflictError('Opening claim changed its accepted work')
-        repo._activate_plan_checkpoint(conn, claimed)
+        if claimed.graph_context_execution.events:
+            # Draft capture may already have opened the checkpoint.
+            repo._activate_plan_checkpoint(conn, claimed)
+        else:
+            # claim_turn settled any prior marker under this same root lock.
+            repo._insert_plan_checkpoint(conn, claimed.turn_id, claimed.revision, claimed.attempt, 0)
         image = repo.capture_retrieval_checkpoint(conn, claimed)
         if image is None:
             raise ApplicationStateIntegrityError('Opening lost its committed checkpoint')
@@ -1918,13 +2264,11 @@ class AgentConversationService:
                 return TurnClaimReceipt(disposition="completed", turn=turn)
             from .retry import require_leaf
             require_leaf(conn, turn)
-            now = repo.database_clock(conn)
-            if (
-                turn.status == "running"
-                and turn.claim_expires_at is not None
-                and turn.claim_expires_at > now
-            ):
-                return TurnClaimReceipt(disposition="pending", turn=turn)
+            expired_at = None
+            if turn.status == "running":
+                expired_at = repo.database_clock(conn)
+                if turn.claim_expires_at is not None and turn.claim_expires_at > expired_at:
+                    return TurnClaimReceipt(disposition="pending", turn=turn)
             if turn.revision != expected_revision:
                 raise ApplicationStateConflictError(
                     "turn claim fence changed before it could be acquired"
@@ -1942,13 +2286,19 @@ class AgentConversationService:
                     (turn.turn_id, turn.attempt),
                 ).fetchone()
                 resume_attempt = trace == ('recording', None)
+            resume_opening = False
+            if self.continuation is not None:
+                self.continuation.verify(conn, turn)
+                from .native_plan_session import unstarted_opening
+
+                resume_opening = unstarted_opening(turn)
+                if not (resume_opening or resume_attempt or turn.provenance.direct_graph_write):
+                    raise ApplicationStateConflictError("No verified checkpoint for this continuation")
             if (turn.graph_context_execution is not None and any(
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
                 for event in turn.graph_context_execution.events
             ) and not (resume_attempt or safe_reclaimable_graph_need_prefix(turn))):
-                if turn.status == "running" and (
-                    turn.claim_expires_at is None or turn.claim_expires_at <= now
-                ):
+                if expired_at is not None:
                     execution = turn.graph_context_execution
                     auths = [
                         e
@@ -2029,10 +2379,16 @@ class AgentConversationService:
                     if rules is not None
                     else []
                 )
-                unstarted_writer = (resume_attempt and resume_handoff and len(dispatches) == 1
-                    and dispatches[0].provider_attempt_id == getattr(turn.graph_context_execution.events[-1],
-                                                                    'provider_attempt_id', None)
-                    and not any(isinstance(event, RulesProviderOutcomeV1) for event in rules.execution.events))
+                unstarted_writer = False
+                if resume_attempt and resume_handoff and dispatches:
+                    from .revision_output import verified_reassessment
+                    last = turn.graph_context_execution.events[-1]
+                    outcomes = [e for e in rules.execution.events if isinstance(e, RulesProviderOutcomeV1)]
+                    unstarted_writer = (
+                        dispatches[-1].provider_attempt_id == getattr(last, "provider_attempt_id", None)
+                        and not any(e.provider_attempt_id == dispatches[-1].provider_attempt_id for e in outcomes)
+                        and ((len(dispatches) == 1 and not outcomes and getattr(last, "prior_empty_wording", None) is None)
+                             or verified_reassessment(turn.graph_context_execution, rules.execution)))
                 if dispatches and not unstarted_writer:
                     if turn.status != "running":
                         raise ApplicationStateConflictError(
@@ -2072,16 +2428,14 @@ class AgentConversationService:
                     raise ApplicationStateConflictError(
                         "turn is not eligible for a runtime claim"
                     )
-                if not resume_attempt and turn.status == "running" and (
-                    turn.claim_expires_at is None or turn.claim_expires_at <= now
-                ):
+                if not resume_attempt and expired_at is not None:
                     close_context_trace_locked(
                         conn,
                         world_id=world_id,
                         turn_id=turn_id,
                         attempt=turn.attempt,
                         status="interrupted",
-                        closed_at=now,
+                        closed_at=expired_at,
                     )
                 claimed = repo.claim_turn(
                     conn,
@@ -2091,6 +2445,7 @@ class AgentConversationService:
                     lease_seconds=lease_seconds,
                     locked_turn=turn,
                     **({'resume_attempt': True} if resume_attempt else {}),
+                    **({'resume_opening': True} if resume_opening else {}),
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(
@@ -2232,6 +2587,77 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
 
+    def pending_objective(self, turn, actor_key):
+        from .conversation_objective import current_question
+        with self._transaction(_ready_dsn(), read_only=True) as conn:
+            return current_question(conn, turn.world_id, turn.conversation_id, actor_key)
+
+    def complete_unlinked_connect(self, result: TurnResult, *, outcome: str) -> Turn:
+        """Close the original answer from a terminal journal result without visible links."""
+        if outcome not in {"committed", "rejected"} or result.graph_write_receipt is not None:
+            raise ApplicationStateValidationError("Expected a terminal Graph outcome without links")
+        return self._complete_turn(result, prepared_recovery=False, journal_outcome=outcome)
+
+    def complete_objective_turn(self, result: TurnResult, transition, *, command=None, subject=None) -> Turn:
+        if command is not None and (transition is None or result.graph_write_receipt is not None
+                                    or result.completion is not None):
+            raise ApplicationStateValidationError("Only one owner may complete an objective")
+        return self._complete_turn(result, prepared_recovery=False, objective_transition=transition,
+                                   atomic_command=command, subject=subject)
+
+    def claim_capability(self, world_id, conversation_id, turn_id, *,
+                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None):
+        """Transfer an unopened request to the admitted owner under the same live claim."""
+        from .retry import require_leaf
+        from .surface_action_catalog import CAPABILITIES, require_selection
+        from .conversation_objective import Transition, append_transition, claim_question
+
+        with self._transaction(_ready_dsn()) as conn:
+            pointer = _lock_pointer(conn, world_id)
+            if (not isinstance(admission, ConversationAdmission) or admission.actor != actor
+                    or admission.world_id != world_id or admission.conversation.conversation_id != conversation_id
+                    or pointer.active_conversation_id != conversation_id or pointer.revision != admission.pointer_revision):
+                raise ApplicationStateConflictError("Wrong conversation admission for capability transfer")
+            repo.lock_conversation(conn, world_id, conversation_id)
+            turn = _ordinary_mutation_turn(repo.lock_turn(conn, _world_id(world_id), turn_id), conversation_id)
+            if (turn is None or turn.conversation_id != conversation_id or turn.status != "running"
+                    or turn.revision != expected_revision or turn.attempt != expected_attempt):
+                raise ApplicationStateConflictError("The request lost its claim")
+            require_leaf(conn, turn)
+            if world_turn_key(world_id, admission.client_turn_id) != turn.idempotency_key:
+                raise ApplicationStateConflictError("The admission belongs to another turn")
+            capability = CAPABILITIES.get(capability_key)
+            if not capability:
+                raise ApplicationStateConflictError("The requested capability is unavailable")
+            pending, seen = claim_question(conn, turn, actor, admission.question_turn, continuation=continuation)
+            if continuation is None:
+                selection = require_selection(turn, observation_id, capability)
+            else:
+                selection = None
+                if (type(continuation) is not capability.reply_type or observation_id is not None
+                        or admission.question_capability != capability.key or not capability.owns(pending)):
+                    raise ApplicationStateConflictError("Conflicting capability authority")
+                try:
+                    continuation.validate_for(pending, turn.turn_id)
+                except ValueError as exc:
+                    raise ApplicationStateConflictError("Invalid objective continuation") from exc
+            claimed, preview = repo.claim_capability(conn, turn, capability, actor, pending, seen,
+                                                      continuation=continuation, preview=selection == capability.preview_key)
+            if continuation is not None and continuation.change == "cancel":
+                # A no-write decision must never expose a resumable Graph command.
+                from .rules_authority_store import close_unused_locked
+                close_unused_locked(conn, claimed)
+                append_transition(conn, claimed, Transition(
+                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="cancelled"))
+                completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=claimed.revision, expected_attempt=claimed.attempt,
+                    assistant_text="Cancelled. Nothing changed.", completion=None)
+                if completed is None:
+                    raise ApplicationStateConflictError("Cancellation lost its claim")
+                return completed, True, None
+            # Supersession closes the old question but does not import its facts.
+            return claimed, True, (pending if continuation is not None else None, seen, preview)
+
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):
         """Atomically retain the host question and its admitted uncertain decision."""
@@ -2310,6 +2736,8 @@ class AgentConversationService:
         native_play_prepared_request_json: str | None = None,
         plan_jev_input_proof: dict | None = None,
         plan_jev_selection_proof: dict | None = None,
+        revision_access=None,
+        revision_readers=None,
         build_world_selection_proof: dict | None = None,
         plan_jev_writer_proof: dict | None = None,
         native_source_materializer=None,
@@ -2318,6 +2746,7 @@ class AgentConversationService:
         requested_work_proof: dict | None = None,
         related_page_materializer=None,
         saved_statblock_materializer=None,
+        session_authorize=None,
         authored_object_result_proof=None,
         authored_prepared_request_json=None,
         plan_authoring_reservation=None,
@@ -2340,6 +2769,9 @@ class AgentConversationService:
             NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
             NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
         )
+        from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection
+        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection):
+            raise ApplicationStateValidationError("Revision decisions require the verified comparison owner")
         reader_only_events = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1,
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
             NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1)
@@ -2426,6 +2858,10 @@ class AgentConversationService:
                     "Shared native provider requires its exact prepared-input admission owner")
             validate_authoring_writer(conn,action,turn,event)
             if isinstance(event, ProviderOutcomeEventV1):
+                if event.outcome == "sdk_entered" and any(
+                        type(e) is RevisionBallot and e.provider_attempt_id == event.provider_attempt_id
+                        for e in turn.graph_context_execution.events):
+                    raise ApplicationStateValidationError("Revision dispatch requires current source authority")
                 from .native_plan_opening import validate_opening_sdk_entry
                 try:
                     validate_opening_sdk_entry(turn.graph_context_execution, event, opening_authorization)
@@ -2522,6 +2958,9 @@ class AgentConversationService:
                 return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
+                from .world_session_selection import WorldSessionRead, materialize
+                if type(event) is WorldSessionRead:
+                    event = materialize(execution, event, session_authorize)
                 if isinstance(event,RelatedPageInclusion):
                     validate_related_inclusion(event,turn.graph_context_execution,(related_page_proof or {}).get("request_json"))
                 if isinstance(event,RelatedPagesSelection):
@@ -2575,6 +3014,9 @@ class AgentConversationService:
                 from .plan_jev_decision import verify_input
                 try:
                     parent=verify_input(turn, event, plan_jev_input_proof)
+                    if getattr(parent, "revision_objective", None) is not None:
+                        from .revision_objective import verify_focus_locked
+                        verify_focus_locked(conn, turn, parent.revision_objective)
                     if (type(execution) is SurfaceNativeExecutionV1
                             and type(execution.policy.action) is NativePlayActionV1
                             and not any(type(prior) is NativeRetrievalAuthorizedV1 for prior in execution.events)):
@@ -2722,6 +3164,9 @@ class AgentConversationService:
                         elif source_observations:
                             raise ApplicationStateValidationError("source passage trace is not active")
                         return turn, False
+                    if getattr(prior, "revision_destination", None) is not None and type(prior) is type(event):
+                        if prior.model_copy(update={"revision_destination": None}) == event:
+                            return turn, False
                     if prior == event:
                         return turn, False
                     raise ApplicationStateConflictError("Graph execution event ID was reused with changed content")
@@ -2750,6 +3195,12 @@ class AgentConversationService:
                              else "unvalidated-plan-jev-result")
                     captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
                     verify_selection(turn, event, plan_jev_selection_proof, captured)
+                    from .revision_objective import requires_destination
+                    if requires_destination(getattr(event, "revision_response", None)):
+                        from .revision_destination import bind_destination
+                        if not callable(revision_access) or revision_access(conn, turn, None) is not True:
+                            raise ApplicationStateConflictError("Current World access does not authorize this revision")
+                        event = bind_destination(conn, turn, event, readers=revision_readers)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import native_batch_rules_settled_locked
 
@@ -3150,6 +3601,27 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_writer_proof=producer_proof,plan_authoring_reservation=authoring_reservation)
 
+    def authorize_plan_intent_with_prompt(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorization, producer_proof, trace_id, prompt, authorized):
+        from .context_trace_store import append_opening_prompt_locked
+        from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+        if (type(authorization) is not NativePlanAuthorScopeAuthorizedV1
+                or authorization.intent_opening is not True or authorization.sequence != 0
+                or authorization.provider_attempt_id != prompt.provider_attempt_id
+                or len(producer_proof["request_json"].encode()) != prompt.payload_utf8_bytes):
+            raise ApplicationStateValidationError("Plan intent prompt differs from its opening")
+        with _execution_append_transaction(lambda _: nullcontext(),
+                validate_transaction=self._validate_transaction) as conn:
+            turn, fresh = self._append_graph_execution_event(world_id, conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                event=authorization, duplicate_key="provider_attempt_id",
+                plan_jev_input_proof=producer_proof, _connection=conn)
+            if not fresh:
+                raise ApplicationStateConflictError("Plan intent authorization is already committed")
+            trace = append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized)
+        return turn, fresh, trace
+
     def authorize_plan_jev_provider(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorization, producer_proof):
         from .types import PlanJevProviderAuthorizedV1
@@ -3160,12 +3632,14 @@ class AgentConversationService:
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_input_proof=producer_proof)
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof):
+            expected_revision, expected_attempt, selection, producer_proof, revision_access=None,
+            revision_readers=None):
         from .types import PlanJevRetrievalSelectionV1
         if not isinstance(selection, PlanJevRetrievalSelectionV1):
             raise ApplicationStateValidationError("Typed Plan Jev selection required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            revision_access=revision_access, revision_readers=revision_readers,
             event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof)
 
     def record_plan_requested_work_selection(self, world_id, conversation_id, turn_id, *,
@@ -3178,13 +3652,14 @@ class AgentConversationService:
             event=selection, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
 
     def record_plan_author_scope_observation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, observation, producer_proof):
+            expected_revision, expected_attempt, observation, producer_proof, revision_access=None, revision_readers=None):
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
         if type(observation) is not NativePlanAuthorScopeObservedV1:
             raise ApplicationStateValidationError('Typed Plan author-scope observation required')
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
+            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof,
+            revision_access=revision_access, revision_readers=revision_readers)
 
     def record_build_jev_action_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection):
@@ -3213,6 +3688,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_world_session_read(self, world_id, conversation_id, turn_id, *,
+                                  expected_revision, expected_attempt, event, authorize):
+        from .world_session_selection import WorldSessionRead
+
+        if type(event) is not WorldSessionRead:
+            raise ApplicationStateValidationError("Expected a World session read")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id", session_authorize=authorize)
 
     def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
@@ -3323,18 +3808,21 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            from .build_source_free import current_page_only
             from .build_intentional_response import is_anchored_discussion
-            from .types import BuildPriorBodyEvidenceAdmittedV3, BuildWriterEvidenceSelectionV2
+            from .types import BuildPriorBodyEvidenceAdmittedV3, BuildWriterEvidenceSelectionV2, RelatedPageRead
             from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
             owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 events = owned[0].graph_context_execution.events
-                if events and (is_anchored_discussion(events[-1]) or type(events[-1]) in (
+                if events and (is_anchored_discussion(events[-1])
+                        or (type(events[-1]) is RelatedPageRead and current_page_only(events))
+                        or type(events[-1]) in (
                         BuildWriterEvidenceSelectionV2, BuildPriorBodyEvidenceAdmittedV3, NativeReadBatchConcludedV1,
                         NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)):
                     guarded_prefix = owned
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
@@ -3390,13 +3878,14 @@ class AgentConversationService:
             raise ApplicationStateValidationError('Pending writer lifecycle requires its actual SDK/request owner')
         from .build_pending_app_coverage import pending_writer_access_pages
         world_id = _world_id(world_id)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending writer lifecycle')
-            writers = [event for event in turn.graph_context_execution.events if type(event) is NativeBuildWriterAuthorizedV2]
-            if len(writers) != 1 or outcome.provider_attempt_id != writers[0].provider_attempt_id:
+            from .revision_output import producing_writer
+            writer = producing_writer(turn.graph_context_execution)
+            if type(writer) is not NativeBuildWriterAuthorizedV2 or outcome.provider_attempt_id != writer.provider_attempt_id:
                 raise ApplicationStateValidationError('Pending writer lifecycle differs from its unique authorization')
             previous = [event for event in turn.graph_context_execution.events
                 if type(event) is t.ProviderOutcomeEventV1 and event.provider_attempt_id == outcome.provider_attempt_id]
@@ -3405,7 +3894,7 @@ class AgentConversationService:
             if outcome.outcome == 'sdk_entered':
                 if previous:
                     raise ApplicationStateConflictError('Pending writer cannot re-enter transport')
-                self._validate_pending_prompt(conn, turn, writers[0], prepared_request_json)
+                self._validate_pending_prompt(conn, turn, writer, prepared_request_json)
             elif outcome.outcome == 'response_received' and (not outcome.request_id or not outcome.response_sha256):
                 raise ApplicationStateValidationError('Pending writer response requires its exact selected text acknowledgement')
             return self._append_pending_checked(conn, turn, outcome, expected_revision,
@@ -3882,10 +4371,10 @@ class AgentConversationService:
     def read_plan_saved_pages_with_passages(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, selection_event_id, requests,
                               following_passage_handles):
-        """Settle the exact ordered Prep pages and grant their following passages in App."""
+        """Settle ordered saved pages and grant their following passages in App."""
         from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
-            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, discussion_page_read_enabled, records,
         )
         from .native_execution import SurfaceNativeExecutionV1
         from .native_reads import authorize_following_passages, saved_page_passage_handles
@@ -3921,8 +4410,8 @@ class AgentConversationService:
             require_leaf(conn, turn)
 
             execution = turn.graph_context_execution
-            if type(execution) is not SurfaceNativeExecutionV1 or not plan_read_enabled(execution):
-                raise ApplicationStateValidationError("Turn does not admit Plan saved-page reads")
+            if type(execution) is not SurfaceNativeExecutionV1 or not discussion_page_read_enabled(execution):
+                raise ApplicationStateValidationError("Turn does not admit saved-page reads")
             try:
                 selection = _current_selection_from_execution(execution)
             except ValueError as exc:
@@ -4008,10 +4497,11 @@ class AgentConversationService:
 
     def _pending_source_turn_locked(self, conn, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, replay_event_id=None, replay_event_type=None,
-                                    allow_native_build_intent=False, guarded_prefix=None):
+                                    allow_native_build_intent=False, guarded_prefix=None, allow_revision=False):
         """Use reset's lock order and the actual moving claim, not a source grant."""
         from .native_context import SurfaceNativeContextReceiptV1
-        from .native_execution import NativeBuildActionV1, SurfaceNativeExecutionV1, uses_build_source_observation
+        from .native_execution import (NativeBuildActionV1, NativeWorldActionV1, NativePlayActionV1, NativePlanActionV2, NativePlanActionV3,
+                                       SurfaceNativeExecutionV1, uses_build_source_observation)
         from .build_source_free import validate_pending_conversation_pointer
         pointer = repo.lock_world_state(conn, world_id)
         conversation = repo.lock_conversation(conn, world_id, conversation_id)
@@ -4029,12 +4519,14 @@ class AgentConversationService:
                 validate_pending_conversation_pointer(turn.graph_context_receipt, pointer)
             except ValueError as exc:
                 raise ApplicationStateConflictError(str(exc)) from exc
-        elif (allow_native_build_intent
+        elif ((allow_native_build_intent or allow_revision)
                 and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
                 and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1):
+                and (allow_native_build_intent and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
+                     or allow_revision and type(turn.graph_context_execution.policy.action) in (
+                         NativeWorldActionV1, NativePlayActionV1, NativePlanActionV2, NativePlanActionV3))):
             if pointer is None or pointer.active_conversation_id != conversation_id:
-                raise ApplicationStateConflictError('Native Build intent lost its active conversation')
+                raise ApplicationStateConflictError('Native intent lost its active conversation')
         else:
             raise ApplicationStateValidationError('Source settlement requires its actual pending Build Turn')
         from .native_execution import NativeBuildSourceSettledV1
@@ -4051,6 +4543,62 @@ class AgentConversationService:
         from .retry import require_leaf
         require_leaf(conn, turn)
         return turn
+
+    def prepare_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
+                         authorize_current_access, readers):
+        from . import revision_commit
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_revision=True)
+            if authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Revision lost World access")
+            return turn, True, revision_commit.writer_input(conn, turn, readers)
+
+    def revision_comparison(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
+                            authorize_current_access, readers, event=None, prepared=None, response=None):
+        from . import revision_selection as selection
+        from .types import ProviderOutcomeEventV1
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_revision=True)
+            prior = turn.graph_context_execution
+            opening = selection.accepted(prior.events)
+            if not opening or authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Revision comparison requires a current accepted offer")
+            invalidated = None
+            if type(event) is ProviderOutcomeEventV1:
+                if not any(type(e) is selection.RevisionBallot and e.provider_attempt_id == event.provider_attempt_id
+                           for e in prior.events):
+                    raise ApplicationStateValidationError("Provider outcome belongs to another decision")
+                if event.outcome == "sdk_entered":
+                    request = selection.verified_request(conn, turn, opening, readers)
+                    ballot, = (e for e in prior.events if type(e) is selection.RevisionBallot)
+                    selection.verify_authorization(turn, ballot, prepared, request)
+            else:
+                request = selection.verified_request(conn, turn, opening, readers)
+                if event is None and response is None:
+                    if not isinstance(request, str):
+                        return turn, True, request
+                    invalidated = request
+                    event = selection.RevisionInvalidated(event_id=uuid4(), sequence=len(prior.events),
+                        destination=request, decision_request_id=opening.event_id)
+                elif type(event) is selection.RevisionBallot:
+                    selection.verify_authorization(turn, event, prepared, request)
+                elif event is None and isinstance(response, str):
+                    event = selection.settle(conn, turn, opening, response, request)
+                else:
+                    raise ApplicationStateValidationError("Unexpected revision event")
+            execution = self._bind_execution_append(turn.graph_context_receipt,
+                prior.model_copy(update={"events": [*prior.events, event]}))
+            updated = self._persist_execution_append(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=expected_revision, execution=execution, locked_turn=turn)
+            if updated is None:
+                raise ApplicationStateConflictError("Revision comparison lost its claim")
+            return updated, True, invalidated
 
     def settle_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
@@ -4240,7 +4788,7 @@ class AgentConversationService:
         guarded_prefix = (checkpoint_handoff.take(world_id, conversation_id, turn_id,
             expected_revision, expected_attempt, final_event_types=(t.BuildRequestedWorkResolutionV1,))
             if type(checkpoint_handoff) is NativeCheckpointHandoff else None)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1,
@@ -4269,7 +4817,7 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending App catalog was already observed')
             try:
-                work = (pending_source_work(before.graph_context_execution, allow_missing_target=True)
+                work = (pending_source_work(before.graph_context_execution, allow_missing_target=True, app_catalog=True)
                         if pending_owner else shared_explicit_page_work(before.graph_context_execution))
                 if work is None:
                     raise ValueError('App catalog requires admitted Build evidence-seeking work')
@@ -4299,7 +4847,7 @@ class AgentConversationService:
                 effective_pending_app_catalog(before.graph_context_receipt, prepared_execution)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
@@ -4368,7 +4916,7 @@ class AgentConversationService:
 
     def record_pending_build_opening_intent(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, decision, request_json, response_json,
-            authorize_current_access, checkpoint_handoff=None, runtime_view=None):
+            authorize_current_access, revision_readers=None, checkpoint_handoff=None, runtime_view=None):
         """Persist the intent from the exact acknowledged opening ballot."""
         from .build_intentional_response import (
             opening_discussion_scope, require_captured_controller_response, verify_build_intent_opening,
@@ -4378,6 +4926,7 @@ class AgentConversationService:
 
         world_id = _world_id(world_id)
         if (type(decision) is not BuildOpeningIntentSelectedV1
+                or decision.revision_destination is not None
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not isinstance(request_json, str) or not isinstance(response_json, str)
@@ -4387,7 +4936,7 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         guarded_prefix = _pending_provider_checkpoint(owned, decision.controller_attempt_id,
             context_phase='select', prior_outcomes=('sdk_entered', 'response_received'))
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, allow_native_build_intent=True,
                 guarded_prefix=guarded_prefix)
@@ -4400,6 +4949,18 @@ class AgentConversationService:
                 wire, response = strict_json(request_json), strict_json(response_json)
                 work = verify_build_intent_opening(wire, response, menu_digest=menu)
                 scope = opening_discussion_scope(turn.graph_context_execution, wire, response, work)
+                from .revision_objective import verify_focus_locked, build_response
+                objective = decision.revision_response.objective if decision.revision_response else None
+                if objective is not None:
+                    history = verify_focus_locked(conn, turn, objective)
+                if build_response(objective, wire, response) != decision.revision_response:
+                    raise ValueError("Build revision differs from the actual vote")
+                from .surface_action_catalog import graph_guidance, preview_capability
+                if decision.preview_capability != preview_capability(
+                        response["answers"]["requested_work"]["selected"], decision.revision_response):
+                    raise ValueError("Preview differs from the Build opening")
+                if decision.graph_guidance != graph_guidance(response["answers"]["requested_work"]["selected"], decision.revision_response):
+                    raise ValueError("Graph guidance differs from the Build opening")
                 if (work, scope) != (decision.requested_work, decision.discussion_scope):
                     raise ValueError('Build opening intent differs from the actual vote')
                 row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
@@ -4411,6 +4972,10 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
+            if objective is not None:
+                from .revision_destination import bind_destination
+                decision = bind_destination(conn, turn, decision, history=history,
+                                            readers=revision_readers)
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,
                     authorize_current_access=authorize_current_access, allow_native_build_intent=True)
@@ -4831,7 +5396,7 @@ class AgentConversationService:
         guarded_prefix = (_pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='navigate')
                           or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='select')
                           or _pending_provider_checkpoint(owned, outcome.provider_attempt_id))
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
@@ -4911,13 +5476,27 @@ class AgentConversationService:
                             or any(user.role != "user" or answer.role != "assistant"
                                 or user.turn_id != answer.turn_id for user, answer in pairs)):
                         raise ValueError("Contextual dialogue differs from the frozen opening history")
-                    user_texts = dict(conn.execute(
-                        "SELECT turn_id, user_text FROM agent.turn WHERE world_id=%s AND conversation_id=%s "
-                        "AND sequence<%s AND turn_id=ANY(%s)",
-                        (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),
-                    ).fetchall())
-                    if any(user_texts.get(user.turn_id) != user.text for user, _ in pairs):
-                        raise ValueError("Contextual dialogue changed earlier user messages")
+                    from .revision_offer import RevisionOffer
+                    if any(isinstance(answer.proposed_work, RevisionOffer) for _, answer in pairs):
+                        # Rebind the support summary to the original opening under the owner lock.
+                        frozen = repo.list_build_dialogue(conn, turn.world_id, turn.conversation_id,
+                                                          before_sequence=turn.sequence)
+                        stored = {UUID(row["turn_id"]): (row["user"], row.get("collaboration")) for row in frozen}
+                    else:
+                        stored = {key: (user, card) for key, user, card in conn.execute(
+                            "SELECT turn_id, user_text, COALESCE(jsonb_path_query_first(completion, "
+                            "'$.answer_segments[*] ? (@.kind == \"revision_offer\")'), completion->'collaboration') "
+                            "FROM agent.turn "
+                            "WHERE world_id=%s AND conversation_id=%s AND status='completed' "
+                            "AND sequence<%s AND turn_id=ANY(%s)",
+                            (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),
+                        ).fetchall()}
+                    for user, answer in pairs:
+                        if user.turn_id not in stored or stored[user.turn_id][0] != user.text:
+                            raise ValueError("Contextual dialogue changed earlier user messages")
+                        card = answer.proposed_work
+                        if stored[user.turn_id][1] != (card.model_dump(mode="json") if card is not None else None):
+                            raise ValueError("Contextual dialogue changed earlier proposed work")
                     body = json.loads(prepared.body)
                     if (event.input_sha256 != canonical_sha256(captured)
                             or event.sdk_attempt_id != UUID(prepared.attempt_id)
@@ -4937,6 +5516,30 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             return self._append_pending_checked(conn, turn, event, expected_revision,
                 authorize_current_access=authorize_current_access)
+
+    def complete_revision_replay(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorize_current_access):
+        from .revision_objective import verify_focus_locked
+        from .revision_replay import ALREADY_SAVED, bind
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_revision=True)
+            if not callable(authorize_current_access) or authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Current access does not authorize saved reply")
+            try:
+                execution, completion = bind(turn)
+                verify_focus_locked(conn, turn, execution.events[-2].revision_response.objective)
+            except (ValueError, IndexError, AttributeError) as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            repo.finish_retrieval_checkpoint(conn, turn)
+            updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                assistant_text=ALREADY_SAVED, completion=completion, graph_context_execution=execution)
+            if updated is None:
+                raise ApplicationStateConflictError("Saved reply claim expired before completion")
+        return updated, True
 
     def complete_build_contextual_reasoning(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorize_current_access):
@@ -5014,7 +5617,7 @@ class AgentConversationService:
                 context_phase='select', prior_outcomes=('sdk_entered',))
             or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, prior_outcomes=('sdk_entered',))
         )
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
@@ -5076,7 +5679,7 @@ class AgentConversationService:
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
-            shared_build_page_selection, shared_explicit_page_work)
+            shared_build_page_selection, shared_explicit_page_work, current_page_only)
         from .native_execution import uses_build_source_observation
         from .native_reads import authorize_following_passages, saved_page_passage_handles
         from .native_retrieval import NativeRetrievalSelectedV2
@@ -5092,7 +5695,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
@@ -5176,6 +5779,9 @@ class AgentConversationService:
                     page=PageReference.model_validate({key: value for key, value in materialized.items() if key != 'markdown'}))
                 if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
                     raise ValueError('Pending page materialization changed the selected saved pointer')
+                if (current_page_only(events)
+                        and read.page.content_sha256 != before.graph_context_receipt.work_context.source_basis.content_sha256):
+                    raise ValueError('Current-page read changed the captured content')
                 reads.append(read)
             except Exception as exc:
                 if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
@@ -5187,7 +5793,7 @@ class AgentConversationService:
                     raise failure
                 break
         committed = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
                 allow_native_build_intent=True)
@@ -5260,7 +5866,7 @@ class AgentConversationService:
                 or retained[0] is runtime_view)):
             retained = None
         committed = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=retained)
             initial = turn.graph_context_receipt.assembled_input
@@ -5436,11 +6042,13 @@ class AgentConversationService:
         expected_revision: int, attempt: int, trace_id: UUID, started_at: datetime,
     ) -> TurnContextTraceV1:
         """Start optional trace capture under the active turn claim."""
-        return self._trace_store().begin(
-            world_id=_world_id(world_id), conversation_id=conversation_id,
-            turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
-            trace_id=trace_id, started_at=started_at,
-        )
+        world_id = _world_id(world_id)
+        with self._transaction(load_runtime_dsn(), check_schema=True) as conn:
+            return begin_context_trace_locked(
+                conn, world_id=world_id, conversation_id=conversation_id,
+                turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
+                trace_id=trace_id, started_at=started_at,
+            )
 
     def append_context_trace(
         self, *, world_id: str, conversation_id: UUID, turn_id: UUID,
@@ -5449,7 +6057,7 @@ class AgentConversationService:
         following_decisions: tuple[TraceContextDecision, ...] = (),
         following_authorization: TraceProviderCall | None = None,
     ) -> TurnContextTraceV1:
-        return self._trace_store().append(
+        return TurnContextTraceStore(transaction=self._transaction).append(
             world_id=_world_id(world_id), conversation_id=conversation_id,
             turn_id=turn_id, expected_revision=expected_revision, attempt=attempt,
             trace_id=trace_id, observation=observation, following_decisions=following_decisions,
@@ -5627,6 +6235,13 @@ class AgentConversationService:
 
     def complete_turn(self, result: TurnResult) -> Turn:
         return self._complete_turn(result, prepared_recovery=False)
+
+    def complete_revision_turn(self, result, *, output_proof, expected_rules_revision, work_proof,
+                               authorize_current_access, readers, authorize_write, write_paragraph):
+        return self._complete_turn(result, prepared_recovery=False, native_output_proof=output_proof,
+            expected_rules_revision=expected_rules_revision, native_work_proof=work_proof,
+            revision_authority=dict(authorize_current_access=authorize_current_access, readers=readers,
+                                    authorize_write=authorize_write, write_paragraph=write_paragraph))
 
     def complete_pending_native_base_turn(self, result: TurnResult, *, output_proof,
             expected_rules_revision: int, work_proof=None, authorize_current_access):
@@ -6041,20 +6656,21 @@ class AgentConversationService:
 
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
-                       pending_current_access=None) -> Turn:
+                       pending_current_access=None, revision_authority=None, objective_transition=None,
+                       journal_outcome=None, atomic_command=None, subject=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
         world_id = _world_id(result.world_id)
-        dsn = _ready_dsn()
         from .plan_authoring import lock_authoring_owners,validate_authoring_transaction,validate_stored_authoring_result
         from application_state.plan_action_dialogue import repository as actions
-        with self._transaction(dsn) as conn:
+        with self._transaction(check_schema=True) as conn:
             with storage_phase("completion_locked_owner_validation"):
                 if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
                     raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
                 pending_pointer = _lock_completion_app_pointer(
-                    conn, world_id, result.conversation_id, pending_current_access)
+                    conn, world_id, result.conversation_id, revision_authority["authorize_current_access"]
+                    if revision_authority is not None else pending_current_access)
                 from .lore_page_review import ProposedLorePage
                 from .types import LoreSaveReviewReference
                 if isinstance(result.completion, LoreSaveReviewReference):
@@ -6065,7 +6681,8 @@ class AgentConversationService:
                     )
                     if reference != result.completion:
                         raise ApplicationStateConflictError("The current lore review changed")
-                if isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage):
+                if (journal_outcome is not None or objective_transition is not None or result.graph_write_receipt is not None
+                        or isinstance(getattr(result.completion, "collaboration", None), ProposedLorePage)):
                     repo.lock_conversation(conn, world_id, result.conversation_id)
                 action=(lock_authoring_owners(conn,authoring_proposal,world_id=world_id,
                     conversation_id=result.conversation_id,turn_id=result.turn_id) if authoring_proposal is not None else None)
@@ -6073,9 +6690,24 @@ class AgentConversationService:
                 turn = _ordinary_mutation_turn(turn, result.conversation_id)
                 if turn is None or turn.conversation_id != result.conversation_id:
                     raise ApplicationStateNotFoundError("turn not found in verified World conversation")
-                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
+                if prepared_recovery and self.continuation is not None:
+                    self.continuation.verify(conn, turn)
+                if revision_authority is not None:
+                    from .native_execution import uses_build_source_observation
+
+                    access = revision_authority["authorize_current_access"]
+                    if access(conn, turn, None) is not True:
+                        raise ApplicationStateConflictError("Revision lost World access")
+                    if uses_build_source_observation(turn.graph_context_execution):
+                        _validate_completion_app_access(conn, turn, pending_pointer, access)
+                else:
+                    _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
                 validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
                 if turn.status == "completed":
+                    if atomic_command is not None:
+                        # Retries read the completed turn at admission. Matching reply
+                        # text cannot establish equality of two domain commands.
+                        raise ApplicationStateConflictError("Read the original saved action")
                     stored_binding = None
                     if turn.graph_context_execution is not None:
                         stored_binding = next(
@@ -6157,7 +6789,15 @@ class AgentConversationService:
                 except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 native_output_verified = True
-            execution = _validated_base_execution_locked(conn, turn, result,
+            revision_result = None
+            if native_output_verified and native_output_proof is not None:
+                from . import revision_commit, revision_output
+
+                if revision_output.eligible(turn.graph_context_execution) != (revision_authority is not None):
+                    raise ApplicationStateValidationError("Revision requires its own authorized completion")
+                if revision_authority is not None:
+                    revision_result = revision_commit.commit(conn, turn, native_output_proof, **revision_authority)
+            execution = _validated_base_execution_locked(conn, turn, result, revision_result=revision_result,
                 prepared_recovery=prepared_recovery, native_output_verified=native_output_verified)
             with storage_phase("completion_before_turn_write"):
                 if pending_current_access is not None:
@@ -6170,11 +6810,24 @@ class AgentConversationService:
                 if recovered_rules_state != 'failed':
                     close_unused_locked(conn, turn)
             completion_update = repo.complete_prepared_build_turn if prepared_recovery else repo.complete_claimed_turn
-            if result.graph_write_receipt is not None and (
+            graph_outcome = "committed" if result.graph_write_receipt is not None else journal_outcome
+            if graph_outcome is not None and (
                 prepared_recovery or turn.provenance.graph_write_root_turn_id is None
                 or result.completion is not None or execution is not None
             ):
                 raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
+            if objective_transition is None and graph_outcome is not None:
+                from .conversation_objective import recovered_transition
+                objective_transition = recovered_transition(conn, turn, outcome=graph_outcome)
+            if objective_transition is not None:
+                from .conversation_objective import append_transition, commit_atomic
+                committed = graph_outcome == "committed" or atomic_command is not None
+                if (not turn.provenance.owner_reply or result.completion is not None
+                        or (objective_transition.outcome == "committed") != committed):
+                    raise ApplicationStateValidationError("Objective transition does not match the verified outcome")
+                append_transition(conn, turn, objective_transition)
+                if atomic_command is not None:
+                    commit_atomic(conn, turn, objective_transition, atomic_command, subject, result.assistant_text)
             updated = completion_update(
                 conn,
                 world_id=world_id,

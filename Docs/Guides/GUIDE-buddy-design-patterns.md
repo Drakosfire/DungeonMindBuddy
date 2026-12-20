@@ -6,7 +6,48 @@ for implementation and the owning contracts for surface behavior. The
 owns shared behavior. The [surface contributor map](GUIDE-surface-contributor-map.md)
 locates its entry points.
 
+## Use screen space efficiently
+
+Give the primary task the largest useful share of the workspace. Keep spacing
+that supports grouping, readable lines, visible focus and comfortable targets.
+Combine repeated context and keep frequent actions visible. When a secondary
+panel is useful only occasionally, put a clearly labeled control near the
+content it affects and return the closed panel’s space to the primary task.
+
+Check wide and narrow windows with representative content. Measure where
+the main content starts, how much is visible before scrolling and how much
+width each column reserves after its content ends. Count the full height of
+toolbars including surrounding gaps. Check that resizing or opening a panel
+keeps essential controls reachable.
+
+### Players example from 18 December 2026
+
+With six players and two revisions, the 1440 × 900 layout reserved 19.4% of
+grid width for the roster and 18.0% for history. Half the visible history
+column was empty. The title, World label and Add player occupied 0.76% of
+the visible area below navigation, while their row including spacing took
+12.9%. At 693 × 964 the roster took 27.6% of that area and history followed
+the entire sheet. Compare a compact player switcher and a history control
+beside the current level. Keep Add player visible. These measurements
+describe one sheet and serve as a baseline for comparing designs.
+
 ## Shared navigation and page identity
+
+**Stable navigation from first paint is mandatory.** Reserve the final route's
+navigation and toolbar space before loading the World, document or processing
+status. Fill those slots in place. Keep loading, empty and error messages within
+the reserved layout. Preserve focus and keep controls and the content below
+them stationary as data arrives. Only user actions or viewport changes should
+alter the layout.
+
+Build acceptance covers desktop browser widths, including resized windows.
+Verify cold deep links, reloads and document switches on supported viewports
+with delayed and failed responses. Compare header height, control positions
+and the top of the content at every visible transition from first paint through
+settlement. Fail review on any loading-induced shift, even if the final layout
+fits. Desktop navigation uses 44px plus 36px on routes with contextual actions.
+Target 80px throughout. Reserve room for long World names and lazy controls.
+Allow larger text and recovery messages to expand the rows when necessary.
 
 - Keep the workspace navigation in the shared shell. Show the same destinations
   in the same order across surfaces, make the active destination recognizable,
@@ -18,24 +59,46 @@ locates its entry points.
   closed. Load one folder at a time per World. Keep search and close reachable
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
-  Use Load more for PDF catalog pages as well as Pages and Adventures.
+  Use Load more for Sessions, PDFs, Pages and Adventures. Sessions show 40 at a time, newest first.
   A failed continuation keeps earlier results visible while Retry reloads only that page.
   Name the World, object and effects before permanent deletion.
+  After confirmed removal, keep loaded folders and pagination. Focus the next
+  link, previous link or folder button. If the outcome is uncertain, close the
+  affected folder for a fresh read when returning to the tree.
   Page deletion includes layouts, working copies and revisions. Keep existing
   graph data, media and conversations. Block Pages tied to guest releases,
   connected Page operations, confirmed lore or recap sessions.
   Adventures use the same check and confirmation as sessions. Keep an open
   Adventure, saved sessions and encounter templates safe by blocking removal
   while linked. Deleting an Adventure removes its draft and saved revisions.
+  Recheck the active route, pending imports and local Adventure edits at preview
+  and confirmation. Discard confirmation if the selected item becomes active.
   For sessions, check the selected version before enabling confirmation.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.
+- In Build, open New page for Blank page or Import a document. The folder beside Toolbox in the main navbar opens the Build picker (Alt+Shift+O).
+  Use this same folder on narrow screens. Choose a World first if needed.
+  Outside Build, load the catalog on demand and navigate only on selection.
+  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lawyer, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
+- In compact Build, use a continuous chrome surface with a fine divider.
+  Underline the active route and selected document type. Let the title
+  share the document's serif character. Reserve the filled accent for
+  the current processing action or receipt. Keep prior results secondary.
+  Use a vertical timeline for existing receipt history. Preserve authored
+  Markdown themes and the chosen paper preset.
 - Keep desktop destinations and utilities in one navigation row. Put creation
-  inside the World switcher above its list. Escape returns to the switcher.
+  inside the World switcher above its list. Filter loaded Worlds locally
+  with Find a World. Clear the query on reopen. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World
   controls, before Appearance and account. Only context actions use the
-  separate workspace toolbar. Use the existing Build tool icons without
-  labels when their text would push Save to another line.
+  separate workspace toolbar. Build and Adventure contribute Toolbox to
+  the main navigation beside Open document. Keep the trigger and its permissions
+  owned by the active editor. Ingest is available only via source links or direct URLs.
+- In [compact Build](../Reports/REPORT-build-ingestion-r7.md), measure the
+  entire distance from viewport top to paper. Target 80px on desktop. Keep type, target, save status and one
+  processing action or receipt together. At narrow widths move title editing
+  into Page details and type selection into the target picker. Keep layout
+  and populated outlines in Page details. Format selections in the editor.
 - When a signed-in destination requires a World and none is selected, place
   Home’s illustrated welcome inside the workspace. Keep the route heading and
   show one New / Load World control group there. Omit the duplicate header
@@ -59,6 +122,9 @@ locates its entry points.
 - Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
   scene encounters, and World statblocks in that drawer. Use the current
   scene and workspace to scope actions from a tool.
+- Toolbox → Images opens Image Studio on Image library. Generation shares
+  the same window and draft. Keep contextual prompts on Generation and
+  require an explicit Generate action before submitting.
 - On entry at 600 px or narrower, show the current surface label and keep the
   route list closed behind the compass. Keep World and account controls visible.
   On wider entry, show the route list. Preserve the user's open or closed choice
@@ -70,9 +136,9 @@ locates its entry points.
   widths around actual wrap points. Keep primary actions visible and group
   secondary actions in an existing disclosure when space runs short.
 - Put World, account, and Appearance controls in shared chrome. Put page
-  identity and primary document actions in the surface toolbar. Build and Plan
-  are the examples for keeping a saved title and Save near the top while leaving
-  the first authored heading in the document.
+  identity and primary document actions in the surface toolbar. On enrolled Build pages,
+  show the acknowledged save state and autosave edits. Keep the first
+  authored heading in the document.
 - Use shared in-app navigation for document switches. Keep surrounding controls
   steady while the new content loads. At narrow widths, preserve reading and tab
   order and keep primary actions reachable.
@@ -119,16 +185,25 @@ placement, default state, or narrow behavior is unclear or conflicts with
 an existing pattern, bring the specific question to design discussion and
 resolve it before implementing the shared interaction.
 
+### Empty authoring surfaces
+
+Keep the body empty in Build and Adventure. Hints stay outside editor
+content. Build offers **Use mill example** in the local
+draft toolbar, including on narrow screens. It appears only with an empty
+body before first save. Insert the example in the current editor and return
+focus there. Keep any title and let the user undo the insertion. Never
+identify a draft as disposable by comparing its content to an example.
+
 ## Context and progressive disclosure
 
-- Place **Context** in the same position in the workspace toolbar on Build,
-  Plan, and Play. Use the shared link symbol with an accessible Context name.
+- Place **Context** in the same position in the workspace toolbar on Plan
+  and Play. Use the shared link symbol with an accessible Context name.
   Context starts closed. The button toggles an anchored panel that can stay
   open while working, without resizing the document or scene. At narrow
   widths, use a dismissible overlay with the same controls and order. Escape
   dismisses the panel and returns focus to the toolbar button.
-- In Build, show the open document’s saved references grouped by role. In
-  Plan, show Plan context first, then context for the selected scene if one
+- Compact Build omits the Context action and rail. Preserve saved
+  references and insert new links through Toolbox. In Plan, show Plan context first, then context for the selected scene if one
   exists. In Play, follow the same Plan and current-scene order, with Party
   locations below in a single group that starts collapsed.
 - Show saved references in compact rows. Where adding is available, keep
@@ -148,12 +223,9 @@ resolve it before implementing the shared interaction.
   the scene mounted underneath and return focus and scroll on close. Use the
   full viewport at narrow widths. Scroll to a linked heading once its body has
   rendered, and report a missing heading in the dialog.
-- Put Open document in the shared toolbar, with Alt+Shift+O as its keyboard
-  shortcut. Open title search in the document dialog scoped to the current
-  World. If the workspace has no selected World, choose one inside the
-  dialog. Keep the underlying workspace mounted when opening results and
-  restore the query and result focus with Back.
-  Use Switch Build document for the picker that replaces the active Build page.
+- Open document uses the Build picker across surfaces. Clear the picker on
+  account, World or surface changes. Inline document inspection still closes
+  when its source changes.
   Recent loads only the source catalogs needed for this World's recent links
   and active source. Pages uses the existing page list. Search and All documents
   omit extraction drafts. Load those only under Statblock drafts and verify
@@ -177,6 +249,17 @@ resolve it before implementing the shared interaction.
   chronology in companion views. In Play, give the current scene and its
   decisions priority, with notes and encounter controls nearby. Plan and Play
   use the same authored content.
+- Combat Tracker uses the 36px context row below primary navigation.
+  Keep encounter selection, turn controls and Save in reach. Open Add combatants,
+  Setup and More over the roster. The toolbar and the last row open the same
+  combatant picker, even for an empty encounter. Search players, saved statblocks
+  and World creatures together. Add directly and keep search focused for the
+  next entry. Show pre-add overrides only on request. Add party skips players
+  already present by sheet identity. Copies stay independent.
+  Right-click a row or use Shift+F10 to duplicate a fresh combatant. Identify
+  copies that cannot retain a player or managed sheet link as custom. Wrap turns onto a separate line on narrow
+  screens. Custom systems keep their turn rules beside the roster. Embedded
+  encounters retain their own controls inside the Adventure drawer.
 - Keep Play’s scene arrows, scene picker, active party, and Notes in the
   toolbar. Open party setup and reference tools in anchored panels so
   the card stays in place.
@@ -188,13 +271,21 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 
 ## Conversation and evidence
 
+Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.tsx) in the assistant reply for a verified change. Put the factual summary first, then destination links and a collapsed **View changes** disclosure. Place **↶ Undo** beside **View changes**. Wrap it below the details when expanded or space is tight. Keep the card keyboard accessible. After a lost acknowledgement show **Check Undo** on this result only. After verification show **Undone**, retain the original summary and difference, and retire the original destination links. The owner supplies the verified difference. Preserve older links without inventing missing details.
+
 - Keep the same composer available on unsaved Build and Adventure pages.
   Show the scope in **Show context**. A World question needs no source picker
-  or save prompt. Keep page-specific actions scoped to an eligible target.
+  or save prompt. For populated drafts, explain how to include an excerpt
+  by mentioning this draft or the selected text. Keep page-specific actions
+  scoped to an eligible target. After a requested local insertion, identify
+  Undo in the editor. If the target changed, keep the answer in chat.
 
-- In Adventure, keep Send beside the message field. Put evidence requests on
-  a separate wrapping row so each action has its own click target. Enter activates
-  the primary action. Only explicit evidence requests add ruling or passage instructions.
+- In Adventure, keep Send beside the message as in Build. Enter sends the
+  ordinary message. Put optional rulings and passage searches in Conversation
+  options. A scene accepting citations never implies a search request.
+- Lead with the reply. Keep literal quotes marked and put the source below
+  the quote. Show creative alternatives as separate paragraphs without
+  repeating labels. Label suggestions mixed with factual evidence.
 - Use the shared conversation dock and a text-first composer. Let ordinary
   requests refer to the current page, selection, or saved artwork by description.
   Ask the user to choose a target when context leaves a meaningful ambiguity.
@@ -205,6 +296,14 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
   legible without reshaping the composer or bouncing an open Details panel.
   Preserve the draft or saved turn and offer an explicit recovery action when
   the outcome is uncertain.
+- Show **Open saved passage in [title] ↗** below a committed revision in
+  the shared conversation dock. Wrap long titles on narrow screens. Open
+  Build in a new tab with the saved reader expanded at the verified lines.
+  Closing the tab returns to the original workspace and its unsent draft.
+  When the revision has changed, explain why no highlight is available.
+- Use the shared numbered citation marker in answers and Graph records.
+  Show attribution on hover or keyboard focus inside the active dialog.
+  Dismiss the tooltip when the passage opens so its header stays visible.
 - Put citations and execution details behind disclosure. Organize the trace by
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.
@@ -323,3 +422,34 @@ secondary actions open one panel beneath them. New opens the naming form and
 Load World opens the World list. Both start closed on Home. Escape returns focus
 to the trigger. At narrow widths keep the actions together below the focal
 point of the artwork and keep long lists scrollable.
+
+### Managing lists of objects
+
+Place search above the list and the selection actions next to it or directly
+below it. Start with nothing checked. A leading checkbox selects an object
+independently of opening it or expanding its children. Use native controls
+and keep their focus indicators. Allow the actions to wrap below search in
+a narrow panel. Keep Clear selection reachable while a filter hides rows.
+
+Use Select shown for loaded pages and Select all matching only for a complete
+result set. Show the selected total and the number outside the current view.
+Review every target before a permanent World deletion. Preserve existing
+conversation lifecycle rules. See the [shared selection contract](../Design/ARCHITECTURE-surface-interaction-layer.md#library-selection).
+
+Keep Review deletion with the selection actions in the shared Library
+drawer. Hide it until the signed-in owner has a selection and the service
+advertises deletion. Replace the list with a focused review in the drawer.
+Name all included and excluded Worlds, disambiguate identical names with
+IDs, and keep shared counts per World. Show one permanent action with the
+eligible count. Keep Cancel beside it, wrapping when space runs out. Escape
+returns to search outside submission. Closing the Library restores the
+launcher. Show pending receipt checks above search even if the original
+World no longer appears.
+
+### Rules Lawyer
+
+Use the navbar Toolbox on every signed-in surface. Show the current rulebook and editable starters in the same panel. Enter sends, Shift+Enter adds a line. The original gavel accompanies real work only, with a text alternative for reduced motion. Treat streaming text as provisional. Numbered citations open complete retrieved passages inline. Escape closes the focused passage before dismissing the Toolbox.
+
+Keep up to twelve recent exchanges per account, World and published edition in this tab. Clear chat removes that thread. Closing mid-request retains the question for deliberate resubmission. Send at most three supported exchanges for context. A new edition begins a separate discussion. The local operator pilot reader remains available without hosted books.
+
+**Saved Rules** follows the selected edition. Only a cited ruling offers ☆ Save rule. Keep its question, answer and passage snapshots on this browser, scoped to the admitted account, World and edition. Reopening requires the current catalog. Clearing chat leaves saved references intact. Remove saved rule affects only the selected reference. The standalone app's saved collection is separate.

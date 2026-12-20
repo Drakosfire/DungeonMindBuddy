@@ -25,6 +25,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     get_committed_playable_revision,
     get_workspace_document_snapshot,
     WorkspaceDocumentRegistryError,
+    WorldOwnedRunbookSnapshotV2,
 )
 
 from tests.application_state.play_runtime_helpers import (
@@ -75,7 +76,13 @@ def client(root: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         "apps.live_control_server.routes.play_runs.repo_root",
         lambda: root,
     )
-    return TestClient(create_app())
+    token = "synthetic-campaign-play-test-operator-credential"
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", token)
+    return TestClient(create_app(), client=("127.0.0.1", 50000), headers={"Authorization": f"Bearer {token}"})
 
 
 def _commit_record(
@@ -351,9 +358,10 @@ def test_campaign_play_v1_rejects_world_runbook_before_persisting_run(
     assert response.status_code == 422, response.text
     assert list_play_runs() == []
     assert not leftover_run_path(root, RUN_ID_A).exists()
-    with pytest.raises(WorkspaceDocumentRegistryError) as error:
-        get_workspace_document_snapshot(root, str(created.work_object_id))
-    assert error.value.status_code == 422
+    snapshot = get_workspace_document_snapshot(root, str(created.work_object_id))
+    assert isinstance(snapshot, WorldOwnedRunbookSnapshotV2)
+    assert snapshot.record.world_id == created.world_id
+    assert snapshot.content_sha256 == revision.content_sha256
 
 
 def test_two_run_ids_can_share_one_playable_binding(

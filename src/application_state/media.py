@@ -81,11 +81,14 @@ def _image_identity(content: bytes) -> dict[str, Any]:
     }
 
 
-def _read(conn, asset_id: UUID, owner: str, *, lock: bool = False) -> dict[str, Any]:
+def _read(
+    conn, asset_id: UUID, owner: str, *, lock: bool = False, original: bool = False
+) -> dict[str, Any]:
+    extra = ", s.staged_bytes" if original else ""
     row = (
         conn.cursor(row_factory=dict_row)
         .execute(
-            "SELECT a.*, s.state, s.fence, s.receipt FROM media.asset a JOIN media.storage s USING(asset_id) "
+            f"SELECT a.*, s.state, s.fence, s.receipt{extra} FROM media.asset a JOIN media.storage s USING(asset_id) "
             "WHERE a.asset_id=%s AND a.owner_id=%s"
             + (" FOR UPDATE OF s" if lock else ""),
             (asset_id, _owner(owner)),
@@ -95,6 +98,19 @@ def _read(conn, asset_id: UUID, owner: str, *, lock: bool = False) -> dict[str, 
     if row is None:
         raise ApplicationStateNotFoundError("Media asset not found.")
     return row
+
+
+def match_asset_owner(asset_id: str | UUID, owners: list[str]) -> str | None:
+    """Resolve only an admitted owner, without fetching provenance or image bytes."""
+    if not owners:
+        return None
+    with unit_of_work() as conn:
+        row = conn.execute(
+            "SELECT a.owner_id FROM media.asset a JOIN media.storage s USING(asset_id) "
+            "WHERE a.asset_id = %s AND a.owner_id = ANY(%s)",
+            (_uuid(asset_id), [_owner(owner) for owner in owners]),
+        ).fetchone()
+        return row[0] if row else None
 
 
 def get_asset(
@@ -175,25 +191,27 @@ def stage_image(
         return row
 
 
+def read_original(
+    asset_id: str | UUID, owner: str, *, dsn: str | None = None
+) -> tuple[dict[str, Any], bytes]:
+    """Fetch the owned metadata and original from the same storage snapshot."""
+    with unit_of_work(dsn) as conn:
+        row = _read(conn, _uuid(asset_id), owner, original=True)
+    content = bytes(row.pop("staged_bytes"))
+    if (
+        len(content) != row["byte_length"]
+        or hashlib.sha256(content).hexdigest() != row["content_sha256"]
+    ):
+        raise ApplicationStateIntegrityError(
+            "Staged media bytes do not match the asset identity."
+        )
+    return row, content
+
+
 def read_staged_bytes(
     asset_id: str | UUID, owner: str, *, dsn: str | None = None
 ) -> bytes:
-    with unit_of_work(dsn) as conn:
-        row = _read(conn, _uuid(asset_id), owner)
-        content = bytes(
-            conn.execute(
-                "SELECT staged_bytes FROM media.storage WHERE asset_id=%s",
-                (_uuid(asset_id),),
-            ).fetchone()[0]
-        )
-        if (
-            len(content) != row["byte_length"]
-            or hashlib.sha256(content).hexdigest() != row["content_sha256"]
-        ):
-            raise ApplicationStateIntegrityError(
-                "Staged media bytes do not match the asset identity."
-            )
-        return content
+    return read_original(asset_id, owner, dsn=dsn)[1]
 
 
 def list_assets(
@@ -312,11 +330,14 @@ def complete_upload(
             raise ApplicationStateIntegrityError(
                 "Storage receipt does not identify the original media bytes."
             )
-        conn.execute(
-            "UPDATE media.storage SET state='ready',receipt=%s,updated_at=clock_timestamp() WHERE asset_id=%s",
+        stored = conn.cursor(row_factory=dict_row).execute(
+            "UPDATE media.storage SET state='ready',receipt=%s,updated_at=clock_timestamp() "
+            "WHERE asset_id=%s RETURNING state, fence, receipt",
             (Jsonb(verified_receipt), _uuid(asset_id)),
-        )
-    return get_asset(asset_id, owner, dsn=dsn)
+        ).fetchone()
+        if stored is None:
+            raise ApplicationStateIntegrityError("Media storage receipt was not recorded.")
+        return row | stored
 
 
 def mark_upload_rejected(

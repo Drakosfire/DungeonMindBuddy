@@ -4,10 +4,11 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
 import hashlib
-import json
 from threading import Lock
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
+
+from pydantic_core import to_json
 
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -28,9 +29,14 @@ from application_state.play.service import (
     _as_uuid,
     _require_world_id,
     _resolve_world_run_pin,
-    require_persisted_aggregate_integrity,
+    _verified_aggregate,
 )
 from application_state.unit_of_work import checked_unit_of_work
+
+
+if TYPE_CHECKING:
+    from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructure
 
 
 def sha(markdown: str) -> str:
@@ -44,9 +50,10 @@ def request_digest(world_id, run_id, command_id, request: ContentCommit) -> str:
         "command_id": str(command_id),
         **request.model_dump(mode="json", exclude_none=True),
     }
-    return sha(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    )
+    # Persisted receipts use sorted, compact UTF-8 JSON. The origin is the
+    # only nested object in ContentCommit v1. Avoid an intermediate JSON string.
+    payload["expected_origin"] = dict(sorted(payload["expected_origin"].items()))
+    return hashlib.sha256(to_json(dict(sorted(payload.items())))).hexdigest()
 
 
 def _origin(run) -> EditionOrigin:
@@ -58,67 +65,75 @@ def _origin(run) -> EditionOrigin:
     )
 
 
-def _validate_structure(structure, candidate, *, persisted=False):
-    from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
-
-    try:
-        structure.validate(candidate)
-    except EditionStructureError as exc:
-        error = (
-            ApplicationStateIntegrityError
-            if persisted
-            else ApplicationStateValidationError
-        )
-        raise error(str(exc)) from exc
-
-
-# Process-local successes only. No Markdown, Run identity or access decision is retained.
-_verified_structures: OrderedDict[tuple[str, str], None] = OrderedDict()
+# Only content and structural digests. Ownership, pins and membership are checked on every read.
+_verified_structures: OrderedDict[str, "EditionStructure"] = OrderedDict()
 _structure_lock = Lock()
 _STRUCTURE_LIMIT = 2048
 
 
-def _check_stored_structure(structure, markdown: str, verified_sha: str) -> None:
-    key = (structure.digest, verified_sha)
+def _stored_structure(markdown: str, verified_sha: str) -> "EditionStructure":
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructure, EditionStructureError
+
     with _structure_lock:
-        if key in _verified_structures:
-            _verified_structures.move_to_end(key)
-            return
-    _validate_structure(structure, markdown, persisted=True)
+        if verified_sha in _verified_structures:
+            _verified_structures.move_to_end(verified_sha)
+            return _verified_structures[verified_sha]
+    try:
+        structure = EditionStructure.from_markdown(markdown)
+    except EditionStructureError as exc:
+        raise ApplicationStateIntegrityError(str(exc)) from exc
     with _structure_lock:
-        _verified_structures[key] = None
-        if len(_verified_structures) > _STRUCTURE_LIMIT:
+        _verified_structures[verified_sha] = structure
+        while len(_verified_structures) > _STRUCTURE_LIMIT:
             _verified_structures.popitem(last=False)
+    return structure
 
 
-def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
+def _check_stored_structure(structure: "EditionStructure", markdown: str, verified_sha: str) -> None:
+    if _stored_structure(markdown, verified_sha) != structure:
+        raise ApplicationStateIntegrityError(
+            "Run edition must preserve origin structure, order and attachment boundaries"
+        )
+
+
+def _locked_state(conn, run_id, world_id, *, allow_trashed=False, revision_n=None, command_id=None):
     run = runs.lock_run(conn, run_id, allow_trashed=allow_trashed)
     if run is None:
         raise ApplicationStateNotFoundError("Play Run not found")
     source = _resolve_world_run_pin(conn, run, world_id=world_id)
     pinned = source.revision
-    manifest = require_persisted_aggregate_integrity(
+    stored, manifest, _ = _verified_aggregate(
         run, runs.get_manifest(conn, run_id)
     )
-    if manifest.manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
+    from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
+
+    if not isinstance(manifest, PlayRunReferenceManifestV2):
         raise ApplicationStateValidationError(
             "Run content editions support World grammar v2 only"
         )
-    from apps.live_control_server.services.play_run_edition_structure import (
-        EditionStructureError,
-        seal_edition_structure,
-    )
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
 
+    structure = _stored_structure(pinned.markdown, pinned.content_sha256)
     try:
-        structure = seal_edition_structure(pinned.markdown, manifest.manifest)
+        structure.check_manifest(stored.manifest)
     except EditionStructureError as exc:
         raise ApplicationStateIntegrityError(str(exc)) from exc
     edition = editions.get_edition(conn, run_id, lock=True)
-    history = editions.revisions(conn, run_id)
+    with editions.revisions(conn, run_id) as rows:
+        selected, replay = _verify_history(
+            rows, run, world_id, pinned, structure, edition, revision_n, command_id
+        )
+    return run, manifest, source, structure, selected, replay
+
+
+def _verify_history(rows, run, world_id, pinned, structure, edition, revision_n, command_id):
+    """Check the entire chain even after finding an older revision or receipt."""
     if edition is None:
-        if history:
+        if next(rows, None) is not None:
             raise ApplicationStateIntegrityError("Run edition history has no head")
-        return run, manifest, source, structure, None, []
+        if revision_n:
+            raise ApplicationStateNotFoundError("Run content revision not found")
+        return None, None
     if (
         edition["world_id"] != world_id
         or edition["origin_artifact_id"] != run.playable_work_object_id
@@ -127,12 +142,17 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         or edition["origin_content_sha256"] != run.playable_content_sha256
         or edition["grammar_version"] != 2
         or edition["structure_sha256"] != structure.digest
-        or edition["head_revision"] != len(history)
-        or not history
+        or edition["head_revision"] < 1
     ):
         raise ApplicationStateIntegrityError("Run edition origin or head is corrupt")
+    origin = _origin(run)
     previous_sha = pinned.content_sha256
-    for n, row in enumerate(history, 1):
+    wanted = edition["head_revision"] if revision_n is None else revision_n
+    selected = replay = None
+    n = 0
+    for n, row in enumerate(rows, 1):
+        if n == 1 and edition["created_at"] != row["committed_at"]:
+            raise ApplicationStateIntegrityError("Run edition creation time is corrupt")
         if (
             row["revision_n"] != n
             or row["previous_revision"] != (n - 1 if n > 1 else None)
@@ -148,42 +168,40 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
             )
         stored_request = ContentCommit(
             schema_version="dmb_world_play_run_content_commit_v1",
-            expected_origin=_origin(run),
+            expected_origin=origin,
             expected_edition_revision=n - 1,
             expected_run_revision=row.get("expected_run_revision"),
             expected_content_sha256=previous_sha,
             markdown=row["markdown"],
         )
         if row["request_sha256"] != request_digest(
-            world_id, run_id, row["command_id"], stored_request
+            world_id, run.run_id, row["command_id"], stored_request
         ):
             raise ApplicationStateIntegrityError(
                 "Run edition command digest is corrupt"
             )
         _check_stored_structure(structure, row["markdown"], row["content_sha256"])
         previous_sha = row["content_sha256"]
-    if edition["created_at"] != history[0]["committed_at"]:
-        raise ApplicationStateIntegrityError("Run edition creation time is corrupt")
-    return run, manifest, source, structure, edition, history
-
-
-def _content(state, world_id, revision_n=None):
-    run, _manifest, source, structure, edition, history = state
-    pin = source.revision
-    n = (
-        (edition["head_revision"] if edition else 0)
-        if revision_n is None
-        else revision_n
-    )
-    if n < 0 or n > len(history):
+        if n == wanted:
+            selected = row
+        if row["command_id"] == command_id:
+            replay = row
+    if n != edition["head_revision"]:
+        raise ApplicationStateIntegrityError("Run edition origin or head is corrupt")
+    if wanted and selected is None:
         raise ApplicationStateNotFoundError("Run content revision not found")
-    row = history[n - 1] if n else None
+    return selected, replay
+
+
+def _content(state, world_id):
+    run, _manifest, source, structure, row, _replay = state
+    pin = source.revision
     return RunContent(
         world_id=world_id,
         run_id=str(run.run_id),
         origin=_origin(run),
         source="edition" if row else "pinned",
-        edition_revision=n,
+        edition_revision=row["revision_n"] if row else 0,
         edition_revision_id=str(row["revision_id"]) if row else None,
         markdown=row["markdown"] if row else pin.markdown,
         content_sha256=row["content_sha256"] if row else pin.content_sha256,
@@ -223,13 +241,14 @@ def read_content(
             "revision_n must be a nonnegative integer"
         )
     with checked_unit_of_work() as conn:
-        return _content(_locked_state(conn, run_id, world_id, allow_trashed=True), world_id, revision_n)
+        state = _locked_state(conn, run_id, world_id, allow_trashed=True, revision_n=revision_n)
+        return _content(state, world_id)
 
 
 class RunContextSnapshot(NamedTuple):
     run: PlayRun
     content: RunContent
-    manifest: dict
+    manifest: "PlayRunReferenceManifestV2"
     object_revision: int
 
 
@@ -247,11 +266,14 @@ def read_context_snapshot(
     ):
         raise ApplicationStateValidationError("Historical edition must be positive")
     with checked_unit_of_work() as conn:
-        state = _locked_state(conn, run_id, world_id, allow_trashed=historical_revision is not None)
+        state = _locked_state(
+            conn, run_id, world_id, allow_trashed=historical_revision is not None,
+            revision_n=historical_revision,
+        )
         run, manifest, source, *_ = state
         return RunContextSnapshot(
-            run, _content(state, world_id, historical_revision),
-            manifest.manifest, source.object_revision,
+            run, _content(state, world_id),
+            manifest, source.object_revision,
         )
 
 
@@ -259,8 +281,8 @@ def read_command(*, run_id: str, world_id: str, command_id: str) -> ContentRecei
     run_id, world_id = _coordinates(run_id, world_id)
     command_id = _as_uuid(command_id, field_name="command_id")
     with checked_unit_of_work() as conn:
-        state = _locked_state(conn, run_id, world_id, allow_trashed=True)
-        row = next((row for row in state[-1] if row["command_id"] == command_id), None)
+        state = _locked_state(conn, run_id, world_id, allow_trashed=True, command_id=command_id)
+        row = state[-1]
         if row is None:
             raise ApplicationStateNotFoundError(
                 "Run content command not found at this read"
@@ -279,9 +301,8 @@ def commit_content(
     request = ContentCommit.model_validate(request.model_dump())
     digest = request_digest(world_id, run_id, command_id, request)
     with checked_unit_of_work() as conn:
-        state = _locked_state(conn, run_id, world_id, allow_trashed=True)
-        run, _, _, structure, edition, history = state
-        replay = next((row for row in history if row["command_id"] == command_id), None)
+        state = _locked_state(conn, run_id, world_id, allow_trashed=True, command_id=command_id)
+        run, _, _, structure, head, replay = state
         if replay is not None:
             if authorize_world is not None:
                 authorize_world()
@@ -307,14 +328,19 @@ def commit_content(
         content_hash = sha(request.markdown)
         if content_hash == current.content_sha256:
             raise ApplicationStateValidationError("Run content edit has no changes")
-        _validate_structure(structure, request.markdown)
+        from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
+
+        try:
+            structure.validate(request.markdown)
+        except EditionStructureError as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
         if validate_media is not None:
             validate_media(request.markdown)
         if authorize_world is not None:
             authorize_world()
         n = current.edition_revision + 1
         stamp = datetime.now(UTC)
-        if edition is None:
+        if head is None:
             editions.insert_edition(
                 conn,
                 dict(

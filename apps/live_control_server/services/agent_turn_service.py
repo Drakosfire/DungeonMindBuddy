@@ -17,7 +17,7 @@ from pathlib import Path
 from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from typing import Annotated, Any, Callable, Mapping, Protocol
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
@@ -32,7 +32,6 @@ from application_state.agent_conversation.types import world_turn_key as _turn_i
 from application_state.agent_conversation.types import (
     Conversation,
     ConversationBaseline,
-    ConversationCommand,
     HistoricalReference,
     PlanWorldGraphContextReceiptV1,
     PlayWorldGraphContextReceiptV1,
@@ -104,6 +103,7 @@ from apps.live_control_server.services.agent_plan_playable_target import (
     AgentPlanPlayableTargetError,
     resolve_agent_plan_playable_target,
 )
+from apps.live_control_server.services.governed_conversation import GovernedConversationRuntime
 from apps.live_control_server.services.agent_runtime import (
     AgentRuntime,
     SELECTED_KNOWLEDGE_CONTEXT_MAX_CHARS,
@@ -125,10 +125,8 @@ from apps.live_control_server.services.agent_world_graph_query_context import (
     AgentWorldGraphQueryContextRequest,
     resolve_agent_world_graph_query_context,
 )
-from apps.live_control_server.services.hermes_agent_runtime import (
-    default_hermes_agent_runtime,
-)
-from apps.live_control_server.services.hermes_graph_agent_contract import (
+from .saved_discussion import SavedDiscussion
+from apps.live_control_server.services.provider_diagnostics import (
     validate_terminal_failure_record,
 )
 from apps.live_control_server.services.hermes_session_store import (
@@ -149,13 +147,26 @@ def _governed_build_turn(request: AgentTurnRequest) -> bool:
 
 
 def _lore_save_followup(request: AgentTurnRequest) -> bool:
+    if not _governed_build_turn(request):
+        return False
     from application_state.agent_conversation.lore_page_confirmation import is_lore_save_followup
 
     return (
-        _governed_build_turn(request) and is_lore_save_followup(request.message)
+        request.clarification_choice is None and is_lore_save_followup(request.message)
         and request.retry_of is None and request.build_write_capability is None
         and request.build_authored_references is None and request.graph_selection is None
     )
+
+
+def defer_plan_sources(request: AgentTurnRequest) -> bool:
+    """Resolve ordinary Prep evidence only after the opening selects a source scope."""
+    from application_state.agent_conversation.types import PlanContextPolicyV2
+
+    return (request.surface.surface_id == "plan" and request.retry_of is None
+            and isinstance(request.plan_context_policy, PlanContextPolicyV2)
+            and request.authored_references is None and request.graph_selection is None
+            and request.selected_knowledge is None and (request.graph_request.mode == "none"
+                or request.graph_request.focus.kind == "none"))
 
 
 def _governed_graph_turn(request: AgentTurnRequest) -> bool:
@@ -1535,7 +1546,7 @@ PlanGraphResolver = Callable[
 class AgentTurnExecutionPersistencePort(Protocol):
     """Narrow SERVER-facing APP-STATE seam for guarded Graph execution."""
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]: ...
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False, prose_retry_id=None): ...
 
     def accept_turn(self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None) -> Turn: ...
 
@@ -1613,6 +1624,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, decision: Any,
         request_json: str, response_json: str, authorize_current_access: Callable[..., bool],
+        revision_readers: Any,
     ) -> tuple[Turn, bool]: ...
 
     def authorize_pending_build_source_scope(
@@ -1787,6 +1799,12 @@ class _TurnClaimRenewer:
             self._turn = self._service.renew_turn_claim(turn.world_id, turn.conversation_id, turn.turn_id,
                 expected_revision=turn.revision, lease_seconds=self._lease_seconds, **guarded)
 
+    def renew_now(self) -> None:
+        with self._lock:
+            if self._error is not None:
+                raise ApplicationStateError("Turn claim renewal stopped") from self._error
+            self._renew_locked()
+
     def _run(self) -> None:
         while not self._stop.wait(self._renewal_interval_seconds):
             with self._lock:
@@ -1824,6 +1842,7 @@ class _ClaimFence:
                ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1 | RulesLedgerRecordV1]:
         phase_name = {
             "authorize_provider_attempt_v2": "first_jev_provider_authorization_append",
+            "authorize_plan_intent_with_prompt": "first_jev_provider_authorization_append",
             "authorize_build_opening_with_prompt": "first_jev_provider_authorization_append",
             "authorize_pending_build_opening_with_prompt": "first_jev_provider_authorization_append",
             "record_provider_outcome": "first_jev_provider_outcome_append",
@@ -1953,8 +1972,11 @@ class _ClaimFence:
                                and self.trace is not None and host_work_observer.get() is not None)
             measure = self.trace.measure_host_work if detailed_writer else lambda _: nullcontext()
             try:
-                if (session is not None and session.explicit_build_opening
-                        and not session.accepts_explicit_build_command(method_name)):
+                # A revision selection binds the live document under the service's access lock.
+                revision_command = ("revision_access" in fields or method_name in (
+                    "revision_comparison", "prepare_revision", "complete_revision_replay"))
+                if session is not None and (method_name == "claim_capability" or revision_command or (
+                        session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
                     finally:
@@ -2045,7 +2067,7 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"authorize_plan_intent_with_prompt", "claim_capability", "prepare_revision", "revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages", "read_plan_saved_pages_with_passages",
                                    "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result
@@ -2268,6 +2290,7 @@ class _PolicyExecutionAdapter:
         self.trace = trace
         self.admission_span_id = admission_span_id
         self.fence: _ClaimFence | None = None
+        self.prior_graph_save_sha256 = None
         self.context_capture: ContextTraceCollector | None = None
         self.context_compaction_report: ContextCompactionReport | None = None
         self.context_compaction_unavailable = False
@@ -2511,6 +2534,7 @@ class _PolicyExecutionAdapter:
                 list(receipt.assembled_input.dispatched_relationship_ids),
                 list(receipt.assembled_input.dispatched_evidence_ref_ids),
             )
+
         if self.turn is None:
             measure_receipt = getattr(self.trace, "measure_host_work", nullcontext)
             with measure_receipt("turn_admission_receipt_preparation"):
@@ -2524,6 +2548,10 @@ class _PolicyExecutionAdapter:
                             managed_world_id=self.world_id, binding_version=self.bootstrap.binding_version)}
                        if self.bootstrap is not None and (self._is_build_turn() or self.request.surface.surface_id == "play") else {}),
                 )
+                clarification_inputs = None
+                if isinstance(self.submitted_intent, BuildGraphIntentV1):
+                    from application_state.agent_conversation.build_clarification_choice import capture_inputs
+                    clarification_inputs = capture_inputs(self.service, self.world_id, self.submitted_intent)
                 if self.request.world_question:
                     from .plan_source_turn import freeze_world
                     receipt, execution, membership = freeze_world(self.request, view, self.budget,
@@ -2537,14 +2565,15 @@ class _PolicyExecutionAdapter:
                         included_history=getattr(self, 'build_history_for_inclusion', ()),
                         source_observation=self.pending_build_source_observation,
                         conversation_observation=self.pending_build_conversation_observation,
-                        contextual_proposal=getattr(self, 'bound_build_contextual_proposal', None))
+                        contextual_proposal=getattr(self, 'bound_build_contextual_proposal', None),
+                        clarification_inputs=clarification_inputs)
                 elif self.native_source_authority is not None and self._is_build_turn():
                     from .plan_source_turn import freeze_build
                     receipt, execution, membership = freeze_build(self.request,self.work,view,self.budget,
                         authority=self.native_source_authority,native_query=self.native_query,provenance=provenance,
                         submitted_intent=self.submitted_intent,projection=getattr(self,'_active_build_driver_projection',None),
                         accounting=self._build_jev_accounting,included_history=getattr(self,'build_history_for_inclusion',()),
-                        reviewed_admission=reviewed_admission)
+                        reviewed_admission=reviewed_admission, clarification_inputs=clarification_inputs)
                 elif self.native_source_authority is not None and self.request.surface.surface_id=='play':
                     from .plan_source_turn import freeze_play
                     receipt,execution,membership=freeze_play(self.request,self.work,view,self.budget,
@@ -2554,7 +2583,8 @@ class _PolicyExecutionAdapter:
                     from .plan_source_turn import freeze_plan_request
                     receipt, execution, membership = freeze_plan_request(self.request, self.work, self.playable_target,
                         self.budget, authority=self.native_source_authority, native_query=self.native_query,
-                        provenance=provenance, submitted_intent=self.submitted_intent, dialogue=plan_request_dialogue)
+                        provenance=provenance, submitted_intent=self.submitted_intent, dialogue=plan_request_dialogue,
+                        prior_graph_save_sha256=self.prior_graph_save_sha256)
                 elif self.native_source_authority is not None:
                     from .plan_source_turn import freeze
                     graph_receipt = graph_execution = None
@@ -2722,6 +2752,12 @@ class _PolicyExecutionAdapter:
                 provider_dispatched=False,
             )
         self.turn = claim.turn
+        # Only fresh eager retries have a new traversal here. Reclaimed writer
+        # handoffs already have their evidence and must not replay live hops.
+        if (self.request.world_question and not resume_capture
+                and type(self.native_query) is not NativePlayWorldPendingV1):
+            from .build_construction_stream import observe_native_discovery
+            observe_native_discovery(self.native_query, context=self.native_query_context, start_trail=True)
         if self.trace is not None:
             self.trace.bind_durable_turn(claim.turn)
         self.fence = _ClaimFence(self.service, claim.turn, trace=self.trace,
@@ -2764,6 +2800,26 @@ class _PolicyExecutionAdapter:
         elif self.request.build_authored_references is not None:
             from .build_authored_references import capture_input
             capture_input(self)
+        if plan_request_dialogue is not None or self._is_build_turn():
+            # The claim has established both the durable row and its trace.
+            from .build_construction_stream import DocumentActivity, activity_sink
+            activity = activity_sink.get()
+            if activity is not None:
+                try:
+                    turn = claim.turn
+                    surface = "build" if self._is_build_turn() else "plan"
+                    if (turn.status == "running" and self.request.primary_work is not None
+                            and turn.world_id == turn.provenance.world_id == self.world_id
+                            and turn.provenance.surface_id == surface == self.request.primary_work.kind
+                            and turn.provenance.primary_work.object_id == self.request.primary_work.object_id
+                            and turn.user_text == self.request.message
+                            and turn.idempotency_key == _turn_idempotency_key(self.world_id, self.request.turn_id)):
+                        activity(DocumentActivity(surface, turn.world_id, str(turn.conversation_id),
+                            turn.provenance.primary_work.object_id, str(turn.idempotency_key), str(turn.turn_id)))
+                    else:
+                        activity()
+                except Exception:
+                    pass  # A disconnected observer cannot abort the claim.
         return claim.turn, *membership
 
     def authorize(self, view: Mapping[str, Any]) -> bool:
@@ -3573,6 +3629,17 @@ class _PolicyExecutionAdapter:
             build_section_bindings=source_bindings, **proof))
         return self.turn
 
+    def claim_build_opening(self, view, projection, attempt_id):
+        from .build_jev_driver import capture_draft_context
+
+        self._active_build_driver_projection = projection
+        try:
+            self._ensure_claimed(view)
+            capture_draft_context(self)
+            self._claimed_build_opening = attempt_id
+        finally:
+            self._active_build_driver_projection = None
+
     def authorize_native_build_decision(self, prepared, view, projection, *, graph_reference_decision=None):
         """Admit the actual Build semantic SDK request through the existing APP owner."""
         from .build_jev_dispatch import prepared_driver_view
@@ -3596,21 +3663,18 @@ class _PolicyExecutionAdapter:
             and self.last_provider_attempt_id is None)
         if (self.failure is not None or not self._is_build_turn()
                 or self.fence is not None and view.get('contextPhase') not in {'writer_selection', 'graph_reference'} and not reviewed_auxiliary
+                and getattr(self, '_claimed_build_opening', None) != prepared.attempt_id
                 or (view.get('contextPhase') == 'graph_reference') != (graph_reference_decision is not None)
                 or (self.native_source_authority is None and not pending)
                 or canonical(view) != canonical(prepared_driver_view(prepared,projection,accounting=self._build_jev_accounting))):
             return False
-        self._active_build_driver_projection = projection
-        try:
-            if self.fence is None:
-                self._ensure_claimed(view)
-                from .build_jev_driver import capture_draft_context
-                capture_draft_context(self)
-        except AgentTurnServiceError as exc:
-            self.failure=exc
-            return False
-        finally:
-            self._active_build_driver_projection = None
+        if self.fence is None:
+            try:
+                self.claim_build_opening(view, projection, prepared.attempt_id)
+            except AgentTurnServiceError as exc:
+                self.failure = exc
+                return False
+        self._claimed_build_opening = None
         execution = self._broker_execution()
         event = _app_state_graph_execution_types().ProviderAttemptAuthorizedEventV5(
             kind='provider_attempt_authorized_v5',event_id=uuid4(),sequence=len(execution.events),provider_attempt_id=UUID(prepared.attempt_id),
@@ -3737,7 +3801,9 @@ class _PolicyExecutionAdapter:
                 record_options["measure"] = self.trace.phase_before_first_jev
             from application_state.agent_conversation.native_execution import uses_build_source_observation
 
-            pending = uses_build_source_observation(self._broker_execution())
+            # Reading a checkpointed Run through the broker materializes the entire turn.
+            pending = (getattr(self, "request", None) is not None and self.request.surface.surface_id == "build"
+                       and uses_build_source_observation(self._broker_execution()))
             if pending or record_options or checkpoint is None or not self.fence.commit_plan_provider_outcome(event):
                 if pending:
                     if not callable(self.pending_build_access):
@@ -5979,7 +6045,7 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common)
+        return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -6251,6 +6317,8 @@ def _completed_turn_replay(
     turn: Turn | MixedCompletedTurnV1,
     trace_builder: AgentTurnTraceBuilder | None = None,
     native_model_calls=None,
+    graph_model_calls=None,
+    graph_tool=None,
 ) -> AgentTurnResponse:
     """Project a completed durable receipt without loading runtime/current state."""
     mixed = isinstance(turn, MixedCompletedTurnV1)
@@ -6265,6 +6333,10 @@ def _completed_turn_replay(
             raise AgentTurnServiceError("The stored mixed answer is invalid.",
                 code="turn_receipt_unverifiable", status_code=409) from exc
     turn_meta = turn.envelope if mixed else turn
+    if turn_meta.provenance.owner_reply:
+        from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
+        request = request.model_copy(update={"graph_request": AgentTurnGraphNone(mode="none"),
+                                             "plan_context_policy": None, "graph_selection": None})
     _require_playable_target_receipt_matches_request(request, turn_meta.provenance)
     _require_play_run_receipt_matches_request(request, turn_meta.provenance, turn_meta.play_context_receipt)
     stored_context = (turn.base_projection.turn if turn.base_projection.kind=='approved' else
@@ -6299,12 +6371,12 @@ def _completed_turn_replay(
     from application_state.agent_conversation.types import LoreSaveReviewReference
 
     lore_reference = turn.completion if not mixed and isinstance(turn.completion, LoreSaveReviewReference) else None
-    direct_without_work = turn_meta.provenance.direct_graph_write and request.primary_work is None
+    direct_without_work = turn_meta.provenance.owner_reply and request.primary_work is None
     if direct_without_work and (
         turn_meta.provenance.primary_work.resolution != "absent"
         or turn_meta.provenance.surface_id != request.surface.surface_id
         or turn_meta.provenance.surface_instance_id != request.surface.instance_id
-        or turn_meta.provenance.graph_write_root_turn_id is None
+        or (not turn_meta.provenance.capability_reply and turn_meta.provenance.graph_write_root_turn_id is None)
         or request.graph_request.mode != "none"
     ):
         raise AgentTurnServiceError("Graph command identity differs from its saved turn.",
@@ -6326,6 +6398,9 @@ def _completed_turn_replay(
     trace.runtime = "generationengine_native_statement" if native_model_calls is not None else "durable_receipt"
     trace.backend = "openai" if native_model_calls is not None else "application_state"
     trace.mode = "native_statement_writer" if native_model_calls is not None else "replay"
+    if graph_model_calls:
+        trace.runtime, trace.backend, trace.mode = "pi", "typesafe", graph_tool
+        native_model_calls = graph_model_calls
     trace.bind_durable_turn(turn_meta)
     final_trace = trace.finalize_and_log(
         status="ok",
@@ -6397,7 +6472,7 @@ def _completed_turn_replay(
         if primary.kind == "plan" and primary.object_revision is not None
         else primary.revision
     )
-    if lore_reference is not None:
+    if lore_reference is not None or (primary.kind == "build" and turn_meta.provenance.owner_reply):
         revision_used = int(primary.revision)
     if primary.kind == "run" and isinstance(turn_meta.play_context_receipt, PlayRunTurnContextReceiptV2):
         revision_used = turn_meta.play_context_receipt.run_revision
@@ -6408,7 +6483,7 @@ def _completed_turn_replay(
     play_context = None
     if _governed_graph_turn(request) and not mixed and lore_reference is None:
         with reply_projection_phase("receipt_base_context_projection"):
-            if request.surface.surface_id == "play":
+            if request.play_target is not None:
                 play_context = project_play_turn_context(turn, delivery_replay=True)
             else:
                 plan_context = project_plan_turn_context(turn, delivery_replay=True)
@@ -6427,9 +6502,10 @@ def _completed_turn_replay(
             "graph_grounded_partial",
         }
     response = AgentTurnResponse(
+        capability_reply=turn_meta.provenance.capability_reply,
         **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
             "graph_write_receipt": turn_meta.graph_write_receipt}
-           if direct_without_work and request.surface.surface_id in {"plan", "build"} else {}),
+           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build"} else {}),
         plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
@@ -7369,15 +7445,12 @@ def _policy_continuity_segment(
     bootstrap: AgentPlanWorldGraphBootstrap | None = None,
     trace: AgentTurnTraceBuilder | None = None,
 ) -> tuple[UUID, str] | None:
-    """Resolve existing continuity before admission using the server's active World conversation.
-
-    Policy turns are accepted only after freezing their first provider envelope.
-    Their pre-admission lookup must nevertheless use the same conversation key
-    as completion. Client thread IDs cannot select or carry another conversation.
-    Reading an absent pointer does not create a conversation before admission.
-    """
-    with trace.measure_app_storage("policy_active_conversation_read") if trace is not None else nullcontext():
-        active = service.get_active_conversation(world_id)
+    """Freeze continuity against the same conversation used by acceptance."""
+    if request._admission is not None:
+        active = request._admission.conversation
+    else:
+        with trace.measure_app_storage("policy_active_conversation_read") if trace is not None else nullcontext():
+            active = service.get_active_conversation(world_id)
     if active is None:
         return None
     with trace.phase("policy_continuity_binding") if trace is not None else nullcontext():
@@ -7393,31 +7466,21 @@ def _policy_continuity_segment(
         )
 
 
-def _active_or_create_conversation(
+def _submission_conversation(
     service: AgentConversationService,
     *,
     world_id: str,
     turn_id: str,
     expected_conversation_id: UUID | None = None,
-    baseline: ConversationBaseline | None = None,
+    admission=None,
 ) -> Conversation:
-    if baseline is not None:
-        try:
-            target = baseline.expected_active_conversation_id
-            if target is None:
-                receipt = service.new_conversation(baseline.first_send_command(world_id, turn_id))
-                target = receipt.conversation_id
-            if expected_conversation_id is not None and expected_conversation_id != target:
-                raise ConversationBaselineConflict("The World conversation changed before provider admission")
-            # Resolve the captured row even after a switch. A concurrent identical
-            # delivery can already have admitted it. The store checks replay
-            # first, then locks and validates the pointer for any new turn.
-            return service.get_conversation(world_id, target)
-        except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
-            raise AgentTurnServiceError(
-                "The submitted World conversation pointer changed.",
-                code="conversation_changed", status_code=409, provider_dispatched=False,
-            ) from exc
+    if admission is not None:
+        active = admission.conversation
+        if (admission.world_id != world_id or admission.client_turn_id != turn_id
+                or expected_conversation_id is not None and expected_conversation_id != active.conversation_id):
+            raise AgentTurnServiceError("The admitted World conversation changed.",
+                code="conversation_changed", status_code=409, provider_dispatched=False)
+        return active
     active = service.get_active_conversation(world_id)
     if active is not None and (
         expected_conversation_id is None or active.conversation_id == expected_conversation_id
@@ -7430,14 +7493,12 @@ def _active_or_create_conversation(
         )
 
     pointer = service.get_world_pointer(world_id)
-    command = ConversationCommand(
-        world_id=world_id,
-        command_id=uuid5(NAMESPACE_URL, f"dmb-agent-new:{world_id}:{turn_id}"),
+    command = ConversationBaseline(
         expected_pointer_revision=(
             pointer.revision if pointer.active_conversation_id is None else pointer.revision - 1
         ),
         expected_active_conversation_id=None,
-    )
+    ).first_send_command(world_id, turn_id)
     try:
         if pointer.active_conversation_id is None:
             receipt = service.new_conversation(command)
@@ -7477,9 +7538,9 @@ def _accept_world_turn(
     if isinstance(submitted_intent, PlayRulesIntentV1):
         _require_play_run_receipt_matches_request(request, provenance, play_context_receipt)
     idempotency_key = _turn_idempotency_key(world_id, request.turn_id)
-    active = _active_or_create_conversation(
+    active = _submission_conversation(
         service, world_id=world_id, turn_id=request.turn_id,
-        expected_conversation_id=expected_conversation_id, baseline=request.conversation_baseline,
+        expected_conversation_id=expected_conversation_id, admission=request._admission,
     )
     conversation_id = active.conversation_id
     for _attempt in range(3):
@@ -7652,9 +7713,10 @@ def execute_agent_turn(
     graph_resolver: GraphResolver,
     plan_graph_resolver: PlanGraphResolver | None = None,
     native_graph_query_resolver=None,
-    runtime: AgentRuntime | None = None,
-    runtime_factory: Callable[[], AgentRuntime | None] | None = None,
+    runtime: AgentRuntime | GovernedConversationRuntime | None = None,
+    runtime_factory: Callable[[], AgentRuntime | GovernedConversationRuntime | None] | None = None,
     build_runtime_factory: Any | None = None,
+    idle_jev=None,
     conversation_service: AgentConversationService | None = None,
     trace_builder: AgentTurnTraceBuilder | None = None,
     operator_subject: str | None = None,
@@ -7686,47 +7748,9 @@ def execute_agent_turn(
                 status_code=503,
             ) from exc
 
-    from . import conversation_graph_write
+    from . import conversation_graph_write, conversation_opening
     from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
 
-    # Only the submitted message can request a direct write. Saved Plan
-    # and Run operations keep their separate execution contracts.
-    graph_command = (
-        conversation_graph_write.parse_command(request.message)
-        if request.world_question or request.surface.surface_id in {"build", "index"} else None
-    )
-    if graph_command is not None:
-        if (conversation_service is None or native_principal is None or native_principal.role != "gm"
-                or request.owner_scope is None or request.owner_scope.kind != "world"
-                or native_principal.auth_method != "hosted_owner"):
-            raise AgentTurnServiceError(
-                "A signed-in World owner is required to write to Graph.",
-                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
-            )
-        requested_graph_world = getattr(request.graph_request, "world_id", None)
-        if (requested_graph_world is not None
-                and (request.owner_scope is None or requested_graph_world != request.owner_scope.world_id)):
-            raise AgentTurnServiceError(
-                "Graph writes use the active World.",
-                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
-            )
-        request = request.model_copy(update={
-            "graph_request": AgentTurnGraphNone(mode="none"),
-            "graph_selection": None,
-            "plan_context_policy": None,
-        })
-
-    if _governed_graph_turn(request) and conversation_service is None:
-        raise AgentTurnServiceError(
-            "auto_plan_world requires durable replay and execution authorization support.",
-            code="plan_graph_execution_unavailable",
-            status_code=503,
-        )
-
-    original_graph_turn = None
-    graph_write_root_turn_id = None
-    durable_turn: Turn | MixedCompletedTurnV1 | None = None
-    submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent | None = None
     canonical_world_id: str | None = None
     local_lore = False
     if request.owner_scope is not None and request.owner_scope.kind == "world":
@@ -7742,37 +7766,127 @@ def execute_agent_turn(
                 status_code=403,
             )
         canonical_world_id = requested_world_id
+
+    requires_baseline = canonical_world_id is not None and (
+        request.world_question or request.surface.surface_id in {"build", "plan", "index"}
+    )
+    if requires_baseline and (request.conversation_baseline is None or conversation_service is None
+                      or "observed_reply_id" not in request.conversation_baseline.model_fields_set):
+        raise AgentTurnServiceError("World conversation submission requires the captured conversation and reply.",
+                                    code="conversation_baseline_required", status_code=422, provider_dispatched=False)
+    if request.conversation_baseline is not None and (
+            not operator_subject or (native_principal is not None and native_principal.subject != operator_subject)):
+        raise AgentTurnServiceError("The signed-in conversation owner could not be verified.",
+                                    code="conversation_owner_invalid", status_code=403, provider_dispatched=False)
+    submitted_request = request
+    original_graph_turn = None
+    graph_write_root_turn_id = None
+    # A question-only retry stays under ordinary Build retry validation,
+    # even if the original message used a Graph command.
+    read_only_retry = conversation_graph_write.question_only_retry(request)
+    answer = request.conversation_baseline and request.conversation_baseline.question_answer
+    world_reply = canonical_world_id is not None and request.world_question
+    run_reply = (answer and request.surface.surface_id == "play" and canonical_world_id is not None
+                 and conversation_service is not None and request.primary_work is not None
+                 and request.primary_work.kind == "run" and _governed_graph_turn(request)
+                 and request.authored_references is None and getattr(native_principal, "role", None) == "gm"
+                 and getattr(native_principal, "auth_method", None) == "hosted_owner")
+    if answer and (not (world_reply or run_reply)
+                   or request.retry_of or request.working_text
+                   or getattr(request.graph_request, "mode", None) != "world" or request.graph_selection
+                   or request.build_draft_context or request.plan_authoring_capture
+                   or request.build_write_capability or request.build_image_move_capture):
+        raise AgentTurnServiceError("Answers require an authorized World conversation.",
+                                    code="conversation_graph_write_denied", status_code=403, provider_dispatched=False)
+    continuation = getattr(conversation_service, "continuation", None)
+    graph_command = None
+    recovery = None
+    retained = None
+    if continuation and canonical_world_id:
+        try:
+            retained = conversation_service.effect_owner(canonical_world_id, continuation.turn_id)
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
+                                        status_code=exc.status_code, provider_dispatched=False) from exc
+    # An admitted GM can discuss work without a Graph write grant. Keep the
+    # optional effect out of the opening entirely, including legacy discovery.
+    # Explicit continuations and retries still verify their original authority.
+    if (request.retry_of is None and not answer and retained is None
+            and (not _governed_graph_turn(request)
+                 or getattr(native_principal, "role", None) != "gm"
+                 or conversation_graph_write.has_write_authority(request, native_principal))):
+        graph_command = conversation_graph_write.command_for_turn(request)
+    if (request.retry_of is not None and not read_only_retry
+            and canonical_world_id is not None and conversation_service is not None):
+        try:
+            original = conversation_service.inspect_turn(
+                world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
+            )
+            if (not isinstance(original, Turn)
+                    or original.user_text != request.message
+                    or original.revision != request.retry_of.revision):
+                raise ApplicationStateConflictError("The retry does not match the original Graph command")
+            graph_write_root_turn_id = original.provenance.graph_write_root_turn_id
+            if graph_write_root_turn_id is None:
+                # A Build answer may quote a command. Its retry stays in Build.
+                graph_command = None
+            else:
+                original_graph_turn = original
+                recorded = retained or conversation_service.effect_owner(canonical_world_id, original.turn_id)
+                if recorded:
+                    recovery = conversation_opening.recovery(recorded, request, native_principal)
+                    if recovery.root != graph_write_root_turn_id:
+                        raise ApplicationStateConflictError("The retry does not match the original operation")
+                else:
+                    graph_command = conversation_graph_write.command_for_turn(request)
+                    if graph_command is None:
+                        raise ApplicationStateConflictError("No recoverable Graph operation for this retry")
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError(
+                str(exc), code="conversation_graph_write_retry_invalid",
+                status_code=exc.status_code, provider_dispatched=False,
+            ) from exc
+    if graph_command is not None or recovery is not None:
+        # Registered recovery already authorized the actual owner and grant.
+        if conversation_service is None or (
+            graph_command is not None and not conversation_graph_write.has_write_authority(request, native_principal)
+        ):
+            raise AgentTurnServiceError(
+                "A signed-in owner of the active World is required to write to Graph.",
+                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
+            )
+        request = request.model_copy(update={
+            "working_text": None,
+            "graph_request": AgentTurnGraphNone(mode="none"),
+            "graph_selection": None,
+            "plan_context_policy": None,
+        })
+
+    if _governed_graph_turn(request) and conversation_service is None:
+        raise AgentTurnServiceError(
+            "auto_plan_world requires durable replay and execution authorization support.",
+            code="plan_graph_execution_unavailable",
+            status_code=503,
+        )
+
+    durable_turn: Turn | MixedCompletedTurnV1 | None = None
+    submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent | None = None
+    if canonical_world_id is not None:
         if conversation_service is not None:
             idempotency_key = _turn_idempotency_key(canonical_world_id, request.turn_id)
             if _lore_save_followup(request) and native_principal is not None and native_principal.role == "gm":
                 locator = request.primary_work
                 local_lore = conversation_service.admit_lore_save_followup(
                     world_id=canonical_world_id, idempotency_key=idempotency_key,
-                    conversation_id=(request.build_draft_context.conversation_id
-                                     if request.build_draft_context is not None else None),
+                    conversation_id=(request.conversation_baseline.expected_active_conversation_id
+                                     if request.conversation_baseline is not None else None),
                     surface_instance_id=request.surface.instance_id, document_id=locator.object_id,
                     revision=locator.expected_revision, content_sha256=locator.expected_content_sha256,
                 )
             submitted_intent = _submitted_turn_intent(
                 request, world_id=canonical_world_id, local_lore=local_lore,
             )
-            if graph_command is not None and request.retry_of is not None:
-                try:
-                    original_graph_turn = conversation_service.inspect_turn(
-                        world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
-                    )
-                    if (not isinstance(original_graph_turn, Turn)
-                            or original_graph_turn.user_text != request.message
-                            or original_graph_turn.revision != request.retry_of.revision):
-                        raise ApplicationStateConflictError("The retry does not match the original Graph command")
-                    graph_write_root_turn_id = original_graph_turn.provenance.graph_write_root_turn_id
-                    if graph_write_root_turn_id is None:
-                        raise ApplicationStateConflictError("The original Graph operation identity is unavailable")
-                except ApplicationStateError as exc:
-                    raise AgentTurnServiceError(
-                        str(exc), code="conversation_graph_write_retry_invalid",
-                        status_code=exc.status_code, provider_dispatched=False,
-                    ) from exc
+            if graph_write_root_turn_id is not None:
                 submitted_intent = submitted_intent.model_copy(
                     update={"graph_write_root_turn_id": graph_write_root_turn_id},
                 )
@@ -7804,6 +7918,9 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace)
             if durable_turn is not None:
                 trace.bind_durable_turn(durable_turn)
+                if request.world_question and getattr(conversation_service, "continuation", None) is not None:
+                    submitted_intent = conversation_service.continuation.frozen_intent(durable_turn, submitted_intent)
+                    request = request.model_copy(update={"working_text": submitted_intent.working_text})
             if (durable_turn is not None and request.build_write_capability is not None
                     and _governed_build_turn(request)):
                 from application_state.agent_conversation.build_authoring import recover_prepared_proposal, recover_prepared_image
@@ -7828,23 +7945,85 @@ def execute_agent_turn(
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         'The retained Build object could not be verified. No request was replayed.',
-                        code='build_prepared_recovery_invalid',status_code=409,provider_dispatched=False) from exc
+                        code='build_prepared_recovery_invalid', status_code=503 if exc.status_code == 503 else 409,
+                        provider_dispatched=False) from exc
                 if recovered is not None:
                     durable_turn = recovered
             if durable_turn is not None and durable_turn.status == "completed":
                 return _completed_turn_replay(
                     request, owner=owner, turn=durable_turn, trace_builder=trace
                 )
+            if (durable_turn is not None and durable_turn.provenance.direct_graph_write
+                    and graph_command is None and recovery is None):
+                try:
+                    recorded = retained or conversation_service.effect_owner(canonical_world_id, durable_turn.turn_id)
+                    if not recorded or recorded.root != durable_turn.provenance.graph_write_root_turn_id:
+                        raise ApplicationStateConflictError("No matching owner for the original operation")
+                    recovery = conversation_opening.recovery(recorded, request, native_principal)
+                except ApplicationStateError as exc:
+                    raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
+                                                status_code=exc.status_code, provider_dispatched=False) from exc
 
-    if graph_command is not None:
+    if (canonical_world_id is not None and conversation_service is not None
+            and request.conversation_baseline is not None):
+        from application_state.agent_conversation.conversation_objective import actor_key
+        try:
+            captures = [value for value in (request.build_draft_context, request.plan_authoring_capture,
+                                            request.build_write_capability, request.build_image_move_capture)
+                        if value is not None]
+            admission = conversation_service.admit_conversation(
+                canonical_world_id, actor_key(operator_subject), request.turn_id,
+                request.conversation_baseline, accepted=durable_turn, message=request.message,
+                requires_reservation=bool(captures),
+            )
+            if answer:
+                from .conversation_opening import bindings
+                if not any(b.capability.key == admission.question_capability
+                           and b.allows(request, native_principal) for b in bindings()):
+                    raise AgentTurnServiceError("This question is unavailable.", code="question_denied",
+                                                status_code=403, provider_dispatched=False)
+            for capture in captures:
+                if (capture.conversation_id != admission.conversation.conversation_id
+                        or capture.expected_pointer_revision != admission.pointer_revision):
+                    raise ConversationBaselineConflict("Authoring capture belongs to another conversation")
+            request = request.model_copy()
+            request._admission = admission
+        except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
+            # A duplicate can miss reconciliation just before another delivery
+            # commits and the user switches conversations. Only the same durable
+            # key, intent and frozen baseline may win over a stale pointer.
+            if durable_turn is None and isinstance(exc, ConversationBaselineConflict):
+                try:
+                    winner = conversation_service.reconcile_turn(
+                        canonical_world_id, idempotency_key, submitted_intent,
+                        conversation_baseline=request.conversation_baseline,
+                    )
+                except ApplicationStateConflictError as conflict:
+                    raise AgentTurnServiceError(str(conflict), code="turn_idempotency_conflict",
+                                                status_code=409, provider_dispatched=False) from conflict
+                if winner is not None and (isinstance(winner, MixedCompletedTurnV1) or winner.status == "completed"):
+                    return _completed_turn_replay(request, owner=owner, turn=winner, trace_builder=trace)
+                if winner is None and answer:
+                    raise AgentTurnServiceError(str(exc), code="question_answer_stale", status_code=409,
+                                                provider_dispatched=False) from exc
+            raise AgentTurnServiceError(str(exc), code="conversation_changed", status_code=409,
+                                        provider_dispatched=False) from exc
+
+    if graph_command is not None or recovery is not None:
         try:
             graph_command_work = (
-                work_resolver(request, owner) if durable_turn is None and request.primary_work is not None else None
+                work_resolver(submitted_request, owner) if durable_turn is None and request.primary_work is not None else None
             )
+            target = None
+            if graph_command_work is not None and request.playable_target is not None:
+                try:
+                    target = resolve_agent_plan_playable_target(request.playable_target, graph_command_work.plan_markdown)
+                except AgentPlanPlayableTargetError as exc:
+                    raise AgentTurnServiceError(str(exc), code="plan_playable_target_unavailable", status_code=422) from exc
             local_turn = durable_turn or _accept_world_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(
-                    request, world_id=canonical_world_id, work=graph_command_work,
+                    request, world_id=canonical_world_id, work=graph_command_work, playable_target=target,
                 ).model_copy(update={
                     "direct_graph_write": True,
                     "graph_write_root_turn_id": graph_write_root_turn_id,
@@ -7857,6 +8036,22 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
+            root = local_turn.effect_root
+            step = recovery or conversation_graph_write.journal_step(root, graph_command)
+            if root != step.root:
+                raise ApplicationStateConflictError("The accepted operation differs from the recorded root")
+            verified_reply = None
+            if continuation is not None:
+                if not local_turn.provenance.direct_graph_write:
+                    raise ApplicationStateConflictError("No operation to reconcile")
+                try:
+                    verified_reply = step.inspect(principal=native_principal, world_id=canonical_world_id)
+                except conversation_opening.ReceiptUnavailable as exc:
+                    raise AgentTurnServiceError(
+                        str(exc), code="graph_receipt_unavailable", status_code=503, provider_dispatched=False,
+                    ) from exc
+                except conversation_opening.EffectUnverified as exc:
+                    raise ApplicationStateConflictError("Operation outcome is still unconfirmed") from exc
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
                 expected_revision=local_turn.revision, lease_seconds=120,
@@ -7865,38 +8060,17 @@ def execute_agent_turn(
                 return _completed_turn_replay(request, owner=owner, turn=claim.turn, trace_builder=trace)
             if claim.disposition == "pending":
                 raise ApplicationStateConflictError("This Graph save is already running")
-            current = claim.turn
-            graph_action_turn_id = (
-                current.provenance.graph_write_root_turn_id
-                if isinstance(current, Turn) else None
-            ) or graph_write_root_turn_id or local_turn.turn_id
-            try:
-                reply = graph_command if isinstance(graph_command, str) else conversation_graph_write.execute(
-                    graph_command, principal=native_principal, world_id=canonical_world_id,
-                    turn_id=str(graph_action_turn_id),
-                )
-            except conversation_graph_write.GraphWriteUnverified as exc:
-                conversation_service.fail_turn(TurnFailure(
-                    world_id=current.world_id, conversation_id=current.conversation_id,
-                    turn_id=current.turn_id, expected_revision=current.revision,
-                    failure_code="conversation_graph_write_unverified",
-                ))
-                raise AgentTurnServiceError(
-                    str(exc), code="conversation_graph_write_unverified",
-                    status_code=503, provider_dispatched=False,
-                ) from exc
-            completed = conversation_service.complete_turn(TurnResult(
-                world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision,
-                assistant_text=reply.text if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else reply,
-                graph_write_receipt=reply.receipt if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else None,
-            ))
+            graph_calls = []
+            fence = _ClaimFence(conversation_service, claim.turn, trace=trace)
+            completed = step.resume(fence, principal=native_principal, calls=graph_calls,
+                                    transport=native_statement_transport, verified_reply=verified_reply)
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
                 str(exc), code="conversation_graph_write_unavailable",
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
-        return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace)
+        return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace,
+                                      graph_model_calls=graph_calls, graph_tool=step.tool)
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:
@@ -7927,6 +8101,19 @@ def execute_agent_turn(
     resume_anchored_references = (durable_turn is not None
         and safe_reclaimable_anchored_references(durable_turn))
     resume_writer_handoff = durable_turn is not None and recoverable_writer_handoff(durable_turn)
+    continuation = getattr(conversation_service, "continuation", None)
+    resume_opening = False
+    if continuation is not None:
+        from application_state.agent_conversation.native_plan_session import unstarted_opening
+
+        resume_opening = unstarted_opening(durable_turn)
+    if continuation is not None and not (
+        resume_opening or resume_writer_handoff or resume_anchored_references
+    ):
+        raise AgentTurnServiceError(
+            "No verified checkpoint for this continuation.",
+            code="turn_continuation_unavailable", status_code=409, provider_dispatched=False,
+        )
     if durable_turn is not None and not resume_writer_handoff:
         from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
 
@@ -7936,9 +8123,9 @@ def execute_agent_turn(
                 code='turn_already_authorized', status_code=409, provider_dispatched=None)
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-    prepare_deferred_play_query = None
+    prepare_deferred_discussion_query = None
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
-    resumes_deferred = isinstance(retained_pending, NativeBuildQueryPendingV1)
+    resumes_deferred = resume_opening or isinstance(retained_pending, NativeBuildQueryPendingV1)
     selected_knowledge_context = None
     if request.selected_knowledge is not None:
         if conversation_service is None or not operator_subject:
@@ -8232,8 +8419,6 @@ def execute_agent_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(request, world_id=canonical_world_id, work=work),
                 submitted_intent=submitted_intent,
-                expected_conversation_id=(None if request.build_draft_context is None
-                                          else request.build_draft_context.conversation_id),
             )
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
@@ -8273,9 +8458,10 @@ def execute_agent_turn(
     if work is not None and work.build_source is not None:
         if request.surface.surface_id != "build" or work.kind != "build":
             raise AgentTurnServiceError("Build source resolved outside Build", code="build_source_scope_rejected", status_code=403)
-        runtime_message = _build_invocation_message(work, request.message)
-        if _governed_build_turn(request):
-            runtime_message += "\n\n" + _BUILD_GRAPH_ANSWER_INSTRUCTIONS
+        if not pending_build:
+            runtime_message = _build_invocation_message(work, request.message)
+            if _governed_build_turn(request):
+                runtime_message += "\n\n" + _BUILD_GRAPH_ANSWER_INSTRUCTIONS
     if work is not None and work.plan_markdown is not None:
         if (
             (work.content_basis is None and durable_turn is None)
@@ -8384,16 +8570,11 @@ def execute_agent_turn(
         source_revision = getattr(frozen.source_authority, "revision_id", None) if frozen is not None else None
         # A fresh ordinary Plan turn may decide whether Graph is needed before
         # discovery. Explicit human Graph selections retain their existing path.
-        can_defer_plan = (durable_turn is None and request.retry_of is None
-            and request.surface.surface_id == 'plan'
-            and isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)
-            and request.authored_references is None and request.graph_selection is None
-            and request.selected_knowledge is None and (request.graph_request.mode == 'none'
-                or request.graph_request.focus.kind == 'none'))
+        can_defer_plan = durable_turn is None and defer_plan_sources(request)
         from application_state.agent_conversation.native_context import (
             NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
-        defer_play = (request.surface.surface_id == 'play' and (
+        defer_discussion = ((request.surface.surface_id == 'play' or request.world_question) and (
             durable_turn is None and request.retry_of is None and request.authored_references is None
             or type(retained_pending) is NativePlayWorldPendingV1
         ))
@@ -8415,12 +8596,12 @@ def execute_agent_turn(
                 lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                 revision_id=source_revision, phase=trace.phase,
             )
-        if defer_play:
+        if defer_discussion:
             native_query = native_source_authority = NativePlayWorldPendingV1(
                 managed_world_id=canonical_world_id, question=request.message,
             )
 
-            def prepare_deferred_play_query():
+            def prepare_deferred_discussion_query():
                 if not callable(native_graph_query_resolver):
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
@@ -8428,8 +8609,8 @@ def execute_agent_turn(
                     canonical_world_id, native_principal,
                     revision_id=getattr(request.graph_request, "revision_pin", None),
                     resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
-                    phase=trace.phase, source_phase="play_native_source_authority",
-                    query_phase="play_native_statement_query",
+                    phase=trace.phase, source_phase="world_native_source_authority" if request.world_question else "play_native_source_authority",
+                    query_phase="world_native_statement_query" if request.world_question else "play_native_statement_query",
                     allow_selective=(durable_turn is None and request.retry_of is None
                         and request.authored_references is None and request.graph_selection is None
                         and request.selected_knowledge is None),
@@ -8469,14 +8650,14 @@ def execute_agent_turn(
         # The source owner is established first. A provisioning-only World has
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
-        if (not defer_play and native_graph_query_resolver is None and
+        if (not defer_discussion and native_graph_query_resolver is None and
                 (request.world_question or _governed_build_turn(request) or request.surface.surface_id == "play"
                  or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
         # The ordinary request explicitly selects its Graph source. Retained
         # receipts pin that source; no empty-result or error-based fallback.
-        if (not defer_play and native_graph_query_resolver is not None and (
+        if (not defer_discussion and native_graph_query_resolver is not None and (
                 isinstance(frozen, (graph_types.PlanNativeContextReceiptV1,graph_types.SurfaceNativeContextReceiptV1))
                 or frozen is None and (request.world_question or _governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
             from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
@@ -8760,100 +8941,97 @@ def execute_agent_turn(
                 pointer_work_id = segment_thread_id
                 pointer_thread_id = segment_thread_id
 
-    context_assembly_span = trace.start_phase("context_assembly")
-    context_assembly_status = "ok"
-    try:
-        if (
-            _governed_graph_turn(request)
-            and durable_turn is None
-            and policy_conversation_id is None
-        ):
-            # A first Ask has no canonical segment key yet. Do not fall back
-            # to the legacy Plan/client-thread binding: it may belong to an
-            # unrelated conversation and leak into this Ask. Reconciled turns
-            # already selected their frozen canonical segment above.
-            pointer = HermesStructuredPointerResolution(
-                continuity_session_id=None,
-                pointer_status="absent",
-                pointer_in_request=False,
-            )
-        else:
-            pointer = pointer_store.resolve_structured_for_request(
-                owner_kind=pointer_owner_kind,
-                owner_id=pointer_owner_id,
-                work_kind=pointer_work_kind,
-                work_id=pointer_work_id,
-                agent_thread_id=pointer_thread_id,
-                pointer_id=None,
-            )
-        if pointer.pointer_status == "rejected" and plan_continuity:
-            if running_turn is not None and conversation_service is not None:
-                conversation_service.fail_turn(
-                    TurnFailure(
-                        world_id=running_turn.world_id,
-                        conversation_id=running_turn.conversation_id,
-                        turn_id=running_turn.turn_id,
-                        expected_revision=running_turn.revision,
-                        failure_code="hermes_continuity_unavailable",
-                    )
+    # Pending Build uses the durable conversation and Jev's typed inputs.
+    # It never consumes a Hermes session pointer or a generic invocation.
+    if not pending_build:
+        with trace.phase("context_assembly"):
+            if (
+                _governed_graph_turn(request)
+                and durable_turn is None
+                and policy_conversation_id is None
+            ):
+                # A first Ask has no canonical segment key yet. Do not fall back
+                # to the legacy Plan/client-thread binding: it may belong to an
+                # unrelated conversation and leak into this Ask. Reconciled turns
+                # already selected their frozen canonical segment above.
+                pointer = HermesStructuredPointerResolution(
+                    continuity_session_id=None,
+                    pointer_status="absent",
+                    pointer_in_request=False,
                 )
-            raise AgentTurnServiceError(
-                "Saved conversation continuity is unavailable or expired. "
-                "Choose New conversation to start fresh; the saved work was not changed.",
-                code="hermes_continuity_unavailable",
-                status_code=409,
-            )
-        if pointer.pointer_status == "rejected" or (plan_binding and not plan_continuity):
-            pointer = HermesStructuredPointerResolution(
-                continuity_session_id=None,
-                pointer_status="recovered",
-                pointer_in_request=pointer.pointer_in_request,
-                recovery_message=pointer.recovery_message,
-            )
-        if envelope is None:
-            assembly = assemble_agent_conversation_context(
-                question=runtime_message,
-                runtime_session_id=pointer.continuity_session_id,
-                thread_id=pointer_thread_id,
-                turn_id=request.turn_id,
-                surface_context=surface_context,
-            )
-        else:
-            assembly = assemble_agent_graph_context(
-                question=runtime_message,
-                graph_envelope=envelope,
-                root=root,
-                thread_id=pointer_thread_id,
-                turn_id=request.turn_id,
-                runtime_session_id=pointer.continuity_session_id,
-                surface_context=surface_context,
-                retrieval_session=(
-                    None if policy_bootstrap is None else policy_bootstrap.retrieval_session
-                ),
-            )
-        if work is not None and work.session_evidence is not None and request.surface.surface_id != "play":
-            assembly = replace(assembly, invocation=replace(assembly.invocation,
-                context_packet=replace(assembly.invocation.context_packet,session_evidence=work.session_evidence),
-                input_kind="server_assembled_saved_work" if work.session_evidence.get("sessions") else assembly.invocation.input_kind))
-        if selected_knowledge_context is not None:
-            assembly = replace(assembly, invocation=replace(
-                assembly.invocation,
-                context_packet=replace(assembly.invocation.context_packet,
-                                       selected_knowledge_context=selected_knowledge_context),
-                input_kind="server_assembled_saved_work",
-            ))
-        if work is not None and (work.build_source is not None or work.plan_markdown is not None
-                or request.surface.surface_id == "play" and request.play_target is not None):
-            # This field contains verified saved-work assembly, not only the
-            # public question. IPC and final provider budgets bound its full bytes.
-            assembly = replace(assembly, invocation=replace(
-                assembly.invocation, input_kind="server_assembled_saved_work",
-            ))
-    except Exception:
-        context_assembly_status = "error"
-        raise
-    finally:
-        trace.complete_phase(context_assembly_span, status=context_assembly_status)
+            else:
+                pointer = pointer_store.resolve_structured_for_request(
+                    owner_kind=pointer_owner_kind,
+                    owner_id=pointer_owner_id,
+                    work_kind=pointer_work_kind,
+                    work_id=pointer_work_id,
+                    agent_thread_id=pointer_thread_id,
+                    pointer_id=None,
+                )
+            if pointer.pointer_status == "rejected" and plan_continuity:
+                if running_turn is not None and conversation_service is not None:
+                    conversation_service.fail_turn(
+                        TurnFailure(
+                            world_id=running_turn.world_id,
+                            conversation_id=running_turn.conversation_id,
+                            turn_id=running_turn.turn_id,
+                            expected_revision=running_turn.revision,
+                            failure_code="hermes_continuity_unavailable",
+                        )
+                    )
+                raise AgentTurnServiceError(
+                    "Saved conversation continuity is unavailable or expired. "
+                    "Choose New conversation to start fresh; the saved work was not changed.",
+                    code="hermes_continuity_unavailable",
+                    status_code=409,
+                )
+            if pointer.pointer_status == "rejected" or (plan_binding and not plan_continuity):
+                pointer = HermesStructuredPointerResolution(
+                    continuity_session_id=None,
+                    pointer_status="recovered",
+                    pointer_in_request=pointer.pointer_in_request,
+                    recovery_message=pointer.recovery_message,
+                )
+            if envelope is None:
+                assembly = assemble_agent_conversation_context(
+                    question=runtime_message,
+                    runtime_session_id=pointer.continuity_session_id,
+                    thread_id=pointer_thread_id,
+                    turn_id=request.turn_id,
+                    surface_context=surface_context,
+                )
+            else:
+                assembly = assemble_agent_graph_context(
+                    question=runtime_message,
+                    graph_envelope=envelope,
+                    root=root,
+                    thread_id=pointer_thread_id,
+                    turn_id=request.turn_id,
+                    runtime_session_id=pointer.continuity_session_id,
+                    surface_context=surface_context,
+                    retrieval_session=(
+                        None if policy_bootstrap is None else policy_bootstrap.retrieval_session
+                    ),
+                )
+            if work is not None and work.session_evidence is not None and request.surface.surface_id != "play":
+                assembly = replace(assembly, invocation=replace(assembly.invocation,
+                    context_packet=replace(assembly.invocation.context_packet,session_evidence=work.session_evidence),
+                    input_kind="server_assembled_saved_work" if work.session_evidence.get("sessions") else assembly.invocation.input_kind))
+            if selected_knowledge_context is not None:
+                assembly = replace(assembly, invocation=replace(
+                    assembly.invocation,
+                    context_packet=replace(assembly.invocation.context_packet,
+                                           selected_knowledge_context=selected_knowledge_context),
+                    input_kind="server_assembled_saved_work",
+                ))
+            if work is not None and (work.build_source is not None or work.plan_markdown is not None
+                    or request.surface.surface_id == "play" and request.play_target is not None):
+                # This field contains verified saved-work assembly, not only the
+                # public question. IPC and final provider budgets bound its full bytes.
+                assembly = replace(assembly, invocation=replace(
+                    assembly.invocation, input_kind="server_assembled_saved_work",
+                ))
+        trace.context_summary = dict(assembly.trace_summary)
 
     renewer: _TurnClaimRenewer | None = None
     if (
@@ -8900,8 +9078,8 @@ def execute_agent_turn(
     try:
         with trace.phase("runtime_creation"):
             from .build_jev_harness import BuildJevHarness
-            from .plan_jev_harness import PlanJevHarness, default_plan_jev_runtime
-            from .play_jev_harness import default_play_jev_runtime, default_discussion_runtime
+            from .plan_jev_harness import default_plan_jev_runtime
+            from .play_jev_harness import default_play_pi_runtime, default_discussion_runtime
             from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type, PreparedBuildJevRuntime
             # Saved Build and Rules remain usable before source ingestion. The
             # current driver validates discovery status; never silently switch to
@@ -8915,12 +9093,15 @@ def execute_agent_turn(
                     selected_runtime = default_discussion_runtime()
                 elif default_build_jev:
                     selected_runtime = (build_runtime_factory or PreparedBuildJevRuntime()).create()
+                    if isinstance(build_runtime_factory, PreparedBuildJevRuntime):
+                        selected_runtime.idle_jev = idle_jev
                 elif default_plan_jev:
                     selected_runtime = default_plan_jev_runtime()
+                    selected_runtime.idle_jev = idle_jev
                 elif request.surface.surface_id == "play" and native_surface_sources:
-                    selected_runtime = default_play_jev_runtime()
+                    selected_runtime = default_play_pi_runtime()
                 else:
-                    selected_runtime = default_hermes_agent_runtime()
+                    selected_runtime = SavedDiscussion()
             descriptor = descriptor_for_runtime(selected_runtime)
     except Exception as exc:
         running_turn = _stop_claim_renewer(renewer, running_turn)
@@ -8955,7 +9136,6 @@ def execute_agent_turn(
     trace.runtime = descriptor.trace_runtime
     trace.backend = descriptor.trace_backend
     trace.mode = descriptor.trace_mode
-    trace.context_summary = dict(assembly.trace_summary)
     if _governed_graph_turn(request):
         if (
             conversation_service is None or canonical_world_id is None
@@ -8966,8 +9146,9 @@ def execute_agent_turn(
                 "The Plan Graph execution basis is incomplete.",
                 code="plan_graph_execution_unavailable", status_code=503,
             )
+        governed = isinstance(selected_runtime, GovernedConversationRuntime)
         guarded_run = getattr(selected_runtime, "run_with_provider_authorization", None)
-        if not callable(guarded_run):
+        if not governed and not callable(guarded_run):
             raise AgentTurnServiceError(
                 "The selected Agent Harness cannot authorize provider requests.",
                 code="plan_graph_execution_unavailable", status_code=503,
@@ -8988,7 +9169,7 @@ def execute_agent_turn(
         )
         budget = (selected_runtime.configured_budget(request, defer_related_pages=True)
             if deferred_pages and isinstance(selected_runtime, BuildJevHarness)
-            else selected_runtime.configured_budget(request) if isinstance(selected_runtime, (BuildJevHarness, PlanJevHarness))
+            else selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
             else _policy_request_budget())
         if shared_authored_pages:
             budget["buildJevActions"]["shared_saved_page_ballot"] = True
@@ -9037,28 +9218,70 @@ def execute_agent_turn(
             adapter.prepare_deferred_build_query = prepare_deferred_build_query
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
-        if isinstance(selected_runtime, PlanJevHarness):
-            adapter.prepare_deferred_play_query = prepare_deferred_play_query
+        if governed:
+            if (request.world_question and native_principal is not None and native_principal.role == "gm"
+                    and native_principal.auth_method != "hosted_guest" and callable(authorize_build_world)):
+                adapter.authorize_saved_context = authorize_build_world
+                if request.origin_work and not request.working_text:
+                    adapter.resolve_saved_context = work_resolver
+            adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
-            # Jev has no Hermes session memory. Read the canonical conversation
+            # Read the canonical conversation
             # once, then share the same reference-only snapshot with every
             # decision and the writer. Client thread IDs never select history.
             history = []
             previous_turns = []
             retained_navigation = ()
-            if policy_conversation_id is not None or durable_turn is not None:
+            # Admission can reserve a conversation before its first message.
+            # Recovery must use the accepted sequence, even if later turns exist.
+            has_history = (durable_turn.sequence > 1 if durable_turn is not None else
+                           policy_conversation_id is not None and (
+                               request._admission is None or request._admission.conversation.next_turn_sequence > 1))
+            if has_history:
                 conversation_id = (durable_turn.conversation_id if durable_turn is not None
                     else policy_conversation_id)
+                page = {"before_sequence": durable_turn.sequence} if durable_turn is not None else {}
                 with trace.measure_app_storage("turn_opening_conversation_history"):
-                    previous_turns = conversation_service.list_turns(
-                        canonical_world_id, conversation_id,
-                        **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
-                    )
-                for previous in previous_turns:
-                    envelope = previous.envelope if isinstance(previous, MixedCompletedTurnV1) else previous
-                    if envelope.status == "completed" and previous.assistant_text:
-                        history.extend([{"role": "user", "content": envelope.user_text},
-                            {"role": "assistant", "content": previous.assistant_text}])
+                    if adapter.bootstrap is None and type(conversation_service) is AgentConversationService:
+                        history, adapter.revision_objective, adapter.prior_graph_save_sha256 = (
+                            conversation_service.opening_context(canonical_world_id, conversation_id, **page)
+                        )
+                    else:
+                        # Retained graph navigation needs the complete validated turns.
+                        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+                        from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
+                        from application_state.agent_conversation.native_plan_opening import prior_graph_save
+                        previous_turns = conversation_service.list_turns(
+                            canonical_world_id, conversation_id, opening=True, **page)
+                        history, adapter.revision_objective = opening_dialogue(
+                            previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                        previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
+                        adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
+                if adapter.revision_objective is not None and callable(authorize_build_world):
+                    adapter.revision_access = _pending_build_app_access(
+                        canonical_world_id, authorize_build_world, native_principal)
+            capture = request.plan_authoring_capture
+            if capture is not None and capture.saved_reply is not None:
+                from application_state.plan_action_dialogue.service import PlanActionDialogueService
+                from application_state.plan_action_dialogue.types import PlanActionBasis
+                from . import hosted_auth
+                from .plan_source_turn import _plan_basis
+
+                if (hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS
+                        or native_principal is None or native_principal.role != "gm"):
+                    raise AgentTurnServiceError("Saved Plan replies require the local GM.",
+                        code="native_source_access_denied", status_code=403, provider_dispatched=False)
+                if (work is None or work.content_basis is None or capture.conversation_id != (
+                        durable_turn.conversation_id if durable_turn is not None else policy_conversation_id)):
+                    raise AgentTurnServiceError("The Plan conversation changed before replying.",
+                        code="plan_authoring_target_changed", status_code=409, provider_dispatched=False)
+                try:
+                    history.extend(PlanActionDialogueService().saved_reply_dialogue(
+                        capture, PlanActionBasis.model_validate(_plan_basis(work).model_dump()), turn=durable_turn,
+                    ))
+                except ApplicationStateConflictError as exc:
+                    raise AgentTurnServiceError("The saved question or selection changed. Start a fresh edit.",
+                        code="plan_authoring_target_changed", status_code=409, provider_dispatched=False) from exc
             if (previous_turns and adapter.bootstrap is not None and not adapter.bootstrap.navigation_candidates
                     and not adapter.bootstrap.retrieval_session.referents):
                 authority = _app_state_graph_execution_types().PlanWorldGraphAuthorityV1(
@@ -9076,7 +9299,7 @@ def execute_agent_turn(
                 assembly.invocation, plan_continuity_turn=plan_continuity,
                 graph_read_profile=("governed_build" if _governed_build_turn(request) else "world_graph"),
             )
-            if request.surface.surface_id == 'play':
+            if request.play_target is not None:
                 from application_state.agent_conversation.corpus_source_search import enabled as corpus_enabled
                 frozen_policy = (adapter.turn.graph_context_execution.policy if adapter.turn is not None else None)
                 invocation = replace(invocation,capability_policy=replace(invocation.capability_policy,
@@ -9116,7 +9339,7 @@ def execute_agent_turn(
                     for previous in recent if previous.status == "completed" and previous.assistant_text)
                 for previous in recent:
                     if previous.status == "completed":
-                        dialogue.extend([{"role": "user", "content": previous.user_text},
+                        dialogue.extend([{"role": "user", "content": meta.user_text},
                                          {"role": "assistant", "content": previous.assistant_text or ""}])
                 from application_state.build_proposal.service import BuildProposalService
                 proposals = BuildProposalService().list(capability.basis.world_id, capability.conversation_id)
@@ -9410,7 +9633,7 @@ def execute_agent_turn(
                 None if pointer_binding is None else pointer_binding.pointer_id
             )
             return AgentRulesTurnResponseV1.model_validate(payload)
-        if request.surface.surface_id == "play" and _governed_graph_turn(request):
+        if request.play_target is not None and _governed_graph_turn(request):
             assert isinstance(response, AgentPlayGraphTurnResponseV1)
             return response.model_copy(update={
                 "play_context": response.play_context.model_copy(update={
@@ -9484,6 +9707,19 @@ def execute_agent_turn(
             invocation = replace(
                 assembly.invocation, plan_continuity_turn=plan_continuity
             )
+            if type(selected_runtime) is SavedDiscussion and running_turn is not None and running_turn.sequence > 1:
+                # The durable segment is the authority. Never load another work basis or provider profile.
+                prior = conversation_service.list_turns(
+                    canonical_world_id, running_turn.conversation_id, limit=6,
+                    before_sequence=running_turn.sequence,
+                )
+                dialogue = []
+                for previous in prior:
+                    meta = previous.envelope if isinstance(previous, MixedCompletedTurnV1) else previous
+                    if meta.status == "completed" and meta.provenance == running_turn.provenance:
+                        dialogue.extend([{"role": "user", "content": meta.user_text},
+                                         {"role": "assistant", "content": previous.assistant_text or ""}])
+                invocation = replace(invocation, conversation_history=dialogue)
             if (request.surface.surface_id in {"plan", "play"} and request.graph_request.mode == "none"
                     and running_turn is not None and conversation_service is not None and renewer is not None):
                 from .rules_only_runtime import RulesOnlyRuntime
@@ -9513,7 +9749,7 @@ def execute_agent_turn(
             if plan_continuity and result.status == "ok":
                 if not result.runtime_session_id:
                     raise AgentTurnServiceError(
-                        "Hermes did not return a persistent conversation session. "
+                        "Buddy did not return a persistent conversation session. "
                         "Choose New conversation to start fresh; the saved work was not changed.",
                         code="hermes_continuity_unavailable",
                         status_code=409,
@@ -9531,7 +9767,7 @@ def execute_agent_turn(
                         hermes_session_id=pointer.continuity_session_id,
                     )
                     raise AgentTurnServiceError(
-                        "Hermes could not resume the saved conversation. "
+                        "Buddy could not resume the saved conversation. "
                         "Choose New conversation to start fresh; the saved work was not changed.",
                         code="hermes_continuity_unavailable",
                         status_code=409,
@@ -9729,7 +9965,7 @@ def execute_agent_turn(
     if result is not None and plan_continuity and result.status == "ok":
         if not result.runtime_session_id:
             raise AgentTurnServiceError(
-                "Hermes did not return a persistent conversation session. "
+                "Buddy did not return a persistent conversation session. "
                 "Choose New conversation to start fresh; the saved work was not changed.",
                 code="hermes_continuity_unavailable",
                 status_code=409,
@@ -9747,7 +9983,7 @@ def execute_agent_turn(
                 hermes_session_id=pointer.continuity_session_id,
             )
             raise AgentTurnServiceError(
-                "Hermes could not resume the saved conversation. "
+                "Buddy could not resume the saved conversation. "
                 "Choose New conversation to start fresh; the saved work was not changed.",
                 code="hermes_continuity_unavailable",
                 status_code=409,

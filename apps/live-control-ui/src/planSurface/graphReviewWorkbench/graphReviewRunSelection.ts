@@ -1,3 +1,5 @@
+import { hasGraphReviewHandoff, IDENTITY_PARAMS } from "./graphReviewIdentity";
+
 /** Exact Graph Review handoff identity — never uses latest-run inference. */
 
 /** Workspace lineage confirmed by the server, never read from the URL. */
@@ -13,8 +15,6 @@ export interface GraphReviewExactRunHandoff {
   revision: number | null;
   errors: string[];
 }
-
-const IDENTITY_PARAMS = ["extractionRunId", "sourceArtifactId", "documentId", "revision"] as const;
 
 function singleValue(
   params: URLSearchParams,
@@ -43,7 +43,7 @@ export function parseGraphReviewRunHandoff(
   search: string | null | undefined = typeof window !== "undefined" ? window.location.search : null,
 ): GraphReviewExactRunHandoff | null {
   const params = new URLSearchParams(search ?? "");
-  if (!IDENTITY_PARAMS.some((name) => params.has(name))) return null;
+  if (!hasGraphReviewHandoff(params)) return null;
 
   const errors: string[] = [];
   const extractionRunId = singleValue(params, "extractionRunId", errors);

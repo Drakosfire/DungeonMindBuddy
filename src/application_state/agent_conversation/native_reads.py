@@ -432,7 +432,7 @@ def score_source_match(words, matched_terms, frequency, eligible_count):
 def score_native_body_search(capture, authority, user_text, *, retained_catalogs=()):
     """Build lexical ballot inputs from the exact admitted bodies and passages."""
     from .corpus_source_search import terms
-    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
+    from .native_source_catalog import INSPECTED_SOURCE_SELECTOR, RECAP_AUTHORITY_SELECTOR, SELECTOR
 
     from collections import Counter
     import re
@@ -463,9 +463,13 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
         body = capture.bodies[key]
         selector = retained_selectors.get(key)
         if selector is None:
-            selector = (RECAP_AUTHORITY_SELECTOR
-                        if artifact.source_classification == "dungeonbuddy.source:session_recap"
-                        else SELECTOR)
+            if artifact.source_classification == "dungeonbuddy.source:session_recap":
+                selector = RECAP_AUTHORITY_SELECTOR
+            else:
+                # Use direct inspection's paragraph handles only with a real
+                # break. Its fallback midpoint can bisect soft-wrapped prose.
+                separated = any(not line.strip() for line in body.strip().splitlines())
+                selector = INSPECTED_SOURCE_SELECTOR if separated else SELECTOR
         catalog = build_native_body_catalog(authority, member, body, selector_policy=selector)
         catalogs.append(catalog)
         for section in catalog.sections:
@@ -645,17 +649,13 @@ def _body_group(execution, grants, *, current):
             raise ValueError('Native body group changed its current controller')
     positions = [selection.selected_handles.index(h) for h in handles]
     if positions != list(range(positions[0], positions[0] + len(positions))):
-        from .native_execution import NativePlanActionV2, NativePlanActionV3
-
         selected_slice = selection.selected_handles[positions[0]:positions[-1] + 1]
         granted = set(handles)
-        action = getattr(getattr(execution, 'policy', None), 'action', None)
-        require_passage = type(action) in (NativePlanActionV2, NativePlanActionV3)
         # Recheck against the original prefix, including when settling or replaying
         # the group. Its own outcomes cannot supply missing admission evidence.
         if positions != sorted(positions) or any(
                 not selected_batch_covering_reads(execution, selection, handle, before_sequence=first.sequence,
-                    require_passage=require_passage, current_selection_only=True)
+                    current_selection_only=True)
                 for handle in selected_slice if handle not in granted):
             raise ValueError('Native body group must follow selected order across only covered sections')
     if len(grants) > 1 and (any(g.retrieval_kind != 'section' for g in grants)
@@ -884,7 +884,7 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
     result = read(deepcopy(auth))
     catalog, excerpt = result if result is not None else (None, None)
     return NativeDirectSourceObservedV1(event_id=event_id, sequence=len(execution.events),
-        authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt,
+        authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt, passage_policy="short_prose_v1",
         failure_code=None if result is not None else "native_body_unavailable")
 
 
@@ -939,7 +939,6 @@ def saved_page_passage_handles(selected):
 
 def authorize_following_passages(execution, selection, following_handles, outcomes, *, replay=False):
     from functools import partial
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
 
     prior = following_passage_grants(execution.events, outcomes[-1]) if replay else ()
     # Append references only. No Turn reconstruction, decoding, or copy of old events.
@@ -947,8 +946,7 @@ def authorize_following_passages(execution, selection, following_handles, outcom
     prefix = execution.model_copy(update={'events': (
         execution.events[:next_sequence] if replay else [*execution.events, *outcomes]
     )})
-    require_passage = type(getattr(execution.policy, 'action', None)) in (NativePlanActionV2, NativePlanActionV3)
-    covered = partial(selected_batch_covering_reads, prefix, selection, require_passage=require_passage)
+    covered = partial(selected_batch_covering_reads, prefix, selection)
     for index, handle in enumerate(following_handles):
         if not covered(handle):
             break
@@ -1013,6 +1011,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
         event_id = row['event_id']
         outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
             authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
+            passage_policy=previous[auth_id].passage_policy if auth_id in previous else 'short_prose_v1',
             failure_code=None if result is not None else 'native_body_unavailable')
         if (auth_id in previous and previous[auth_id] != outcome
                 or event_id in events and events[event_id] != outcome):

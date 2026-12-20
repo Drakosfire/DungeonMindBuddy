@@ -1,3 +1,4 @@
+import { WorldAgentConversationProvider, usePublishWorldPlayConversation, useDiscussionOrigin } from "../../agentInteraction/WorldAgentConversation";
 import { addPlayWorldContext } from "./addPlayWorldContext";
 import { webcrypto } from "node:crypto";
 import { act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
@@ -13,6 +14,7 @@ import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInterac
 import { useSurfaceContributions } from "../../surfaceInteraction/contextHost/useSurfaceContext";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
+import * as hostedAuth from "../../auth/HostedAuthGate";
 
 vi.mock("../../graphLens/NativeGraphInspection", () => ({
   NativeGraphInspection: ({ onChoose }: { onChoose: (pin: unknown, nodeId: string, label: string) => void }) => <>
@@ -56,12 +58,12 @@ beforeEach(async () => {
     content_sha256: await contentSha256(markdown), structure_sha256: "e".repeat(64), committed_at: "2026-10-18T00:00:00Z", observed_run_revision: 1 };
 });
 
-function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunContent; sceneId?: string }) {
+function InlineEditor({ content, sceneId = "scene:gate", images = false }: { content: PlayRunContent; sceneId?: string; images?: boolean }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [planSlot, setPlanSlot] = useState<HTMLDivElement | null>(null);
   const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
   return <>
-    <div ref={setImagesSlot} />
+    {images && <div ref={setImagesSlot} />}
     <div ref={setPlanSlot} />
     <div data-scene-id={sceneId} ref={setTarget} />
     <div className="play-inline-scene-reader">Read scene</div>
@@ -153,6 +155,64 @@ describe("Inline Play card editor", () => {
       expect.any(String), expect.objectContaining({ markdown: expect.stringContaining("> [!READ-ALOUD]\n> The road to Edge was narrow. Mist rises.") })));
   });
 
+  it("reads only the displayed unsaved scene and retires it when Run context disappears", async () => {
+    let registration!:ReturnType<typeof useDiscussionOrigin>;
+    let account = "local";
+    const auth = vi.spyOn(hostedAuth,"useHostedAuthStatus").mockReturnValue({
+      status:"local_operator",subject:null,displayName:null,
+    });
+    function Probe({admitted}:{admitted:boolean}) {
+      usePublishWorldPlayConversation(admitted ? {worldId:"world",runId:identity.runId,runRevision:1,
+        sceneId:"scene:gate",beatId:null,surfaceInstanceId:"run"} : null);
+      registration = useDiscussionOrigin("play",account,"world");
+      return null;
+    }
+    const markdown = content.markdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->\n### Hall\n\nOther scene.\n";
+    const rich = {...content,markdown,content_sha256:await contentSha256(markdown)};
+    const view = (admitted:boolean) => <WorldAgentConversationProvider worldId="world">
+      <InlineEditor content={rich}/><Probe admitted={admitted}/>
+    </WorldAgentConversationProvider>;
+    const host = render(view(true));
+    await userEvent.click(screen.getByText("Read scene"));
+    await screen.findByRole("textbox",{name:"Scene text"});
+    expect(registration.draftReader).toBeUndefined();
+    const node = screen.getByTestId("play-session-copy-visual").querySelector(".ProseMirror");
+    const editor = (node as HTMLElement & {editor:import("@tiptap/core").Editor}).editor;
+    act(() => { editor.commands.insertContentAt(editor.state.doc.content.size-1," New clue."); });
+    const original = registration.draftReader!;
+    expect(original.read()?.text).toBe("Original prose. New clue.");
+    act(() => { editor.commands.setTextSelection({from:1,to:9}); });
+    expect(original.read()).toBeNull();
+    const selected = registration.draftReader!;
+    expect(selected.read()?.selection).toBe("Original");
+    host.rerender(view(false));
+    expect(selected.read()).toBeNull();
+    expect(registration.draftReader).toBeUndefined();
+    expect(original.read()).toBeNull();
+    host.rerender(view(true));
+    expect(original.read()).toBeNull();
+    const restored = registration.draftReader!;
+    expect(restored.read()?.text).toContain("New clue.");
+    auth.mockReturnValue({status:"authenticated",subject:"other",displayName:null});
+    account = "user:other";
+    host.rerender(view(true));
+    expect(restored.read()).toBeNull();
+    expect(registration.draftReader).toBeUndefined();
+    expect(node).toBeInTheDocument();
+    act(() => { editor.commands.insertContentAt(editor.state.doc.content.size-1," Other user's note."); });
+    auth.mockReturnValue({status:"local_operator",subject:null,displayName:null});
+    account = "local";
+    host.rerender(view(true));
+    expect(registration.draftReader).toBeUndefined();
+    expect(restored.read()).toBeNull();
+    fireEvent.keyDown(node!,{key:"Escape"});
+    await waitFor(() => expect(node).not.toBeInTheDocument());
+    await userEvent.click(screen.getByText("Read scene"));
+    const reopened = await screen.findByRole("textbox",{name:"Scene text"});
+    expect(reopened).toHaveTextContent("Other user's note.");
+    expect(registration.draftReader).toBeUndefined();
+  });
+
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {
     const user = userEvent.setup();
     const prefix = '---\r\ntitle: Session\r\n---\r\n' + sceneHeading +
@@ -230,13 +290,13 @@ it("places a library image from the Play Toolbox only through its session-copy w
   const planWriter = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
   vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
-  const mounted = render(<InlineEditor content={content} />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+  const mounted = render(<InlineEditor images content={content} />);
+
   const surface = await screen.findByTestId("play-session-copy-visual");
   expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.doc.content.size - 1, inside: 0 });
+  expect(mediaWizardCapture.props.initialView).toBe("library");
   const placing = mediaWizardCapture.props.onChoose({ asset_id: assetId, state: "ready" }, { prompt: "Saved map" }, { mode: "click", signal: new AbortController().signal });
   fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
   await act(async () => { await placing; });
@@ -247,9 +307,8 @@ it("places a library image from the Play Toolbox only through its session-copy w
 });
 
 it("closes Image Studio when the Play scene target changes", async () => {
-  const mounted = render(<InlineEditor content={content} />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
-  mounted.rerender(<InlineEditor content={content} sceneId="scene:other" />);
+  const mounted = render(<InlineEditor images content={content} />);
+  expect(await screen.findByLabelText("Image Studio · session copy")).toBeInTheDocument();
+  mounted.rerender(<InlineEditor images content={content} sceneId="scene:other" />);
   expect(screen.queryByLabelText("Image Studio · session copy")).not.toBeInTheDocument();
 });

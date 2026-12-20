@@ -314,7 +314,17 @@ async def admit_guest_build_request(request: Request) -> str:
             if path == _PLAY_ROOT + "/preparation":
                 allowed.add("entry_scene_id")
             elif path == _PLAY_ROOT and request.method == "GET":
-                allowed.update({"playable_artifact_id", "latest_only"})
+                view = request.query_params.get("view")
+                if view == "library":
+                    allowed.update({"view", "before_created_at", "before_run_id"})
+                elif view == "resume":
+                    allowed.update({"view", "playable_artifact_id"})
+                elif view == "guest-example":
+                    allowed.add("view")
+                else:
+                    allowed.update({"playable_artifact_id", "latest_only"})
+                    if view == "chooser":
+                        allowed.add("view")
             if set(key for key, _ in query) - allowed or request.query_params.get("world_id") != world_id:
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
             if request.method == "GET" and await request.body():
@@ -326,7 +336,7 @@ async def admit_guest_build_request(request: Request) -> str:
                     or request.query_params.get("campaign_id", world_id) != world_id
                     or await request.body()):
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
-            request.state.hosted_build_page_inventory_world = world_id
+            request.state.hosted_document_inventory_world = world_id
         elif path == _PLAN_INVENTORY:
             keys = {key for key, _ in query}
             cursor = {"before_updated_at", "before_document_id"}
@@ -335,7 +345,7 @@ async def admit_guest_build_request(request: Request) -> str:
                     or request.query_params.get("world_id") != world_id
                     or await request.body()):
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
-            request.state.hosted_plan_context_world = world_id
+            request.state.hosted_document_inventory_world = world_id
         elif path in {_PLANS, _PLAN_VIEW}:
             if request.method == "GET":
                 allowed = {"world_id"} if path == _PLANS else {"world_id", "scope_mode"}
@@ -364,7 +374,9 @@ async def admit_guest_build_request(request: Request) -> str:
             if kind == "plan": request.state.hosted_plan_context_world = world_id
         else:
             match = _DOCUMENT.fullmatch(path)
-            if match is None or (query and not (match.group(2) and query == [("view", "committed")])) or await request.body():
+            if match is None or await request.body():
+                raise HTTPException(403, detail={"code": "guest_document_forbidden"})
+            if query and (not match.group(2) or query not in ([("view", "committed")], [("view", "passage")])):
                 raise HTTPException(403, detail={"code": "guest_document_forbidden"})
             document_world, kind = await run_in_threadpool(_document_world, match.group(1))
             if document_world != world_id: raise HTTPException(403, detail={"code": "guest_document_forbidden"})

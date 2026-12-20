@@ -132,6 +132,77 @@ describe("useBuildWorkspaceDocumentController", () => {
     } finally { selected.mockRestore(); }
   });
 
+  it("uses the selected World immediately and discovers other destinations only on demand", async ({ onTestFinished }) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId: "world", name: "World", documentId: DOC_A,
+    });
+    onTestFinished(() => selected.mockRestore());
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_A, {world_id: "world"}));
+    window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+    const { result } = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+    expect(liveApi.listWorldContainers).not.toHaveBeenCalled();
+    expect(result.current.suggestedDestinationValue).toBe("world:world");
+
+    vi.mocked(liveApi.listWorldContainers).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [GLASS_ORCHARD_WORLD, {...GLASS_ORCHARD_WORLD, world_id: "world", name: "World"}],
+    });
+    await act(async () => { await result.current.loadDestinationOptions?.(); });
+    expect(result.current.suggestedDestinationValue).toBe("world:world");
+    await act(async () => { await result.current.loadDestinationOptions?.(); });
+    expect(result.current.destinationOptions.filter(option => option.kind === "world").map(option => option.worldId))
+      .toEqual(["world", GLASS_ORCHARD_WORLD.world_id]);
+    expect(result.current.suggestedDestinationValue).toBe("world:world");
+    expect(result.current.loadDestinationOptions).toBeUndefined();
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares pending destination discovery and ignores results after a World change", async ({ onTestFinished }) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId: "first", name: "First", documentId: null,
+    });
+    onTestFinished(() => selected.mockRestore());
+    let finish!: () => void;
+    vi.mocked(liveApi.listWorldContainers).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({schema_version: "dmb_world_container_registry_v1", records: [GLASS_ORCHARD_WORLD]});
+    }));
+    const { result, rerender } = renderHook(() => useBuildWorkspaceDocumentController());
+    await waitFor(() => expect(result.current.listStatus).toBe("ready"));
+    result.current.loadDestinationOptions?.();
+    result.current.loadDestinationOptions?.();
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
+    const [signal] = vi.mocked(liveApi.listWorldContainers).mock.calls[0];
+    selected.mockReturnValue({kind: "managed", worldId: "second", name: "Second", documentId: null});
+    rerender();
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish());
+    expect(result.current.destinationOptions.filter(option => option.kind === "world").map(option => option.worldId))
+      .toEqual(["second"]);
+  });
+
+  it.each(["eldyrwild", "longmont-c2"])("shows one destination per World and campaign pair in %s", async (worldId) => {
+    const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId, name: "Selected World", documentId: DOC_A,
+    });
+    try {
+      vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(
+        mockSnapshot(DOC_A, {world_id: worldId, campaign_id: worldId}),
+      );
+      window.history.replaceState({}, "", `/build?world=${worldId}&documentId=${DOC_A}`);
+      const {result} = renderHook(() => useBuildWorkspaceDocumentController());
+      await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
+      expect(result.current.destinationOptions.map(option => [option.value, option.worldId])).toEqual([
+        ["campaign:longmont-c1", "eldyrwild"],
+        ["campaign:longmont-c2", "eldyrwild"],
+        [`world:${worldId}`, worldId],
+      ]);
+      expect(result.current.suggestedDestinationValue).toBe(`world:${worldId}`);
+    } finally {
+      selected.mockRestore();
+    }
+  });
+
   it("rejects a Page owned by another World even when its campaign tag matches", async () => {
     const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({kind:"managed",worldId:"world",name:"World",documentId:DOC_A});
     try {
@@ -392,6 +463,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         world_id: "eldyrwild",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("rejects create campaigns outside admissible Build scope without POSTing", async () => {
@@ -499,6 +571,22 @@ describe("useBuildWorkspaceDocumentController", () => {
     await waitFor(() => expect(result.current.listStatus).toBe("ready"));
 
     expect(result.current.suggestedCreateCampaignId).toBeNull();
+  });
+
+  it("allocates a separate document for a fresh import after page activation failed", async () => {
+    const destination = {kind:"campaign" as const,campaignId:"longmont-c2"};
+    const create = vi.mocked(liveApi.createWorkspaceDocument)
+      .mockResolvedValueOnce(buildRecord(DOC_A,{title:"Keeper",campaign_id:"longmont-c2"}))
+      .mockResolvedValueOnce(buildRecord(DOC_B,{title:"Imported",campaign_id:"longmont-c2"}));
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockRejectedValueOnce(new Error("activation failed"));
+    vi.mocked(liveApi.prepareTiptapMarkdownWrite).mockRejectedValueOnce(new Error("stop after prepare"));
+    const {result} = renderHook(()=>useBuildWorkspaceDocumentController());
+    await waitFor(()=>expect(result.current.listStatus).toBe("ready"));
+    await act(async()=>result.current.createDocument({title:"Keeper",destination}));
+    await waitFor(()=>expect(result.current.activationError).toMatch(/activation failed/));
+    await act(async()=>result.current.importSourceDocument({title:"Imported",destination,markdown:"New notes"}));
+    await waitFor(()=>expect(create).toHaveBeenCalledTimes(2));
+    expect(liveApi.prepareTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({document_id:DOC_B}));
   });
 
   it("activation failure retains A; Retry Open B does not POST again", async () => {
@@ -757,6 +845,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       2,
       "a".repeat(64),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("failed import retains created record and retry does not POST again", async () => {
@@ -1605,6 +1694,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         kind: "worldbuilding_source",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
   });
 
   it("new world import calls createWorldContainer then source_import with exact world ids", async () => {
@@ -1680,6 +1770,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         write_mode: "source_import",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
   });
 
   it("imports to an alternate existing World without resolving its source through the old Build scope", async () => {
@@ -1752,6 +1843,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       "a".repeat(64),
     );
     expect(liveApi.createWorldContainer).not.toHaveBeenCalled();
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("retries source create after new world was created without minting a second distinct world", async () => {

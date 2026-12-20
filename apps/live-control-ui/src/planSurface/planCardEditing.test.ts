@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { insertSceneBeforeOutlineCard } from "./planPlayableAuthoring";
 import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { Node as PMNode } from "@tiptap/pm/model";
@@ -7,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import * as playable from "../tiptap/playable/playableStructureIndex";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
+import { readFocusedCardDraft, focusCardTail, withoutEmptySceneLines, PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 const source = `<!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
 ## Road
 Keep watch.
@@ -23,6 +25,62 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("shares only the current card title, body and in-scope selection for discussion", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const start = planCardRange(ed.state.doc, "scene:a")!.from + 1;
+  ed.commands.setTextSelection({from:start, to:start + 5});
+  expect(readFocusedCardDraft(ed, "scene:a")).toEqual({
+    title:"Scene A", text:"Alpha body.\nOrdinary heading\nMore body.", selection:"Alpha", truncated:false,
+  });
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:b" });
+  expect(readFocusedCardDraft(ed, "scene:a")).toBeNull();
+  expect(readFocusedCardDraft(ed, "scene:b")).toEqual({
+    title:"Scene B", text:"Beta body.", selection:"", truncated:false,
+  });
+  ed.setEditable(false);
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+  ed.setEditable(true);
+  setPlanCardScope(ed, { active: false, sceneId: null });
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+});
+
+it("ignores untyped card tails during Markdown comparison, including the last card", () => {
+  const ed = setup();
+  const original = ed.state.doc;
+  for (const sceneId of ["scene:a", "scene:b"]) {
+    setPlanCardScope(ed, { active: true, sceneId });
+    expect(focusCardTail(ed, sceneId, ed.view.dom, 500)).toBe(true);
+    expect(withoutEmptySceneLines(ed.state.doc).eq(original)).toBe(true);
+  }
+  ed.commands.insertContent("Ending");
+  expect(withoutEmptySceneLines(ed.state.doc).textContent).toBe(original.textContent + "Ending");
+});
+
+it("can add another card after typing and erasing on blank paper", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  focusCardTail(ed, "scene:a", ed.view.dom, 500);
+  ed.commands.insertContent("x");
+  const to = ed.state.selection.from;
+  ed.commands.deleteRange({ from: to - 1, to });
+  setPlanCardScope(ed, { active: false, sceneId: null });
+  insertSceneBeforeOutlineCard(ed, "scene:b", "Another card");
+  expect(ed.getText()).toContain("Another card");
+});
+
+it("keeps redo available after clicking blank paper", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  ed.commands.insertContentAt(planCardRange(ed.state.doc, "scene:a")!.from + 1, "Remember");
+  ed.commands.undo();
+  expect(ed.getText()).not.toContain("Remember");
+  focusCardTail(ed, "scene:a", ed.view.dom, 500);
+  ed.commands.redo();
+  expect(ed.getText()).toContain("Remember");
+});
+
 it("reuses scene decorations across cursor moves and refreshes on scope, editability and content changes", () => {
   const ed = setup();
   ed.commands.insertContentAt(ed.state.doc.content.size, markdownToTiptapDoc(
@@ -137,7 +195,7 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   let result: string;
   try {
     result = exportPlanCardMarkdown(ed,source,canonical).markdown;
-    expect(serialize.mock.contexts.filter(node => node.type.name === "doc")).toHaveLength(0);
+    expect(serialize.mock.contexts).not.toContainEqual(expect.objectContaining({type:ed.schema.nodes.doc}));
   } finally {
     serialize.mockRestore();
   }
@@ -221,4 +279,16 @@ it("shows the saved statblock disclosure in the editable focused card without ch
  await act(async () => { setPlanCardScope(editor, { active: true, sceneId: "scene:b" }); });
  expect(editor.view.dom.querySelector(".scene-card-statblock")).toBeNull();
  expect(editor.state.doc).toBe(before);
+});
+
+it("shows the writing hint only for an empty card body, even with one soft break", () => {
+  const css = readFileSync("src/planSurface/components/PlanCardDeck.css", "utf8");
+  const selector = css.match(/([^{}]+)::before\s*\{\s*content: "Start writing…"/)?.[1].trim();
+  expect(selector).toBeTruthy();
+  const card = document.createElement("div");
+  card.innerHTML = '<h3 class="plan-card-title">Title</h3><p><br class="ProseMirror-trailingBreak"></p>';
+  const body = card.querySelector("p")!;
+  expect(body.matches(selector!)).toBe(true);
+  body.innerHTML = "First line<br>Second line";
+  expect(body.matches(selector!)).toBe(false);
 });

@@ -1,7 +1,8 @@
 import {proposalReview,type BuildProposalReview} from '../api/buildProposalReviewApi';
 import { AskPluginSlotProvider } from "../agentInteraction/AskPluginSlot";
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { legacyPendingKey, pendingTurnSlotLock } from '../agentInteraction/pendingTurnSlot';
 import { webcrypto } from 'node:crypto';
 import { useAgentInteraction } from '../agentInteraction/useAgentInteraction';
 import { AgentInteractionProvider } from '../agentInteraction/AgentInteractionProvider';
@@ -11,6 +12,7 @@ import { BuildCanvasTestProvider } from './buildCanvasTestProvider';
 import { BuildSurfaceShell } from './BuildSurfaceShell';
 import { useBuildCompose } from '../planSurface/components/BuildComposeProposal';
 import * as api from '../api/liveApi';
+import * as turnApi from '../api/worldTurnApi';
 import * as conversationApi from '../api/conversationLibraryApi';
 import * as proposals from '../api/buildDocumentProposalApi';
 import type { WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponse } from '../api/types';
@@ -22,7 +24,8 @@ vi.mock('../selectedWorld/SelectedWorldContext', async original => ({
   useSelectedWorld: () => ({ kind: 'managed', worldId: 'elderwyld' }),
 }));
 vi.mock('../api/liveApi', async original => ({ ...await original<typeof api>(), getWorkspaceDocumentSnapshot: vi.fn(),
-  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn(), postWorldBuildAgentTurn: vi.fn() }));
+  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn() }));
+vi.mock('../api/worldTurnApi', async original => ({ ...await original<typeof turnApi>(), postWorldBuildAgentTurn: vi.fn() }));
 vi.mock('../api/conversationLibraryApi', async original => ({ ...await original<typeof conversationApi>(), readActiveConversationMessages: vi.fn() }));
 vi.mock('../api/buildProposalReviewApi',()=>({proposalReview:vi.fn()}));
 vi.mock('../api/buildDocumentProposalApi', async original => ({ ...await original<typeof proposals>(),
@@ -33,14 +36,16 @@ const history: WorldAgentConversationHistoryResponse = { schema: 'dmb_agent_conv
   pointer_revision: 1, conversation_state: 'active', turns: [], next_before_sequence: null };
 let session: ReturnType<typeof useMarkdownCanvasSession>;
 async function proposalSave() {
-  const review = await screen.findByRole('region', {name:'Proposed page change'});
-  return within(review).getByRole('button', {name:'Save', exact:true});
+  return waitFor(() => {
+    const review = screen.getByRole('region', {name:'Proposed page change'});
+    return within(review).getByRole('button', {name:'Save', exact:true});
+  });
 }
 function Controls() {
   session = useMarkdownCanvasSession();
   const registry = useWorldAgentConversationState()!;
-  const compose = useBuildCompose({ worldId: 'elderwyld', pageDocumentId:session.documentId, history,
-    bridge: registry.build?.value.composeBridge ?? null, enabled: true, onHistory: () => undefined });
+  const compose = useBuildCompose({ reserveConversation:vi.fn(), worldId: 'elderwyld', pageDocumentId:session.documentId, history,
+    bridge: registry.build?.value.composeBridge ?? null, enabled: true });
   return <><button onClick={() => { void compose.submit('Create NPCs and jobs as a table and add them to the page.'); }}>Request table</button>
     <button disabled={session.saveDisabled} onClick={() => { void session.saveMarkdown(); }}>Save test page</button>
     <span data-testid="dirty">{String(session.dirty)}</span>{compose.pageElement}{compose.items.map(item => item.element)}{compose.error && <p role="alert">{compose.error}</p>}</>;
@@ -139,7 +144,7 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
   vi.mocked(api.getWorldAgentConversationHistory).mockResolvedValue(history);
   let saved: proposals.BuildProposalRecord[] = [];
   vi.mocked(proposals.listBuildProposals).mockImplementation(async () => saved);
-  vi.mocked(api.postWorldBuildAgentTurn).mockImplementation(async request => {
+  vi.mocked(turnApi.postWorldBuildAgentTurn).mockImplementation(async request => {
     const cap = request.build_write_capability!;
     expect(cap.basis.document_id).toBe(DOC);
     expect(cap.draft_markdown).toContain('A fort town.');
@@ -160,7 +165,7 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   const insert = await proposalSave();
-  expect(api.postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+  expect(turnApi.postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
   expect(session.dirty).toBe(false);
   expect(session.editor!.state.doc.textContent).not.toContain('Nella');
@@ -172,10 +177,18 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
 
 it.each(['click', 'enter'])('holds a new Harness request by %s while preserving an uncertain earlier turn', async method => {
   vi.mocked(api.getWorldAgentConversationHistory).mockResolvedValue(history);
-  const key = 'dmb:world-play-pending-turn:v1:elderwyld';
+  const key = legacyPendingKey('elderwyld');
+  const turnId = '44444444-4444-4444-8444-444444444444';
+  const retained = `${key}:retained:${turnId}`;
+  // Model another tab holding the slot while the workbench mounts.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const lock = navigator.locks.request(pendingTurnSlotLock('elderwyld'), () => gate);
+  onTestFinished(release);
   const pending = JSON.stringify({ schema: 'dmb_world_play_pending_turn_v1', request: {
     schema: 'dmb_agent_turn_request_v1', client_thread_id: '33333333-3333-4333-8333-333333333333',
-    turn_id: '44444444-4444-4444-8444-444444444444', surface: { surface_id: 'build', instance_id: `build:${DOC}` },
+    turn_id: turnId, surface: { surface_id: 'build', instance_id: `build:${DOC}` },
+    conversation_baseline: {expected_active_conversation_id: history.conversation_id, expected_pointer_revision: history.pointer_revision, observed_reply_id: null},
     owner_scope: { kind: 'world', world_id: 'elderwyld' },
     primary_work: { kind: 'build', object_id: DOC, expected_revision: 1, expected_content_sha256: 'a'.repeat(64) },
     client_work_state: 'saved_clean', graph_request: { mode: 'none' }, graph_selection: null,
@@ -196,11 +209,16 @@ it.each(['click', 'enter'])('holds a new Harness request by %s while preserving 
   if (method === 'enter') fireEvent.keyDown(composer, { key: 'Enter' });
   else fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
-  expect(api.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
   expect(localStorage.getItem(key)).toBe(pending);
+  expect(localStorage.getItem(retained)).toBeNull();
   expect(session.dirty).toBe(false);
-  fireEvent.change(composer, { target: { value: 'What do you know about Edge?' } });
-  expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await act(async () => { release(); await lock; });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
+  expect(localStorage.getItem(retained)).toBe(pending);
+  expect(localStorage.getItem(key)).toBe(pending);
+  expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
 });
 
 it('reloads a proposal and inserts at its original position after the author moves the caret', async () => {
@@ -248,6 +266,8 @@ it('generates and places artwork through the guest Build studio, then saves and 
  const view=render(<ImagePlacementHarness/>);
  await waitFor(()=>expect(session.phase).toBe('ready_clean'));
  act(()=>{window.dispatchEvent(new CustomEvent('dmb:build-studio-action',{detail:'image'}));});
+ expect(await screen.findByRole('tab',{name:'Image library',selected:true})).toBeVisible();
+ fireEvent.click(screen.getByRole('tab',{name:'Generation'}));
  const prompt=await screen.findByLabelText('What would you like to see?');
  fireEvent.change(prompt,{target:{value:'Blue lantern'}});
  await waitFor(()=>expect(screen.getByRole('button',{name:'Generate image'})).toBeEnabled());
@@ -347,7 +367,7 @@ it('restores a saved on-page review with chat closed and does not reread history
  render(<ClosedPageHarness/>);
  await screen.findByRole('region',{name:'Proposed page change'});
  expect(screen.queryByRole('textbox',{name:'Message DungeonBuddy',exact:true})).not.toBeInTheDocument();
- expect(session.dirty).toBe(false);expect(api.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+ expect(session.dirty).toBe(false);expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
 });
 
 it('reviews and inserts a guest proposal in the existing Build editor, then saves and reopens', async () => {

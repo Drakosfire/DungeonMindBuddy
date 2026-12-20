@@ -25,7 +25,7 @@ export interface ConversationVariantCombatSnapshot extends ConversationVariantCo
   resource: StatblockRevisionResourceV1; snapshot_digest: string;
 }
 export type CombatMechanicsSnapshot = AssociatedCombatMechanicsSnapshot | AcceptedCombatMechanicsSnapshot | SavedCombatMechanicsSnapshot | ConversationVariantCombatSnapshot;
-export interface AcceptedCombatMechanicsChoice extends AcceptedCombatMechanicsSelection { name: string; }
+export interface AcceptedCombatMechanicsChoice extends AcceptedCombatMechanicsSelection { name: string; updated_at?: string; }
 
 export interface CombatRulesetField {
   key: "initiative" | "armor_class" | "hit_points" | "temp_hit_points" | "conditions" | "notes";
@@ -78,6 +78,7 @@ export interface CombatEntity {
   statblock_title: string | null;
   corpus_fingerprint: string | null;
   source: "corpus" | "generated_pending" | "manual" | "imported";
+  player_sheet?: {native_world_id:string;pc_id:string;revision:number;operation_id:string;initiative_bonus:number|null} | null;
   world_identity?: CombatWorldIdentity | null;
   mechanics_snapshot?: CombatMechanicsSnapshot | null;
   deleted_mechanics?: { statblock_id: string; revision_id: string } | null;

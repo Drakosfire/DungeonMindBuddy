@@ -99,6 +99,20 @@
 .native-graph-inspection__layout > article h3 { font-size: 1.125rem; }
 .native-graph-inspection__layout > article h4 { font-size: .95rem; }
 .native-graph-inspection__layout > article li { margin-bottom: 12px; }
+.native-graph-inspection__layout > article .native-graph-object-preview__page {
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.native-graph-inspection__layout > article .native-graph-object-preview__page:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.native-graph-inspection__layout > article .native-graph-object-preview__page,
+.native-graph-inspection__layout > article .source-citation__button {
+  color: #684400;
+  font-weight: 700;
+  font-size: .82em;
+}
 .native-graph-inspection__layout > article button {
   background: #e5d9b9;
   color: #30291b;

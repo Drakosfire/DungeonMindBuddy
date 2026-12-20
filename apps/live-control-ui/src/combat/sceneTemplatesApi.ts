@@ -15,11 +15,11 @@ async function request<T>(worldId:string,path:string,body?:SceneTemplateIntent):
  return data as T;
 }
 export const sceneTemplatePath=(context:Pick<PlanEncounterContext,'documentId'|'sceneId'>)=>`/${encodeURIComponent(context.documentId)}/scenes/${encodeURIComponent(context.sceneId)}`;
-export const getSceneTemplate=(context:PlanEncounterContext)=>request<SceneTemplateView|null>(context.worldId,sceneTemplatePath(context));
+export const getSceneTemplate=(context:Pick<PlanEncounterContext,'worldId'|'documentId'|'sceneId'>)=>request<SceneTemplateView|null>(context.worldId,sceneTemplatePath(context));
 export const createSceneTemplate=(worldId:string,intent:SceneTemplateIntent)=>request<SceneTemplateView>(worldId,'',intent);
 export const inspectSceneTemplateCreation=(worldId:string,operationId:string)=>request<SceneTemplateView|null>(worldId,`/operations/${encodeURIComponent(operationId)}`);
 export const getSceneTemplateVersion=(context:PlanEncounterContext,revision:number)=>request<AnyCombatRecord>(context.worldId,`${sceneTemplatePath(context)}/versions/${revision}`);
-export function assertSceneTemplate(view:SceneTemplateView,context:PlanEncounterContext){
+export function assertSceneTemplate(view:SceneTemplateView,context:Pick<PlanEncounterContext,'worldId'|'documentId'|'sceneId'>){
  if(view.binding.schema_version!=='dmb_scene_template_binding_v1'||view.binding.world_id!==context.worldId||view.binding.origin.document_id!==context.documentId||view.binding.origin.scene_id!==context.sceneId||view.encounter.world_id!==context.worldId||view.encounter.encounter_id!==view.binding.encounter_id)throw new Error('Prepared encounter response belongs to another scene.');
  return view;
 }

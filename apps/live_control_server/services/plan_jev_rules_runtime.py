@@ -21,10 +21,12 @@ class PlanRulesRuntime:
     def __init__(self, adapter, capability):
         self.capability = RulesCapabilityV1.model_validate(capability)
         from .agent_turn_service import _governed_graph_turn
-        if adapter.request.surface.surface_id=='play' and (not _governed_graph_turn(adapter.request)
+        if adapter.request.surface.surface_id == 'play' and not adapter.request.world_question and (
+                not _governed_graph_turn(adapter.request)
                 or adapter.request.primary_work is None or adapter.request.primary_work.kind!='run'):
             raise ValueError('Play Rules requires the exact current Graph capability and Run')
-        if (adapter.request.surface.surface_id not in {"plan", "build", "play"} or self.capability != rules_capability(graph=True)
+        if ((adapter.request.surface.surface_id not in {"plan", "build", "play"} and not adapter.request.world_question)
+                or self.capability != rules_capability(graph=True)
                 or adapter.rules_runtime is not None):
             raise ValueError("Plan Rules requires the exact current Graph capability")
         self.adapter, self.native = adapter, None
@@ -157,10 +159,10 @@ class PlanRulesRuntime:
     def capture_reply(self, reply):
         return self._initialize().capture_reply(reply)
 
-    def complete(self, turn, reply, *, work_proof=None):
+    def complete(self, turn, reply, *, work_proof=None, preview=None):
         measure = getattr(getattr(self.adapter, 'trace', None), 'measure_host_work', nullcontext)
         if self.authoring is None:
-            return self._initialize().complete(turn, reply, work_proof=work_proof, measure=measure)
+            return self._initialize().complete(turn, reply, work_proof=work_proof, measure=measure, preview=preview)
         from application_state.agent_conversation.plan_authoring import prepare_authoring_proposal
         action,capture=self.authoring
         def accept_base(result,proof,rules_revision):

@@ -695,6 +695,14 @@ def settlement_harness(monkeypatch, *, with_source=True, scope='source_lookup', 
     state.uow = uow
     monkeypatch.setattr(service_module, 'unit_of_work', uow)
     monkeypatch.setattr(service_module, '_ready_dsn', lambda: 'synthetic-no-database')
+    monkeypatch.setattr(service_module, "load_runtime_dsn", lambda: "synthetic-no-database")
+    state.schema_checks = 0
+
+    def check_schema(connection):
+        assert connection is conn and state.depth == 1
+        state.schema_checks += 1
+
+    monkeypatch.setattr(service_module, "assert_connection_at_head", check_schema)
     def world_lock(_conn, world):
         assert _conn is conn and state.depth == 1 and world == turn.world_id
         state.locks.append('world')
@@ -1030,6 +1038,7 @@ def test_service_app_catalog_without_core_discovers_outside_locks_and_replays_ex
     state, run = app_discovery_harness(monkeypatch)
     updated, changed = run()
     assert changed and updated.revision == 3 and state.discovered == state.persisted == 1
+    assert state.schema_checks == 2
     assert state.locks == ['world', 'conversation', 'turn'] * 2
     assert state.access_calls == 2 and state.materialized == 0 and state.depth == 0
     assert effective_pending_app_catalog(updated.graph_context_receipt, updated.graph_context_execution) == tuple(state.pages)
@@ -1486,6 +1495,7 @@ def test_pending_page_read_uses_public_snapshot_owner_once_without_core_or_app_l
     assert state.turn.graph_context_receipt.source_observation.binding is None
     updated, fresh = read()
     assert fresh and updated.revision == 8 and state.physical_page_reads == 1
+    assert state.schema_checks == 2
     event = updated.graph_context_execution.events[-1]
     assert event.page.document_id == page.document_id and event.markdown == state.snapshot.markdown
     assert effective_pending_source(updated.graph_context_receipt, updated.graph_context_execution) is None
@@ -1744,7 +1754,7 @@ def pending_runtime_freeze_case(*, contextual=False):
     _, policy = pending_execution_pair()
     intent = policy.action.intent
     if contextual:
-        intent = intent.model_copy(update={"message": "Which one?"})
+        intent = intent.model_copy(update={"message": "Can you remind me which of the earlier possibilities was the one involving the western crossing?"})
     markdown = '# Current page\nCaptured saved authoring context.'
     digest = sha256(markdown.encode()).hexdigest()
     intent = intent.model_copy(update={'primary_work': intent.primary_work.model_copy(update={'expected_content_sha256': digest})})
@@ -1766,6 +1776,9 @@ def pending_runtime_freeze_case(*, contextual=False):
         'pointer_revision': conversation.pointer_revision, 'history': history, 'working_draft': None, 'page_target': None}
     state = semantic_routing_state(request.message, host, None, include_surface=True, include_paragraph_catalog=False)
     questions = {'requested_work': opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=contextual)}
+    if contextual:
+        from application_state.agent_conversation.build_intentional_response import opening_discussion_source_question
+        questions["source_need"] = opening_discussion_source_question()
     body = {'model': 'jev-1.14.0', 'state': state, 'questions': questions}
     raw = json.dumps(body)
     projection = DriverDecisionProjection(state_json=json.dumps(state), questions_json=json.dumps(questions),
@@ -1926,15 +1939,20 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
         assert command.expected_active_conversation_id == state.pointer.active_conversation_id
         state.created += 1
         state.pointer = state.pointer.model_copy(update={'active_conversation_id': conversation_id, 'revision': state.pointer.revision + 1})
-    def dialogue(world, conversation):
+        return SimpleNamespace(conversation_id=conversation_id)
+    def get_conversation(world, conversation):
+        assert conversation == state.pointer.active_conversation_id
+        return get_active(world)
+    def dialogue(world, conversation, *, with_objective):
         assert world == pointer.world_id and conversation == state.pointer.active_conversation_id
+        assert with_objective is True
         state.history_reads += 1
-        return history
+        return history, None
     def access(*args):
         state.access_calls += 1
         return True
     service = SimpleNamespace(get_world_pointer=get_pointer, get_active_conversation=get_active,
-        new_conversation=create, list_build_dialogue=dialogue)
+        new_conversation=create, get_conversation=get_conversation, list_build_dialogue=dialogue)
     inputs = dict(service=service, request=request, world_id=pointer.world_id, work=kwargs['work'],
         bootstrap=None, playable_target=None, submitted_intent=kwargs['submitted_intent'], existing_turn=None,
         budget=kwargs['budget'], pending_build_source_observation=kwargs['source_observation'],
@@ -1974,8 +1992,8 @@ def test_build_opening_dialogue_keeps_one_read_and_retains_its_outcome(monkeypat
     original = adapter.service.list_build_dialogue
     error = ValueError('synthetic dialogue failure')
 
-    def read(*args):
-        dialogue = original(*args)
+    def read(*args, **kwargs):
+        dialogue = original(*args, **kwargs)
         if failed:
             raise error
         return dialogue
@@ -2064,14 +2082,14 @@ def pending_transport_case(monkeypatch):
     kwargs = pending_runtime_freeze_case()
     receipt, execution, _ = freeze_build(**kwargs)
     intent = kwargs['submitted_intent']
-    sub = t.TurnSubmission(world_id=intent.world_id, conversation_id=receipt.conversation_observation.conversation_id,
+    sub = t.TurnSubmission(world_id=intent.world_id, conversation_id=receipt.native_query.conversation_observation.conversation_id,
         idempotency_key=uuid4(), expected_conversation_revision=1, user_text=intent.message,
         provenance=kwargs['provenance'], submitted_intent_v2=intent,
         graph_context_receipt=receipt, graph_context_execution=execution)
     state.turn = retained(sub, turn_id=BUILD_TURN_ID, status='running', revision=2, attempt=1,
         claim_expires_at=state.now + timedelta(minutes=2))
     state.pointer = t.WorldPointer(world_id=intent.world_id, active_conversation_id=sub.conversation_id,
-        revision=receipt.conversation_observation.pointer_revision)
+        revision=receipt.native_query.conversation_observation.pointer_revision)
     state.trace = TurnContextTraceV1(trace_id=uuid4(), world_id=intent.world_id, conversation_id=sub.conversation_id,
         turn_id=BUILD_TURN_ID, attempt=1, started_at=datetime.now(UTC), execution_start_sequence=0, observations=[])
     raw = kwargs['view']['payloadJson'].encode()
@@ -2101,7 +2119,8 @@ def pending_transport_case(monkeypatch):
         return prompt_reference_rows(sql, args, BUILD_TURN_ID,
             state.trace.model_dump(mode='json', by_alias=True)['observations'])
     state.conn.execute = query
-    def prompt_store(payload, *, digest, size):
+    def prompt_store(payload, *, digest, size, owner):
+        assert owner == (intent.world_id, sub.conversation_id)
         assert payload == raw.decode() and digest == sha256(raw).hexdigest() and size == len(raw)
         return uuid4()
     monkeypatch.setattr(agent_prompt_evidence, 'store_prompt', prompt_store)
@@ -2115,8 +2134,8 @@ def pending_transport_case(monkeypatch):
     request.primary_work, request.graph_request = intent.primary_work, intent.graph_request
     adapter = _PolicyExecutionAdapter(service=state.service, request=request, world_id=intent.world_id,
         work=kwargs['work'], bootstrap=None, playable_target=None, submitted_intent=intent,
-        existing_turn=state.turn, budget=kwargs['budget'], pending_build_source_observation=receipt.source_observation,
-        pending_build_conversation_observation=receipt.conversation_observation, pending_build_access=state.authorize)
+        existing_turn=state.turn, budget=kwargs['budget'], pending_build_source_observation=receipt.source_authority,
+        pending_build_conversation_observation=receipt.native_query.conversation_observation, pending_build_access=state.authorize)
     fence = _ClaimFence(state.service, state.turn, pending_build_access=state.authorize)
     adapter.fence = fence
     adapter.context_capture = ContextTraceCollector(fence, initial_trace=state.trace)
@@ -2147,6 +2166,18 @@ def test_pending_transport_refuses_changed_prepared_bytes_before_sdk_entry(monke
             body=adapter._prepared_build_decision.body + b' ')
         assert not adapter.record_lifecycle({'transition': 'sdk_entered'})
         assert state.persisted == 1 and adapter.failure is not None
+
+
+def test_pending_transport_rechecks_revoked_build_access_before_sdk_entry(monkeypatch):
+    with pending_transport_case(monkeypatch) as (state, adapter, view, first):
+        adapter.context_capture.authorize_build_opening(view, first)
+        before = state.access_calls
+        state.denied = True
+        assert not adapter.record_lifecycle({'transition': 'sdk_entered'})
+        assert state.access_calls > before
+        assert state.persisted == 1 and adapter.failure is not None
+        assert not any(isinstance(row, t.ProviderOutcomeEventV1)
+                       for row in state.turn.graph_context_execution.events)
 
 
 def test_pending_transport_never_grants_sdk_entry_twice(monkeypatch):
@@ -2262,12 +2293,20 @@ def test_pending_startup_does_not_open_core_to_find_head():
                             binding_version=1, provisioning_id=None)
     principal = SimpleNamespace(role='gm', managed_world_id='managed')
     repository = SimpleNamespace(get_head=lambda *args: pytest.fail('Opening intent read Core head'))
+    lookups = []
+
+    def resolve(world):
+        lookups.append(world)
+        return bound
+
     deferred = observe_build_source_pointer(managed_world_id='managed', principal=principal,
-        repository=repository, resolve_identity=lambda _: bound, defer_head=True)
+        repository=repository, resolve_identity=resolve, defer_head=True)
     assert deferred.deferred_head and deferred.requested_or_observed_revision is None
+    assert lookups == ['managed']
     pinned = observe_build_source_pointer(managed_world_id='managed', principal=principal,
-        repository=repository, resolve_identity=lambda _: bound, defer_head=True, revision_id='pinned')
+        repository=repository, resolve_identity=resolve, defer_head=True, revision_id='pinned')
     assert not pinned.deferred_head and pinned.requested_or_observed_revision == 'pinned'
+    assert lookups == ['managed', 'managed']
     assert 'deferred_head' not in pinned.model_dump(mode='json')
 
 
@@ -3871,7 +3910,7 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             order.append('auth')
         def history_page(world, **kwargs):
             order.append('history')
-            return state.pointer, SimpleNamespace(conversation_id=completed.conversation_id), [saved_turn]
+            return state.pointer, SimpleNamespace(conversation_id=completed.conversation_id), [saved_turn], {}
         saved_turn = completed
         fake=SimpleNamespace(read_active_turn_page=history_page,
             conversation_draft_turn_ids=lambda *args:{completed.turn_id},
@@ -5936,7 +5975,8 @@ def test_pending_startup_traces_access_and_source_in_execution_order(monkeypatch
     assert [row['failed'] for row in rows] == [False] * (len(rows) - 1) + [outcome != 'success']
 
 
-def test_build_runtime_resolves_check_again_before_corpus_acquisition():
+@pytest.mark.parametrize("structured", [False, True])
+def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured):
     import asyncio
     from types import SimpleNamespace
 
@@ -5987,6 +6027,10 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         _broker_execution=lambda: execution,
     )
 
+    if structured:
+        card = {"kind": "questions", "questions": [{"text": "Which source?", "options": ["Played", "Draft"]}]}
+        adapter.build_frozen_history[0].update(assistant="", collaboration=card)
+
     async def respond(request):
         transport_entries.append(request)
         assert type(execution.events[-2]) is BuildReasoningAuthorizedV1
@@ -5994,6 +6038,8 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         original = json.loads(json.loads(request.content)["input"].split("\n", 1)[1])
         assert original[-1]["text"] == "Check again"
         assert original[0]["text"] == adapter.build_frozen_history[0]["user"]
+        if structured:
+            assert original[1] == {"message": 2, "role": "assistant", "text": "", "proposed_work": card}
         return httpx.Response(200, request=request, json={
             "id": "resp_followup", "object": "response", "created_at": 1,
             "model": "gpt-6-luna", "status": "completed", "output": [{
@@ -6014,9 +6060,12 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     assert type(execution.events[-1]) is BuildReasoningSettledV1
     assert lexical_query_text(execution, turn.user_text) == "Exchange name"
     saved_opening, resolved = source_scope_opening(execution.events)
-    state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange"}}
+    state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange", "surface": "build",
+        "history": [{"user":"What was the Exchange called?", "assistant":"I could not verify the name."}]}}
+    from application_state.agent_conversation.build_intentional_response import SCOPED_BUILD_MENU_DIGEST
+    menu = SCOPED_BUILD_MENU_DIGEST if structured else policy.action.requested_work_menu_sha256
     followup = build_source_followup_wire(state, saved_opening.requested_work,
-        menu_digest=policy.action.requested_work_menu_sha256, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
+        menu_digest=menu, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
     assert followup["state"]["user_question"] == proposed_query
     assert followup["state"]["search_text"] == "Exchange name"
     assert followup["state"]["original_followup"] == turn.user_text
@@ -6024,7 +6073,7 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
     from copy import deepcopy
 
-    model, menu = followup["model"], policy.action.requested_work_menu_sha256
+    model = followup["model"]
     observation = InferenceObservation(provider="typesafe", resolved_model=model, response_model=model,
         latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
 
@@ -6036,6 +6085,30 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     opening_ballot = opening_work_question(menu)
     opening_request = {"model": model, "state": state, "questions": {"requested_work": opening_ballot}}
     opening_response = vote("requested_work", opening_ballot["criteria"], "discuss")
+    if structured:
+        from application_state.agent_conversation.build_intentional_response import (
+            opening_discussion_source_question, opening_discussion_scope,
+        )
+        ballot = opening_work_question(menu, contextual=True)
+        scope = opening_discussion_source_question(menu_digest=menu)
+        opening_request["questions"] = {"requested_work": ballot, "source_need": scope}
+        opening_response = vote("requested_work", ballot["criteria"], "resolve_from_dialogue")
+        opening_response["answers"].update(vote("source_need", scope["criteria"], "anchored")["answers"])
+        # Exercise both votes before reasoning, under the same current menu.
+        current_policy = policy.model_copy(update={"action": policy.action.model_copy(
+            update={"requested_work_menu_sha256": menu})})
+        initial = execution.model_copy(update={"policy": current_policy, "events": ()})
+        assert opening_discussion_scope(initial, opening_request, opening_response, "discuss") is None
+        ordinary = deepcopy(opening_response)
+        ordinary["answers"].update(vote("requested_work", ballot["criteria"], "discuss")["answers"])
+        assert opening_discussion_scope(initial, opening_request, ordinary, "discuss") == "anchored"
+        with pytest.raises(ValueError, match="already has a source vote"):
+            verify_build_source_followup(opening_request, ordinary, menu_digest=menu,
+                wire=followup, response={}, policy=policy, contextual_query=resolved.query,
+                contextual_search_text=resolved.search_text)
+        with pytest.raises(ValueError, match="already has a source vote"):
+            verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+                wire=followup, response={}, policy=policy)
     source_vote = vote("source_need", followup["questions"]["source_need"]["criteria"], "source_lookup")
     fit = followup["questions"]["contextual_query_fit"]["criteria"]
     source_vote["answers"].update(vote("contextual_query_fit", fit, "preserves_request")["answers"])

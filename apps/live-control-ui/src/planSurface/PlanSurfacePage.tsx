@@ -1,4 +1,6 @@
-import { latestAdventureRun } from "../playSurface/adventureRun";
+import {CardCombatLink} from '../combat/CardCombatLink';
+import { useToolboxImages } from "../media/useToolboxImages";
+import { useDraftAccount, watchEditorExcerpt, useWorkingTarget } from "../agentInteraction/workingTarget";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
@@ -27,7 +29,8 @@ import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
+import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, readFocusedCardDraft, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
+import { generatePlayableElementId } from "../tiptap/playable/playableElementIdentity";
 import { PlanCardDeck, planSceneEntries } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
@@ -35,7 +38,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery, planDocumentDraftKey, readSelectedPlanDraft, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { cardDisplayName, deleteOutlineCard, addOutlineCard, renameOutlineItem, type OutlineAction, createAdventureBranch, addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -58,20 +61,22 @@ import {
 } from "../tiptap/pageComposer/presentation";
 
 import {
+  LiveApiError,
   commitWorldOwnedPlanMarkdownWrite,
   createWorldOwnedPlan,
+  renameAdventureDraft,
   getManagedWorldPlanContext,
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
-  listWorldPlayRuns,
+  getAdventureResumeId,
   prepareTiptapMarkdownWrite,
 } from "../api/liveApi";
-import type { WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
+import type { WorldOwnedCommittedRevisionV2, WorldPlanOption, WorldOwnedPlanSnapshotV2 } from "../api/types";
 import { DurableSaveStatus, type DurableSaveState } from "../components/DurableSaveStatus";
 import { DocumentImageStudio } from "../media/DocumentImageStudio";
 import { createDocumentMediaBridge, type DocumentMediaState } from "../media/documentMediaBridge";
-import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
+import { blankPage, MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitationContext";
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
@@ -79,9 +84,10 @@ import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapte
 import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
-import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
+import { markdownDraftIssues } from "../tiptap/markdown/semanticMarkdownSafety";
 import { requestedWorldSelection, useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
+import { PLAYABLE_ELEMENT_MARKER_PREFIX } from "../tiptap/playable/playableElementIdentity";
 import { WorldPlanSurfaceContext } from "./components/PlanSurfaceContext";
 import {
   useWorldPlanGraphReferenceActivation,
@@ -89,6 +95,7 @@ import {
 } from "./components/WorldPlanGraphReferenceActivation";
 import { PlanSurfaceCanvasFrame } from "./components/PlanSurfaceCanvasFrame";
 import { PlanConversationDockAdapter } from "./components/PlanConversationDockAdapter";
+import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
 import { WorldPlanConversationRegistration } from "../agentInteraction/WorldAgentConversation";
 import {
   buildWorldPlanCardProjectionModel,
@@ -153,9 +160,17 @@ type SelectedWorldPlanPlayableEditTarget = {
 
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
 
+function hasAdventureContent(title: string, markdown: string) {
+  return Boolean(title.trim() || markdown.trim());
+}
+
+function adventureTitle(value: string): string {
+  return value.trim() || "Untitled Adventure";
+}
+
 function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
   worldId: string;
-  title: "Plan context" | "Scene context";
+  title: "Adventure context" | "Card context";
   content: JSONContent[];
   controls?: ReactNode;
   onRemove?: (reference: WorldContextReference) => void;
@@ -176,13 +191,7 @@ function markdownFidelityWarnings(
   editorDocument: JSONContent,
 ): string[] {
   const importWarnings = markdownImportWarnings(importDiagnostics);
-  let serializationWarnings: string[];
-  try {
-    serializationWarnings = semanticMarkdownSerializationDiagnostics(editorDocument)
-      .map((diagnostic) => diagnostic.message);
-  } catch {
-    serializationWarnings = ["The editor could not verify this document's Markdown serialization safely."];
-  }
+  const serializationWarnings = markdownDraftIssues(editorDocument);
   return [...new Set([...importWarnings, ...serializationWarnings])];
 }
 
@@ -196,8 +205,24 @@ function markdownFidelityWarningText(warnings: readonly string[]): string {
   return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Repair Markdown to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
 }
 
-function markdownFidelityRejectionText(warnings: readonly string[]): string {
-  return `This edit was reverted to protect the saved Plan. The editor was restored from the last safe Markdown, and the saved text and local recovery copy are unchanged. ${markdownFidelityDetails(warnings)}`;
+// Markdown is a projection. Keep the complete editable document when an edit
+// has no projection yet, alongside the last verified Markdown and its revision.
+type VisualDraft = {
+  doc: JSONContent;
+  issue: string;
+  composing: boolean;
+  starter?: string;
+  cards?: string[];
+  unfinishedBreak?: boolean;
+};
+
+function readVisualDraft(value: VisualDraft | null | undefined) {
+  return value?.doc?.type === "doc" && Array.isArray(value.doc.content)
+    && typeof value.issue === "string" && typeof value.composing === "boolean"
+    && (value.starter === undefined || typeof value.starter === "string")
+    && (value.cards === undefined || (Array.isArray(value.cards)
+      && value.cards.every(id => typeof id === "string")))
+    ? value : null;
 }
 
 async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:import('../guidedTour/protocol').TargetPin){
@@ -210,7 +235,14 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
   throw new Error('The exact bound Plan version is unavailable. Your current Plan and draft were retained.');
 }
 
+class RejectedAdventure extends Error {
+  constructor() {
+    super("This Adventure is unavailable in the selected World. Choose another Adventure or start a new one. Any unsaved new Adventure will reopen first.");
+  }
+}
+
 export function PlanWorkspace() {
+  const [recoveryVisit, setRecoveryVisit] = useState(0);
   const selectedWorld = useSelectedWorld();
   const auth = useHostedAuthStatus();
   const draftScope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
@@ -234,7 +266,11 @@ export function PlanWorkspace() {
   if (selectedWorld.kind === "managed" && managedWorldId) {
     const { entry, visit } = historyDraft;
     const draftId = entry?.worldId === managedWorldId && entry.scope === draftScope ? entry.id : null;
-    return <WorldOwnedPlanPage key={draftId ? `${draftId}:${visit}` : managedWorldId} worldId={managedWorldId}
+    return <WorldOwnedPlanPage key={JSON.stringify([recoveryVisit, draftScope, managedWorldId, draftId, draftId ? visit : null])} worldId={managedWorldId}
+      onRecover={entry => {
+        setHistoryDraft(previous => ({ entry, visit: previous.visit + 1 }));
+        setRecoveryVisit(value => value + 1);
+      }}
       worldName={selectedWorld.name} historyDraftId={draftId} draftScope={draftScope} />;
   }
 
@@ -251,13 +287,21 @@ interface PlanPresentationFields {
   page_presentation_sha256?: string | null;
 }
 
-function checkedPlanPresentation(markdown: string, fields: PlanPresentationFields): PagePresentation | null {
+interface PlanLayout {
+  presentation: PagePresentation;
+  verified?: { markdown: string; doc: JSONContent };
+}
+
+function checkedPlanLayout(markdown: string, fields: PlanPresentationFields): PlanLayout | null {
   const presentation = fields.page_presentation ?? null;
   if (presentationFingerprint(presentation) !== (fields.page_presentation_sha256 ?? null)) {
     throw new Error("The Plan layout fingerprint could not be verified.");
   }
-  if (presentation !== null) hydratePresentation(markdown, presentation);
-  return presentation;
+  if (presentation === null) return null;
+  return {
+    presentation,
+    verified: { markdown, doc: hydratePresentation(markdown, presentation) },
+  };
 }
 
 interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
@@ -268,12 +312,16 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   local_draft_id?: string | null;
   history_scope?: string;
   clean?: boolean;
+  pending_application_draft?: boolean;
+  visual_draft?: VisualDraft | null;
   title: string;
   markdown: string;
   revision: number | null;
   edit_generation?: number;
+  first_save?: { id: string; title: string };
   create_uncertain?: boolean;
   uncertain_create_draft?: {
+    visual_draft?: VisualDraft | null;
     title: string;
     markdown: string;
     edit_generation: number;
@@ -348,22 +396,47 @@ function planDraftHistoryKey(worldId: string, scope: string, id: string): string
 }
 const inMemoryPlanHistory = new Map<string, string>();
 
+// Load/New replaces the World selection slot. Back must still address
+// the exact unallocated draft even before its first edit on this visit.
+function rememberVisualDraftEntry(worldId: string, scope: string, id: string) {
+  try {
+    const current = planDraftHistoryEntry();
+    if (current?.id !== id || current.worldId !== worldId || current.scope !== scope) {
+      window.history.replaceState({ ...window.history.state,
+        prepDraft: {id, worldId, scope} satisfies PlanDraftHistoryEntry }, "");
+    }
+    return !inMemoryPlanHistory.has(planDraftHistoryKey(worldId, scope, id));
+  } catch { return false; }
+}
+
 function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: string): WorldPlanLocalDraftV2 | null {
   let latest: WorldPlanLocalDraftV2 | null = null;
   try {
     const currentKey = worldPlanLocalDraftKey(worldId, scope);
-    const legacyKey = worldPlanLocalDraftKey(worldId);
-    const raw = readSelectedPlanDraft(currentKey)
-      ?? (currentKey !== legacyKey && historyId === undefined ? localStorage.getItem(legacyKey) : null);
+    const raw = readSelectedPlanDraft(currentKey);
     const stored = parseWorldPlanLocalDraft(worldId, raw);
     if (stored?.history_scope === undefined || stored.history_scope === scope) latest = stored;
+    // Older slots were shared across accounts. Recover only proven ownership.
+    if (raw === null && historyId === undefined && scope.startsWith("account:")) {
+      const previous = parseWorldPlanLocalDraft(worldId, localStorage.getItem(worldPlanLocalDraftKey(worldId)));
+      if (previous?.history_scope === scope) latest = previous;
+    }
   } catch { /* An exact blank draft can still be available in this tab. */ }
   if (historyId === undefined) return latest;
-  if (latest?.document_id === null && latest.local_draft_id === historyId) return latest;
+  if (latest?.local_draft_id === historyId) return latest;
   const key = planDraftHistoryKey(worldId, scope, historyId);
   let raw = inMemoryPlanHistory.get(key) ?? null;
   if (raw === null) {
     try { raw = sessionStorage.getItem(key); } catch { /* Browser storage is best effort. */ }
+  }
+  if (raw?.startsWith("plan:")) {
+    const id = raw.slice(5);
+    // Clean recovery slots can be pruned. Reopen through the usual authorized snapshot.
+    return readDocumentDraft(worldId, scope, id) ?? {
+      schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+      local_draft_id: historyId, history_scope: scope, document_id: id,
+      title: "", markdown: "", revision: null, clean: true,
+    };
   }
   const retained = parseWorldPlanLocalDraft(worldId, raw);
   return retained?.document_id === null && retained.local_draft_id === historyId
@@ -396,13 +469,16 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
       document_id: documentId,
       local_draft_id: localDraftId,
       ...(typeof value.history_scope === "string" ? { history_scope: value.history_scope } : {}),
-      clean: value.clean === true,
+      clean: value.clean === true && !value.visual_draft,
+      visual_draft: readVisualDraft(value.visual_draft),
       title: value.title,
       markdown: value.markdown,
       page_presentation: value.page_presentation,
       page_presentation_sha256: value.page_presentation_sha256,
       revision: typeof value.revision === "number" ? value.revision : null,
+      pending_application_draft: value.pending_application_draft === true,
       edit_generation: typeof value.edit_generation === "number" ? value.edit_generation : 0,
+      first_save: documentId === null ? value.first_save : undefined,
       create_uncertain: value.create_uncertain === true,
       uncertain_create_draft: value.uncertain_create_draft
         && typeof value.uncertain_create_draft === "object"
@@ -410,6 +486,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
         && typeof value.uncertain_create_draft.markdown === "string"
         && typeof value.uncertain_create_draft.edit_generation === "number"
         ? {
+          visual_draft: readVisualDraft(value.uncertain_create_draft.visual_draft),
           title: value.uncertain_create_draft.title,
           markdown: value.uncertain_create_draft.markdown,
           edit_generation: value.uncertain_create_draft.edit_generation,
@@ -448,7 +525,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
 
 type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
   & PlanPresentationFields
-  & Partial<Pick<WorldPlanLocalDraftV2, "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
+  & Partial<Pick<WorldPlanLocalDraftV2, "visual_draft" | "first_save" | "clean" | "pending_application_draft" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
 function persistWorldPlanLocalDraft(
   worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false,
@@ -461,6 +538,11 @@ function persistWorldPlanLocalDraft(
     const uncertainCreateDraft = Object.hasOwn(draft, "uncertain_create_draft")
       ? draft.uncertain_create_draft ?? null
       : previous?.uncertain_create_draft ?? null;
+    // Prepare/commit receipts may arrive after the next keystroke. They
+    // acknowledge Markdown only and must not retire a newer visual draft.
+    const visual = draft.visual_draft !== undefined ? draft.visual_draft
+      : previous?.document_id === draft.document_id && previous.markdown === draft.markdown
+        && previous.edit_generation === draft.edit_generation ? previous.visual_draft : null;
     const next = {
       schema_version: "dmb_plan_promotion_recovery_v2",
       scope_mode: "world",
@@ -470,6 +552,7 @@ function persistWorldPlanLocalDraft(
       create_uncertain: false,
       pending_write: null,
       uncertain_create_draft: uncertainCreateDraft,
+      first_save: draft.document_id === null && draft.local_draft_id === previous?.local_draft_id ? previous?.first_save : undefined,
       ...(previous?.document_id === draft.document_id && previous.markdown === draft.markdown
         ? {
           page_presentation: previous.page_presentation,
@@ -477,6 +560,7 @@ function persistWorldPlanLocalDraft(
         }
         : {}),
       ...draft,
+      ...(visual ? { visual_draft: visual, clean: false } : {}),
       history_scope: scope,
     } satisfies WorldPlanLocalDraftV2;
     const value = JSON.stringify(next);
@@ -549,6 +633,14 @@ function worldPlanCardBasisFromSnapshot(
       status: "verified",
       revision: snapshot.loaded_revision,
       contentSha256: snapshot.content_sha256,
+      ...(typeof snapshot.work_revision_id === "string" && isCanonicalUuid(snapshot.work_revision_id)
+        && typeof snapshot.revision_n === "number" && Number.isSafeInteger(snapshot.revision_n)
+        && snapshot.revision_n > 0 && typeof snapshot.content_sha256 === "string" && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
+        ? { pin: {
+            worldId: snapshot.record.world_id, documentId: snapshot.record.document_id,
+            objectRevision: snapshot.loaded_revision, workRevisionId: snapshot.work_revision_id,
+            revisionN: snapshot.revision_n, contentSha256: snapshot.content_sha256,
+          } } : {}),
     };
   }
   if (snapshot.record.content_status === "draft") return { status: "server-draft" };
@@ -564,7 +656,8 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
  return <WorldPlanCardProjection {...props} onActivateGraphNode={activateNode}/>;
 }
 
-function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: {
+function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, onRecover }: {
+  onRecover: (entry: PlanDraftHistoryEntry | null) => void;
   worldId: string; worldName: string; historyDraftId: string | null; draftScope: string;
 }) {
   const contextRailId = useId();
@@ -602,7 +695,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       world_id: worldId,
       document_id: null,
       local_draft_id: historyDraftId ?? createWorldPlanLocalDraftId(worldId),
-      title: "Plan",
+      title: "",
       markdown: "",
       revision: null,
     };
@@ -624,11 +717,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return { runId, forkId };
   });
   const initialLocalDraft = localDraft?.document_id === initialDocumentId ? localDraft : null;
-  const [records, setRecords] = useState<WorldOwnedPlanRecordV2[]>([]);
+  const [rejected, setRejected] = useState(false);
+  const [records, setRecords] = useState<WorldPlanOption[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<"loading" | "ready" | "error">("loading");
-  const inventoryRequest = useRef<Map<string, WorldOwnedPlanRecordV2> | null>(null);
+  const inventoryRequest = useRef<Map<string, WorldPlanOption> | null>(null);
   const loadPlanInventory = useCallback(async () => {
-    const edits = new Map<string, WorldOwnedPlanRecordV2>();
+    const edits = new Map<string, WorldPlanOption>();
     inventoryRequest.current = edits;
     setInventoryStatus("loading");
     try {
@@ -651,7 +745,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       if (inventoryRequest.current === edits) inventoryRequest.current = null;
     }
   }, [worldId]);
-  const retainInventoryRecord = (record: WorldOwnedPlanRecordV2) => {
+  const retainInventoryRecord = (record: WorldPlanOption) => {
     inventoryRequest.current?.set(record.document_id, record);
     setRecords(current => current.some(item => item.document_id === record.document_id)
       ? current.map(item => item.document_id === record.document_id ? record : item)
@@ -659,7 +753,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   };
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId);
   const [localDraftId, setLocalDraftId] = useState(() => initialLocalDraft?.local_draft_id ?? createWorldPlanLocalDraftId(worldId));
-  const [title, setTitle] = useState(initialLocalDraft?.title ?? "Plan");
+  const [title, setTitle] = useState(initialLocalDraft?.title ?? "");
   // Accepted visual edits already have a fidelity-validated import. Keep it
   // paired with its exact source in immutable state; every other source write
   // drops the pair, so load/recovery cannot reuse an outgoing document's parse.
@@ -669,6 +763,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }>(() => ({ markdown: initialLocalDraft?.markdown ?? "" }));
   const markdown = markdownState.markdown;
   const setMarkdown = useCallback((value: string) => setMarkdownState({ markdown: value }), []);
+  const [visualDraft, setVisualDraft] = useState<VisualDraft | null>(() => initialLocalDraft?.visual_draft ?? null);
+  const visualRef = useRef(visualDraft);
+  const [volatileDraft, setVolatileDraft] = useState(false);
+  const replaceVisualDraft = (value: VisualDraft | null) => {
+    visualRef.current = value;
+    setVisualDraft(value);
+    setVolatileDraft(false);
+  };
   const [sourceEditing, setSourceEditing] = useState(false);
   const sourceEditingRef = useRef(sourceEditing);
   sourceEditingRef.current = sourceEditing;
@@ -691,22 +793,41 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const [playableEditTargetGeneration, setPlayableEditTargetGeneration] = useState(0);
   const [composing, setComposing] = useState(false);
   const [layoutAvailabilityVersion, refreshLayoutAvailability] = useState(0);
-  const [presentation, setPresentation] = useState<PagePresentation | null>(null);
+  const [layout, setLayout] = useState<PlanLayout | null>(null);
+  const presentation = layout?.presentation ?? null;
   const presentationRef = useRef<PagePresentation | null>(null);
   const serverPresentationRef = useRef<PagePresentation | null>(null);
-  const updatePresentation = (next: PagePresentation | null) => {
-    presentationRef.current = next;
-    setPresentation(next);
+  const updateLayout = (next: PlanLayout | null) => {
+    presentationRef.current = next?.presentation ?? null;
+    setLayout(next);
   };
+  // A first save changes the action target, but keeps the editor and its undo history.
+  // Loading, replacing or resetting the document already advances editorGeneration.
+  const editorMount = `${worldId}:${editorGeneration}${composing ? ":layout" : ""}`;
   const editorIdentity = `${worldId}:${documentId ?? localDraftId}:${editorGeneration}${composing ? ":layout" : ""}`;
+  // The untouched card is a view over an empty draft. Only an edit reaches the writer.
+  const [outlineMount, setOutlineMount] = useState<string | null>(null);
+  const starterMarkdown = useMemo(() => visualRef.current?.starter ?? [
+    `<!-- dmb-playable-element:v2 kind=beat id=${generatePlayableElementId("beat")} beat_kind=spine -->`,
+    "## Untitled parent card", "",
+    `<!-- dmb-playable-element:v2 kind=scene id=${generatePlayableElementId("scene")} -->`,
+    "### Untitled card", "",
+  ].join("\n"), [editorMount]);
+  const startsWithCard = useMemo(() => !markdown && !layout && !composing && outlineMount !== editorMount, [editorMount]);
+  const starter = startsWithCard && !markdown;
+  const editorMarkdown = starter ? starterMarkdown : markdown;
   const importedMarkdown = useMemo(() => {
     const accepted = markdownState.validated;
     return accepted?.editorIdentity === editorIdentity
       ? accepted.imported
-      : markdownToTiptapDoc(markdownState.markdown);
-  }, [markdownState, editorIdentity]);
+      : markdownToTiptapDoc(editorMarkdown);
+  }, [markdownState, editorIdentity, editorMarkdown]);
   const editorContent = useMemo(() => {
-    if (presentation) return hydratePresentation(markdownState.markdown, presentation);
+    if (layout?.verified?.markdown === markdownState.markdown) return layout.verified.doc;
+    if (layout) return hydratePresentation(markdownState.markdown, layout.presentation);
+    // The editor needs a valid text position even before the first keystroke or after Undo.
+    if (starter) return { ...importedMarkdown.doc, content: [...(importedMarkdown.doc.content ?? []), { type: "paragraph" }] };
+    if (!composing && !importedMarkdown.doc.content?.length) return blankPage;
     if (!composing) return importedMarkdown.doc;
     // The pre-layout history must already carry identities so Undo of the
     // first row can retain them if that row's Save actually committed.
@@ -717,7 +838,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         attrs: { ...block.attrs, pageBlockId: `block-${index}` },
       })),
     };
-  }, [composing, presentation, markdownState.markdown, importedMarkdown]);
+  }, [composing, layout, markdownState.markdown, importedMarkdown, starter]);
   const fidelityWarnings = useMemo(
     () => markdownFidelityWarnings(importedMarkdown.diagnostics, flattenPresentation(editorContent)),
     [importedMarkdown, editorContent],
@@ -753,6 +874,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const selectionEpochRef = useRef(0);
   const documentIdRef = useRef(initialDocumentId);
   const localDraftIdRef = useRef(localDraftId);
+  const localPlanDraftKey = planDraftHistoryKey(worldId, draftScope, localDraftId);
+  const bindComposer = useBindComposerDraft(worldId);
   const readDraft = () => documentIdRef.current
     ? readDocumentDraft(worldId, draftScope, documentIdRef.current)
     : readWorldPlanLocalDraft(worldId, draftScope);
@@ -760,7 +883,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const persistDraft = (draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false) => persistWorldPlanLocalDraft(worldId, draftScope,
     draft.document_id === null ? { ...draft, local_draft_id: draft.local_draft_id ?? localDraftIdRef.current } : draft, prior, select);
   const revisionRef = useRef<number | null>(initialLocalDraft?.revision ?? null);
-  const titleRef = useRef(initialLocalDraft?.title ?? "Plan");
+  const titleRef = useRef(initialLocalDraft?.title ?? "");
   const markdownRef = useRef(initialLocalDraft?.markdown ?? "");
   const serverDigestRef = useRef<string | null>(null);
   const editGenerationRef = useRef(initialLocalDraft?.edit_generation ?? 0);
@@ -831,13 +954,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const { structure: playableStructure, model: currentCardProjection } = useMemo(
     () => projectWorldPlanDocument({
       document: cardProjectionDocument,
-      markdown,
+      markdown: editorMarkdown,
       sourceWarnings: fidelityWarnings,
     }),
-    [cardProjectionDocument, markdown, fidelityWarnings],
+    [cardProjectionDocument, editorMarkdown, fidelityWarnings],
   );
   const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
-    ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
+    ? flattenNodes(currentCardProjection.roots).map(node => {
+      const title = cardDisplayName(node.kind, node.title);
+      return title === node.title ? node : { ...node, title };
+    }) : [], [currentCardProjection]);
   const navigationScenes = useMemo(() => navigationNodes.filter(node => node.kind === "scene"), [navigationNodes]);
   const sceneEntries = useMemo(() => planSceneEntries(navigationScenes, navigationNodes), [navigationScenes, navigationNodes]);
   const cardsViewActive = status === "ready" && !sourceEditing && !composing
@@ -914,7 +1040,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     composedAuthoring: composing && serverPresentationRef.current && presentationRef.current
       ? {saved: serverPresentationRef.current, draft: presentationRef.current} : undefined,
     canEdit: Boolean(
-      !sourceEditingRef.current
+      !visualRef.current && !sourceEditingRef.current
       && (activeAuthoringViewRef.current === null || activeAuthoringViewRef.current === planViewEpochRef.current)
       && composing === composedMode
       && documentIdRef.current
@@ -939,6 +1065,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const authoringReconcileRef=useRef<NonNullable<WorldPlanEditBridge['reconcileAuthoring']>>(async()=>{throw new Error('Plan recovery owner unavailable');});
   const authoringAckRef=useRef<(application:PlanReviewApplication, isRecoveryCurrent?:()=>boolean)=>Promise<void>>(async()=>{throw new Error('Plan Save receipt owner unavailable');});
   const worldPlanEditBridge = useMemo<WorldPlanEditBridge>(() => ({
+    canCaptureAuthoring: () => {
+      const composed = worldEditStateGetterRef.current(undefined, true);
+      const state = composed.composedAuthoring ? composed : worldEditStateGetterRef.current();
+      return state.canEdit && !!state.editor && !state.editor.isDestroyed;
+    },
     freezeComposedAuthoring: async () => {
       const current = worldEditStateGetterRef.current(undefined, true);
       return current.composedAuthoring
@@ -968,12 +1099,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     saveAuthoring:(...args)=>authoringSaveRef.current(...args),
     acknowledgeAuthoring:application=>authoringAckRef.current(application),
     reconcileAuthoring:(...args)=>authoringReconcileRef.current(...args),
-    authoringTitle:()=>titleRef.current.trim()||'Plan',
+    authoringTitle:()=>adventureTitle(titleRef.current),
     matchesAuthoringAfter:async application=>mountedRef.current&&worldEditStateGetterRef.current().editor!==null
       &&statusRef.current==='ready'&&!switchingDocumentRef.current
       &&application.capture.world_id===worldId&&application.capture.document_id===documentIdRef.current
       &&JSON.stringify(editorRef.current?.getJSON())===application.after_editor_json
-      &&markdownRef.current===application.after_markdown&&(titleRef.current.trim()||'Plan')===application.after_title
+      &&markdownRef.current===application.after_markdown&&adventureTitle(titleRef.current)===application.after_title
       &&(!application.after_page_presentation_sha256
         || presentationFingerprint(presentationRef.current) === application.after_page_presentation_sha256),
     preview: previewWorldPlanEditProposal,
@@ -997,7 +1128,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     kind: "roll-table" | "statblock" | "world-reference"; editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number; viewEpoch: number;
   } | null>(null);
   const structureProtectionRef = useRef(false);
-  structureProtectionRef.current = sourceEditing || createUncertain || recoveryConflict || pendingWriteRef.current !== null || saving || fidelityBlocked;
+  structureProtectionRef.current = !!visualDraft || sourceEditing || createUncertain || recoveryConflict || pendingWriteRef.current !== null || saving || fidelityBlocked;
   const closeSceneCueInsert = () => {
     setSceneCueTarget(null);
     if (editorRef.current && editorRef.current === sceneCueTarget?.editor && isCurrentEditTarget()) {
@@ -1039,7 +1170,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const structureSelectionGeneration = selectionGenerationRef.current;
     const structureActions = planStructureActions(editor, true);
     const sceneCueReady = canInsertAfterSceneCue(editor);
-    const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
+    const structureProtected = !!visualDraft || saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
     const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
     const titles = new Map<string, string>();
     if (indexed?.status === "ready" && indexed.index.options.length) {
@@ -1099,9 +1230,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           actions: [{
             id: "world-plan-edit-source",
             label: sourceEditing ? "Return to editor" : "Edit Markdown source",
-            disabled: status !== "ready" || composing || cardsViewActive,
+            disabled: status !== "ready" || composing || cardsViewActive || !!visualDraft,
             onClick: () => {
-              if (status !== "ready" || composing || cardsViewActive) return;
+              if (status !== "ready" || composing || cardsViewActive || visualRef.current) return;
               setSourceEditing(!sourceEditing);
               if (!sourceEditing) setEditorGeneration(value => value + 1);
             },
@@ -1111,7 +1242,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           id: "world-plan-structure",
           title: "Playable structure",
           defaultOpen: true,
-          panel: <div><p>Beats contain Scenes. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={`${item.kind}:${item.operation}`}>{item.label}: {item.disabledReason}</p>)}{destinationPanel}</div>,
+          panel: <div><p>Parent cards contain cards. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={`${item.kind}:${item.operation}`}>{item.label}: {item.disabledReason}</p>)}{destinationPanel}</div>,
           actions: structureActions.map(item => ({
             ...action(item.operation==='insert-before' ? 'world-plan-insert-scene-before' : `world-plan-add-${item.kind}`, item.label, active => {
               if (!structureState || structureProtectionRef.current || !active.isEditable || active.isDestroyed) return;
@@ -1155,7 +1286,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         },
       ],
     };
-  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive, composing]);
+  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive, composing, visualDraft]);
 
   const adoptPlan = (snapshot: WorldOwnedPlanSnapshotV2, draft: WorldPlanLocalDraftV2 | null) => {
     const id = snapshot.record.document_id;
@@ -1163,14 +1294,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const recovery = (documentIdRef.current === null ? readMountedBlank()?.uncertain_create_draft : null)
       ?? draft?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     authoringHoldRef.current = readPlanApplicationHold(worldId, id);
-    setLastSavedAt(snapshot.record.content_status === "committed"
+    setLastSavedAt(snapshot.record.content_status === "committed" || snapshot.record.content_status === "draft"
       ? durableTimestamp(snapshot.record.updated_at)
       : null);
     const nextTitle = recoverLocal ? draft.title : snapshot.record.title;
-    const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+    const savedLayout = checkedPlanLayout(snapshot.markdown, snapshot);
+    const savedPresentation = savedLayout?.presentation ?? null;
     // A final scene separator can leave one extra LF locally after the writer removed it.
     // Only reconcile against the same committed revision outside any recovery operation.
-    const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
+    const savedWithExtraSeparator = recoverLocal && !draft.visual_draft && snapshot.record.content_status === "committed"
       && markdown === draft.markdown && !fidelityBlocked && navigationScenes.length > 0
       && draft.revision === snapshot.loaded_revision && nextTitle === snapshot.record.title
       && !draft.pending_write && !draft.uncertain_create_draft && !draft.create_uncertain
@@ -1180,21 +1312,25 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       && !snapshot.markdown.endsWith("\n\n") && !snapshot.markdown.includes("\r")
       && draft.markdown === snapshot.markdown + "\n";
     const nextMarkdown = recoverLocal && !savedWithExtraSeparator ? draft.markdown : snapshot.markdown;
-    const localPresentation = recoverLocal
-      ? checkedPlanPresentation(nextMarkdown, draft)
-        ?? (nextMarkdown === snapshot.markdown ? savedPresentation : null)
-      : savedPresentation;
-    const draftMatchesCommit = snapshot.record.content_status === "committed"
+    const localLayout = recoverLocal
+      ? checkedPlanLayout(nextMarkdown, draft)
+        ?? (nextMarkdown === snapshot.markdown ? savedLayout : null)
+      : savedLayout;
+    const localPresentation = localLayout?.presentation ?? null;
+    const matchesSavedContent = !draft?.visual_draft && (snapshot.record.content_status === "committed"
+      || (snapshot.record.content_status === "draft" && !snapshot.markdown && !draft?.pending_write
+        && draft?.revision != null && draft.revision + 1 === snapshot.loaded_revision))
       && nextTitle === snapshot.record.title
       && nextMarkdown === snapshot.markdown
       && (draft?.page_presentation_sha256 ?? null) === presentationFingerprint(savedPresentation);
     const revisionChangedUnderDraft = recoverLocal
       && draft.revision !== snapshot.loaded_revision
       && !draft.pending_write
-      && !draftMatchesCommit;
+      && !matchesSavedContent;
     serverPresentationRef.current = savedPresentation;
-    updatePresentation(localPresentation);
-    setComposing(Boolean(localPresentation || savedPresentation));
+    updateLayout(localLayout);
+    replaceVisualDraft(recoverLocal ? draft.visual_draft ?? null : null);
+    setComposing(Boolean(localPresentation || savedPresentation || (recoverLocal && draft.visual_draft?.composing)));
     documentIdRef.current = id;
     revisionRef.current = snapshot.loaded_revision;
     titleRef.current = nextTitle;
@@ -1211,7 +1347,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setCreateUncertain(false);
     setServerDraft(null);
     if (localPresentation || savedPresentation) setSourceEditing(false);
-    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null);
+    // Retiring an application releases the hold, not permission to autosave
+    // its local after-copy. An explicit Save or another edit replaces it.
+    const pendingDraft = Boolean(recoverLocal && !matchesSavedContent
+      && (draft.pending_application_draft || authoringHoldRef.current));
+    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null || pendingDraft);
     setTitle(nextTitle);
     setMarkdown(nextMarkdown);
     setEditorGeneration((value) => value + 1);
@@ -1228,7 +1368,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       revision: revisionChangedUnderDraft ? draft.revision : snapshot.loaded_revision,
       edit_generation: editGenerationRef.current,
       pending_write: pendingWriteRef.current,
-      clean: !recoverLocal || draftMatchesCommit,
+      clean: !recoverLocal || matchesSavedContent,
+      pending_application_draft: pendingDraft,
       uncertain_create_draft: recovery,
       create_uncertain: false,
     }, draft, true);
@@ -1260,7 +1401,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           const snapshot = await snapshotRead;
           if (cancelled) return;
           if (!matchesActivePlan(snapshot, worldId, initialDocumentId)) {
-            throw new Error("This Plan does not belong to the selected World.");
+            throw new RejectedAdventure();
           }
           assertDestinationCurrent();
           const requestedPin=destination?.pin;
@@ -1283,10 +1424,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           revisionRef.current = null;
           serverDigestRef.current = null;
           setSavedBasis({ status: "unavailable" });
-          const draftPresentation = checkedPlanPresentation(localDraft.markdown, localDraft);
-          updatePresentation(draftPresentation);
-          setComposing(Boolean(draftPresentation));
+          const draftLayout = checkedPlanLayout(localDraft.markdown, localDraft);
+          updateLayout(draftLayout);
+          setComposing(Boolean(draftLayout || localDraft.visual_draft?.composing));
           persistDraft(localDraft, localDraft, true);
+          if (localDraft.visual_draft) {
+            setVolatileDraft(!rememberVisualDraftEntry(worldId, draftScope, localDraftIdRef.current));
+          }
         }
         if (!cancelled) {
           setRetryTarget(null);
@@ -1297,6 +1441,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (!cancelled) {
           setError(reason instanceof Error ? reason.message : "World Plan could not be loaded.");
           setRetryTarget({ kind: "initial" });
+          setRejected(reason instanceof RejectedAdventure);
           setStatus("error");
         }
       }
@@ -1315,24 +1460,29 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const { action_id: actionId, application_id: applicationId } = hold;
     const epoch = selectionEpochRef.current;
     let cancelled = false;
-    const recoveryIsCurrent = () => {
+    const holdIsCurrent = () => {
       const current = readPlanApplicationHold(worldId, documentId);
       return !cancelled && selectedViewIsCurrent(epoch, documentId)
         && !savingRef.current && pendingWriteRef.current === null
         && !!current && typeof current === "object"
         && "action_id" in current && current.action_id === actionId
-        && "application_id" in current && current.application_id === applicationId
+        && "application_id" in current && current.application_id === applicationId;
+    };
+    const recoveryIsCurrent = () => holdIsCurrent()
         && markdownRef.current === serverMarkdownRef.current
         && titleRef.current === serverTitleRef.current
         && presentationFingerprint(presentationRef.current) === presentationFingerprint(serverPresentationRef.current);
-    };
-    if (!recoveryIsCurrent()) return;
+    if (!holdIsCurrent()) return;
     void (async () => {
       const receipt = await readPlanAuthoringReview(worldId, actionId);
       const application = receipt.review?.applications.find(item => item.application_id === applicationId);
       if (receipt.action_id !== actionId || receipt.world_id !== worldId
-        || application?.outcome !== "saved" || !recoveryIsCurrent()) return;
-      await authoringAckRef.current(application, recoveryIsCurrent);
+        || !application || !holdIsCurrent()) return;
+      if (application.outcome === "superseded" || application.outcome === "not_applied") {
+        await authoringReconcileRef.current(actionId, applicationId);
+      } else if (application.outcome === "saved" && recoveryIsCurrent()) {
+        await authoringAckRef.current(application, recoveryIsCurrent);
+      }
     })().catch(() => {
       // Preserve the hold unless readback can verify its exact Save.
     });
@@ -1340,6 +1490,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [status, documentId, recoveryConflict, createUncertain, worldId]);
 
   const protectLayoutRecovery = () => {
+    if (visualRef.current && volatileDraft) {
+      setError("This draft is only in this tab. Keep it open and copy your text before leaving.");
+      return true;
+    }
+    if (visualRef.current && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) return false;
     if (!documentIdRef.current || !composing) return false;
     const layoutPending = pendingWriteRef.current?.page_presentation_sha256 != null;
     const layoutChanged = presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current);
@@ -1357,7 +1512,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
-    if (!documentIdRef.current || (!pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current && !hasUnsavedPlan())) return false;
+    if (!documentIdRef.current && readMountedBlank()?.first_save) {
+      setError("Retry this Plan’s first save before opening another Plan. Your draft is still here.");
+      return true;
+    }
+    if (!documentIdRef.current || (!pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current && (!hasUnsavedPlan() || visualRef.current))) return false;
     setError("Save or resolve this Plan’s draft before opening another Plan.");
     return true;
   };
@@ -1387,7 +1546,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     try {
       const snapshot = await getWorldOwnedPlanSnapshot(nextDocumentId);
       if (!matchesActivePlan(snapshot, worldId, nextDocumentId)) {
-        throw new Error("This Plan does not belong to the selected World.");
+        throw new RejectedAdventure();
       }
       if (!selectedViewIsCurrent(epoch, priorDocumentId)) return;
       if(expectedPin&&isCurrent())await verifyGuidedPlanSelection(snapshot,expectedPin);
@@ -1414,7 +1573,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     } catch (reason) {
       if (!selectedViewIsCurrent(epoch, priorDocumentId)) return;
       setError(expectedPin&&!isCurrent()?"Guided selection canceled. Your current Plan and draft were retained.":reason instanceof Error ? reason.message : "Plan could not be opened.");
-      if(expectedPin){switchingDocumentRef.current=false;setSavedBasis(priorSavedBasis);setStatus('ready');setEditorGeneration(value=>value+1);}else setStatus("error");
+      if(expectedPin){switchingDocumentRef.current=false;setSavedBasis(priorSavedBasis);setStatus('ready');setEditorGeneration(value=>value+1);} else {
+        setRejected(reason instanceof RejectedAdventure);
+        setStatus("error");
+      }
     }
   };
 
@@ -1486,12 +1648,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     localDraftIdRef.current = nextLocalDraftId;
     setLocalDraftId(nextLocalDraftId);
     revisionRef.current = null;
-    titleRef.current = "Plan";
+    titleRef.current = "";
     markdownRef.current = "";
     serverTitleRef.current = "";
     serverMarkdownRef.current = "";
     serverPresentationRef.current = null;
-    updatePresentation(null);
+    updateLayout(null);
     setComposing(false);
     serverDigestRef.current = null;
     setSavedBasis({ status: "unavailable" });
@@ -1511,13 +1673,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       ...window.history.state, prepDraft: { id: nextLocalDraftId, worldId, scope: draftScope } satisfies PlanDraftHistoryEntry,
     }, "");
     setDocumentId(null);
-    setTitle("Plan");
+    setTitle("");
+    replaceVisualDraft(null);
     setMarkdown("");
     setEditorGeneration((value) => value + 1);
     persistDraft({
       document_id: null,
       local_draft_id: nextLocalDraftId,
-      title: "Plan",
+      title: "",
       markdown: "",
       revision: null,
       edit_generation: ++editGenerationRef.current,
@@ -1532,7 +1695,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const save = async (announceSuccess = true) => {
  const tourDispatch=guidance?.captureScope()??null;
-    if (statusRef.current !== "ready") return;
+    if (statusRef.current !== "ready" || visualRef.current) return;
     const fidelityIssues = getLiveFidelityWarnings(editorRef.current?.getJSON());
     if (fidelityIssues.length) {
       if (!fidelityBlocked) setError(markdownFidelityWarningText(fidelityIssues));
@@ -1542,126 +1705,135 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       || readPlanApplicationHold(worldId,documentIdRef.current)!==null
       || createUncertain || recoveryConflict
       || (uncertainCreateDraftRef.current && !documentIdRef.current)
-      || (!documentIdRef.current && !markdownRef.current.trim())) return;
+      || (!documentIdRef.current && !hasAdventureContent(titleRef.current, markdownRef.current))) return;
     const epoch = selectionEpochRef.current;
     const initialId = documentIdRef.current;
     let uiDocumentId = initialId;
     const isCurrent = () => selectedViewIsCurrent(epoch, uiDocumentId);
     let exactId = initialId;
     let currentRevision = revisionRef.current;
-    let submittedTitle = titleRef.current.trim() || "Plan";
+    let submittedTitle = adventureTitle(titleRef.current);
     let submittedMarkdown = markdownRef.current;
     let submittedGeneration = editGenerationRef.current;
     savingRef.current = true;
     setSaving(true);
     setAutoSavePaused(false);
-    if (isCurrent()) setSavedBasis({ status: "unavailable" });
+    const titleOnly = savedBasis.status === "server-draft" && !submittedMarkdown.trim()
+      && !serverMarkdownRef.current.trim() && !pendingWriteRef.current;
+    if (isCurrent() && !titleOnly) setSavedBasis({ status: "unavailable" });
     setError(null);
     setMessage(null);
     try {
+      if (titleOnly && exactId && currentRevision !== null) {
+        const id = exactId;
+        const renamed = await renameAdventureDraft(id, worldId, submittedTitle, currentRevision).catch(async reason => {
+          if (!isCurrent()) throw reason;
+          const snapshot = await getWorldOwnedPlanSnapshot(id);
+          if (!matchesActivePlan(snapshot, worldId, id) || snapshot.markdown !== ""
+            || snapshot.record.title !== submittedTitle) throw reason;
+          return snapshot.record;
+        });
+        if (!isCurrent()) return false;
+        if (renamed.document_id !== exactId || renamed.world_id !== worldId || renamed.kind !== "plan"
+          || renamed.campaign_id !== null || renamed.status !== "active" || renamed.content_status !== "draft"
+          || renamed.title !== submittedTitle || renamed.revision !== currentRevision + 1) {
+          throw new Error("Could not verify the Adventure title. Your draft is still here.");
+        }
+        const latest = readDocumentDraft(worldId, draftScope, exactId);
+        if (!latest || latest.revision !== currentRevision) throw new Error("The Adventure changed. Reopen it to check the saved title.");
+        const unchanged = submittedGeneration === editGenerationRef.current && latest.edit_generation === submittedGeneration
+          && latest.markdown === submittedMarkdown && adventureTitle(latest.title) === submittedTitle;
+        revisionRef.current = renamed.revision;
+        serverTitleRef.current = renamed.title;
+        setLastSavedAt(durableTimestamp(renamed.updated_at));
+        retainInventoryRecord(renamed);
+        persistDraft({ ...latest, revision: renamed.revision, clean: unchanged,
+          title: unchanged ? renamed.title : latest.title }, latest);
+        if (unchanged) {
+          titleRef.current = renamed.title;
+          setTitle(renamed.title);
+        }
+        return unchanged;
+      }
       if (!exactId) {
         const blankDraft = readMountedBlank();
+        if (blankDraft?.document_id) throw new Error("This draft was saved elsewhere. Reopen the saved Plan.");
         submittedTitle = blankDraft?.title ?? submittedTitle;
         submittedMarkdown = blankDraft?.markdown ?? submittedMarkdown;
         submittedGeneration = blankDraft?.edit_generation ?? submittedGeneration;
-        const quarantinedDraft = {
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          edit_generation: submittedGeneration,
-          bound_document_id: null,
-        };
-        uncertainCreateDraftRef.current = quarantinedDraft;
-        if (isCurrent()) setUncertainCreateDraft(quarantinedDraft);
+        const localId = localDraftIdRef.current;
+        const attempt = blankDraft?.first_save ?? { id: crypto.randomUUID(), title: adventureTitle(submittedTitle) };
         persistDraft({
-          document_id: null,
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          revision: null,
-          edit_generation: submittedGeneration,
-          create_uncertain: true,
-          uncertain_create_draft: quarantinedDraft,
-          pending_write: null,
-        });
-        if (isCurrent()) setCreateUncertain(true);
-        let created: WorldOwnedPlanRecordV2;
-        try {
-          created = await createWorldOwnedPlan({
-            schema_version: "dmb_workspace_document_create_v2",
-            scope_mode: "world",
-            world_id: worldId,
-            title: submittedTitle,
-          });
-        } catch (reason) {
-          const latest = readMountedBlank();
-          persistDraft({
-            document_id: null,
-            title: latest?.title ?? submittedTitle,
-            markdown: latest?.markdown ?? submittedMarkdown,
-            revision: null,
-            edit_generation: latest?.edit_generation ?? submittedGeneration,
-            create_uncertain: true,
-            uncertain_create_draft: {
-              title: latest?.title ?? submittedTitle,
-              markdown: latest?.markdown ?? submittedMarkdown,
-              edit_generation: latest?.edit_generation ?? submittedGeneration,
-              bound_document_id: null,
-            },
-            pending_write: null,
-          });
-          if (isCurrent()) {
-            setError(`World Plan creation response was uncertain. Refresh Saved Plans and select the Plan if it appears; automatic retry is disabled to prevent a duplicate. ${reason instanceof Error ? reason.message : ""}`.trim());
-          }
-          return;
+          ...blankDraft, document_id: null, local_draft_id: localId, title: submittedTitle,
+          markdown: submittedMarkdown, revision: null, edit_generation: submittedGeneration, first_save: attempt,
+        }, blankDraft);
+        const retained = () => readWorldPlanLocalDraft(worldId, draftScope, localId);
+        // The in-memory history fallback cannot reconcile a lost reply after reload.
+        const durable = readWorldPlanLocalDraft(worldId, draftScope);
+        if (!attempt.id || durable?.history_scope !== draftScope || durable.local_draft_id !== localId
+          || durable.first_save?.id !== attempt.id || durable.first_save.title !== attempt.title
+          || durable.edit_generation !== submittedGeneration || durable.markdown !== submittedMarkdown
+          || durable.title !== submittedTitle) {
+          throw new Error("Keep this draft open. Buddy could not retain a safe retry for this Plan.");
         }
-        if (created.world_id !== worldId || created.campaign_id !== null || created.kind !== "plan") {
-          const latest = readMountedBlank();
-          persistDraft({
-            document_id: null,
-            title: latest?.title ?? submittedTitle,
-            markdown: latest?.markdown ?? submittedMarkdown,
-            revision: null,
-            edit_generation: latest?.edit_generation ?? submittedGeneration,
-            create_uncertain: true,
-            uncertain_create_draft: {
-              title: latest?.title ?? submittedTitle,
-              markdown: latest?.markdown ?? submittedMarkdown,
-              edit_generation: latest?.edit_generation ?? submittedGeneration,
-              bound_document_id: null,
-            },
-            pending_write: null,
-          });
-          throw new Error("Server returned a Plan outside the selected World; creation outcome is quarantined.");
+        const request = {
+          schema_version: "dmb_workspace_document_create_v2" as const,
+          scope_mode: "world" as const, world_id: worldId, title: attempt.title, first_save_id: attempt.id,
+        };
+        // Replay transport loss once. Rejections and changed records require attention.
+        const created = await createWorldOwnedPlan(request).catch(reason => {
+          if (!isCurrent() || !(reason instanceof TypeError) || retained()?.first_save?.id !== attempt.id) throw reason;
+          return createWorldOwnedPlan(request);
+        }).catch(reason => {
+          const copy = retained();
+          if (reason instanceof LiveApiError && [409,422].includes(reason.status) && isCurrent()
+            && copy?.first_save?.id === attempt.id) {
+            // The operation cannot be replayed. Preserve its text for explicit recovery.
+            const recovery = {visual_draft:copy.visual_draft, title:copy.title, markdown:copy.markdown, edit_generation:copy.edit_generation ?? 0};
+            persistDraft({...copy, first_save:undefined, create_uncertain:true, uncertain_create_draft:recovery},copy);
+            uncertainCreateDraftRef.current = recovery;
+            setUncertainCreateDraft(recovery);
+            setCreateUncertain(true);
+          }
+          throw reason;
+        });
+        const latest = retained();
+        if (latest?.first_save?.id !== attempt.id || created.world_id !== worldId || created.campaign_id !== null
+          || created.kind !== "plan" || created.status !== "active" || created.content_status !== "draft"
+          || created.title !== attempt.title || !created.document_id || created.revision !== 1) {
+          throw new Error("Buddy could not verify this Plan. Your local text has been kept.");
         }
         exactId = created.document_id;
         currentRevision = created.revision;
-        const latest = readMountedBlank();
-        submittedTitle = latest?.document_id === null ? latest.title : submittedTitle;
-        submittedMarkdown = latest?.document_id === null ? latest.markdown : submittedMarkdown;
-        submittedGeneration = latest?.edit_generation ?? submittedGeneration;
+        if (readDocumentDraft(worldId, draftScope, exactId)) {
+          throw new Error("This Plan is already open elsewhere. Your local text has been kept.");
+        }
+        const select = readDraft()?.local_draft_id === localId;
         persistDraft({
-          document_id: exactId,
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          revision: currentRevision,
-          edit_generation: submittedGeneration,
-          create_uncertain: false,
-          uncertain_create_draft: null,
-          pending_write: null,
-        }, undefined, true);
-        uncertainCreateDraftRef.current = null;
-        if (isCurrent() && documentIdRef.current === null) {
+          ...latest, document_id: exactId, revision: currentRevision, first_save: undefined,
+          create_uncertain: false, uncertain_create_draft: null, pending_write: null,
+        }, null, select);
+        const bound = readDocumentDraft(worldId, draftScope, exactId);
+        if (bound?.local_draft_id !== localId || bound.edit_generation !== latest.edit_generation) {
+          throw new Error("Keep this tab open. Buddy could not retain the Plan on this device.");
+        }
+        const pointer = "plan:" + exactId;
+        try {
+          sessionStorage.setItem(localPlanDraftKey, pointer);
+          inMemoryPlanHistory.delete(localPlanDraftKey);
+        } catch { inMemoryPlanHistory.set(localPlanDraftKey, pointer); }
+        bindComposer("plan:" + localPlanDraftKey, pointer);
+        if (isCurrent()) {
           uiDocumentId = exactId;
           documentIdRef.current = exactId;
           revisionRef.current = currentRevision;
-          titleRef.current = submittedTitle;
-          markdownRef.current = submittedMarkdown;
           serverTitleRef.current = created.title;
           serverMarkdownRef.current = "";
           serverDigestRef.current = null;
-          setSavedBasis({ status: "unavailable" });
-          setCreateUncertain(false);
-          setUncertainCreateDraft(null);
+          setSavedBasis({ status: "server-draft" });
           setDocumentId(exactId);
+          const identity = `${worldId}:${exactId}:${epoch}`;
+          setSceneNavigation(previous => previous?.identity === navigationIdentity ? { ...previous, identity } : previous);
           retainInventoryRecord(created);
           const url = new URL(window.location.href);
           url.searchParams.set("world", worldId);
@@ -1670,6 +1842,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           delete historyState.prepDraft;
           window.history.replaceState(historyState, "", `${url.pathname}${url.search}`);
         }
+        // Creation persists a title, but no Markdown. Never send an empty body to the writer.
+        if (isCurrent() && !submittedMarkdown.trim()) {
+          setLastSavedAt(durableTimestamp(created.updated_at));
+          if (latest.edit_generation !== submittedGeneration || latest.title !== submittedTitle
+            || latest.markdown !== submittedMarkdown || adventureTitle(submittedTitle) !== created.title) return false;
+          titleRef.current = created.title;
+          setTitle(created.title);
+          persistDraft({ ...bound, title: created.title, clean: true }, bound);
+          return true;
+        }
+        // The allocation acknowledges no content. Let the next autosave own newer edits.
+        if (latest.edit_generation !== submittedGeneration || latest.markdown !== submittedMarkdown
+          || latest.title !== submittedTitle) return false;
       }
 
       if (!exactId || currentRevision == null) {
@@ -1678,7 +1863,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
       let savedLocal = readDocumentDraft(worldId, draftScope, exactId);
       if (savedLocal?.document_id === exactId) {
-        submittedTitle = isCurrent() ? titleRef.current.trim() || "Plan" : savedLocal.title;
+        submittedTitle = adventureTitle(isCurrent() ? titleRef.current : savedLocal.title);
         submittedMarkdown = isCurrent() ? markdownRef.current : savedLocal.markdown;
         submittedGeneration = isCurrent() ? editGenerationRef.current : (savedLocal.edit_generation ?? 0);
       }
@@ -1691,7 +1876,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (!matchesActivePlan(snapshot, worldId, exactId)) {
           throw new Error("Pending write recovery could not verify the selected World Plan.");
         }
-        const snapshotPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+        const snapshotPresentation = checkedPlanLayout(snapshot.markdown, snapshot)?.presentation ?? null;
         const snapshotFingerprint = presentationFingerprint(snapshotPresentation);
         const layoutWrite = previousPending.page_presentation_sha256 != null;
         const priorLayoutMatches = snapshotFingerprint === (previousPending.base_page_presentation_sha256 ?? null);
@@ -1748,15 +1933,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         const latest = readDocumentDraft(worldId, draftScope, exactId);
         const preserveLatest = latest?.document_id === exactId
           && (latest.edit_generation ?? 0) > previousPending.edit_generation;
-        persistDraft({
-          document_id: exactId,
-          title: preserveLatest ? latest.title : submittedTitle,
-          markdown: preserveLatest ? latest.markdown : submittedMarkdown,
-          revision: currentRevision,
-          edit_generation: preserveLatest ? latest.edit_generation ?? submittedGeneration : submittedGeneration,
-          create_uncertain: false,
-          pending_write: null,
-        });
         if (committed && !preserveLatest) {
           const currentRecovery = latest?.uncertain_create_draft
             ?? uncertainCreateDraftRef.current;
@@ -1768,7 +1944,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           if (isCurrent()) setUncertainCreateDraft(remainingRecovery);
           persistDraft({
             document_id: exactId,
-            title: submittedTitle,
+            title: snapshot.record.title,
             markdown: submittedMarkdown,
             revision: currentRevision,
             edit_generation: submittedGeneration,
@@ -1776,16 +1952,29 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             clean: true,
             uncertain_create_draft: remainingRecovery,
             pending_write: null,
-          });
+          }, latest);
           if (isCurrent()) {
+            if (editGenerationRef.current === previousPending.edit_generation) {
+              titleRef.current = snapshot.record.title;
+              setTitle(snapshot.record.title);
+            }
             setMessage(announceSuccess ? "Saved to this World." : null);
             setSaving(false);
           }
           return;
         }
+        persistDraft({
+          document_id: exactId,
+          title: preserveLatest ? latest.title : submittedTitle,
+          markdown: preserveLatest ? latest.markdown : submittedMarkdown,
+          revision: currentRevision,
+          edit_generation: preserveLatest ? latest.edit_generation ?? submittedGeneration : submittedGeneration,
+          create_uncertain: false,
+          pending_write: null,
+        }, latest);
         savedLocal = readDocumentDraft(worldId, draftScope, exactId);
         if (savedLocal?.document_id === exactId) {
-          submittedTitle = isCurrent() ? titleRef.current.trim() || "Plan" : savedLocal.title;
+          submittedTitle = adventureTitle(isCurrent() ? titleRef.current : savedLocal.title);
           submittedMarkdown = isCurrent() ? markdownRef.current : savedLocal.markdown;
           submittedGeneration = isCurrent() ? editGenerationRef.current : (savedLocal.edit_generation ?? 0);
         }
@@ -1795,7 +1984,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       const baseMarkdown = serverMarkdownRef.current;
       const submittedPresentation = isCurrent()
         ? presentationRef.current
-        : savedLocal?.document_id === exactId ? checkedPlanPresentation(submittedMarkdown, savedLocal) : null;
+        : savedLocal?.document_id === exactId ? checkedPlanLayout(submittedMarkdown, savedLocal)?.presentation ?? null : null;
       const submittedPresentationFingerprint = presentationFingerprint(submittedPresentation);
       if (serverPresentationRef.current && !submittedPresentation) {
         throw new Error("Recover the Plan layout before saving.");
@@ -1812,17 +2001,22 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         page_presentation_sha256: submittedPresentationFingerprint,
         edit_generation: submittedGeneration,
       };
-      pendingWriteRef.current = preparing;
-      const beforePrepare = readDocumentDraft(worldId, draftScope, exactId);
-      persistDraft({
-        document_id: exactId,
-        title: beforePrepare?.title ?? submittedTitle,
-        markdown: beforePrepare?.markdown ?? submittedMarkdown,
-        revision: baseRevision,
-        edit_generation: beforePrepare?.edit_generation ?? submittedGeneration,
-        create_uncertain: false,
-        pending_write: preparing,
-      }, beforePrepare);
+      const retainPending = (
+        pending: NonNullable<WorldPlanLocalDraftV2["pending_write"]>,
+        draft: WorldPlanLocalDraftV2 | null,
+      ) => {
+        pendingWriteRef.current = pending;
+        persistDraft({
+          document_id: exactId,
+          title: draft?.title ?? submittedTitle,
+          markdown: draft?.markdown ?? submittedMarkdown,
+          revision: pending.prepared_revision ?? pending.base_revision,
+          edit_generation: draft?.edit_generation ?? submittedGeneration,
+          create_uncertain: false,
+          pending_write: pending,
+        }, draft);
+      };
+      retainPending(preparing, savedLocal);
       const scope = {
         schema_version: "dmb_tiptap_markdown_write_prepare_v2" as const,
         scope_mode: "world" as const,
@@ -1848,17 +2042,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         phase: "commit" as const,
         prepared_revision: prepared.registry_revision,
       };
-      pendingWriteRef.current = preparedWrite;
-      const afterPrepare = readDocumentDraft(worldId, draftScope, exactId);
-      persistDraft({
-        document_id: exactId,
-        title: afterPrepare?.title ?? submittedTitle,
-        markdown: afterPrepare?.markdown ?? submittedMarkdown,
-        revision: prepared.registry_revision,
-        edit_generation: afterPrepare?.edit_generation ?? submittedGeneration,
-        create_uncertain: false,
-        pending_write: preparedWrite,
-      }, afterPrepare);
+      // A newer edit may have landed while preparation was in flight.
+      retainPending(preparedWrite, readDocumentDraft(worldId, draftScope, exactId));
 
       const committed = await commitWorldOwnedPlanMarkdownWrite({
         schema_version: "dmb_tiptap_markdown_write_commit_v2",
@@ -1963,7 +2148,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       throw new Error('The page changed while checking its saved suggestion.');
     if (isRecoveryCurrent && (snapshot.record.content_status !== "committed" || committed.has_divergent_working_copy))
       throw new Error("The current Plan is not an exact saved revision.");
-    const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+    const savedPresentation = checkedPlanLayout(snapshot.markdown, snapshot)?.presentation ?? null;
     if (!matchesActivePlan(snapshot, worldId, exactId)) throw new Error("The saved suggestion returned a different Plan.");
     if(committed.work_revision_id!==application.saved_work_revision_id
       ||committed.revision_n!==application.saved_revision_n||committed.object_revision!==snapshot.loaded_revision
@@ -1997,7 +2182,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const newerComposedDraft = application.after_page_presentation_sha256 !== undefined && (
       markdownRef.current !== application.after_markdown
       || presentationFingerprint(presentationRef.current) !== application.after_page_presentation_sha256
-      || (titleRef.current.trim() || 'Plan') !== application.after_title
+      || adventureTitle(titleRef.current) !== application.after_title
     );
     setAutoSavePaused(authoringHoldRef.current!==null || newerComposedDraft);
     setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot));setLastSavedAt(durableTimestamp(snapshot.record.updated_at));
@@ -2016,14 +2201,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     if(application.outcome!=='not_applied'&&application.outcome!=='superseded')
       throw new Error('This application is still unresolved. Inspect its review before continuing.');
     const hold=readPlanApplicationHold(worldId,exactId);
-    if(hold===null){authoringHoldRef.current=null;setAutoSavePaused(false);return;}
+    if(hold===null){
+      if(authoringHoldRef.current!==null){authoringHoldRef.current=null;setAutoSavePaused(hasUnsavedPlan());}
+      return;
+    }
     if(!exactId||typeof hold!=='object'
       ||!('application_id' in hold)||hold.application_id!==applicationId
       ||!('action_id' in hold)||hold.action_id!==actionId)
       throw new Error('Another application owns this draft recovery hold. It was preserved.');
     clearPlanApplicationHold({world_id:worldId,document_id:exactId,action_id:actionId,application_id:applicationId});
-    authoringHoldRef.current=readPlanApplicationHold(worldId,exactId);setAutoSavePaused(authoringHoldRef.current!==null);
-    setMessage('Application reconciled. Your current draft is unchanged.');
+    authoringHoldRef.current=readPlanApplicationHold(worldId,exactId);
+    const dirty=hasUnsavedPlan();
+    setAutoSavePaused(dirty||authoringHoldRef.current!==null);
+    setMessage(dirty?'Pending Save retired. Inspect your draft and save it when ready.':'Application reconciled. Your current draft is unchanged.');
   };
   authoringSaveRef.current=async(target,prepared,application,expected,binding,commit)=>{
     if(composing!==Boolean(target.slotCapture)||savingRef.current||authoringHoldRef.current!==null||pendingWriteRef.current||!isCurrentEditTarget())
@@ -2036,7 +2226,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       ||application.capture.base_revision!==target.request.base_revision
       ||application.after_editor_json!==prepared.afterEditorJson||application.after_editor_sha256!==prepared.afterEditorSha256
       ||application.after_markdown!==prepared.afterMarkdown||application.after_draft_sha256!==prepared.afterDraftSha256
-      ||application.markdown!==prepared.admitted.canonicalMarkdown||(titleRef.current.trim()||'Plan')!==application.after_title
+      ||application.markdown!==prepared.admitted.canonicalMarkdown||adventureTitle(titleRef.current)!==application.after_title
       ||application.after_page_presentation_sha256!==prepared.composed?.fingerprint
       ||presentationFingerprint(application.after_page_presentation)!==(prepared.composed?.fingerprint??null)
       ||(target.slotCapture && presentationCanonicalJson(application.capture)!==presentationCanonicalJson(target.slotCapture)))
@@ -2066,7 +2256,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           getCurrent:()=>worldEditStateGetterRef.current(application.application_id),expectedAgentBinding:expected,getAgentBinding:binding});
       }
       if(JSON.stringify(editorRef.current?.getJSON())!==application.after_editor_json
-        ||markdownRef.current!==application.after_markdown||(titleRef.current.trim()||'Plan')!==application.after_title
+        ||markdownRef.current!==application.after_markdown||adventureTitle(titleRef.current)!==application.after_title
         ||(prepared.composed && presentationFingerprint(presentationRef.current)!==prepared.composed.fingerprint))
         throw new Error('The local application differs from its sealed copy. Inspect the retained draft before saving.');
       savingRef.current=true;setSaving(true);
@@ -2104,7 +2294,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     serverTitleRef.current = record.title;
     serverMarkdownRef.current = markdown;
     serverPresentationRef.current = layout ?? null;
-    updatePresentation(serverPresentationRef.current);
+    updateLayout(serverPresentationRef.current && { presentation: serverPresentationRef.current });
     setComposing(Boolean(layout));
     serverDigestRef.current = serverDraft.content_sha256;
     revisionRef.current = revision;
@@ -2116,6 +2306,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setAutoSavePaused(authoringHoldRef.current !== null);
     const generation = ++editGenerationRef.current;
     setTitle(record.title);
+    replaceVisualDraft(null);
     setMarkdown(markdown);
     setEditorGeneration((value) => value + 1);
     setServerDraft(null);
@@ -2137,7 +2328,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const restoreUncertainDraftIntoSelectedPlan = () => {
     const recovery = uncertainCreateDraftRef.current;
     const selectedId = documentIdRef.current;
-    if (statusRef.current !== "ready" || !recovery || !selectedId || savingRef.current || composing) return;
+    if (statusRef.current !== "ready" || !recovery || !selectedId || savingRef.current || composing || visualRef.current) return;
     const generation = Math.max(editGenerationRef.current, recovery.edit_generation) + 1;
     const boundRecovery = { ...recovery, edit_generation: generation, bound_document_id: selectedId };
     uncertainCreateDraftRef.current = boundRecovery;
@@ -2146,10 +2337,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     markdownRef.current = recovery.markdown;
     setUncertainCreateDraft(boundRecovery);
     setTitle(recovery.title);
+    replaceVisualDraft(recovery.visual_draft ?? null);
+    setComposing(!!recovery.visual_draft?.composing);
     setMarkdown(recovery.markdown);
     setEditorGeneration((value) => value + 1);
     persistDraft({
       document_id: selectedId,
+      visual_draft: recovery.visual_draft,
       title: recovery.title,
       markdown: recovery.markdown,
       revision: revisionRef.current,
@@ -2169,10 +2363,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setCreateUncertain(false);
     const current = readDraft();
     const discardActiveDraft = documentIdRef.current === null;
-    const nextTitle = discardActiveDraft ? "Plan" : titleRef.current;
+    const nextTitle = discardActiveDraft ? "" : titleRef.current;
     const nextMarkdown = discardActiveDraft ? "" : markdownRef.current;
     const nextGeneration = discardActiveDraft ? ++editGenerationRef.current : editGenerationRef.current;
     if (discardActiveDraft) {
+      replaceVisualDraft(null);
       titleRef.current = nextTitle;
       markdownRef.current = nextMarkdown;
       setTitle(nextTitle);
@@ -2196,6 +2391,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const persistEditorDraft = (nextTitle: string, nextMarkdown: string, generation: number) => {
     if (statusRef.current !== "ready") return;
     const latest = documentIdRef.current === null ? readMountedBlank() : readDraft();
+    if (!documentIdRef.current && latest?.document_id) {
+      setAutoSavePaused(true);
+      setError("This draft was saved elsewhere. Copy your new changes before reopening the saved Plan.");
+      return;
+    }
     const saved = latest?.document_id === documentIdRef.current ? latest : null;
     const existingRecovery = saved?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     const isPendingCreate = createUncertain || saved?.create_uncertain === true;
@@ -2206,6 +2406,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         title: nextTitle,
         markdown: nextMarkdown,
         edit_generation: generation,
+        visual_draft: visualRef.current,
         bound_document_id: existingRecovery?.bound_document_id ?? null,
       }
       : existingRecovery;
@@ -2213,7 +2414,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setUncertainCreateDraft(nextRecovery ?? null);
     const layoutDigest = presentationFingerprint(presentationRef.current);
     persistDraft({
-      clean: nextTitle === serverTitleRef.current && nextMarkdown === serverMarkdownRef.current
+      visual_draft: visualRef.current,
+      pending_application_draft: authoringHoldRef.current !== null,
+      clean: !visualRef.current && nextTitle === serverTitleRef.current && nextMarkdown === serverMarkdownRef.current
         && layoutDigest === presentationFingerprint(serverPresentationRef.current),
       document_id: documentIdRef.current,
       title: nextTitle,
@@ -2226,19 +2429,133 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       uncertain_create_draft: nextRecovery ?? null,
       pending_write: saved?.pending_write ?? pendingWriteRef.current,
     }, latest);
+    if (visualRef.current) {
+      const stored = readDraft();
+      const id = localDraftIdRef.current;
+      let retained = !!stored?.visual_draft && stored.edit_generation === generation
+        && stored.document_id === documentIdRef.current && stored.title === nextTitle
+        && (stored.document_id !== null || stored.local_draft_id === id);
+      if (!documentIdRef.current) retained = rememberVisualDraftEntry(worldId, draftScope, id) && retained;
+      setVolatileDraft(!retained);
+    }
+  };
+
+  const retainVisualEdit = (doc: JSONContent, issue: string, unfinishedBreak = false) => {
+    const cards = new Set(visualRef.current?.cards);
+    if (cardsViewActive && navigationSceneId) cards.add(navigationSceneId);
+    const visual = { doc, issue, composing, unfinishedBreak, starter: starter ? starterMarkdown : undefined, cards: [...cards] };
+    replaceVisualDraft(visual);
+    const generation = ++editGenerationRef.current;
+    persistEditorDraft(titleRef.current, markdownRef.current, generation);
+  };
+
+  const updateVisualDraft = (json: JSONContent, updatedEditor: Editor) => {
+    let currentFidelityIssues: string[];
+    try { currentFidelityIssues = getLiveFidelityWarnings(json); }
+    catch { retainVisualEdit(json, "Could not check the current formatting."); return; }
+    if (currentFidelityIssues.length) {
+      retainVisualEdit(json, currentFidelityIssues[0], currentFidelityIssues.length === 1
+        && currentFidelityIssues[0].startsWith("A trailing hard break"));
+      return;
+    }
+    let next: string;
+    let verifiedImport: ReturnType<typeof markdownToTiptapDoc> | undefined;
+    let nextPresentation: PagePresentation | null = null;
+    try {
+      if (composing) {
+        const previous = presentationRef.current;
+        const original = previous
+          ? hydratePresentation(markdownRef.current, previous)
+          : markdownToTiptapDoc(markdownRef.current).doc;
+        const awaitingEnrollment = pendingWriteRef.current?.phase === "commit"
+          && pendingWriteRef.current.page_presentation_sha256 != null;
+        const reviewed = reviewedComposedCopies.current.get(updatedEditor)?.get(JSON.stringify(json));
+        if (reviewed) {
+          next = reviewed.markdown;
+          nextPresentation = reviewed.layout;
+        } else {
+          const projected = projectPresentation(json, markdownRef.current, original, previous,
+            serverPresentationRef.current !== null || awaitingEnrollment);
+          next = projected.markdown;
+          nextPresentation = projected.presentation;
+        }
+      } else {
+        const canonical = defaultMarkdownDocumentAdapter.exportMarkdown(json);
+        const exported = exportPlanCardMarkdown(updatedEditor, markdownRef.current || editorMarkdown, canonical,
+          undefined, { markdown: editorMarkdown, imported: importedMarkdown }, visualRef.current?.cards);
+        next = exported.markdown;
+        verifiedImport = exported.imported;
+      }
+    } catch (cause) {
+      retainVisualEdit(json, cause instanceof Error ? cause.message : "Markdown conversion failed.");
+      return;
+    }
+    // A title-only allocation still has no saved body. Undo must leave it empty.
+    if (startsWithCard && (!documentIdRef.current || savedBasis.status === "server-draft")
+      && !serverMarkdownRef.current && !savingRef.current && !createUncertain
+      && !pendingWriteRef.current && next.trim() === starterMarkdown.trim()) next = "";
+    let nextImport;
+    try {
+      nextImport = verifiedImport ?? markdownToTiptapDoc(next);
+    } catch {
+      retainVisualEdit(json, "Could not read the current formatting.");
+      return;
+    }
+    // getLiveFidelityWarnings already checked this editor snapshot before export.
+    const nextFidelityIssues = [...new Set(markdownImportWarnings(nextImport.diagnostics))];
+    if (nextFidelityIssues.length) {
+      retainVisualEdit(json, nextFidelityIssues[0]);
+      return;
+    }
+    if (!visualRef.current && next === markdownRef.current
+      && presentationFingerprint(nextPresentation) === presentationFingerprint(presentationRef.current)) return;
+    if (visualRef.current) replaceVisualDraft(null);
+    updateLayout(nextPresentation && { presentation: nextPresentation });
+    markdownRef.current = next;
+    const generation = ++editGenerationRef.current;
+    const pendingRecovery = (pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current;
+    setAutoSavePaused(pendingRecovery);
+    setMarkdownState({ markdown: next, validated: next ? { editorIdentity, imported: nextImport } : undefined });
+    persistEditorDraft(titleRef.current, next, generation);
+    if (!pendingRecovery) setError(null);
   };
 
   const saveRef = useRef(save);
   saveRef.current = save;
 
+  const canRecover = status === "error" && rejected;
   const requestPlanSwitch = async (nextId: string | null) => {
+    if (canRecover && !savingRef.current) {
+      // Remount through normal World and snapshot validation. Never save a rejected selection.
+      tourNavigation?.discardDestination("plan");
+      const url = new URL(window.location.href);
+      url.searchParams.set("world", worldId);
+      for (const key of ["documentId", "view", "card", "fromRun", "keepFork"]) url.searchParams.delete(key);
+      // A deep link can mask the only copy of a blank draft from another visit.
+      // Resume it through normal first-save recovery before replacing the selection.
+      const prior = readWorldPlanLocalDraft(worldId, draftScope);
+      const resume = prior?.document_id === null && Boolean(prior.title || prior.markdown || prior.visual_draft
+        || prior.first_save || prior.create_uncertain || prior.uncertain_create_draft || prior.pending_write);
+      if (nextId && !resume) url.searchParams.set("documentId", nextId);
+      const entry = resume || nextId ? null : { id: createWorldPlanLocalDraftId(worldId), worldId, scope: draftScope };
+      pushAppHistoryEntry(url.pathname + url.search);
+      if (entry) window.history.replaceState({ ...window.history.state, prepDraft: entry }, "");
+      onRecover(entry);
+      return;
+    }
     if (savingRef.current || statusRef.current !== "ready" || protectLayoutRecovery()) return;
-    if (hasUnsavedPlan() && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
+    const firstSave = !documentIdRef.current && !uncertainCreateDraftRef.current
+      && !createUncertain && hasAdventureContent(titleRef.current, markdownRef.current);
+    if (firstSave && (autoSavePaused || pendingWriteRef.current || recoveryConflict || authoringHoldRef.current)) {
+      protectPlanRecovery();
+      return;
+    }
+    if (!visualRef.current && (firstSave || hasUnsavedPlan()) && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
       const epoch = selectionEpochRef.current;
-      const outgoing = documentIdRef.current;
+      const outgoingDraft = localDraftIdRef.current;
       const generation = editGenerationRef.current;
-      if (!await saveRef.current(false) || !selectedViewIsCurrent(epoch, outgoing)
-        || editGenerationRef.current !== generation) return;
+      if (!await saveRef.current(false) || !mountedRef.current || selectionEpochRef.current !== epoch
+        || localDraftIdRef.current !== outgoingDraft || editGenerationRef.current !== generation) return;
     }
     if (nextId === null) resetBlankPlan();
     else await openPlan(nextId);
@@ -2247,13 +2564,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   persistEditorDraftRef.current = persistEditorDraft;
 
   useEffect(() => {
-    if (status !== "ready" || saving || savingRef.current || authoringHoldRef.current !== null || autoSavePaused
+    if (visualDraft || status !== "ready" || saving || savingRef.current || authoringHoldRef.current !== null || autoSavePaused
       || fidelityBlocked || createUncertain || recoveryConflict
       || (uncertainCreateDraft && !documentId) || pendingWriteRef.current !== null) return;
     const dirty = documentId
       ? title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
         || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)
-      : markdown.trim().length > 0;
+      : hasAdventureContent(title, markdown);
     if (!dirty) return;
 
     const epoch = selectionEpochRef.current;
@@ -2268,22 +2585,32 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       void saveRef.current(false);
     }, 700);
     return () => window.clearTimeout(timer);
-  }, [autoSavePaused, createUncertain, documentId, fidelityBlocked, localDraftId,
+  }, [visualDraft, autoSavePaused, createUncertain, documentId, fidelityBlocked, localDraftId,
     markdown, presentation, recoveryConflict, saving, status, title, uncertainCreateDraft, worldId]);
 
-  const documentActions = useMemo(() => ({
-    onTitleChange: (next: string) => {
-      if (!isCurrentEditTarget(true) || getLiveFidelityWarnings(editorRef.current?.getJSON()).length > 0) return;
-      titleRef.current = next;
-      const generation = ++editGenerationRef.current;
-      setAutoSavePaused((pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current);
-      setTitle(next);
-      persistEditorDraftRef.current(next, markdownRef.current, generation);
-    },
-    onSave: () => {
-      if (isCurrentEditTarget()) void saveRef.current();
-    },
-  }), [getLiveFidelityWarnings, isCurrentEditTarget]);
+  const documentActions = useMemo(() => {
+    // ProseMirror replaces the immutable document on body changes. Only reuse a
+    // successful check for this editor target and its matching Markdown import.
+    let checkedDocument: Editor["state"]["doc"] | undefined;
+    return {
+      onTitleChange: (next: string) => {
+        if (!isCurrentEditTarget(true)) return;
+        const doc = editorRef.current?.state.doc;
+        if (!doc || checkedDocument !== doc || markdownRef.current !== markdown) {
+          if (!visualRef.current && getLiveFidelityWarnings().length) return;
+          checkedDocument = markdownRef.current === markdown ? doc : undefined;
+        }
+        titleRef.current = next;
+        const generation = ++editGenerationRef.current;
+        setAutoSavePaused((pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current);
+        setTitle(next);
+        persistEditorDraftRef.current(next, markdownRef.current, generation);
+      },
+      onSave: () => {
+        if (isCurrentEditTarget()) void saveRef.current();
+      },
+    };
+  }, [getLiveFidelityWarnings, isCurrentEditTarget, markdown]);
   const layoutActions = useMemo(
     () => SHOW_PLAN_INLINE_TOOLBAR && composing && !cardsViewActive && editor && !editor.isDestroyed && editor.schema.nodes.pageRow
       ? pageComposerActions(editor).filter(action => action.id !== "image-text")
@@ -2313,34 +2640,51 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const focusFollowedScene = useRef<string | null>(null);
   const editCardSceneButton = useRef<(id: string, label: string) => void>(() => {});
   const followCardScene = useRef<(id: string) => void>(() => {});
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onEditSceneButton: (id, label) => editCardSceneButton.current(id, label), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Use the card’s structure controls.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onEditSceneButton: (id, label) => editCardSceneButton.current(id, label), onBlocked: () => setCardEditNotice("This change reaches outside the selected card or changes its structure. Use the card’s structure controls.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, MarkdownLinkTyping, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
   );
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
-  const canRetrySave = autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked;
+  const canRetrySave = !visualDraft && autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked;
   const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
   const playPreparationNeedsEditor = sourceEditing || composing || cardsViewActive;
   const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
     && playableStructure.index.scenes.length === 0 && playableStructure.index.choices.length === 0 && playableStructure.index.options.length === 0;
-  const cardProjectionDirty = documentId !== null
+  const cardProjectionDirty = !!visualDraft || documentId !== null
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
-  const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
+  const savedPlanDirty = !!visualDraft || Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
     || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)));
+  const layoutSource = !composing && !cardsViewActive && !sourceEditing && documentId
+    && savedBasis.status === "verified" && !savedPlanDirty && !fidelityBlocked ? markdown : null;
+  const canComposeLayout = useMemo(() => layoutSource !== null && !composerDisabledReason(layoutSource), [layoutSource]);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const readWorkingTarget = useWorkingTarget({
+    editor, titleInput, title, createBranch: starter
+      ? (active, text) => createAdventureBranch(active, text, editorContent) : createAdventureBranch,
+    surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
+    editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
+      && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving
+      && (!cardsViewActive || (!documentId && startsWithCard && navigationScenes.length === 1)) && !pendingWriteRef.current && !authoringHoldRef.current
+      && (!documentId || (savedBasis.status === "verified" && savedBasis.revision === revisionRef.current)),
+    emptyScene: starter,
+    populated: !!visualDraft || !!markdown.trim() || !!title.trim(),
+    documentId, revision: revisionRef.current, dirty: savedPlanDirty,
+  });
   const durableSaveState: DurableSaveState = status === "error"
     ? "needs-attention"
+    : visualDraft ? volatileDraft ? "unsaved" : "draft"
     : saving
       ? "saving"
       : autoSavePaused || createUncertain || recoveryConflict
         ? "needs-attention"
-        : status !== "ready" || (documentId && savedBasis.status !== "verified")
+        : status !== "ready" || (documentId && savedBasis.status === "unavailable")
           ? "checking"
           : !documentId
-            ? markdown.trim() ? "unsaved" : "draft"
+            ? hasAdventureContent(title, markdown) ? "unsaved" : "draft"
             : savedPlanDirty ? "unsaved" : lastSavedAt ? "saved" : "checking";
-  const canSavePlan = !saving && !fidelityBlocked && !createUncertain && !recoveryConflict
-    && !(uncertainCreateDraft && !documentId) && Boolean(markdown.trim());
+  const canSavePlan = !visualDraft && !saving && !fidelityBlocked && !createUncertain && !recoveryConflict
+    && !(uncertainCreateDraft && !documentId) && Boolean(markdown.trim() || ((!documentId || savedBasis.status === "server-draft") && title.trim()));
   const canStartPlayFromSavedPlan = Boolean(
     documentId
     && documentIdRef.current === documentId
@@ -2409,17 +2753,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setTourVerifiedPlan(verified);
     return committed;
   };
-  const preparePlanForPlay = () => {
-    const active = editorRef.current;
-    if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
-    try {
-      prepareUnstructuredPlanForPlay(active, active.state);
-      setStartPlayError(null);
-      setMessage("Scenes created. Select Play after the Plan saves.");
-    } catch (cause) {
-      setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
-    }
-  };
   const startPlayFromSavedPlan = async (tourIsCurrent:()=>boolean = ()=>true, direct = true) => {
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
@@ -2443,14 +2776,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setStartPlayError(null);
     try {
       if (direct && !guidance?.tracking) {
-        const inventory = await listWorldPlayRuns(worldId, { artifactId: selectedDocumentId, latestOnly: true });
+        const runId = await getAdventureResumeId(worldId, selectedDocumentId);
         if (!isCurrent()) return;
-        const run = latestAdventureRun(
-          inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,
-        );
-        if (run) {
+        if (runId) {
           adventureNavigation?.requestTransportFocus("play");
-          navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world: worldId, run: run.run_id})));
+          navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world: worldId, run: runId})));
           return;
         }
       }
@@ -2525,7 +2855,22 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   } | null>(null);
   useLayoutEffect(() => { setCitationInspection(null); }, [citationViewIdentity]);
   if (cardScopeEpoch.current.key !== cardScopeKey) cardScopeEpoch.current = { key: cardScopeKey, generation: cardScopeEpoch.current.generation + 1 };
-  const focusedCardEditable = Boolean(!composing && cardsViewActive && editor && planCardRange(editor.state.doc, navigationSceneId));
+  const focusedRange = !composing && cardsViewActive && editor ? planCardRange(editor.state.doc, navigationSceneId) : null;
+  const focusedCardEditable = Boolean(focusedRange);
+  // An autosave may finish between Send and the request for the same selection.
+  // Keep this read capability separate from the document-wide edit bridge.
+  const draftAccount = useDraftAccount(editor);
+  const canDiscussCard = focusedCardEditable && !recoveryConflict && !fidelityBlocked && !createUncertain;
+  const cardDraft = useMemo(() => {
+    if (!canDiscussCard || !draftAccount || !editor || !documentId || !navigationSceneId) return;
+    const current = () => editorRef.current === editor && isCurrentEditTarget(true)
+      && !editor.isDestroyed && editor.isEditable && !editor.view.composing;
+    return {
+      account:draftAccount, worldId, documentId, current,
+      read:() => current() ? readFocusedCardDraft(editor, navigationSceneId) : null,
+      watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(editor, invalidate),
+    };
+  }, [canDiscussCard, draftAccount, editor, worldId, documentId, navigationSceneId, isCurrentEditTarget]);
   useLayoutEffect(() => {
     if (!composing && editor && !editor.isDestroyed) {
       setPlanCardScope(editor, { active: cardsViewActive, sceneId: navigationSceneId });
@@ -2580,13 +2925,116 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return true;
   };
 
+  const [outlineMenu, setOutlineMenu] = useState<{ id: string; x: number; y: number; doc: Editor["state"]["doc"] } | null>(null);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const renameItem = navigationNodes.find(node => node.id === renameId);
+  useLayoutEffect(() => {
+    setOutlineMenu(null);
+    setRenameId(null);
+    setChoiceFormSceneId(null);
+  }, [editorMount]);
+  const canEditOutline = focusedCardEditable && editor?.isEditable && !structureProtectionRef.current
+    && !authoringHoldRef.current && !fidelityBlocked;
+  const editOutline = (action: (active: Editor) => void) => {
+    if (!canEditOutline || !editor || editor !== editorRef.current || !isCurrentEditTarget()
+      || structureProtectionRef.current || authoringHoldRef.current || sourceEditingRef.current) return;
+    try {
+      const issues = getLiveFidelityWarnings(editor.getJSON());
+      if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+      withPlanStructureEditing(editor, () => action(editor));
+      setStartPlayError(null);
+    } catch (cause) {
+      setStartPlayError(cause instanceof Error ? cause.message : "Could not edit this outline.");
+    }
+  };
+  const startRename = (id: string) => {
+    if (!canEditOutline) return;
+    if (navigationScenes.some(item => item.id === id)) navigatePlanScene(id);
+    setRenameId(id);
+  };
+  const rawTitle = focusedRange && editor?.state.doc.nodeAt(focusedRange.heading)?.textContent;
+  const titleEditor = renameItem && <input key={renameItem.id} className="plan-inline-title"
+    aria-label="Card title" defaultValue={renameItem.title} maxLength={120} autoFocus
+    onFocus={event => event.target.select()}
+    onKeyDown={event => {
+      if (event.nativeEvent.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.currentTarget.value = renameItem.title;
+        event.currentTarget.blur();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        event.currentTarget.blur();
+      }
+    }}
+    onBlur={event => {
+      const name = event.currentTarget.value.trim();
+      if (!name || name === renameItem.title) { setRenameId(null); return; }
+      // Like typing, a title edit can finish while the previous generation autosaves.
+      if (!editor || editor !== editorRef.current || !isCurrentEditTarget(true)
+        || sourceEditingRef.current || recoveryConflict || fidelityBlocked || createUncertain
+        || authoringHoldRef.current || (pendingWriteRef.current && !savingRef.current)) {
+        setCardEditNotice("Resolve the save issue before renaming this card.");
+        return;
+      }
+      try {
+        if (renameItem.kind === "scene") {
+          if (renameItem.id !== navigationSceneId || !renameFocusedPlanCard(editor, renameItem.id, name)) {
+            throw new Error("Could not rename this card.");
+          }
+        } else {
+          withPlanStructureEditing(editor, () => renameOutlineItem(editor, renameItem.id, name));
+        }
+        setRenameId(null);
+        setCardEditNotice(null);
+      } catch (cause) {
+        setCardEditNotice(cause instanceof Error ? cause.message : "Could not rename this card.");
+      }
+    }} />;
+  const [deletion, setDeletion] = useState<{ id: string; doc: Editor["state"]["doc"] } | null>(null);
+  const deleting = deletion && editor?.state.doc === deletion.doc && canEditOutline
+    ? navigationNodes.find(item => item.id === deletion.id) : null;
+  const requestDeletion = (id: string) => {
+    if (editor && canEditOutline) setDeletion({ id, doc: editor.state.doc });
+  };
+  useEffect(() => {
+    if (deletion && !deleting) setDeletion(null);
+  }, [deletion, deleting]);
+  const selectAfterEdit = (inserted: string) => {
+    focusFollowedScene.current = inserted;
+    setSceneNavigation({ identity: navigationIdentity, sceneId: inserted });
+    rememberPlanScene(inserted);
+    setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
+    setOutlinePreview(null);
+    setRenameId(null);
+  };
+  const insertCard = (id: string, placement: OutlineAction) => editOutline(active => {
+    selectAfterEdit(addOutlineCard(active, id, placement));
+  });
+  const sceneActionsFor = (id: string) => [
+    { label: "Add Card", run: () => insertCard(id, "after") },
+    { label: "Insert Card Before", run: () => insertCard(id, "before") },
+    { label: "Add Parent Card", run: () => insertCard(id, "beat") },
+    { label: "Add Choice", run: () => openPlanScenePreparation(id, "choice") },
+    { label: "Rename Card", run: () => startRename(id) },
+    { label: "Delete Card", run: () => requestDeletion(id) },
+  ];
+  useEffect(() => {
+    if (!canEditOutline || outlineMenu?.doc !== editor?.state.doc) setOutlineMenu(null);
+  }, [canEditOutline, editor, editorDocument, outlineMenu]);
+  const menuItem = navigationNodes.find(node => node.id === outlineMenu?.id);
+  const outlineActions = menuItem?.kind === "beat" ? [
+    { label: "Rename Card", run: () => startRename(menuItem.id) },
+    { label: "Add Parent Card", run: () => navigationSceneId && insertCard(navigationSceneId, "beat") },
+    { label: "Delete Parent Card", run: () => requestDeletion(menuItem.id) },
+  ] : menuItem ? sceneActionsFor(menuItem.id) : [];
   useEffect(() => {
     if (sceneNavigation?.identity !== navigationIdentity || !sceneNavigation.sceneId
       || currentCardProjection.status !== "ready"
       || navigationScenes.some(scene => scene.id === sceneNavigation.sceneId)) return;
     setSceneNavigation({ identity: navigationIdentity, sceneId: null });
     if (documentId) writePlanScenePosition(worldId, documentId, null);
-    setSceneNavigationNotice({ identity: navigationIdentity, message: "The selected scene is no longer in this draft. Choose another scene." });
+    setSceneNavigationNotice({ identity: navigationIdentity, message: "The selected card is no longer in this draft. Choose another card." });
   }, [currentCardProjection, navigationIdentity, sceneNavigation]);
   useLayoutEffect(() => {
     if (!documentSceneJump || sourceEditing || !editor
@@ -2603,6 +3051,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [documentSceneJump, cardsViewActive, sourceEditing, editor, editorIdentity, isCurrentEditTarget, setPaneOpen]);
   const savedCardProjection = useMemo(() => {
     if (savedBasis.status !== "verified" || !documentId) return null;
+    // Without markers there can be no saved scene targets, even if the draft has gained some.
+    if (!serverMarkdownRef.current.includes(PLAYABLE_ELEMENT_MARKER_PREFIX)) return null;
     const imported = markdownToTiptapDoc(serverMarkdownRef.current);
     return buildWorldPlanCardProjectionModel({
       document: imported.doc,
@@ -2620,16 +3070,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     }
     return undefined;
   }
-  const selectableTargetKeys = useMemo(() => {
-    if (savedBasis.status !== "verified" || !savedCardProjection) return new Set<string>();
-    const currentKeys = worldPlanCardTargetKeys(currentCardProjection);
-    const savedKeys = worldPlanCardTargetKeys(savedCardProjection);
-    return new Set([...currentKeys].filter((key) => savedKeys.has(key)));
-  }, [currentCardProjection, savedBasis, savedCardProjection]);
   const editableTargetKeys = useMemo(() => {
     if (savedBasis.status !== "verified") return new Set<string>();
     return worldPlanCardTargetKeys(currentCardProjection);
   }, [currentCardProjection, savedBasis]);
+  const savedTargetKeys = useMemo(() => savedCardProjection
+    ? worldPlanCardTargetKeys(savedCardProjection) : null, [savedCardProjection]);
+  const selectableTargetKeys = useMemo(() => savedTargetKeys
+    ? new Set([...editableTargetKeys].filter(key => savedTargetKeys.has(key)))
+    : new Set<string>(), [editableTargetKeys, savedTargetKeys]);
   const selectedTargetBasisMatches = Boolean(selectedPlayableTarget
     && selectedPlayableTarget.worldId === worldId
     && selectedPlayableTarget.documentId === documentId
@@ -2768,7 +3217,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     markdown:serverMarkdownRef.current, edit_generation:editGenerationRef.current,
   } : null;
   const mediaIdentity = `${worldId}:${documentId ?? localDraftId}`;
-  const imageStudio = useSurfaceImageStudio(mediaIdentity, Boolean(documentId) && status === "ready" && !fidelityBlocked && !recoveryConflict);
+  const imagesReady = Boolean(documentId) && status === "ready" && !fidelityBlocked && !recoveryConflict;
+  const imageStudio = useSurfaceImageStudio(mediaIdentity, imagesReady);
+  useToolboxImages(imagesSlot, imagesReady, () => {
+    if (imageStudio.session) closeToolbox();
+    else if (imageStudio.open("", "library")) {
+      setSourceEditing(false);
+      closeToolbox();
+    }
+  });
   const tourSelection=useRef<symbol|null>(null),tourInspection=useRef<symbol|null>(null);
   const navigationPlan=!savedPlanDirty&&savedBasis.status==='verified'&&tourVerifiedPlan?.documentId===documentId&&tourVerifiedPlan.worldId===worldId&&tourVerifiedPlan.objectRevision===savedBasis.revision&&tourVerifiedPlan.pin.contentSha256===savedBasis.contentSha256?guidedPlanPin(worldId,tourVerifiedPlan.documentId,tourVerifiedPlan.pin):null;
   useStatblockWorkbenchProjection("plan",navigationPlan);
@@ -2833,31 +3290,30 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       <PlanTourObservation label={title} verified={currentTourPlan} error={startPlayError} saved={tourPlanSave} registryRevision={savedBasis.status==="verified"?savedBasis.revision:null}/>
       <WorldPlanSurfaceContext
         worldId={worldId}
-        worldName={worldName}
         documentId={documentId}
-        documentTitle={title}
         localDraftId={localDraftId}
         records={records}
         inventoryStatus={inventoryStatus}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
-        disabled={saving || status !== "ready"}
+        rejected={canRecover}
+        disabled={saving || (status !== "ready" && !canRecover)}
         onSelect={(nextId) => { void requestPlanSwitch(nextId); }}
         onNewPlan={() => { void requestPlanSwitch(null); }}
-        toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
+        toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Adventure controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
-          {cardsViewActive && focusedCardEditable && <CardSceneNavigation
+          {cardsViewActive && focusedCardEditable && <CardSceneNavigation noun="card"
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           {status === "ready" && <PlanDocumentNavbarControls
-            title={title} titleDisabled={fidelityBlocked} saving={saving}
+            titleInput={titleInput} title={title} titleDisabled={fidelityBlocked} saving={saving}
             saveDisabled={!canSavePlan}
             onTitleChange={documentActions.onTitleChange}
             saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}
             onSave={canRetrySave
               ? () => { setAutoSavePaused(false); void saveRef.current(); } : documentActions.onSave} />}
           <span className={durableSaveState === "saved" ? "sr-only" : "world-plan-context-toolbar__save"}>
-            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
-              focusable={durableSaveState !== "saved"} />
+            {status === "error" ? <span role="status">Couldn’t load Adventure</span> : <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
+              focusable={durableSaveState !== "saved"} />}
           </span>
           {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
             <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
@@ -2865,6 +3321,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
               onOpenChange={open => { if (!open) setOutlinePreview(null); }}
               trigger={<SurfaceNavbarIconButton icon="outline" className="plan-compact-action" showLabel label={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"}
                 aria-haspopup="dialog" aria-expanded={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
+                aria-describedby={offerPlayPreparation && playPreparationNeedsEditor ? "world-plan-prepare-play-reason" : undefined}
                 disabled={!editor || (offerPlayPreparation && playPreparationNeedsEditor) || structureProtectionRef.current}
                 onClick={() => {
                   if (outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId) {
@@ -2876,7 +3333,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 }} />}>
               {outlinePreview && offerPlayPreparation && (
                 <>
-                  <p>Review the suggested routes. Connect a final card only if you want it to lead to another scene.</p>
+                  <p>Review the suggested routes. Connect a final card only if you want it to lead to another card.</p>
                   <ol aria-label="Proposed cards">
                     {outlinePreview.titles.map((title, index) => (
                       <li key={index}>
@@ -2951,7 +3408,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                                 setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
                                 setOutlinePreview(null);
                                 setStartPlayError(null);
-                                setMessage("Card inserted before the selected scene.");
+                                setMessage("Card inserted before the selected card.");
                               } catch (cause) {
                                 setOutlinePreview(null);
                                 setStartPlayError(cause instanceof Error ? cause.message : "Could not insert this card.");
@@ -2990,19 +3447,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                   adventureNavigation?.requestTransportFocus("play");
                   navigatePrimaryAppHref(resumeRunHref);
                 }} />
-            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.plan.document_id===documentId&&sessionStart?.plan.world_id===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" showLabel={offerPlayPreparation}
-            label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
-            visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
+            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.plan.document_id===documentId&&sessionStart?.plan.world_id===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play"
+            label={startingPlay ? "Verifying saved Plan…" : "Start Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
             data-guided-control={offerPlayPreparation ? undefined : "start-play"}
-            aria-describedby={offerPlayPreparation && playPreparationNeedsEditor ? "world-plan-prepare-play-reason"
-              : !offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
-            title={offerPlayPreparation ? playPreparationNeedsEditor ? "Return to the editor to prepare the whole Plan."
-              : "Turn these headings and notes into playable scenes while keeping the existing text"
+            aria-describedby={!offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
+            title={offerPlayPreparation ? "Build cards from the outline before starting Play."
               : canStartPlayFromSavedPlan ? "Start Play from this saved Plan" : "Save and reopen a clean, committed Plan before starting Play."}
-            disabled={offerPlayPreparation ? !editor || playPreparationNeedsEditor || structureProtectionRef.current
-              : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
-            onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
+            disabled={offerPlayPreparation || !canStartPlayFromSavedPlan || Boolean(sessionStart)}
+            onClick={() => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart?.plan.document_id === documentId && sessionStart.plan.world_id === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.plan.world_id} initialPlanId={sessionStart.plan.document_id} verifiedPlan={sessionStart.plan} direct={sessionStart.direct} reuseExistingRun={!guidance?.tracking} onStarted={runId=>{
               adventureNavigation?.requestTransportFocus("play");
               const params=new URLSearchParams({world:sessionStart.plan.world_id,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
@@ -3030,23 +3483,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             setPaneOpen(true);
           }}>Ask Buddy for sources</button>}
           {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={cardScopeKey}
-            worldId={worldId} target={sceneCitationTarget} inline />}
+            worldId={worldId} target={sceneCitationTarget} />}
           {(!sceneEncounterContext || (!askSlot && (!sceneCitationTarget || guestBuildActive()))) &&
-            <p>Open an editable scene to add source passages.</p>}
+            <p>Open an editable card to add source passages.</p>}
         </section>, sourcesSlot)}
       {imagesSlot && createPortal(
         <section aria-label="Plan images">
           {!documentId && <p>Save the Plan to add images.</p>}
           {(fidelityBlocked || recoveryConflict) && <p>Resolve the Plan’s editing issue before adding images.</p>}
           {imageStudio.session && <p>Image Studio is already open.</p>}
-          {(["library", "create"] as const).map(view => <button key={view} type="button"
-            disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict || Boolean(imageStudio.session)}
-            onClick={() => {
-              if (imageStudio.open("", view)) {
-                setSourceEditing(false);
-                closeToolbox();
-              }
-            }}>{view === "library" ? "View image library" : "Generate an image"}</button>)}
         </section>, imagesSlot)}
       {imageStudio.session ? <DocumentImageStudio key={mediaIdentity} initialPrompt={imageStudio.session.prompt} initialView={imageStudio.session.view} position={imageStudio.session.position} bridge={mediaBridge} targetLabel="Plan" onClose={imageStudio.close} /> : null}
       {documentId&&status==='ready'&&<ConnectedPageReviewControl key={JSON.stringify([worldId,documentId])} surface="plan" worldId={worldId} documentId={documentId}/>}
@@ -3058,7 +3503,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         aria-labelledby="world-owned-plan-title"
       >
         <h1 id="world-owned-plan-title" className="sr-only">
-          {documentId ? title || "Untitled Plan" : "New Plan"}
+          {documentId ? title || "Untitled Adventure" : "New Adventure"}
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
@@ -3086,8 +3531,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             return withPlanStructureEditing(active, () => keepPlayedFork(active, fork));
           }} /> : null}
         {documentId && canAddOpeningScene ? (
-          <section aria-label="Add opening Scene">
-            <p>Add a Scene to use scene notes and other Play tools with these notes.</p>
+          <section aria-label="Add opening card">
+            <p>Add a card to use card notes and other Play tools with these notes.</p>
             <button type="button" disabled={!editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current}
               onClick={() => {
                 const active = editorRef.current;
@@ -3095,25 +3540,25 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 try {
                   addOpeningSceneToSingleBeat(active, active.state);
                   setStartPlayError(null);
-                  setMessage("Opening Scene added. When saving finishes, start a new session to use it.");
+                  setMessage("Opening card added. When saving finishes, start a new session to use it.");
                 } catch (cause) {
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not add an opening Scene.");
                 }
-              }}>Add opening Scene</button>
+              }}>Add opening card</button>
             {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
           </section>
         ) : null}
         {createUncertain ? (
           <section role="alert">
-            <p>Plan creation may have succeeded, but its response was lost. Refresh Saved Plans and open a candidate if one appears. Its identity is not assumed; the recovered text stays separate until you explicitly restore it into a Plan or discard it. Automatic creation retry is blocked to avoid duplicates.</p>
-            <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Plans</button>
+            <p>Buddy could not verify this first save. Open a saved Plan to restore the text, or discard the recovered draft.</p>
+            <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Adventures</button>
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>
         ) : null}
         {uncertainCreateDraft && !createUncertain ? (
           <section role="status" aria-label="Recovered Plan draft">
             <p>An unsaved draft from an uncertain Plan creation is preserved separately. It has not been assumed to belong to the selected Plan.</p>
-            {documentId ? <button type="button" onClick={restoreUncertainDraftIntoSelectedPlan} disabled={saving || status !== "ready" || composing}>Restore recovered draft into this Plan</button> : null}
+            {documentId ? <button type="button" onClick={restoreUncertainDraftIntoSelectedPlan} disabled={saving || status !== "ready" || composing || !!visualDraft}>Restore recovered draft into this Plan</button> : null}
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>
         ) : null}
@@ -3123,6 +3568,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             <button type="button" onClick={useServerVersion}>Use saved Plan version</button>
           </section>
         ) : null}
+        {visualDraft && status === "ready" && (volatileDraft
+          ? <p role="alert">Browser storage is unavailable. Keep this tab open and copy your text before leaving.</p>
+          : !visualDraft.unfinishedBreak && <p role="status">
+              Your draft is on this device. World autosave will resume when the formatting is supported. {visualDraft.issue}{" "}
+              <button type="button" className="plan-outline-mode" onClick={() => {
+                if (editor && editorRef.current === editor && isCurrentEditTarget(true)) updateVisualDraft(editor.getJSON(), editor);
+              }}>Retry conversion</button>
+            </p>)}
         {fidelityWarnings.length ? (
           <section role="alert" aria-label="Markdown preservation warning">
             <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Repair Markdown to resolve these constructs; the original and local recovery copy remain unchanged.</p>
@@ -3136,12 +3589,24 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             if (!sourceEditing) setEditorGeneration(value => value + 1);
           }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
         )}
-        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Plan document controls" />}
+        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Adventure document controls" />}
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
-          {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} entries={sceneEntries}
+          {status === "ready" ? <PlanCardDeck key={editorMount} flowMemoryKey={documentId ? `adventure-flow:${worldId}:${documentId}` : undefined} visible={true} entries={sceneEntries}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
+            outline={focusedCardEditable && navigationSceneId ? {
+              disabled: !canEditOutline,
+              onAdd: () => insertCard(navigationSceneId, "after"),
+              onRename: startRename,
+              editingGroup: renameItem?.kind === "beat" ? { id: renameItem.id, input: titleEditor } : undefined,
+              onMenu: (event, id) => {
+                if (!canEditOutline || !editor) return;
+                event.preventDefault();
+                setOutlineMenu({ id, doc: editor.state.doc, x: Math.max(4, Math.min(event.clientX, window.innerWidth - 220)),
+                  y: Math.max(4, Math.min(event.clientY, window.innerHeight - 240)) });
+              },
+            } : undefined}
             onOpenFlowScene={sceneId => {
               if (!isCurrentEditTarget(true)) return;
               setSourceEditing(false);
@@ -3163,7 +3628,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           className="world-plan-document-view"
           data-testid="world-plan-document-view"
           role={cardsViewActive && focusedCardEditable ? "region" : undefined}
-          aria-label={cardsViewActive && focusedCardEditable ? "Focused Plan scene" : undefined}
+          aria-label={cardsViewActive && focusedCardEditable ? "Focused card" : undefined}
           hidden={cardsViewActive && !focusedCardEditable}
           aria-hidden={cardsViewActive && !focusedCardEditable}
         >
@@ -3183,26 +3648,21 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             }} /> : null}
           <div className={status === "ready" && !sourceEditing ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
-          {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
-            && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
-            <button type="button" disabled={saving || recoveryConflict || autoSavePaused}
-              onClick={() => { setComposing(true); }}>Compose layout</button>
-          ) : null}
-          {composing && !cardsViewActive && !sourceEditing ? (
-            <>
-              {!presentation && !serverPresentationRef.current && !savedPlanDirty ? (
-                <button type="button" disabled={saving} onClick={() => { setComposing(false); }}>Exit layout editing</button>
-              ) : null}
-              <PageComposerTools editor={editor}
-                disabledReason={status !== "ready" || saving || recoveryConflict || fidelityBlocked
-                  ? "Recover the Plan before editing its layout." : null} />
-            </>
-          ) : null}
-        {sceneEncounterContext && !sourceEditing && !composing && playableStructure.status === "ready"
-          && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
+          <div className="plan-card-tools">
+          {!markdown && !layout && !composing && !sourceEditing && (
+            <button type="button" className="plan-outline-mode" disabled={structureProtectionRef.current}
+              onClick={() => {
+                if (!isCurrentEditTarget() || markdownRef.current || authoringHoldRef.current) return;
+                setOutlineMount(starter ? `${worldId}:${editorGeneration + 1}` : null);
+                setEditorGeneration(value => value + 1);
+              }}>{starter ? "Import outline" : "Start with a card"}</button>
+          )}
+        {focusedCardEditable && navigationSceneId && !sourceEditing && !composing && playableStructure.status === "ready"
+          && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId) && (
           <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
-            <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
-              openRequested={choiceFormSceneId === sceneEncounterContext.sceneId}
+            {sceneEncounterContext && !guestBuildActive() && <CardCombatLink context={sceneEncounterContext}/>}
+            <SceneChoiceForm key={editorMount + navigationSceneId} onClose={() => setChoiceFormSceneId(null)} scenes={navigationScenes}
+              openRequested={choiceFormSceneId === navigationSceneId}
               disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
               onSave={(label, outcomes) => {
                 const active = editorRef.current;
@@ -3210,13 +3670,62 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                   || authoringHoldRef.current || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
                 const issues = getLiveFidelityWarnings(active.getJSON());
                 if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-                withPlanStructureEditing(active, () => addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes));
+                withPlanStructureEditing(active, () => addConnectedSceneChoice(active, active.state, navigationSceneId, label, outcomes));
                 setMessage("Choice added. Follow either outcome in Flow outline.");
               }} />
           </section>
         )}
+          </div>
+          {canComposeLayout ? (
+            <button type="button" disabled={saving || recoveryConflict || autoSavePaused}
+              onClick={() => { setComposing(true); }}>Compose layout</button>
+          ) : null}
+          {composing && !cardsViewActive && !sourceEditing ? (
+            <>
+              {!presentation && !serverPresentationRef.current && !savedPlanDirty ? (
+                <button type="button" disabled={saving || !!visualDraft} onClick={() => { setComposing(false); }}>Exit layout editing</button>
+              ) : null}
+              <PageComposerTools editor={editor}
+                disabledReason={status !== "ready" || saving || recoveryConflict || fidelityBlocked
+                  ? "Recover the Plan before editing its layout." : null} />
+            </>
+          ) : null}
+          {deleting && deletion && createPortal(
+            <dialog className="plan-delete-card" aria-label="Delete card"
+              ref={node => { if (node && !node.open) node.showModal?.(); }}
+              onCancel={() => setDeletion(null)}>
+              <strong>Delete “{deleting.title}”?</strong>
+              <p>{deleting.kind === "beat" ? "This removes this parent and all its cards and choices." : "This removes the card and its choices."}
+                {(deleting.kind === "beat" ? navigationScenes.every(item => item.parentId === deleting.id)
+                  : !navigationScenes.some(item => item.id !== deleting.id && item.parentId === deleting.parentId))
+                  && " A blank card will take its place."}</p>
+              <button type="button" autoFocus onClick={() => setDeletion(null)}>Cancel</button>
+              <button type="button" onClick={() => {
+                setDeletion(null);
+                editOutline(active => {
+                  if (active.state.doc !== deletion.doc) throw new Error("The adventure changed. Try again.");
+                  selectAfterEdit(deleteOutlineCard(active, deleting.id, navigationSceneId));
+                });
+              }}>Delete card</button>
+            </dialog>, document.body)}
+          {outlineMenu && canEditOutline && editor && editor.state.doc === outlineMenu.doc && createPortal(
+            <div className="editor-block-context-menu" role="menu" aria-label="Outline actions"
+              style={{ left: outlineMenu.x, top: outlineMenu.y, maxHeight: window.innerHeight - outlineMenu.y - 4 }}
+              onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOutlineMenu(null); }}
+              onKeyDown={event => {
+                if (event.key === "Escape") { setOutlineMenu(null); editor.view.focus(); }
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  const items = Array.from(event.currentTarget.querySelectorAll("button"));
+                  const index = items.indexOf(event.target as HTMLButtonElement);
+                  items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+                }
+              }}>
+              {outlineActions.map(({label, run}, index) => <button key={label} type="button" role="menuitem"
+                autoFocus={index === 0} onClick={() => { setOutlineMenu(null); run(); }}>{label}</button>)}
+            </div>, document.body)}
           {sceneButtonForm && focusedCardEditable && navigationSceneId && (
-            <form key={sceneButtonForm.option?.id ?? "add"} className="plan-card-path-insert" aria-label={sceneButtonForm.option ? "Edit scene button label" : "Add scene button"} onSubmit={event => {
+            <form key={sceneButtonForm.option?.id ?? "add"} className="plan-card-path-insert" aria-label={sceneButtonForm.option ? "Edit card link label" : "Add card link"} onSubmit={event => {
               event.preventDefault();
               const active = editorRef.current;
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
@@ -3234,12 +3743,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 setCardEditNotice(null);
                 active.commands.focus();
               } catch (error) {
-                setCardEditNotice(error instanceof Error ? error.message : "Could not add the scene button.");
+                setCardEditNotice(error instanceof Error ? error.message : "Could not add the card link.");
               }
             }}>
               <label>Button label <input autoFocus name="label" defaultValue={sceneButtonForm.option?.label ?? ""} required maxLength={120} /></label>
               {!sceneButtonForm.option && <label>Destination card <select name="destination" defaultValue="" required>
-                <option value="" disabled>Choose a scene</option>
+                <option value="" disabled>Choose a card</option>
                 {navigationScenes.filter(scene => scene.id !== navigationSceneId).map(scene => (
                   <option key={scene.id} value={scene.id}>{scene.title}</option>
                 ))}
@@ -3248,28 +3757,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
               <button type="button" onClick={() => { setSceneButtonForm(null); editor?.commands.focus(); }}>Cancel</button>
             </form>
           )}
-          {focusedCardEditable && navigationSceneId && <details key={cardScopeKey}>
-            <summary>Rename card</summary>
-            <form onSubmit={event => {
-              event.preventDefault();
-              const active = editorRef.current;
-              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current) return;
-              const title = String(new FormData(event.currentTarget).get("cardTitle") ?? "");
-              if (renameFocusedPlanCard(active, navigationSceneId, title)) {
-                const disclosure = event.currentTarget.closest("details");
-                if (disclosure) {
-                  disclosure.open = false;
-                  disclosure.querySelector("summary")?.focus();
-                }
-                setCardEditNotice(null);
-              } else setCardEditNotice("Enter a card title of up to 120 characters.");
-            }}>
-              <label>Card title <input key={navigationSceneTitle} name="cardTitle" defaultValue={navigationSceneTitle} required maxLength={120} /></label>
-              <button type="submit" disabled={!editor?.isEditable || saving || recoveryConflict || fidelityBlocked}>
-                Rename
-              </button>
-            </form>
-          </details>}
           {citationInspection?.identity === citationViewIdentity && !sourceEditing && (
             <SavedTextCitation key={citationInspection.refId} worldId={worldId}
               refId={citationInspection.refId} label={citationInspection.label} onClose={() => {
@@ -3279,9 +3766,25 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           )}
           <PlanSurfaceCanvasFrame
             className="world-owned-plan__canvas"
+            beforeEditor={renameItem && renameItem.id === navigationSceneId ? titleEditor
+              : focusedCardEditable && navigationSceneId && rawTitle && cardDisplayName("scene", rawTitle) !== rawTitle
+                ? <button type="button" className="plan-placeholder-title" onClick={() => startRename(navigationSceneId)}>{navigationSceneTitle}</button>
+                : null}
+            onPaperMouseDown={event => {
+              if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
+                || !focusedCardEditable || !editor || !navigationSceneId || !isCurrentEditTarget(true)
+                || editor !== editorRef.current || recoveryConflict || fidelityBlocked || authoringHoldRef.current) return;
+              if (focusCardTail(editor, navigationSceneId, event.target, event.clientY)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            onEditorClick={event => {
+              if (navigationSceneId && event.target instanceof Element && event.target.closest(".plan-card-title")) startRename(navigationSceneId);
+            }}
             cardLayout
             testId="world-owned-plan-editor"
-            identityLabel={cardsViewActive ? "" : documentId ? "Plan editor" : "Unsaved Plan draft"}
+            identityLabel={cardsViewActive ? "" : documentId ? "Adventure editor" : "Unsaved Adventure draft"}
             themeId="mireward-runbook"
           >
             <EditablePlanCitationContext.Provider value={reference => {
@@ -3291,6 +3794,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             }}>
             <MarkdownEditorCore
               editorBlockContextMenu
+              sceneActions={canEditOutline && navigationSceneId ? {
+                scope: cardScopeKey, actions: sceneActionsFor(navigationSceneId),
+              } : undefined}
               addContextSceneButton={focusedCardEditable && playableStructure.status === "ready" && navigationScenes.length > 1
                 && !structureProtectionRef.current && !fidelityBlocked && !authoringHoldRef.current ? position => {
                   if (editor && isCurrentEditTarget() && planCardSelectionAllowed(editor, position)) {
@@ -3299,73 +3805,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 } : undefined}
               openContextImage={documentId && status === "ready" && !fidelityBlocked && !recoveryConflict && !imageStudio.session
                 ? (view, position) => { imageStudio.open("", view, position); } : undefined}
-              content={editorContent}
-              documentKey={editorIdentity}
+              content={visualDraft?.doc ?? editorContent}
+              documentKey={editorMount}
               editable={status === "ready" && !fidelityBlocked && (!composing || (!saving && !recoveryConflict))}
               extensions={documentEditingExtensions}
               onEditorChange={setCurrentEditor}
               dataTestId="world-owned-plan-markdown-editor"
               onUpdate={(json: JSONContent, updatedEditor: Editor, meta) => {
                 if (!meta.programmatic && !switchingDocumentRef.current && status === "ready" && updatedEditor === editorRef.current && isCurrentEditTarget(true)) {
-                  const currentFidelityIssues = getLiveFidelityWarnings(json);
-                  if (currentFidelityIssues.length) {
-                    if (!fidelityBlocked) {
-                      setError(markdownFidelityRejectionText(currentFidelityIssues));
-                    }
-                    setEditorGeneration((value) => value + 1);
-                    return;
-                  }
-                  let next: string;
-                  let verifiedImport: ReturnType<typeof markdownToTiptapDoc> | undefined;
-                  let nextPresentation: PagePresentation | null = null;
-                  try {
-                    if (composing) {
-                      const previous = presentationRef.current;
-                      const original = previous
-                        ? hydratePresentation(markdownRef.current, previous)
-                        : markdownToTiptapDoc(markdownRef.current).doc;
-                      const awaitingEnrollment = pendingWriteRef.current?.phase === "commit"
-                        && pendingWriteRef.current.page_presentation_sha256 != null;
-                      const reviewed = reviewedComposedCopies.current.get(updatedEditor)?.get(JSON.stringify(json));
-                      if (reviewed) {
-                        next = reviewed.markdown;
-                        nextPresentation = reviewed.layout;
-                      } else {
-                        const projected = projectPresentation(json, markdownRef.current, original, previous,
-                          serverPresentationRef.current !== null || awaitingEnrollment);
-                        next = projected.markdown;
-                        nextPresentation = projected.presentation;
-                      }
-                    } else {
-                      const canonical = defaultMarkdownDocumentAdapter.exportMarkdown(json);
-                      const exported = exportPlanCardMarkdown(updatedEditor, markdownRef.current, canonical,
-                        undefined, { markdown, imported: importedMarkdown });
-                      next = exported.markdown;
-                      verifiedImport = exported.imported;
-                    }
-                  } catch (cause) {
-                    setError(cause instanceof Error ? cause.message : "Could not preserve the scene edit.");
-                    setEditorGeneration(value => value + 1);
-                    return;
-                  }
-                  const nextImport = verifiedImport ?? markdownToTiptapDoc(next);
-                  // getLiveFidelityWarnings already checked this editor snapshot before export.
-                  const nextFidelityIssues = [...new Set(markdownImportWarnings(nextImport.diagnostics))];
-                  if (nextFidelityIssues.length) {
-                    setError(markdownFidelityRejectionText(nextFidelityIssues));
-                    setEditorGeneration((value) => value + 1);
-                    return;
-                  }
-                  if (next === markdownRef.current
-                    && presentationFingerprint(nextPresentation) === presentationFingerprint(presentationRef.current)) return;
-                  updatePresentation(nextPresentation);
-                  markdownRef.current = next;
-                  const generation = ++editGenerationRef.current;
-                  const pendingRecovery = (pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current;
-                  setAutoSavePaused(pendingRecovery);
-                  setMarkdownState({ markdown: next, validated: { editorIdentity, imported: nextImport } });
-                  persistEditorDraft(titleRef.current, next, generation);
-                  if (!pendingRecovery) setError(null);
+                  updateVisualDraft(json, updatedEditor);
                 }
               }}
             >
@@ -3375,9 +3823,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           </PlanSurfaceCanvasFrame>
           </div>
           <div id={contextRailId} className="world-plan-context-rail">
-          {status === "ready" && !sourceEditing && <RailResizeHandle label="Resize Plan context" owner=".world-plan-context-layout"
+          {status === "ready" && !sourceEditing && <RailResizeHandle label="Resize Adventure context" owner=".world-plan-context-layout"
             property="--context-width" edge="left" min={176} />}
-          {status === "ready" && !sourceEditing && <PlanContextPanel title="Plan context" worldId={worldId}
+          {status === "ready" && !sourceEditing && <PlanContextPanel title="Adventure context" worldId={worldId}
             content={planContextEntries(cardProjectionDocument.content ?? [])}
             onRemove={editor?.isEditable ? reference => {
               const active = editorRef.current;
@@ -3402,7 +3850,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 setCardEditNotice(null);
               }} /> : undefined} />}
           {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
-            <PlanContextPanel key={scene.id} title="Scene context" content={scene.bodyContent} worldId={worldId} onRemove={editor?.isEditable ? reference => {
+            <PlanContextPanel key={scene.id} title="Card context" content={scene.bodyContent} worldId={worldId} onRemove={editor?.isEditable ? reference => {
               const active = editorRef.current;
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
                 || authoringHoldRef.current) return;
@@ -3449,6 +3897,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       </main>
       )}>
       {(presentationHosts) => <WorldPlanConversationRegistration
+        localPlanDraftKey={localPlanDraftKey}
+        readWorkingTarget={readWorkingTarget}
+        cardDraft={cardDraft}
         presentationHosts={presentationHosts}
         sceneCitationTarget={sceneCitationTarget}
         worldId={worldId}
@@ -3459,6 +3910,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         editBridge={documentId ? worldPlanEditBridge : null}
         draftGeneration={editGenerationRef.current}
         selectionGeneration={selectionGeneration}
+        snapshotPin={savedBasis.status === "verified" ? savedBasis.pin : undefined}
         savedDirty={savedPlanDirty}
         pageReady={status === "ready"}
         saveInFlight={saving || pendingWriteRef.current !== null}

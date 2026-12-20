@@ -1,7 +1,8 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { graphTagFromFragment } from "../documentReference/documentReference";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
+import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
+import { readStoredBuildStarter, readBuildDraft, belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -188,7 +189,7 @@ function recordMatchesImportScope(
   campaignId: string,
   worldId: string | null,
 ): boolean {
-  return record.campaign_id === campaignId && (record.world_id ?? null) === worldId;
+  return !record.require_processing_intent && record.campaign_id === campaignId && (record.world_id ?? null) === worldId;
 }
 
 function isSnapshotImportCommitted(
@@ -268,6 +269,7 @@ export interface BuildWorkspaceDocumentController {
   hasMoreDocuments: boolean;
   loadMoreDocuments: () => void;
   /** Existing campaign + managed-world destinations for New Source / Import. */
+  loadDestinationOptions?: () => void;
   destinationOptions: BuildSourceDestinationOption[];
   suggestedDestinationValue: string | null;
   suggestedCreateCampaignId: string | null;
@@ -303,7 +305,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const [campaignTags, setCampaignTags] = useState<string[]>([]);
   const [documentCursor, setDocumentCursor] = useState<{ updatedAt: string; documentId: string } | null>(null);
   const [listStatus, setListStatus] = useState<BuildDocumentListStatus>("loading");
-  const [managedWorlds, setManagedWorlds] = useState<WorldContainerRecord[]>([]);
+  const [managedWorlds, setManagedWorlds] = useState<WorldContainerRecord[]>();
+  const catalogRequest = useRef<AbortController | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [activationError, setActivationError] = useState<string | null>(null);
@@ -320,6 +323,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   }, []);
   const importCommittedRef = useRef(false);
 
+  const bindComposer = useBindComposerDraft(selectedWorldId);
   const createControllerRef = useRef(createWorkspaceDocumentCreationController());
   const activeRecordRef = useRef<WorkspaceDocumentRecord | null>(null);
   activeRecordRef.current = activeRecord;
@@ -329,15 +333,32 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const selectorListGenerationRef = useRef(0);
 
   const activeDocumentId = activeRecord?.document_id ?? null;
+  useEffect(() => {
+    setManagedWorlds(undefined);
+    return () => {
+      catalogRequest.current?.abort();
+      catalogRequest.current = null;
+    };
+  }, [authStatus, subject, selectedWorldId]);
+
   const refreshManagedWorlds = useCallback(async () => {
     if (guestBuildActive()) return;
+    catalogRequest.current?.abort();
+    const request = new AbortController();
+    catalogRequest.current = request;
     try {
-      const listed = await listWorldContainers();
-      setManagedWorlds(listed.records);
+      const listed = await listWorldContainers(request.signal);
+      if (!request.signal.aborted) setManagedWorlds(listed.records);
     } catch {
-      // Keep last-known managed worlds; source create still fails closed if root missing.
+      // Keep the verified World available. Reopening retries an initial failure.
+    } finally {
+      if (catalogRequest.current === request) catalogRequest.current = null;
     }
   }, []);
+
+  const loadDestinationOptions = useCallback(() => {
+    if (!catalogRequest.current) return refreshManagedWorlds();
+  }, [refreshManagedWorlds]);
 
   const refreshDocuments = useCallback(async (
     before?: { updatedAt: string; documentId: string },
@@ -375,6 +396,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       purpose: "default" | "create_activate" | "resume" = "default",
       isCurrent:()=>boolean = ()=>true,
       expectedSnapshot?:{worldId:string;revision:number;digest:string},
+      bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void,
     ): Promise<boolean> => {
       if(!isCurrent())return false;
       const generation = ++documentLoadGenerationRef.current;
@@ -408,7 +430,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       try {
-        const useEditorSnapshot = !expected && purpose !== "create_activate";
+        const useEditorSnapshot = !!bindDraft || (!expected && purpose !== "create_activate");
         const snapshot = await (useEditorSnapshot
           ? getWorkspaceDocumentSnapshot(requestedId)
           : getCommittedPageSnapshot(requestedId));
@@ -421,6 +443,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           setSwitchError('Guided selection canceled. The current page and its draft are retained.');return false;
         }
         if(expected&&(record.world_id!==expected.worldId||snapshot.loaded_revision!==expected.revision||record.revision!==expected.revision||snapshot.content_sha256!==expected.digest))throw new Error('The bound saved source version is unavailable. The current page and draft were retained.');
+        bindDraft?.(snapshot);
         destination?.complete();
         setActiveRecord(record);
         setInitialEditorSnapshot(useEditorSnapshot ? snapshot : null);
@@ -527,7 +550,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         if (sequence !== historyOpen || listsStarted) return;
         listsStarted = true;
         void refreshDocuments();
-        void refreshManagedWorlds();
+        if (!selectedWorldId) void refreshManagedWorlds();
       };
       if (remembered || readDocumentIdFromSearch(search)) void open.then(refreshLists);
       else refreshLists();
@@ -537,11 +560,12 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     window.addEventListener("popstate", syncHistory);
     return () => {
       historyOpen += 1;
+      createControllerRef.current.supersedePendingCreateIntent();
       window.removeEventListener("popstate", syncHistory);
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
     };
-  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle]);
+  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle, selectedWorldId]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {
@@ -575,7 +599,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   );
 
   const activateCreatedRecord = useCallback(
-    async (record: WorkspaceDocumentRecord): Promise<boolean> => {
+    async (record: WorkspaceDocumentRecord, bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void): Promise<boolean> => {
       if (typeof window === "undefined") return false;
       const search = buildDocumentSelectionSearch(
         window.location.search,
@@ -612,7 +636,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           createState.phase === "activated");
 
       if (!canUseCreateControllerActivate) {
-        const applied = await loadBuildDocument(search, { mode: "push", search }, "create_activate");
+        const applied = await loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft);
         if (applied) {
           setActivationError(null);
           persistPendingImportDocumentId(null);
@@ -622,7 +646,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       const { applied } = await createControllerRef.current.activate(async () =>
-        loadBuildDocument(search, { mode: "push", search }, "create_activate"),
+        loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft),
       );
       if (applied) {
         setActivationError(null);
@@ -724,41 +748,27 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
 
   const destinationOptions = useMemo((): BuildSourceDestinationOption[] => {
     const options: BuildSourceDestinationOption[] = [];
-    const seen = new Set<string>();
     for (const campaignId of guestBuildActive() ? [] : creatableCampaignIds) {
       const worldId = resolveWorldIdForBuildCreate(campaignId);
       if (!worldId) continue;
-      const value = `campaign:${campaignId}`;
-      if (seen.has(value)) continue;
-      seen.add(value);
-      options.push({
-        kind: "campaign",
-        campaignId,
-        worldId,
-        label: campaignId,
-        value,
-      });
+      // A World-level Page repeats its World ID as the campaign tag. Only the
+      // World option supports PDF import. Keep campaigns mapped to another World.
+      if (campaignId === selectedWorldId && worldId === selectedWorldId) continue;
+      options.push({ kind: "campaign", campaignId, worldId, label: campaignId, value: `campaign:${campaignId}` });
     }
-    if (guestBuildActive() && selectedWorld.kind === "managed") {
+    const seenWorlds = new Set<string>();
+    if (selectedWorld.kind === "managed") {
       options.push({ kind: "world", worldId: selectedWorld.worldId, label: selectedWorld.name,
         value: `world:${selectedWorld.worldId}` });
-      seen.add(`world:${selectedWorld.worldId}`);
+      seenWorlds.add(selectedWorld.worldId);
     }
-    for (const world of managedWorlds) {
-      // Kind-qualified values stay distinct even when world_id collides with a
-      // campaign id (e.g. managed world "Longmont C2" → world_id longmont-c2).
-      const value = `world:${world.world_id}`;
-      if (seen.has(value)) continue;
-      seen.add(value);
-      options.push({
-        kind: "world",
-        worldId: world.world_id,
-        label: world.name,
-        value,
-      });
+    for (const world of managedWorlds ?? []) {
+      if (seenWorlds.has(world.world_id)) continue;
+      seenWorlds.add(world.world_id);
+      options.push({ kind: "world", worldId: world.world_id, label: world.name, value: `world:${world.world_id}` });
     }
     return options;
-  }, [creatableCampaignIds, managedWorlds, selectedWorld]);
+  }, [creatableCampaignIds, managedWorlds, selectedWorld, selectedWorldId]);
 
   const createDocument = useCallback(
     async ({
@@ -773,16 +783,32 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       importCommittedRef.current = false;
       let worldCreated = false;
       try {
-        if (starterDraft && pendingImportDocumentIdRef.current) createControllerRef.current.supersedePendingCreateIntent();
+        if (starterDraft) {
+          const source = starterDraft.storageKey;
+          const unassigned = !guestBuildActive() && belongsToBuildScope(source, buildDraftScope(authStatus, subject, null));
+          if (!unassigned && (!selectedWorldId || destination.kind !== "world" || destination.worldId !== selectedWorldId
+            || !belongsToBuildScope(source, buildDraftScope(authStatus, subject, selectedWorldId)))) {
+            setCreateError("The draft belongs to another workspace. Reopen it before saving.");
+            return;
+          }
+        }
+        const allocation = starterDraft?.allocation;
+        const origin = window.location.href;
+        const current = () => !allocation || window.location.href === origin;
+        if (allocation && allocation.title !== title) throw new Error("Reopen the draft to retry its original title.");
+        if (allocation || (starterDraft && pendingImportDocumentIdRef.current)) createControllerRef.current.supersedePendingCreateIntent();
         persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
-        void refreshManagedWorlds();
-        const created = await createControllerRef.current.create(
-          buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
-        );
+        if (worldCreated) void refreshManagedWorlds();
+        if (!current()) return;
+        const created = await createControllerRef.current.create({
+          ...buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
+          firstSaveId: allocation?.id,
+          requireProcessingIntent: !guestBuildActive() && (allocation ? allocation.enrolled === true : import.meta.env.VITE_BUILD_AUTOSAVE === "true"),
+        });
         void refreshDocuments();
-        if (!created.intentCurrent) {
+        if (!created.intentCurrent || !current()) {
           return;
         }
         if (starterDraft) {
@@ -790,16 +816,28 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
             setCreateError("The created page could not be verified. Your starter draft is still on this device.");
             return;
           }
-          try {
-            const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
-            sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(starterDraft));
-          } catch {
-            setCreateError("The browser couldn’t transfer your draft. Your text is still on the starting page.");
-            return;
-          }
         }
+        const transfer = (snapshot?: WorkspaceDocumentSnapshot) => {
+          if (!starterDraft) return;
+          let draft = starterDraft;
+          if (allocation) {
+            const latest = readStoredBuildStarter(readBuildDraft(draft.storageKey));
+            if (!current() || latest?.storageKey !== draft.storageKey || latest.allocation?.id !== allocation.id
+              || (latest.generation ?? 0) < (draft.generation ?? 0) || latest.title !== draft.title
+              || snapshot?.loaded_revision !== 1 || snapshot.record.revision !== 1 || snapshot.record.title !== title
+              || snapshot.record.content_status !== "draft" || snapshot.markdown || snapshot.committed_markdown != null) {
+              throw new Error("The draft or saved page changed. Your local text has been kept.");
+            }
+            // Allocation confirms the title only. Carry any newer body as unsaved text.
+            draft = latest;
+          }
+          const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
+          sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(draft));
+          if (allocation) bindComposer("build:" + draft.storageKey, "build:" + created.record.document_id);
+        };
         try {
-          await activateCreatedRecord(created.record);
+          if (!allocation) transfer();
+          await activateCreatedRecord(created.record, allocation ? transfer : undefined);
         } catch (error) {
           const message =
             error instanceof WorkspaceDocumentCreationError
@@ -831,7 +869,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, subject],
+    [activateCreatedRecord, authStatus, bindComposer, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, selectedWorldId, subject],
   );
 
   const importSourceDocument = useCallback(
@@ -856,7 +894,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       try {
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
-        void refreshManagedWorlds();
+        if (worldCreated) void refreshManagedWorlds();
         const campaign = scope.campaignId;
         const worldId = scope.worldId;
 
@@ -889,6 +927,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
         } else {
           importCommittedRef.current = false;
+          // Only the persisted pending import above may reuse a document.
+          createControllerRef.current.supersedePendingCreateIntent();
           const created = await createControllerRef.current.create(
             buildWorldbuildingCreateIntent(title, campaign, worldId),
           );
@@ -1139,6 +1179,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     loadMoreDocuments: () => {
       if (documentCursor && listStatus === "ready") void refreshDocuments(documentCursor);
     },
+    loadDestinationOptions: selectedWorldId && !managedWorlds && !guestBuildActive() ? loadDestinationOptions : undefined,
     destinationOptions,
     suggestedDestinationValue,
     suggestedCreateCampaignId,

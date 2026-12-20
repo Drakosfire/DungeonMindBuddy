@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from application_state.agent_conversation.revision_commit import SavedPassageLink
+
 from application_state.agent_conversation.reviewed_action import ReviewedStepReference
 from application_state.agent_conversation.plan_authoring import PlanAuthoredProposalV1
 
@@ -11,14 +13,14 @@ from application_state.agent_conversation.identifier_limits import (
 )
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TYPE_CHECKING
 from uuid import UUID
 
 from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
 from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphClarificationCompletionV1
 from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from application_state.agent_conversation.context_trace import TurnContextTraceV1, TraceHistoricalSourceReferenceV1, TraceSourcePassage
 from graph_memory.ingestion.selection_context import AgentKnowledgeSelection
 from .build_document_proposal import BuildWriteCapability
@@ -28,7 +30,7 @@ from application_state.agent_conversation.build_draft_context import BuildDraftC
 from application_state.agent_conversation.rules_authority_types import RulesAcceptedBinding, canonical_sha256
 
 from application_state.agent_conversation.types import (
-    BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
+    world_turn_key, WorkingText, BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
     GraphContextReceipt,
     ConversationGraphWriteReceipt,
     SurfaceNativeContextReceiptV1,  # noqa: F401 - resolves the shared receipt alias in this model namespace
@@ -53,6 +55,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
+    DiscussionOriginWorkV1,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -67,7 +70,7 @@ from .native_statement_answers import NativeStatementAnswerContextV1
 class AgentTurnSurface(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    surface_id: Literal["index", "plan", "play", "build", "ingest", "combat"]
+    surface_id: Literal["index", "plan", "play", "build", "ingest", "combat", "workspace"]
     instance_id: str = Field(min_length=1, max_length=128)
 
     @field_validator("instance_id")
@@ -258,16 +261,30 @@ from application_state.agent_conversation.plan_placement import PlanPlacementCat
 from application_state.agent_conversation.plan_authoring import PlanAuthoringComposedSnapshotV1, PlanAuthoringOpeningCapture
 from application_state.agent_conversation.plan_composed_targeting import ComposedPlanPlacementCatalogV1
 
+if TYPE_CHECKING:
+    from application_state.agent_conversation.service import ConversationAdmission
+
+
+class TurnContinuationReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: UUID
+    turn_id: UUID
+    revision: int = Field(strict=True, ge=1)
+
+
 class AgentTurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_: Literal["dmb_agent_turn_request_v1"] = Field(alias="schema")
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
+    _admission: ConversationAdmission | None = PrivateAttr(default=None)
     conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
+    continuation: TurnContinuationReference | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
     play_target: SubmittedPlayTargetV1 | None = None
     client_work_state: Literal["none", "saved_clean", "saved_dirty", "new_unsaved"]
@@ -277,6 +294,7 @@ class AgentTurnRequest(BaseModel):
     native_statement_selection: NativeStatementSelectionV1 | None = None
     build_write_capability: BuildWriteCapability | None = None
     build_image_move_capture: BuildImageMoveCapture | None = None
+    working_text: WorkingText | None = None
     build_draft_context: BuildDraftContextRequestV1 | None = None
     build_authored_references: AuthoredReferenceInput | None = None
     authored_references: AuthoredReferencesV2 | None = None
@@ -305,9 +323,11 @@ class AgentTurnRequest(BaseModel):
 
     @property
     def world_question(self) -> bool:
-        """A World read on an authoring surface carries no saved or editable work."""
+        """World discussion is independent of saved work, including a Play Run."""
         return (
-            self.surface.surface_id in {"build", "plan"}
+            (self.surface.surface_id in {"build", "plan"}
+             or (self.surface.surface_id in {"play", "workspace"} and self.client_work_state == "none"
+                 and self.working_text is None))
             and self.primary_work is None
             and self.client_work_state in {"none", "new_unsaved"}
             and self.graph_request.mode == "world"
@@ -315,6 +335,19 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.origin_work is not None:
+            if not self.world_question:
+                raise ValueError("A saved origin is optional context for World discussion only")
+            self.origin_work.validate_origin(self.surface.surface_id)
+        if self.surface.surface_id == "workspace" and (
+            not self.world_question or self.selected_knowledge is not None
+            or self.authored_references is not None or self.build_authored_references is not None
+        ):
+            raise ValueError("A workspace origin only identifies an independent World conversation")
+        if self.working_text is not None:
+            if not self.world_question:
+                raise ValueError("An editor excerpt cannot carry saved work")
+            self.working_text.validate_scope(self.client_work_state)
         if self.native_statement_selection is not None:
             if (self.surface.surface_id != "plan" or self.owner_scope is None
                     or self.owner_scope.kind != "world"
@@ -388,6 +421,13 @@ class AgentTurnRequest(BaseModel):
                 self.plan_placement_catalog.require_original(self.plan_authoring_capture)
         if self.plan_authoring_capture is not None:
             capture = self.plan_authoring_capture
+            if capture.saved_reply is not None and (
+                self.plan_requested_operation != "write_current_page"
+                or capture.idempotency_key != world_turn_key(capture.world_id, self.turn_id)
+                or self.playable_target is not None or self.retry_of is not None
+                or self.authored_references is not None or self.clarification_choice is not None
+            ):
+                raise ValueError("A saved clarification requires a direct Plan selection edit")
             work = self.primary_work
             if (self.surface.surface_id != "plan" or self.plan_context_policy is None
                     or self.owner_scope is None or self.owner_scope.kind != "world"
@@ -534,6 +574,7 @@ class AgentTurnRequest(BaseModel):
             self.surface.surface_id == "play"
             and self.graph_request.mode != "none"
             and self.primary_work is None
+            and not self.world_question
         ):
             raise ValueError("Play Graph requires an exact saved Run")
         if self.primary_work is not None and self.primary_work.kind == "run" and self.surface.surface_id != "play":
@@ -666,6 +707,7 @@ class AgentTurnResponse(BaseModel):
     graph: AgentTurnGraphResult
     conversation: AgentTurnConversationResult
     answer: AgentTurnAnswerResult
+    capability_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -1161,6 +1203,8 @@ class AgentNativeStatementTurnResponseV1(AgentTurnResponse):
 
 
 class AgentConversationHistoryTurn(BaseModel):
+    saved_plan_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     lore_save_review: LoreSaveReviewReference | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1180,7 +1224,7 @@ class AgentConversationHistoryTurn(BaseModel):
     turn_id: UUID
     sequence: int = Field(ge=1)
     lifecycle_status: Literal[
-        "accepted", "running", "completed", "failed", "interrupted"
+        "accepted", "running", "completed", "failed", "interrupted", "unconfirmed", "checking"
     ]
     user_text: str
     assistant_text: str | None

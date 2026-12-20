@@ -25,6 +25,16 @@ class OperationJournal:
         ).fetchone()
         return row[0] if row else None
 
+    def retained_page_world(self) -> str | None:
+        """Check the unique operation key under the journal lock, including discarded Pages."""
+        row = self.connection.execute(
+            """SELECT w.world_id FROM content.page_metadata m
+               JOIN content.work_object w USING (work_object_id)
+               WHERE m.connected_page_operation_id=%s AND w.kind='worldbuilding_source'""",
+            (self.operation_id,),
+        ).fetchone()
+        return row[0] if row else None
+
     def save(self, state):
         if str(UUID(state["intent"]["operation_id"])) != self.operation_id:
             raise OperationConflict("Operation identity changed")

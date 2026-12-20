@@ -1,6 +1,7 @@
 """Run capture at the real APP transaction boundary, using synthetic sources."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg
@@ -17,6 +18,7 @@ from application_state.play import session_encounters as service
 from application_state.play.session_encounter_types import WorldSessionCreateRequest
 from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
 from apps.live_control_server.services.play_run_edition_structure import structure_signature
+from apps.live_control_server.services import play_run_reference_manifest as reference
 
 
 def request_for(p, template=None):
@@ -36,7 +38,15 @@ def template_for(p):
 
 def test_capture_seeds_actual_scene_parent_and_replays_after_source_changes(scene_case):
     p=scene_case;request=request_for(p,template_for(p));run_id=uuid4()
-    result=service.create_session(world_id='elderwyld',run_id=run_id,request=request)
+    with (
+        patch.object(reference, "_parse_v2_marker", wraps=reference._parse_v2_marker) as markers,
+        patch.object(service.repo, "get_run", wraps=service.repo.get_run) as runs,
+        patch.object(service.repo, "get_manifest", wraps=service.repo.get_manifest) as manifests,
+    ):
+        result = service.create_session(world_id='elderwyld', run_id=run_id, request=request)
+    assert markers.call_count == V2_SOURCE_MARKDOWN.count("dmb-playable-element:v2")
+    # Only the pre-insert collision check should read either table.
+    assert (runs.call_count, manifests.call_count) == (1, 0)
     expected=next(s for s in structure_signature(V2_SOURCE_MARKDOWN)['membership']['scenes'] if s['scene_id']=='scene:gate')
     assert result.aggregate.run.progress['current_scene_id']=='scene:gate'
     assert result.aggregate.run.progress['current_beat_id']==expected['beat_id']
@@ -340,7 +350,11 @@ def test_preparation_default_and_display_follow_authored_order_with_canonical_ca
         expected_playable_content_sha256=revision.content_sha256)
     canonical_ids = [scene['scene_id'] for scene in structure_signature(markdown)['membership']['scenes']]
     assert canonical_ids == ['scene:alpha', 'scene:gate']
-    preview = service.preparation_preview(world_id='elderwyld', request=source)
+    from markdown_it import MarkdownIt
+
+    with patch.object(MarkdownIt, "parse", autospec=True, side_effect=MarkdownIt.parse) as parse:
+        preview = service.preparation_preview(world_id='elderwyld', request=source)
+    assert parse.call_count == 1
     assert [scene['scene_id'] for scene in preview['scenes']] == ['scene:gate', 'scene:alpha']
     assert [scene['name'] for scene in preview['scenes']] == ['The Gate', 'Later scene #']
     assert preview['scenes'][0]['template'] == {**pin, 'encounter_id': str(pin['encounter_id'])}
@@ -367,7 +381,14 @@ def test_preparation_default_and_display_follow_authored_order_with_canonical_ca
 def test_preparation_without_scenes_keeps_opening_beat(scene_case):
     from application_state.play.session_encounter_types import WorldSessionSourceRequest
     p = scene_case
-    markdown = '<!-- dmb-playable-element:v2 kind=beat id=beat:arrival -->\n## Arrival\nOpening prose.\n'
+    markdown = """<!-- dmb-playable-element:v2 kind=beat id=beat:aside beat_kind=optional -->
+## Aside
+<!-- dmb-playable-element:v2 kind=beat id=beat:arrival beat_kind=spine -->
+## Arrival
+Opening prose.
+<!-- dmb-playable-element:v2 kind=beat id=beat:after beat_kind=spine -->
+## After
+"""
     _, revision = commit_plan(str(p.obj.work_object_id), markdown,
         expected_world_id='elderwyld', expected_revision=p.obj.object_revision)
     source = WorldSessionSourceRequest(playable_artifact_id=p.obj.work_object_id,
@@ -378,8 +399,13 @@ def test_preparation_without_scenes_keeps_opening_beat(scene_case):
     assert preview['scenes'] == []
     assert preview['request']['entry_scene_id'] is None
     assert preview['request']['encounters'] == []
-    result = service.create_session(world_id='elderwyld', run_id=uuid4(),
-        request=WorldSessionCreateRequest.model_validate(preview['request']))
+    with patch.object(reference, "_parse_v2_marker", wraps=reference._parse_v2_marker) as markers:
+        result = service.create_session(world_id='elderwyld', run_id=uuid4(),
+            request=WorldSessionCreateRequest.model_validate(preview['request']))
+    assert markers.call_count == 3
+    assert [beat['beat_id'] for beat in result.aggregate.manifest.manifest['beats']] == [
+        'beat:after', 'beat:arrival', 'beat:aside',
+    ]
     assert result.aggregate.run.progress['current_beat_id'] == 'beat:arrival'
     assert result.aggregate.run.progress['current_scene_id'] is None
 
@@ -515,3 +541,22 @@ def test_session_deletion_rolls_back_late_denial_and_fences_create_replay(scene_
     assert service.inspect_creation(**scope)["state"] == "canceled"
     with pytest.raises(ApplicationStateConflictError, match="canceled"):
         service.create_session(**scope, request=request)
+
+
+def test_encounter_without_preparation_receipt_still_prevents_rebase(scene_case):
+    from application_state.play.service import rebase_world_play_run
+    from tests.application_state.play_runtime_helpers import fetch_play_runtime_state
+
+    run_id, request, _ = materialization_case(scene_case)
+    service.materialize_encounter(world_id="elderwyld", run_id=run_id, scene_id="scene:gate", request=request)
+    with psycopg.connect(scene_case.dsn) as conn:
+        assert conn.execute("DELETE FROM play.session_preparation WHERE run_id=%s", (run_id,)).rowcount == 1
+        assert conn.execute("SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s", (run_id,)).fetchone()
+    before = fetch_play_runtime_state(scene_case.dsn, str(run_id))
+    with pytest.raises(ApplicationStateConflictError, match="captured encounter preparation"):
+        rebase_world_play_run(
+            world_id="elderwyld", run_id=run_id, expected_run_revision=1,
+            target_playable_revision=scene_case.rev.revision_n,
+            target_playable_content_sha256=scene_case.rev.content_sha256,
+        )
+    assert fetch_play_runtime_state(scene_case.dsn, str(run_id)) == before

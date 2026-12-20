@@ -21,7 +21,7 @@ class GraphWriteBinding:
 
 @dataclass(frozen=True)
 class CreateNamedObject:
-    kind: Literal["person", "location"]
+    kind: Literal["person", "location", "player_character"]
     name: str
 
 
@@ -103,7 +103,7 @@ def compile_graph_write(
         raise ValueError("Graph write binding is incomplete")
     new_object = operation.new_object if isinstance(operation, CreateAndConnect) else operation
     if isinstance(new_object, CreateNamedObject):
-        if not new_object.name.strip() or new_object.kind not in {"person", "location"}:
+        if not new_object.name.strip() or new_object.kind not in {"person", "location", "player_character"}:
             raise ValueError("Graph objects require a name and a supported kind")
     if binding.audience_schema:
         model = wk.AudienceAssertionMetadata
@@ -122,9 +122,10 @@ def compile_graph_write(
     )
     operations = []
     if isinstance(new_object, CreateNamedObject):
-        classification = (
-            "dnd5e:npc" if new_object.kind == "person" else "dnd5e:location"
-        )
+        classification = {
+            "person": "dnd5e:npc", "location": "dnd5e:location",
+            "player_character": "dnd5e:player_character",
+        }[new_object.kind]
         operations.append(
             wk.CreateObject(
                 "new-object",

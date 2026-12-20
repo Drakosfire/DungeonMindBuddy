@@ -948,7 +948,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
     from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError, execute_agent_turn
-    from apps.live_control_server.services.play_jev_harness import PlayJevHarness
+    from apps.live_control_server.services.play_jev_harness import PlayPiRuntime
     from apps.live_control_server.services.hermes_session_store import HermesSessionPointerStore
     from application_state.agent_conversation import AgentConversationService
     from tests.application_state.test_native_play_graph_postgres import make_submission
@@ -1129,13 +1129,25 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             self.text=json.dumps(output)
             return await super().handle_async_request(wire_request)
     wire=Answer(None,'',status='incomplete' if mode=='writer_failure' else 'completed')
-    class Harness(PlayJevHarness):
+    class Harness(PlayPiRuntime):
         def execute(self,adapter,**kwargs):
             wire.adapter=adapter
             return super().execute(adapter,**kwargs)
     harness=Harness(decision_transport=decisions,writer_transport=wire,
         decision_api_key='synthetic-not-secret',writer_api_key='synthetic-not-secret')
-    monkeypatch.setattr('apps.live_control_server.services.play_jev_harness.default_play_jev_runtime',lambda:harness)
+    monkeypatch.setattr('apps.live_control_server.services.play_jev_harness.default_play_pi_runtime',lambda:harness)
+    from apps.live_control_server.services import pi_world_loop
+
+    starts = []
+    exchange = pi_world_loop._Worker.exchange
+
+    def observe_start(worker, payload, expected, digest=None):
+        result = exchange(worker, payload, expected, digest)
+        if b'"phase":' in payload:
+            starts.append(expected)
+        return result
+
+    monkeypatch.setattr(pi_world_loop._Worker, 'exchange', observe_start)
     graph_queries = []
 
     def resolve_graph_query(request, *_args):
@@ -1241,6 +1253,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert refused.value.code == 'native_source_access_denied'
         assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
+    assert starts == (["decide", "write"] if recover_writer else ["decide"])
     if recover_writer:
         assert wire.adapter.turn.attempt == interrupted.attempt
         prefix = interrupted.graph_context_execution.events

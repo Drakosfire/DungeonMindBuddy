@@ -83,7 +83,7 @@ def verify_exact_revision_mechanics_integrity(
     """Cryptographically bind mechanics to canonical text and declared digests."""
     from apps.live_control_server.integrations.dungeonmind_statblocks.definition_digest import (
         canonicalize_definition_dict,
-        source_definition_digest_from_body,
+        digest_canonical_definition,
     )
 
     definition_body = revision.definition.model_dump(mode="json", exclude_none=False)
@@ -92,7 +92,7 @@ def verify_exact_revision_mechanics_integrity(
         raise downstream_unexpected(
             "exact revision canonical_definition does not match definition"
         )
-    computed_digest = source_definition_digest_from_body(definition_body)
+    computed_digest = digest_canonical_definition(canonical)
     if computed_digest != revision.definition_digest:
         raise downstream_unexpected(
             "exact revision definition_digest does not match definition"

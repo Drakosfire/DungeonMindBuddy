@@ -32,6 +32,7 @@ class PlanJevDriver:
             from .native_source_navigation import navigator
             self.native_sources = navigator(adapter)
             self.catalog = {}
+            self.page_matches = None
             self.native_statement_attempts = set()
             self.native_assertion_attempts = set()
             self.node_kinds = {}
@@ -118,7 +119,7 @@ class PlanJevDriver:
         self.shared_build_pages = shared_explicit_page_work(execution) is not None
         if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
             self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
-        if self.shared_build_pages:
+        if self.shared_build_pages or execution.policy.action.surface_id == "world":
             self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
@@ -187,11 +188,37 @@ class PlanJevDriver:
                    for event in self.adapter._broker_execution().events)
 
     def _related_saved_page_candidates(self):
-        kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
-                "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
-                "New connected-page review needs a relevant saved page origin.")
-        return tuple(RetrievalCandidate(handle=handle, label=page.title,
-            kind=kind)
+        pages = self.related_saved_pages
+        if not pages:
+            return ()
+        from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+        world = getattr(self.adapter.request, "world_question", False)
+        kind = "Saved authored Worldbuilding page"
+        if world:
+            kind += ". Read for authored facts. This cannot prove what happened in play."
+        elif not self.shared_build_pages:
+            kind += ("; read its exact current saved text, not played truth. "
+                     "New connected-page review needs a relevant saved page origin.")
+        plan_lookup = not world and self.adapter.request.surface.surface_id == "plan" and any(
+            type(event) is NativePlanAuthorScopeObservedV1
+            and event.scope_observation.requested_work == "discuss"
+            and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
+            for event in self.adapter._broker_execution().events)
+        if self.page_matches is None and (world or plan_lookup):
+            from .build_related_pages import navigation_matches
+            self.page_matches = navigation_matches(self.adapter.request, pages.values())
+
+        def description(page):
+            hits = (self.page_matches or {}).get((page.document_id, page.registry_revision))
+            if not hits:
+                return kind
+            return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
+
+        from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+        return tuple(RetrievalCandidate(handle=handle,
+            label=(project_retained_source_markdown(page.title).strip() or "Untitled page") if world else page.title,
+            kind=description(page))
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
     def offered(self, *, object_catalog=None, source_view=None):
@@ -231,6 +258,9 @@ class PlanJevDriver:
                 for match in query.assertion_matches if match.assertion_id not in self.native_assertion_attempts)
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
+        if getattr(self.adapter.request, "world_question", False):
+            from application_state.agent_conversation.world_session_selection import candidates
+            result.extend(candidates(self.adapter._broker_execution().events))
         result.extend(self._saved_statblock_candidates())
         result.extend(self.native_sources.offered(view=source_view) if source_view is not None
                       else self.native_sources.offered())
@@ -291,7 +321,7 @@ class PlanJevDriver:
             self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
-    def _prepare_play_source(self, intent):
+    def _prepare_discussion_source(self, intent, capabilities):
         from uuid import uuid4
 
         from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -304,7 +334,7 @@ class PlanJevDriver:
         adapter = self.adapter
         fence = adapter.fence
         pending = fence.turn.graph_context_receipt.native_query
-        if type(pending) is not NativePlayWorldPendingV1 or intent.defers_source_reads:
+        if type(pending) is not NativePlayWorldPendingV1 or (not adapter.request.world_question and intent.defers_source_reads):
             return
         execution = adapter._broker_execution()
         start = NativePlaySourceStartedV1(
@@ -314,21 +344,26 @@ class PlanJevDriver:
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", start))
         from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
-        if retrieval_sink.get() is not None:
+        if not adapter.request.world_question and retrieval_sink.get() is not None:
             from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
-            observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play')),
+            observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play', capabilities=capabilities)),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
-        context, query, source, authority = adapter.prepare_deferred_play_query()
+        context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
+        from .world_conversation_catalog import discover_world_catalogs
+        pages, sessions = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
+            world_pages=pages, world_sessions=sessions,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
-        observe_native_discovery(query, context=context)
+        if pages:
+            self._refresh_related_catalog()
+        observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
 
     def _apply_admitted(self, dispatch, selected):
@@ -357,6 +392,10 @@ class PlanJevDriver:
                     and dispatch.parent.scope_sha256 != scope_digest(self.adapter.fence.turn)):
                 raise ValueError('Native navigation selection belongs to another frozen scope')
         self.current = None
+        from application_state.agent_conversation.revision_replay import recalled
+        if recalled(admitted):
+            self.finished = True
+            return
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
         if type(admitted) is NativePlayIntentSelectedV1 and selected.operation != 'finish_retrieval':
@@ -374,9 +413,13 @@ class PlanJevDriver:
         if selected.operation == "discover_more":
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
-            if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
-                self._prepare_play_source(admitted)
-                self.adapter.turn = self.adapter.fence.finish_shared_opening()
+            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+
+            if (type(dispatch.parent) is NativePlayIntentDecisionInputV1
+                    or type(self.adapter.native_query) is NativePlayWorldPendingV1):
+                self._prepare_discussion_source(admitted, dispatch.parent.capabilities)
+                if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
+                    self.adapter.turn = self.adapter.fence.finish_shared_opening()
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True
@@ -414,20 +457,37 @@ class PlanJevDriver:
 
             def acquire_other(handle, following):
                 nonlocal combined_pages
-                if handle in self.saved_statblocks:
+                from application_state.agent_conversation.world_session_selection import PREFIX, WorldSessionRead
+                if handle.startswith(PREFIX):
+                    from uuid import uuid4
+                    from .agent_turn_service import _require_fresh_execution_append
+
+                    adapter = self.adapter
+                    read = WorldSessionRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+                        handle=handle, selection_event_id=admitted.event_id, record=None)
+                    adapter.turn = _require_fresh_execution_append(adapter.fence.append(
+                        "record_world_session_read", "event", read, authorize=adapter.authorize_saved_context))
+                elif handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
                     if self.shared_build_pages or handle in combined_pages:
                         return
+                    from .build_related_pages import WorldPageUnavailable
                     if (following and admitted_source_selection is not None
+                            and (not self.adapter.request.world_question or len(page_handles) == 1)
                             and tuple(handles) == (*page_handles, *following)
                             and set(following) <= native_handles
                             and not self.attempted_related_pages.intersection(page_handles)):
                         from .build_related_pages import acquire_plan_pages_with_passages
 
-                        grants = acquire_plan_pages_with_passages(self.adapter,
-                            (self.related_saved_pages[page] for page in page_handles),
-                            dispatch.selection_event, following)
+                        try:
+                            grants = acquire_plan_pages_with_passages(self.adapter,
+                                (self.related_saved_pages[page] for page in page_handles),
+                                dispatch.selection_event, following)
+                        except WorldPageUnavailable:
+                            self.attempted_related_pages.update(page_handles)
+                            self.gaps.append("saved_page_unavailable")
+                            return
                         combined_pages = page_handles
                         self.attempted_related_pages.update(combined_pages)
                         return grants
@@ -436,7 +496,10 @@ class PlanJevDriver:
                     self.attempted_related_pages.add(handle)
                     from .build_related_pages import acquire_plan_page
 
-                    acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    try:
+                        acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    except WorldPageUnavailable:
+                        self.gaps.append("saved_page_unavailable")
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')
@@ -884,7 +947,12 @@ class PlanJevDriver:
 
     def decision_arguments(self):
         """One actual catalog producer for opening and subsequent decisions."""
+        from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+        if self.adapter.request.world_question and type(self.adapter.native_query) is NativePlayWorldPendingV1:
+            return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
+                        allowed_operations=("discover_more", "finish_retrieval"))
         if (self.adapter.request.surface.surface_id == "play"
+                and not self.adapter.request.world_question
                 and self.adapter.fence is None
                 and self.adapter.native_source_authority is not None):
             return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
@@ -1069,7 +1137,7 @@ class PlanJevDriver:
             return selected, dict(candidates=candidates, dialogue=self.dialogue,
                 examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
 
-    async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
+    def prepare_rounds(self, *, transport=None, api_key=None, observe_round=None, opening=None):
         trace = getattr(self.adapter, "trace", None)
         measure_host = getattr(trace, "measure_host_work", nullcontext)
         preflight_view = None
@@ -1090,13 +1158,13 @@ class PlanJevDriver:
                 if self.current is not None:
                     raise ValueError('Question-only work cannot carry an active retrieval dispatch')
                 self.finished = True
-                return self.proof()
+                return None
             if opening is not None:
                 with measure_host("plan_opening_selection_apply"):
                     self.apply_opening(opening)
             if self.finished:
-                return self.proof()
-            from .native_retrieval_runtime import continue_after_selection, run_retrieval_loop
+                return None
+            from .native_retrieval_runtime import continue_after_selection, RetrievalRounds
 
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -1143,7 +1211,21 @@ class PlanJevDriver:
                     if observe_round is not None:
                         observe_round(current, finished=True)
 
-        await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key, calls=self.calls)
+
+    async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
+        rounds = self.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round, opening=opening)
+        if rounds is not None:
+            try:
+                while rounds.current is not None:
+                    await rounds.decide()
+                    rounds.apply()
+            finally:
+                await rounds.close()
+        return self.measured_proof()
+
+    def measured_proof(self):
+        measure_interval = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
         with measure_interval("retrieval_proof_preparation"):
             return self.proof()
 

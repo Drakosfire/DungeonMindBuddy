@@ -1,5 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
+import * as attempts from './conversationAttemptGroups';
 import {ConversationLibrary} from './ConversationLibrary';
 import {LiveApiError} from '../api/liveApi';
 import * as api from '../api/conversationLibraryApi';
@@ -221,6 +222,39 @@ const batch:BulkConversationPlan={
   {conversationId:old,title:'Old piece',commandId:'command-two'},
  ],
 };
+it.each([new TypeError('offline'),new LiveApiError('gateway',502),new LiveApiError('timeout',504)])('recovers a lost delete receipt before advancing the pointer (%s)',async error=>{
+ const change=vi.fn().mockRejectedValueOnce(error)
+  .mockResolvedValueOnce({pointer_revision:9,active_conversation_id:null})
+  .mockResolvedValueOnce({pointer_revision:10,active_conversation_id:null});
+ const result=await runBulkConversationLifecycle({...batch,operation:'delete'},()=>true,change);
+ expect(result.applied).toEqual(batch.targets);
+ expect(change.mock.calls[1]).toEqual(change.mock.calls[0]);
+ expect(change.mock.calls[2][0]).toMatchObject({command_id:'command-two',expected_pointer_revision:9,expected_active_conversation_id:null});
+});
+
+it('limits delete recovery to one replay in the same World',async()=>{
+ const change=vi.fn().mockRejectedValue(new TypeError('offline'));
+ const plan={...batch,operation:'delete' as const};
+ expect((await runBulkConversationLifecycle(plan,()=>true,change)).retry).toEqual({...plan,unconfirmedCommandId:'command-one'});
+ expect(change).toHaveBeenCalledTimes(2);
+ change.mockClear();
+ await runBulkConversationLifecycle(plan,()=>change.mock.calls.length===0,change);
+ expect(change).toHaveBeenCalledTimes(1);
+});
+
+it.each([[502,403],[504,404]])('keeps a lost %i deletion unconfirmed after replay returns %i',async (gateway,status)=>{
+ const change=vi.fn().mockRejectedValueOnce(new LiveApiError('gateway',gateway))
+  .mockRejectedValue(new LiveApiError('unavailable',status));
+ const first=await runBulkConversationLifecycle({...batch,operation:'delete'},()=>true,change);
+ expect(first.stopped).toEqual(batch.targets);
+ expect(first.failed).toEqual([]);
+ expect(change).toHaveBeenCalledTimes(2);
+ const next=await runBulkConversationLifecycle(first.retry!,()=>true,change);
+ expect(next).toEqual(first);
+ expect(change).toHaveBeenCalledTimes(3);
+ expect(change.mock.calls[2]).toEqual(change.mock.calls[0]);
+});
+
 it('replays only an unconfirmed command with its original ID and expected pointer',async()=>{
  const change=vi.fn()
   .mockResolvedValueOnce({pointer_revision:9,active_conversation_id:null})
@@ -313,7 +347,10 @@ it('cancels a pending detail read when the library closes', async () => {
  const {unmount}=render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
  await waitFor(()=>expect(pendingSignal).toBeDefined());
  expect(pendingSignal?.aborted).toBe(false);
+ const modal = screen.getByRole("dialog", { name: "Conversations" });
+ const close = vi.spyOn(modal, "close").mockImplementation(() => { expect(modal.isConnected).toBe(true); });
  unmount();
+ expect(close).toHaveBeenCalledTimes(1);
  expect(pendingSignal?.aborted).toBe(true);
 });
 
@@ -397,6 +434,7 @@ it('deletes selected cross-page Trash targets and retries unconfirmed deletion w
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
  await screen.findByText('1 permanently deleted. 0 failed. 1 unconfirmed or waiting.');
+ expect(screen.queryByText(/Show all selected conversations/)).not.toBeInTheDocument();
  expect(screen.getByRole('checkbox',{name:'Show archived'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'Retry unconfirmed action'}));
  await screen.findByText('2 permanently deleted. 0 failed. 0 skipped.');
@@ -404,4 +442,68 @@ it('deletes selected cross-page Trash targets and retries unconfirmed deletion w
  expect(change.mock.calls[2]).toEqual([
   expect.objectContaining({conversation_id:old,expected_pointer_revision:9,expected_active_conversation_id:null}),'delete',
  ]);
+});
+
+it('reuses the transcript during search and refreshes it on selection and detail changes',async()=>{
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ const group=vi.spyOn(attempts,'groupRetryLineage');
+ const dates=vi.spyOn(Date.prototype,'toLocaleDateString');
+ try {
+  fireEvent.click(screen.getByRole('button',{name:'Search conversations'}));
+  const search=screen.getByRole('searchbox',{name:'Search loaded conversations'});
+  for(const value of ['a','ar',' ArC ']) fireEvent.change(search,{target:{value}});
+  expect(screen.queryByRole('button',{name:/Current piece/})).toBeNull();
+  expect(screen.getByText('Current question')).toBeVisible();
+  expect(dates).not.toHaveBeenCalled();
+  expect(group).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:/Archived piece/}));
+  await screen.findByText('Archived question');
+  fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
+  await screen.findByText('Trace');
+ } finally { dates.mockRestore(); group.mockRestore(); }
+});
+
+it('keeps the transcript after a failed refresh but clears it when retry returns an empty list',async()=>{
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}} onBulkLifecycle={vi.fn()} pointer={{revision:1,activeId:current}}/>);
+ await screen.findByText('Current question');
+ vi.mocked(api.listConversations).mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+  schema:'dmb_conversation_library_v1',world_id:'world-one',status:'recent',items:[],next_before:null,
+ });
+ fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
+ const retry=await screen.findByRole('button',{name:'Retry list'});
+ expect(screen.getByText('Current question')).toBeVisible();
+ fireEvent.click(retry);
+ await screen.findByText('No recent conversations.');
+ expect(screen.queryByText('Current question')).not.toBeInTheDocument();
+ expect(screen.queryByLabelText('Conversation actions')).not.toBeInTheDocument();
+ expect(api.readConversationMessages).toHaveBeenCalledTimes(1);
+});
+
+it('cancels an unfinished transcript when a fresh list is empty and ignores late completion',async()=>{
+ let finish!:(value:ReturnType<typeof messages>)=>void;
+ vi.mocked(api.readConversationMessages).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Loading messages…');
+ const signal=vi.mocked(api.readConversationMessages).mock.calls[0][3];
+ vi.mocked(api.listConversations).mockResolvedValueOnce({
+  schema:'dmb_conversation_library_v1',world_id:'world-one',status:'recent',items:[],next_before:null,
+ });
+ fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
+ await screen.findByText('No recent conversations.');
+ expect(signal?.aborted).toBe(true);
+ await act(async()=>finish(messages()));
+ expect(screen.queryByText('Current question')).not.toBeInTheDocument();
+ expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument();
+});
+
+it('keeps the reader when only the continuation page is empty',async()=>{
+ const first={schema:'dmb_conversation_library_v1' as const,world_id:'world-one',status:'recent' as const,items:[meta()],next_before:'cursor'};
+ vi.mocked(api.listConversations).mockResolvedValueOnce(first).mockResolvedValueOnce({...first,items:[],next_before:null});
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
+ await waitFor(()=>expect(screen.queryByText('More conversations')).not.toBeInTheDocument());
+ expect(screen.getByText('Current question')).toBeVisible();
+ expect(api.readConversationMessages).toHaveBeenCalledTimes(1);
 });

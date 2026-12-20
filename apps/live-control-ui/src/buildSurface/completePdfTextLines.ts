@@ -1,46 +1,47 @@
-type PdfRun = { text: string; complete: boolean; endOfLine: boolean };
+type Bounds = { left: number; right: number; top: number; bottom: number };
+type ProjectedRun = {
+  text: string;
+  endOfLine: boolean;
+  center: [number, number];
+  bounds: Bounds;
+  hasExtent: boolean;
+};
 
-export function completePdfTextLines(runs: PdfRun[]): string {
+export function readPdfCrop(
+  items: ProjectedRun[],
+  region: { left: number; top: number; width: number; height: number },
+) {
+  const right = region.left + region.width;
+  const bottom = region.top + region.height;
+  const runs: (Bounds & { text: string })[] = [];
+  let captured = "";
   const lines: string[] = [];
   let line = "";
-  let complete = true;
-
-  for (const run of runs) {
-    line += run.text;
-    if (run.text.trim() && !run.complete) complete = false;
-    if (run.endOfLine) {
-      lines.push(complete ? line : "");
-      line = "";
-      complete = true;
-    }
-  }
-  if (complete && line) lines.push(line);
-  return lines.join("\n");
-}
-
-export function pdfTextBoundsOverlap(
-  corners: readonly (readonly [number, number])[],
-  region: { left: number; top: number; width: number; height: number },
-): boolean {
-  const xs = corners.map(([x]) => x);
-  const ys = corners.map(([, y]) => y);
-  return Math.max(...xs) > region.left && Math.min(...xs) < region.left + region.width
-    && Math.max(...ys) > region.top && Math.min(...ys) < region.top + region.height;
-}
-
-export function hasClippedPdfTextLine(runs: (PdfRun & { overlaps: boolean })[]): boolean {
-  let included = false;
+  let touched = false;
   let incomplete = false;
-  for (const run of runs) {
-    if (run.text.trim()) {
-      included ||= run.overlaps || run.complete;
-      incomplete ||= !run.complete;
+  let clipped = false;
+
+  for (const { text, endOfLine, center: [x, y], bounds, hasExtent } of items) {
+    // The transcription uses midpoints. Structured fields need whole lines.
+    const included = x >= region.left && x <= right && y >= region.top && y <= bottom;
+    captured += included ? text : " ";
+    if (text.trim()) {
+      if (included) runs.push({ text, ...bounds });
+      const complete = hasExtent && bounds.left >= region.left && bounds.right <= right
+        && bounds.top >= region.top && bounds.bottom <= bottom;
+      incomplete ||= !complete;
+      touched ||= complete || (hasExtent && bounds.right > region.left && bounds.left < right
+        && bounds.bottom > region.top && bounds.top < bottom);
+      clipped ||= touched && incomplete;
     }
-    if (included && incomplete) return true;
-    if (run.endOfLine) {
-      included = false;
-      incomplete = false;
+    if (!incomplete) line += text;
+    if (endOfLine) {
+      captured += "\n";
+      lines.push(incomplete ? "" : line);
+      line = "";
+      incomplete = touched = false;
     }
   }
-  return false;
+  if (!incomplete && line) lines.push(line);
+  return { runs, captured: captured.trim(), lines: lines.join("\n"), clipped };
 }

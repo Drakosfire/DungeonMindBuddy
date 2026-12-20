@@ -140,7 +140,7 @@ class NativeCorpusCatalogV1(Strict):
     schema_version: Literal["dmb_native_body_catalog_v1"] = "dmb_native_body_catalog_v1"
     authority: NativeCorpusAuthorityV1
     source: NativeCorpusMemberV1
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4"] = "markdown_sections_v1"
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5"] = "markdown_sections_v1"
     sections: tuple[NativeCorpusSectionV1, ...]
     body_chars: int = Field(gt=0, strict=True)
     body_bytes: int = Field(gt=0, strict=True)
@@ -225,7 +225,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1",
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5", "native_full_document_v1",
                              "native_published_recap_passage_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)
@@ -295,12 +295,21 @@ def verify_published_recap_excerpt(catalog, excerpt):
 
 def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
     """Reuse the existing Markdown selector over a verified native source body."""
-    from .native_source_catalog import section_catalog
+    from .native_source_catalog import INSPECTED_SOURCE_SELECTOR, SELECTOR, section_catalog
     source.verify_body(markdown)
     artifact, revision = source.artifact, source.revision
-    selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
-        native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256, selector_policy=selector_policy)
+    identity = dict(source_artifact_id=artifact.source_artifact_id,
+        native_source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256)
+    # A direct read must share handles with lexical hits. Only subdivide a
+    # document that would otherwise have no selectable section at all.
+    inspect = selector_policy == INSPECTED_SOURCE_SELECTOR
+    if inspect:
+        selector_policy = SELECTOR
+    selected = section_catalog(markdown, **identity, selector_policy=selector_policy)
+    if inspect and len(selected) == 1:
+        passages = section_catalog(markdown, **identity, selector_policy=INSPECTED_SOURCE_SELECTOR)
+        if len(passages) > 1:
+            selector_policy, selected = INSPECTED_SOURCE_SELECTOR, passages
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))
@@ -410,7 +419,8 @@ def select_native_full_document(catalog, markdown):
 
 def build_native_full_document(authority, source, markdown):
     """Build the verified catalog and full-document excerpt from the same bytes."""
-    catalog = build_native_body_catalog(authority, source, markdown)
+    from .native_source_catalog import INSPECTED_SOURCE_SELECTOR
+    catalog = build_native_body_catalog(authority, source, markdown, selector_policy=INSPECTED_SOURCE_SELECTOR)
     return catalog, _project_native_full_document(catalog, markdown)
 
 
@@ -715,6 +725,8 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
     kind: Literal["native_direct_source_observed_v1"] = "native_direct_source_observed_v1"
     catalog: NativeBodyCatalog | None
+    # Old writer envelopes excluded even an indivisible directly selected note.
+    passage_policy: Literal["short_prose_v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def exact_source(self):
@@ -772,12 +784,35 @@ def native_corpus_search_handle(query_sha256):
     return "native-corpus-search:" + query_sha256
 
 
+@dataclass(frozen=True)
+class _ClarificationSearch:
+    """Names may come from any answer. Evaluate time bounds per input."""
+    inputs: tuple[str, ...]
+
+    @property
+    def query(self):
+        return "\n".join(self.inputs)
+
+    @property
+    def search_text(self):
+        return self.query
+
+    @property
+    def lexical_query(self):
+        return self.search_text
+
+
 def contextual_source_request(execution, original_message):
     """Return the query owned by the policy while preserving the raw turn."""
     action = getattr(getattr(execution, "policy", None), "action", None)
     from .build_contextual_execution import effective_contextual_search
 
     search = effective_contextual_search(execution)
+    clarified = getattr(action, "clarification_inputs", None)
+    if clarified is not None:
+        if search is not None or original_message != action.intent.message:
+            raise ValueError("Conflicting search inputs for a bound clarification")
+        return _ClarificationSearch(clarified)
     if search is not None:
         search.require_request(world_id=action.intent.world_id, original_message=original_message)
     return search
@@ -792,8 +827,11 @@ def lexical_session_cutoff(execution, original_message):
     from .corpus_source_search import session_cutoff
 
     search = contextual_source_request(execution, original_message)
-    query = search.query if search is not None else original_message
-    matches = (session_cutoff(text) for text in {original_message, query})
+    if isinstance(search, _ClarificationSearch):
+        texts = search.inputs
+    else:
+        texts = (original_message, search.query) if search is not None else (original_message,)
+    matches = (session_cutoff(text) for text in texts)
     return min((int(match[1]) for match in matches if match is not None), default=None)
 
 
@@ -923,9 +961,8 @@ def validate_native_body_events(execution):
                 raise ValueError("Initial source discovery cannot repeat or follow the writer")
             grant = event
         elif isinstance(event, NativeBodySearchAuthorizedV1):
-            from .build_contextual_execution import effective_contextual_search
-
-            contextual = effective_contextual_search(execution)
+            intent = getattr(execution.policy.action, "intent", None)
+            contextual = contextual_source_request(execution, getattr(intent, "message", None))
             if (grant is not None or writer or provider != event.provider_attempt_id
                     or outcome != "response_received"
                     or event.context_receipt_sha256 != execution.context_receipt_sha256
@@ -1150,6 +1187,16 @@ def resolve_prior_body_citation(current, prior, reference, *, history_turn_ids):
     return completion.answer_segments[citation.segment_index].text, passage
 
 
+def uses_passage_selection(execution):
+    """Readonly World research and saved Prep share inspected source sections."""
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, NativeWorldActionV1
+    from .native_retrieval import NativeRetrievalSelectedV2
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    return (type(action) in (NativePlanActionV2, NativePlanActionV3)
+            or type(action) is NativeWorldActionV1 and any(
+                type(event) is NativeRetrievalSelectedV2 for event in execution.events))
+
+
 def selected_batch_covering_reads(execution, selection, handle, *, before_sequence=None, require_passage=False,
                                   current_selection_only=False):
     """Exact source extent already obtained by this acknowledged read batch."""
@@ -1158,12 +1205,10 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
         return ()
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     searches = [e for e in events if isinstance(e, NativeBodySearchObservedV1)]
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
-
-    plan = type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3)
+    passages = uses_passage_selection(execution)
     catalogs = acquired_body_catalogs(execution)
     candidates = searches[0].catalogs if searches else ()
-    if plan:
+    if passages:
         candidates = tuple(catalogs.values()) + tuple(candidates)
     catalog = next((c for c in candidates for section in c.sections
         if handle == native_body_handle(c.catalog_sha256, section.section_id)), None)
@@ -1189,11 +1234,11 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
-            plan and not current_selection_only and e.excerpt.selector_policy == 'native_full_document_v1'
+            passages and not current_selection_only and e.excerpt.selector_policy == 'native_full_document_v1'
             and section.byte_end - section.byte_start < catalog.body_bytes))
         and covers(catalogs[e.excerpt.catalog_sha256], e.excerpt)
-        and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (plan and section.byte_end - section.byte_start < catalog.body_bytes)))
+        and (not (require_passage or passages) or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
+             or (passages and section.byte_end - section.byte_start < catalog.body_bytes)))
 
 
 def body_selection_unit_id(read):
@@ -1228,8 +1273,25 @@ def selected_body_reads(execution):
                  or body_selection_unit_id(read) in vote.expanded_unit_ids)
 
 
+def short_world_note_candidate(catalog):
+    """Metadata can nominate an indivisible note. Only the read proves plain prose."""
+    return (type(catalog) is NativeCorpusCatalogV1 and len(catalog.sections) == 1
+            and catalog.body_chars <= 500 and catalog.source.session_scope == "unestablished"
+            and catalog.source.artifact.source_classification == "dungeonbuddy.source:worldbuilding")
+
+
 def _is_writer_passage(read, catalog):
     excerpt = read.excerpt
+    if (isinstance(read, NativeDirectSourceObservedV1) and read.passage_policy == "short_prose_v1"
+            and excerpt.selector_policy == "native_full_document_v1"):
+        from application_state.content.markdown_source_blocks import cited_prose_span
+
+        # Match the existing offer quote limit. Keep the full-document label and
+        # exact bytes. No search result, recap or compound source qualifies.
+        if not short_world_note_candidate(catalog):
+            return False
+        end = len(excerpt.text.rstrip("\r\n").encode())
+        return bool(end and cited_prose_span(excerpt.text, [(0, catalog.body_bytes)]) == (0, end))
     return (excerpt.selector_policy != "native_full_document_v1"
             and (excerpt.section.byte_start, excerpt.section.byte_end) != (0, catalog.body_bytes))
 

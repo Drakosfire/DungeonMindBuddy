@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.errors import ApplicationStateError
 from application_state.world_catalog import service as catalog
-from application_state.world_catalog.service import StoredWorld, StoredWorldBinding, normalize_world_name_for_compare
+from application_state.world_catalog.service import StoredWorld, StoredWorldBinding
 from application_state.world_catalog.types import (
     REGISTRY_SCHEMA as REGISTRY_SCHEMA, RECORD_SCHEMA as RECORD_SCHEMA,
     PUBLIC_REGISTRY_SCHEMA, PUBLIC_RECORD_SCHEMA,
@@ -91,6 +90,7 @@ class WorldContainersListResponse(BaseModel):
     schema_version: Literal["dmb_world_container_registry_v1"] = PUBLIC_REGISTRY_SCHEMA
     records: list[WorldContainerPublicRecord] = Field(default_factory=list)
     creation_available: bool = False
+    deletion_available: bool = False
 
 
 class CreateWorldContainerRequest(BaseModel):
@@ -150,16 +150,6 @@ def get_world_binding(world_id: str) -> StoredWorldBinding:
     return stored
 
 
-def find_world_container_by_normalized_name(root: Path, name: str) -> WorldContainerRecord | None:
-    needle = normalize_world_name_for_compare(name)
-    if not needle:
-        return None
-    for record in list_world_containers():
-        if normalize_world_name_for_compare(record.name) == needle:
-            return record
-    return None
-
-
 def create_world_container(*, name: str, owner_subject: str | None = None) -> WorldContainerRecord:
     """Create/reconcile exact metadata and reservation; never adopt a directory."""
     try:
@@ -201,7 +191,7 @@ def require_world_permission(
 
 
 def authorize_world_access(
-    root: Path, world_id: str, *, subject: str | None,
+    world_id: str, *, subject: str | None,
     permission: WorldPermission | str, resource_world_id: str | None = None,
 ) -> WorldContainerRecord:
     try:

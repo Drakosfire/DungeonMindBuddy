@@ -1,3 +1,4 @@
+import * as layout from '../tiptap/pageComposer/presentation';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { Editor, type JSONContent } from '@tiptap/core';
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore';
@@ -26,6 +27,36 @@ function snap(width=6,revision=1):WorkspaceDocumentSnapshot {
 function mount(){return renderHook(()=>useWorkspaceDocumentAuthoring({documentId:id,kind:'worldbuilding_source',surface:'build'}));}
 beforeEach(()=>{vi.clearAllMocks();localStorage.clear();});
 describe('Page layout authoring boundary',()=>{
+ it('skips layout reconstruction when the editor has no layout tools',async()=>{
+  const initial=snap();
+  vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue({...initial,record:{...initial.record,kind:'plan'},
+   page_presentation:null,page_presentation_sha256:null});
+  const checks=vi.spyOn(layout,'composerDisabledReason');
+  const h=renderHook(()=>useWorkspaceDocumentAuthoring({documentId:id,kind:'plan',surface:'plan'}));
+  try {
+   await waitFor(()=>expect(h.result.current.phase).toBe('ready_clean'));
+   expect(h.result.current.pageComposerEnabled).toBe(false);
+   expect(checks).not.toHaveBeenCalled();
+  } finally {h.unmount();checks.mockRestore();}
+ });
+ it('checks layout eligibility once per unchanged Build source and rechecks edits',async()=>{
+  vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue({...snap(),page_presentation:null,page_presentation_sha256:null});
+  const checks=vi.spyOn(layout,'composerDisabledReason');
+  const h=mount();
+  try {
+   await waitFor(()=>expect(h.result.current.phase).toBe('ready_clean'));
+   h.rerender();h.rerender();
+   expect(h.result.current.pageComposerDisabledReason).toBeNull();
+   expect(checks).toHaveBeenCalledTimes(1);
+   const edited=structuredClone(plain);
+   edited.content![0].content=[{type:'text',text:'Changed paragraph.'}];
+   act(()=>h.result.current.handleEditorUpdate(edited,{} as Editor,{programmatic:false}));
+   await waitFor(()=>expect(h.result.current.dirty).toBe(true));
+   h.rerender();
+   expect(checks).toHaveBeenCalledTimes(2);
+   expect(checks).toHaveBeenLastCalledWith(expect.stringContaining('Changed paragraph.'));
+  } finally {h.unmount();checks.mockRestore();}
+ });
  it('retains a held layout across an old writer and explicitly commits its profile',async()=>{
   const initial=snap();
   vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(initial);
