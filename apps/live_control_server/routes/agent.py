@@ -1755,10 +1755,15 @@ def get_conversation_variant_approval(world_id: str, conversation_id: UUID, turn
 
 
 @router.get(_CONVERSATION_DRAFT_PATH)
-def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+def get_conversation_draft(
+    world_id: str, conversation_id: UUID, turn_id: UUID, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
+):
     verified = _conversation_draft_access(request, world_id)
     try:
-        return _conversation_service(request).open_conversation_draft(verified, conversation_id, turn_id)
+        return _conversation_service(request).open_conversation_draft(
+            verified, conversation_id, turn_id, draft_number=draft_number,
+        )
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -1766,11 +1771,12 @@ def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, 
 @router.put(_CONVERSATION_DRAFT_PATH)
 def put_conversation_draft(
     world_id: str, conversation_id: UUID, turn_id: UUID, body: ConversationDraftEdit, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
 ):
     verified = _conversation_draft_access(request, world_id)
     try:
         return _conversation_service(request).edit_conversation_draft(
-            verified, conversation_id, turn_id,
+            verified, conversation_id, turn_id, draft_number=draft_number,
             expected_revision=body.expected_revision, markdown=body.markdown,
         )
     except ApplicationStateError as exc:

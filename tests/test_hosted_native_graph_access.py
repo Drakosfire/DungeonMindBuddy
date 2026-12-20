@@ -5024,7 +5024,8 @@ def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkey
     assert received.purpose == purpose and received.authoring is None and received.saved_scene is None
 
 
-def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch):
+@pytest.mark.parametrize("number", [1, 2])
+def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch, number):
     from unittest.mock import Mock
     from apps.live_control_server.routes import agent
 
@@ -5035,6 +5036,8 @@ def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(h
     monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
     conversation_id, turn_id = uuid4(), uuid4()
     path = f"/api/live/agent/worlds/managed/conversations/{conversation_id}/drafts/{turn_id}"
+    if number != 1:
+        path += f"?draft_number={number}"
     body = {"expected_revision": 1, "markdown": "Edited"}
     assert hosted.client.request("GET", path, session="other-session").status_code == 403
     assert hosted.client.request("PUT", path, origin=None, json=body).status_code == 403
@@ -5045,9 +5048,9 @@ def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(h
     assert opened.headers["cache-control"] == "no-store"
     saved = hosted.client.request("PUT", path, json=body)
     assert saved.status_code == 200, saved.text
-    service.open_conversation_draft.assert_called_once_with("managed", conversation_id, turn_id)
+    service.open_conversation_draft.assert_called_once_with("managed", conversation_id, turn_id, draft_number=number)
     service.edit_conversation_draft.assert_called_once_with(
-        "managed", conversation_id, turn_id, expected_revision=1, markdown="Edited",
+        "managed", conversation_id, turn_id, draft_number=number, expected_revision=1, markdown="Edited",
     )
 
 

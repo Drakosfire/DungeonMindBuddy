@@ -13,32 +13,125 @@ from application_state.errors import ApplicationStateConflictError, ApplicationS
 from tests.application_state.test_agent_conversation_service import _new, _provenance, _submitted_intent
 
 
+def _finish_draft(service, world_id, conversation_id, title, conversation_revision):
+    text = f"Draft {title} in chat."
+    accepted = service.accept_turn(TurnSubmission(
+        world_id=world_id,
+        conversation_id=conversation_id,
+        idempotency_key=uuid4(),
+        expected_conversation_revision=conversation_revision,
+        user_text=text,
+        provenance=_provenance(world_id),
+        submitted_intent_v1=_submitted_intent(world_id, text),
+    ))
+    running = service.begin_turn(world_id, conversation_id, accepted.turn_id, expected_revision=1)
+    service.complete_turn(TurnResult(
+        world_id=world_id,
+        conversation_id=conversation_id,
+        turn_id=accepted.turn_id,
+        expected_revision=running.revision,
+        assistant_text=title,
+    ))
+    return dict(world_id=world_id, conversation_id=conversation_id, turn_id=accepted.turn_id)
+
+
+def test_alternatives_share_one_turn_and_keep_independent_edits(application_state_dsn, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import hosted_native_graph_access
+
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "Original two versions", 1)
+    with connect(application_state_dsn) as conn:
+        with pytest.raises(ValueError):
+            conversation_drafts.create_drafts(conn, **scope, passages=["One", " "])
+        initial = conversation_drafts.create_drafts(conn, **scope, passages=["One", "Two"])
+    assert initial == [dict(revision=1, markdown="One"), dict(revision=2, markdown="Two")]
+
+    gate = Barrier(2)
+
+    def edit(number):
+        gate.wait(timeout=10)
+        return service.edit_conversation_draft(**scope, expected_revision=number,
+                                               draft_number=number, markdown=f"Revision {number}")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(edit, [1, 2])
+    assert {first["revision"], second["revision"]} == {3, 4}
+    assert first["markdown"] == "Revision 1" and second["markdown"] == "Revision 2"
+    monkeypatch.setattr(hosted_native_graph_access, "require_conversation_access", lambda *a, **kw: None)
+    monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: AgentConversationService())
+    app = FastAPI()
+    app.include_router(agent.router)
+    base = f"/agent/worlds/{world}/conversations/{conversation}/drafts/{scope['turn_id']}"
+    with TestClient(app) as client:
+        other = base + "?draft_number=2"
+        assert client.get(base).json() == first
+        assert client.get(other).json() == second
+        assert client.put(other, json=dict(expected_revision=2, markdown="Stale")).status_code == 409
+        assert client.put(other, json=dict(expected_revision=first["revision"], markdown="Wrong")).status_code == 409
+        assert client.put(other, json=dict(expected_revision=second["revision"], markdown="Revised")).json() == {
+            "revision": 5, "markdown": "Revised"}
+        assert client.put(other, json=dict(expected_revision=5, markdown="Revised")).json()["revision"] == 5
+        assert client.get(base).json() == first
+        assert client.get(other).json()["markdown"] == "Revised"
+        for invalid in (base+"?draft_number=3", other.replace(world,"foreign"),
+                        other.replace(str(conversation),str(uuid4())), other.replace(str(scope["turn_id"]),str(uuid4()))):
+            assert client.get(invalid).status_code == 404
+            assert client.put(invalid, json=dict(expected_revision=5, markdown="Other")).status_code == 404
+        assert client.get(base+"?draft_number=0").status_code == 422
+    with connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT assistant_text FROM agent.turn WHERE turn_id=%s",
+                            (scope["turn_id"],)).fetchone() == ("Original two versions",)
+    with pytest.raises(RuntimeError, match="combine independent"):
+        _roundtrip(application_state_dsn)
+    assert service.open_conversation_draft(**scope, draft_number=2)["markdown"] == "Revised"
+
+
+def _roundtrip(dsn):
+    from importlib import import_module
+    import psycopg
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    migration = import_module("application_state.migrations.versions.20261220_0291_conversation_draft_number")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
+    try:
+        with engine.begin() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            migration.upgrade()
+    finally:
+        engine.dispose()
+
+
+def test_existing_draft_revisions_keep_their_identity(application_state_dsn):
+    service = AgentConversationService()
+    world = "turn-world"
+    conversation = _new(service, world, expected_revision=0).conversation_id
+    scope = _finish_draft(service, world, conversation, "Initial", 1)
+    with connect(application_state_dsn) as conn:
+        conversation_drafts.create_draft(conn, **scope, markdown="Initial")
+    edited = service.edit_conversation_draft(**scope, expected_revision=1, markdown="Revised")
+    _roundtrip(application_state_dsn)
+    assert service.open_conversation_draft(**scope) == edited
+    with pytest.raises(ApplicationStateNotFoundError):
+        service.open_conversation_draft(**scope, draft_number=2)
+
+
 def test_independent_conversation_draft_edits(application_state_dsn, monkeypatch):
     service = AgentConversationService()
     world_id = "turn-world"
     conversation = _new(service, world_id, expected_revision=0)
     conversation_id = conversation.conversation_id
 
-    def finish_draft(title, conversation_revision):
-        text = f"Draft {title} in chat."
-        accepted = service.accept_turn(TurnSubmission(
-            world_id=world_id,
-            conversation_id=conversation_id,
-            idempotency_key=uuid4(),
-            expected_conversation_revision=conversation_revision,
-            user_text=text,
-            provenance=_provenance(world_id),
-            submitted_intent_v1=_submitted_intent(world_id, text),
-        ))
-        running = service.begin_turn(world_id, conversation_id, accepted.turn_id, expected_revision=1)
-        service.complete_turn(TurnResult(
-            world_id=world_id,
-            conversation_id=conversation_id,
-            turn_id=accepted.turn_id,
-            expected_revision=running.revision,
-            assistant_text=title,
-        ))
-        return dict(world_id=world_id, conversation_id=conversation_id, turn_id=accepted.turn_id)
+    def finish_draft(title, revision):
+        return _finish_draft(service, world_id, conversation_id, title, revision)
 
     first = finish_draft("First", 1)
     second = finish_draft("Second", service.get_active_conversation(world_id).revision)

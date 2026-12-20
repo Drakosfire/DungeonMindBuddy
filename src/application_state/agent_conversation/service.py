@@ -988,12 +988,12 @@ class AgentConversationService:
             )
             return {row[0] for row in rows}
 
-    def open_conversation_draft(self, world_id: str, conversation_id: UUID, turn_id: UUID):
+    def open_conversation_draft(self, world_id: str, conversation_id: UUID, turn_id: UUID, *, draft_number: int = 1):
         from .conversation_drafts import open_draft
 
         with self._transaction(_ready_dsn()) as conn:
-            return open_draft(conn, world_id=_world_id(world_id),
-                              conversation_id=conversation_id, turn_id=turn_id)
+            return open_draft(conn, world_id=_world_id(world_id), conversation_id=conversation_id,
+                              turn_id=turn_id, draft_number=draft_number)
 
     def conversation_variant_approval(self, world_id: str, conversation_id: UUID, turn_id: UUID):
         from .conversation_variant_save import approval_handoff, requested_approval
@@ -1014,14 +1014,14 @@ class AgentConversationService:
 
     def edit_conversation_draft(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, markdown: str,
+        expected_revision: int, markdown: str, draft_number: int = 1,
     ):
         from .conversation_drafts import edit_draft
 
         with self._transaction(_ready_dsn()) as conn:
             return edit_draft(
                 conn, world_id=_world_id(world_id), conversation_id=conversation_id,
-                turn_id=turn_id, expected_revision=expected_revision, markdown=markdown,
+                turn_id=turn_id, expected_revision=expected_revision, markdown=markdown, draft_number=draft_number,
             )
 
     def store_conversation_variant_review(

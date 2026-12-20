@@ -26,7 +26,7 @@ EXISTS (
 """
 
 
-def open_draft(conn, *, world_id, conversation_id, turn_id):
+def open_draft(conn, *, world_id, conversation_id, turn_id, draft_number=1):
     with conn.cursor(row_factory=dict_row) as cursor:
         row = cursor.execute(
             """
@@ -37,9 +37,10 @@ def open_draft(conn, *, world_id, conversation_id, turn_id):
             ) AS variant_review_ids
             FROM agent.conversation_draft_revision AS draft
             WHERE draft.world_id = %s AND draft.conversation_id = %s AND draft.turn_id = %s
+              AND draft.draft_number = %s
             ORDER BY draft.revision DESC LIMIT 1
             """,
-            (world_id, conversation_id, turn_id),
+            (world_id, conversation_id, turn_id, draft_number),
         ).fetchone()
     if row is None:
         raise ApplicationStateNotFoundError("Conversation draft not found")
@@ -50,19 +51,32 @@ def open_draft(conn, *, world_id, conversation_id, turn_id):
 
 def create_draft(conn, *, world_id, conversation_id, turn_id, markdown):
     """Called by turn completion only for an explicitly requested chat draft."""
+    return create_drafts(conn, world_id=world_id, conversation_id=conversation_id,
+                         turn_id=turn_id, passages=(markdown,))[0]
+
+
+def create_drafts(conn, *, world_id, conversation_id, turn_id, passages):
+    """Seed all alternatives atomically, preserving the producing answer and its order."""
+    if (not isinstance(passages, (tuple, list)) or not passages
+            or any(not isinstance(text, str) or not text.strip() for text in passages)):
+        raise ValueError("Expected nonempty conversation drafts")
     with conn.cursor(row_factory=dict_row) as cursor:
         return cursor.execute(
             """
-            INSERT INTO agent.conversation_draft_revision
-                (world_id, conversation_id, turn_id, revision, markdown)
-            VALUES (%s, %s, %s, 1, %s)
-            RETURNING revision, markdown
+            WITH drafts AS (
+                INSERT INTO agent.conversation_draft_revision
+                    (world_id, conversation_id, turn_id, draft_number, revision, markdown)
+                SELECT %s, %s, %s, ordinal, ordinal, body
+                FROM unnest(%s::text[]) WITH ORDINALITY AS item(body, ordinal)
+                RETURNING revision, markdown
+            )
+            SELECT revision, markdown FROM drafts ORDER BY revision
             """,
-            (world_id, conversation_id, turn_id, markdown),
-        ).fetchone()
+            (world_id, conversation_id, turn_id, list(passages)),
+        ).fetchall()
 
 
-def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, markdown):
+def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, markdown, draft_number=1):
     """Serialize draft edits on the producing turn inside the caller's transaction."""
     scope = (world_id, conversation_id, turn_id)
     turn = conn.execute(
@@ -77,7 +91,7 @@ def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, m
         raise ApplicationStateNotFoundError("Conversation draft not found")
 
     current = open_draft(
-        conn, world_id=world_id, conversation_id=conversation_id, turn_id=turn_id,
+        conn, world_id=world_id, conversation_id=conversation_id, turn_id=turn_id, draft_number=draft_number,
     )
     if current["revision"] != expected_revision:
         raise ApplicationStateConflictError("Conversation draft changed. Reopen it before editing.")
@@ -88,9 +102,11 @@ def edit_draft(conn, *, world_id, conversation_id, turn_id, expected_revision, m
         return cursor.execute(
             """
             INSERT INTO agent.conversation_draft_revision
-                (world_id, conversation_id, turn_id, revision, markdown, created_at)
-            VALUES (%s, %s, %s, %s, %s, clock_timestamp())
+                (world_id, conversation_id, turn_id, draft_number, revision, markdown, created_at)
+            -- Turn-wide revision IDs keep variant references unique. Compare only this draft above.
+            SELECT %s, %s, %s, %s, max(revision) + 1, %s, clock_timestamp()
+            FROM agent.conversation_draft_revision WHERE turn_id = %s
             RETURNING revision, markdown
             """,
-            (*scope, expected_revision + 1, markdown),
+            (*scope, draft_number, markdown, turn_id),
         ).fetchone()
