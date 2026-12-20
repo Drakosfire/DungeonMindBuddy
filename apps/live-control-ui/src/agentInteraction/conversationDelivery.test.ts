@@ -27,6 +27,18 @@ function fixture({message:m,world}: Delivery = delivery) {
     conversation:{conversation_id:conversation}, answer:{text:saved_turn.assistant_text}, saved_turn};
 }
 
+it("only offers editors for one matching chat draft receipt and preserves ordinary prose",()=>{
+  const saved=fixture().saved_turn;
+  const receipt={kind:"action",family:"chat_drafts",turn_id:turn,draft_count:2};
+  expect(decodeDiscussion(delivery,{...saved,attachments:[receipt]}).conversation_draft_count).toBe(2);
+  for(const attachments of [[receipt,receipt],[{...receipt,turn_id:key}],[{...receipt,family:"conversation_draft"}],
+    [receipt,{kind:"action",family:"plan_authoring"}],...[0,-1,1.5,129,"2"].map(draft_count=>[{...receipt,draft_count}])]) {
+    const reply=decodeDiscussion(delivery,{...saved,attachments});
+    expect(reply.conversation_draft_count).toBeUndefined();
+    expect(reply.answer).toBe(saved.assistant_text);
+  }
+});
+
 const current = (account:string,world:string) => account === "a" && world === "w";
 beforeEach(() => vi.resetAllMocks());
 

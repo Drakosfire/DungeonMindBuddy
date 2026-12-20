@@ -68,6 +68,33 @@
   background: var(--ui-border-subtle);
   white-space: pre-wrap;
 }
+.world-chat-drafts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .75rem;
+}
+.world-chat-drafts > section:has(textarea) {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.world-chat-drafts textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 7rem;
+  margin-block: .4rem;
+  padding: .5rem;
+  resize: vertical;
+  color: var(--ui-text-primary);
+  background: var(--ui-background-app);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  font: inherit;
+}
+.world-chat-drafts [role="status"] {
+  margin-inline-start: .5rem;
+}
 .world-conversation-dock .world-plan-agent-conversation__composer textarea::placeholder {
   color: var(--ui-text-secondary);
 }

@@ -119,8 +119,14 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       }
     }
   }
+  const actions=saved.attachments.filter(row=>row.kind==="action");
+  const [drafts]=actions;
+  const count=saved.status==="completed" && !direct && !capability && !suggestion
+    && actions.length===1 && drafts.family==="chat_drafts" && drafts.turn_id===saved.turn_id
+    && positive(drafts.draft_count) && drafts.draft_count<=128 ? drafts.draft_count : undefined;
   return {
     ...retryDetails,
+    ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),
     ...(saved.status === "completed" && validSavedStatblocks(saved.saved_statblocks,world)
       && {saved_statblocks:saved.saved_statblocks}),
