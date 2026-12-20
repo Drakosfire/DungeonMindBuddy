@@ -66,6 +66,23 @@ and UPDATE on knowledge_native_span_terms. No runtime TRUNCATE on these
 47 tables. Recheck at cutover. No new receipt or guard privileges have
 been proven on the live authority.
 
+## 2026-12-20 production upgrade
+
+The [operator record](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7892213155)
+covers the coordinated upgrade from 0025 through 0029. The protected
+pre-upgrade archive retained owners and ACLs. Its checksum passed before
+restore and again before migration. The isolated restore matched all 47
+table counts, the ownership split and the runtime grants checked. The same
+single transaction passed there and under the production deployment lock.
+The three guard functions run under the restricted owner. All 180 graph
+heads resolved. The serving reader opened a saved revision. The temporary
+restore and its volume were removed. Keep the protected archive.
+
+For future restores preserve function ownership and ACLs. The earlier
+no-ACL exercise alone cannot verify an upgraded database. Verify the three
+security-definer functions, both ledgers and the identity table before
+enabling writes. Never grant the ordinary runtime access to the ledgers.
+
 ## Restricted World deletion rehearsal
 
 Use only the opt-in disposable native PG16 cluster and a separate
@@ -109,6 +126,11 @@ the two passwords only through the protected service environment. Buddy
 uses the existing database coordinates and transport settings. Do not
 supply a second database target or a connection with service or options
 overrides.
+
+Check database CONNECT with the actual login over the service connection.
+Production required an explicit grant on dmb_graph. SET ROLE on an existing
+connection does not exercise this check. Grant CONNECT only on the assigned
+database. Check APP separately after its settlement functions exist.
 
 * DMB_WORLD_PURGE_PASSWORD authenticates dmb_world_purge on WorldGraph.
   Require the scoped rights exercised by purge_database above. The login

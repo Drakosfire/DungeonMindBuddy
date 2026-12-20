@@ -7,7 +7,7 @@ all matches or individual rows, review the combined impact once and delete
 permanently. Keep unrelated Worlds usable. A failed item must be recoverable
 without repeating completed work. Never route World removal through Trash.
 
-## Release checkpoint · provider merges complete
+## Release checkpoint · production WorldGraph on 0029
 
 **Production supports search, selection and inventory review. Whole-World
 deletion is off.** The delivery record below is chronological. Earlier
@@ -48,12 +48,13 @@ for recovery. These measurements exclude network and rendering.
 
 Follow the [operator runbook](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md#hosted-registration-release-held)
 and [release decision](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7661390099).
-Obtain migration approval, verify backup, recovery and restricted grants,
-and verify the coordinated upgrade through 0029. Never install 0026 alone.
-The 47-table restore covered 0025. Verify the upgraded schema, function
-permissions and reader compatibility before seeking separate approval
-to release #6844. Keep deletion disabled until activation is
-approved. PDF recovery in #6845 is independent of World release.
+The [production upgrade](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7892213155)
+through 0029 passed backup, isolated restore, restricted login and serving
+reader checks. Do not repeat the upgrade. Buddy APP was still on 0257.
+Obtain reader approval for #6844 and coordinate the APP release before
+granting settlement access. Verify the new reader and both dedicated
+logins. Keep deletion disabled until activation is approved. PDF recovery
+in #6845 is independent of World release.
 
 ## D1 · Audit
 
