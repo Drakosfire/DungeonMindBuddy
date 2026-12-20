@@ -36,7 +36,7 @@ import { WorldGraphLensProjectionProvider } from "../graphLens/useWorldGraphLens
 import { AgentInteractionProvider, useAgentInteraction } from "../agentInteraction/AgentInteractionProvider";
 import { AgentInteractionChrome } from "../agentInteraction/AgentInteractionChrome";
 import { AskPluginSlotProvider } from "../agentInteraction/AskPluginSlot";
-import { WorldAgentConversation, WorldAgentConversationProvider } from "../agentInteraction/WorldAgentConversation";
+import { useDiscussionOrigin, WorldAgentConversation, WorldAgentConversationProvider } from "../agentInteraction/WorldAgentConversation";
 import type { WorldPlanAgentTurnRequestV1, WorldPlanAgentTurnResponse, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1 } from "../api/types";
 import {
   activeThreadStorageKey,
@@ -4676,8 +4676,7 @@ it.each(["ordinary", "lost", "newer", "during prepare", "conflict", "conflict af
   expect(commit).toHaveBeenCalledOnce();
 });
 
-it("autosaves a changed Plan after a quiet period and shows the committed server timestamp", async () => {
-  const record = mockSavedPlanForAgent();
+function mockPlanAutosave(record: ReturnType<typeof mockSavedPlanForAgent>) {
   const committedAt = "2026-10-18T16:30:00Z";
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockImplementation(async (request) => ({
     schema_version: "dmb_tiptap_markdown_write_prepare_v2",
@@ -4687,7 +4686,7 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
     title: request.title!,
     target_relpath: record.target_relpath!,
     target_display_path: record.target_relpath!,
-    registry_revision: request.expected_revision + 1,
+    registry_revision: request.expected_revision! + 1,
     file_exists: true,
     writer_ok: true,
     writer_confirm_token: "autosave-token",
@@ -4699,17 +4698,58 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
     scope_mode: "world",
     world_id: worldId,
     document_id: record.document_id,
-    title: request.title,
+    title: request.title!,
     target_relpath: record.target_relpath!,
     target_display_path: record.target_relpath!,
-    registry_revision: request.expected_revision,
-    committed_revision: request.expected_revision,
-    committed_record: { ...record, title: request.title, revision: request.expected_revision, updated_at: committedAt },
+    registry_revision: request.expected_revision!,
+    committed_revision: request.expected_revision!,
+    committed_record: { ...record, title: request.title!, revision: request.expected_revision!, updated_at: committedAt },
     normalized_content_sha256: "c".repeat(64),
     writer_ok: true,
     writer_phase: "commit",
     diagnostics: [],
   }));
+  return {prepare, commit};
+}
+
+it("keeps the focused Adventure discussion reader across an unchanged autosave and retires it on navigation", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const {commit} = mockPlanAutosave(record);
+  let current:ReturnType<typeof useDiscussionOrigin> | undefined;
+  function Reader() {
+    const binding = useDiscussionOrigin("plan", "local", worldId);
+    useLayoutEffect(() => { current = binding; });
+    return null;
+  }
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <WorldAgentConversationProvider worldId={worldId}>
+      <VerifiedPlanPage /><Reader />
+    </WorldAgentConversationProvider>
+  </SelectedWorldProvider>);
+  const card = await screen.findByRole("region", {name:"Focused card"});
+  const editor = (card.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  await waitFor(() => expect(planImageHostCapture.props.revision).toBe(7));
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+  await act(async () => { editor.commands.insertContent("Opal Finch. "); });
+  expect(planImageHostCapture.props.savedDirty).toBe(true);
+  expect(planImageHostCapture.props.readWorkingTarget()).toBeNull();
+  const pending = current!.draftReader!;
+  const selection = editor.state.selection;
+  await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  expect(commit).toHaveBeenCalledOnce();
+  expect(planImageHostCapture.props.revision).toBe(8);
+  expect(planImageHostCapture.props.savedDirty).toBe(false);
+  expect(editor.state.selection.eq(selection)).toBe(true);
+  expect(pending.read()).toEqual({title:"Arrival", text:"Opal Finch. The keeper waits beneath the black arch.", selection:"", truncated:false});
+  fireEvent.click(screen.getByRole("button", {name:"Next card"}));
+  expect(pending.read()).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:"Previous card"}));
+  expect(pending.read()).toBeNull();
+});
+
+it("autosaves a changed Plan after a quiet period and shows the committed server timestamp", async () => {
+  const record = mockSavedPlanForAgent();
+  const {prepare, commit} = mockPlanAutosave(record);
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
