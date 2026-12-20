@@ -734,11 +734,34 @@ def test_hosted_registration_with_disposable_logins(
             GRANT EXECUTE ON FUNCTION workspace.lock_world_admission TO dmb_world_settlement;
             GRANT EXECUTE ON FUNCTION workspace.release_world_claim TO dmb_world_settlement
         """)
+    def register():
+        # The fixture owner is a superuser. Check the actual restricted role
+        # for the ordinary service connection during registration.
+        from application_state.config import APPLICATION_STATE_DSN_ENV
+        from urllib.parse import urlsplit
+
+        with monkeypatch.context() as patch:
+            url = urlsplit(stamp_dsn)
+            runtime = url._replace(netloc="dmb_app_runtime@" + url.netloc.rsplit("@", 1)[-1])
+            patch.setenv(APPLICATION_STATE_DSN_ENV, runtime.geturl())
+            return hosted_world_deletion()
+
     with pytest.raises(RuntimeError, match="permissions"):
-        hosted_world_deletion()
+        register()
     with psycopg.connect(stamp_dsn) as conn:
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.release_world_claim FROM PUBLIC")
-    provider = hosted_world_deletion()
+        conn.execute("GRANT EXECUTE ON FUNCTION workspace.release_world_claim TO dmb_app_runtime")
+    with pytest.raises(RuntimeError, match="permissions"):
+        register()
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.release_world_claim FROM dmb_app_runtime")
+    with admin.transaction() as conn:
+        conn.execute("GRANT UPDATE(retired) ON dungeonmind.world_identity_claim TO dmb_world_purge")
+    with pytest.raises(RuntimeError, match="permissions"):
+        register()
+    with admin.transaction() as conn:
+        conn.execute("REVOKE UPDATE(retired) ON dungeonmind.world_identity_claim FROM dmb_world_purge")
+    provider = register()
     assert provider is not None
     assert os.environ["DMB_WORLD_SETTLEMENT_PASSWORD"] not in repr(provider)
     assert os.environ["DMB_WORLD_PURGE_PASSWORD"] not in repr(provider)
@@ -759,4 +782,4 @@ def test_hosted_registration_with_disposable_logins(
     with admin.transaction() as conn:
         conn.execute("GRANT UPDATE ON dungeonmind.deletion_decision TO dmb_world_purge")
     with pytest.raises(RuntimeError, match="permissions"):
-        hosted_world_deletion()
+        register()

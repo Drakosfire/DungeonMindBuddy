@@ -41,17 +41,19 @@ def _verified_provider() -> WorldDeletionProvider:
         raise ValueError
     native_dsn = _login(world_graph_authority_database_url() or "", "dmb_world_purge",
                         "DMB_WORLD_PURGE_PASSWORD")
-    app_dsn = _login(load_runtime_dsn(), "dmb_world_settlement", "DMB_WORLD_SETTLEMENT_PASSWORD")
+    runtime = load_runtime_dsn()
+    app_dsn = _login(runtime, "dmb_world_settlement", "DMB_WORLD_SETTLEMENT_PASSWORD")
     with checked_unit_of_work(app_dsn) as conn:
         ok, = conn.execute("""
             SELECT current_user=session_user AND current_user='dmb_world_settlement'
               AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)
               AND NOT has_function_privilege('public', f, 'EXECUTE')
+              AND NOT has_function_privilege(%s::name, f, 'EXECUTE')
               AND has_function_privilege(current_user, f, 'EXECUTE')
               AND NOT has_table_privilege(current_user,'workspace.purge_operation','DELETE,TRUNCATE')
             FROM pg_roles, (SELECT 'workspace.release_world_claim(uuid,text,text,jsonb)'::regprocedure AS f) fn
             WHERE rolname=current_user
-        """).fetchone()
+        """, (conninfo_to_dict(runtime)["user"],)).fetchone()
         if not ok:
             raise ValueError
     database = PostgresDatabase(native_dsn)
@@ -62,6 +64,8 @@ def _verified_provider() -> WorldDeletionProvider:
               AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)
               AND NOT has_schema_privilege(current_user,'dungeonmind','CREATE')
               AND has_table_privilege(current_user,'dungeonmind.world_identity_claim','SELECT')
+              AND NOT has_any_column_privilege(current_user,'dungeonmind.world_identity_claim','INSERT,UPDATE')
+              AND NOT has_table_privilege(current_user,'dungeonmind.world_identity_claim','DELETE,TRUNCATE,TRIGGER')
               AND has_table_privilege(current_user,r,'SELECT')
               AND has_table_privilege(current_user,r,'INSERT')
               AND has_table_privilege(current_user,d,'SELECT')
