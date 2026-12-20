@@ -79,7 +79,7 @@ async def _resolve(adapter, calls, transport, pending, instruction):
 async def _prepare(adapter, turn, decision, state, dialogue, action):
     pending, _, preview = state
     world = turn.world_id
-    previous = None
+    previous = selected = None
     if decision is None:
         comparison = await direct_passage.compare(action, world_id=world, message=turn.user_text,
             dialogue=dialogue, authorize=lambda scope: _authorize(adapter, scope))
@@ -102,6 +102,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
             except ValueError:
                 return "The accounts look identical. What distinguishes the one you want to change?", None
             return "I couldn’t identify a single original.", question
+        selected = passage_action.SelectedOriginal.capture(turn, digest, comparison.selected)
         passage = next(item for item in candidates if item.target == comparison.selected)
     else:
         decision.validate_for(pending, turn.turn_id)
@@ -114,7 +115,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         if decision.change == "select":
             passage = pending.options()[decision.key]
         elif decision.change == "apply":
-            return revision_output.SAVED + pending.replacement, (pending.passage.target, pending.replacement, digest)
+            return revision_output.SAVED + pending.replacement, (pending.passage.target, pending.replacement, digest, None)
         elif decision.change == "amend" and preview:
             passage = pending.passage
             previous = pending.replacement
@@ -135,7 +136,7 @@ async def _prepare(adapter, turn, decision, state, dialogue, action):
         proposal = PassageProposal(origin_turn=origin, question_turn=turn.turn_id, revision_id=digest,
             correction=correction, passage=passage, replacement=result.replacement)
         return "Here’s the proposed change. Nothing has been saved.", proposal
-    return revision_output.SAVED + result.replacement, (passage.target, result.replacement, digest)
+    return revision_output.SAVED + result.replacement, (passage.target, result.replacement, digest, selected)
 
 
 def _execute(adapter, turn, decision, state, dialogue, calls, transport):
@@ -170,10 +171,10 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
 
         if not isinstance(result, tuple):
             return complete(answer, question=result)
-        target, text, digest = result
+        target, text, digest, selected = result
         command = passage_action.Correct(
             Dispatch(capability=PASSAGE.key, turn_id=current.turn_id, attempt=current.attempt),
-            adapter.request._admission.pointer_revision, target, text, principal, digest)
+            adapter.request._admission.pointer_revision, target, text, principal, digest, selected)
         try:
             return complete(answer, command=command)
         except (ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError,

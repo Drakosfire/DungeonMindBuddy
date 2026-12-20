@@ -24,6 +24,23 @@ KEY = "revise_passage"
 
 
 @dataclass(frozen=True)
+class SelectedOriginal:
+    """Host evidence captured at comparison, independent of the later write arguments."""
+    world: str
+    conversation: UUID
+    turn: UUID
+    attempt: int
+    instruction: str
+    catalog: str
+    paragraph: CitedParagraph
+
+    @classmethod
+    def capture(cls, turn, catalog, paragraph):
+        return cls(turn.world_id, turn.conversation_id, turn.turn_id, turn.attempt,
+                   turn.user_text, catalog, paragraph)
+
+
+@dataclass(frozen=True)
 class Correct:
     dispatch: "Dispatch"
     pointer_revision: int
@@ -31,6 +48,7 @@ class Correct:
     replacement: str
     principal: object
     catalog: str
+    comparison: SelectedOriginal | None
 
 
 class Edit(Closed):
@@ -179,7 +197,8 @@ def _require_target(conn, turn, command, actor):
         raise ApplicationStateConflictError("Missing original Page instruction")
     origin, previous, reply, payload, instruction, grant = row
     if origin == turn.turn_id:
-        if reply is not None or grant != "instruction":
+        if (reply is not None or grant != "instruction" or instruction != turn.user_text
+                or command.comparison != SelectedOriginal.capture(turn, command.catalog, command.target)):
             raise ApplicationStateConflictError("Invalid direct instruction")
         # Discovery nominated this target without a GM selection. Guard the
         # comparison through the writer call, including newly competing pages.
@@ -187,6 +206,8 @@ def _require_target(conn, turn, command, actor):
             raise ApplicationStateConflictError("The original accounts changed during revision")
         return
     try:
+        if command.comparison is not None:
+            raise ValueError("A retained choice cannot use another comparison")
         decision = PassageReply.model_validate(reply)
         if decision.change == "apply" and grant == "preview":
             pending = PassageProposal.model_validate(payload)

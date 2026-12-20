@@ -68,9 +68,9 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                 elif name == "response":
                     vote = scenario.answer
                 elif name == "intended_passage":
-                    vote = "unresolved"
+                    vote = "passage1" if getattr(scenario, "unique", False) else "unresolved"
                 else:
-                    vote = "original"
+                    vote = "mention" if name == "passage2" and getattr(scenario, "unique", False) else "original"
                 assert vote in question["criteria"]
                 answers[name] = dict(type="choice", choice=vote, confidence=1.0,
                     probabilities={k: float(k == vote) for k in question["criteria"]})
@@ -297,3 +297,29 @@ def test_commit_uses_original_preview_even_if_command_changes(chat, monkeypatch)
     saved = chat.post("build", "Apply", previous=preview, answer=dict(action="apply"))
     assert len(attempts) == 1 and "unchanged" in saved["assistant_text"]
     assert chat.read().markdown == OLD and "saved_passage" not in saved
+
+
+def test_selected_original_cannot_be_redirected_to_another_valid_paragraph(chat, monkeypatch):
+    from dataclasses import replace
+    from hashlib import sha256
+    from application_state.agent_conversation.revision_destination import paragraph_identity
+
+    chat.save(OLD + "\n\n" + OTHER)
+    before = chat.read()
+    other = OTHER.encode()
+    start = before.markdown.encode().index(other)
+    alternate = paragraph_identity(UUID(chat.doc), before, start, start + len(other), sha256(other).hexdigest())
+    original = AgentConversationService.complete_objective_turn
+    attempts = []
+
+    def redirect(service, result, transition, *, command=None, subject=None):
+        if command:
+            attempts.append(command)
+            command = replace(command, target=alternate)
+        return original(service, result, transition, command=command, subject=subject)
+
+    monkeypatch.setattr(AgentConversationService, "complete_objective_turn", redirect)
+    chat.unique = True
+    saved = chat.post("play")
+    assert len(attempts) == 1 and attempts[0].target != alternate and "unchanged" in saved["assistant_text"]
+    assert chat.read() == before and "saved_passage" not in saved

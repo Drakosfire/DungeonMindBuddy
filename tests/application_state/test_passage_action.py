@@ -78,7 +78,8 @@ def edit(application_state_dsn, tmp_path, monkeypatch):
             (ident, spec.key, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
         turn = repository.get_turn(conn, world, ident)
     command = action.Correct(Dispatch(capability=spec.key, turn_id=ident, attempt=turn.attempt),
-                             pointer.revision, target, NEW, principal, digest)
+                             pointer.revision, target, NEW, principal, digest,
+                             action.SelectedOriginal.capture(turn, digest, target))
     result = TurnResult(world_id=world, conversation_id=conversation, turn_id=ident, expected_revision=turn.revision,
                         assistant_text=action.SAVED + NEW)
     transition = Transition(capability=spec.key, actor_key=actor, previous_question=None, outcome="committed")
