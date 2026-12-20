@@ -583,6 +583,14 @@ After confirmed creation in Adventure, [Continue in Build](../../apps/live-contr
 
 [Mounted tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) use controlled page lists, registration and replies. Check a closed dock, repeated navigation, an occupied destination, damaged recovery, reload and the exact Build target on Send. This is separate from queued Build actions that require dispatch and acknowledgement.
 
+### Library and export failures
+
+The [library](../../apps/live-control-ui/src/agentInteraction/ConversationLibrary.tsx) and export controls describe only the affected operation. A lost write response leaves the result unconfirmed. Retry uses the original command where supported. The UI records the operation and numeric HTTP status without logging the payload. A failed evidence read in a requested diagnostic download preserves the turn and marks the material unavailable. Verified evidence and local validation failures remain inspectable.
+
+[Library tests](../../apps/live-control-ui/src/agentInteraction/ConversationLibrary.test.tsx) exercise failed reads, rename, bulk changes and retry. [Export checks](../../apps/live-control-ui/src/agentInteraction/conversationExport.test.ts) inject rejected trace and prompt reads and verify the file excludes exception text.
+
+In local Chromium at 1420 and 390 pixels, a controlled 503 on the list request showed an operation-specific notice. Retry loaded the list and closing the dialog retained the editable question. No model dispatch. The replacement library still needs single and bulk lifecycle controls before cutover.
+
 ### Shared conversation regression checks
 
 The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
