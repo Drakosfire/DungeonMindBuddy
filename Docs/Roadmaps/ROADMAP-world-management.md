@@ -774,3 +774,31 @@ checks and nineteen PDF, Graph opening and first publication checks passed.
 Nine paired PostgreSQL checks passed, including a claim after initialization
 that left the native head unchanged. This protects source writes during
 removal. A reservation with no head still needs native retirement proof.
+
+### D5 · Multi-World review latency
+
+Scan draft files once. Run independent APP reviews on up to three shared
+workers per process. Finish that phase before issuing concurrent provider
+reads on the same pool. Each read uses the requesting context and its own
+transaction. Preserve selection order when assembling consent and reporting
+unavailable Worlds. Single-item reads stay on the caller. Confirmation
+still rebuilds the review before serialized claims and destructive writes.
+
+Local paired PostgreSQL 16, one native PDF and initialized graph per
+synthetic active World. Median elapsed milliseconds for preview_world_batch
+through display after one warmup and three measured calls at each size.
+Reuse operation IDs and verify identical summaries, order and source counts
+within each run. Timings exclude browser, HTTP and destructive work.
+
+| Worlds | Serial 9c522a9 | Bounded reads | APP connections | Native connections |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 47.3 | 51.1 | 2 | 2 |
+| 8 | 362.9 | 147.7 | 16 | 16 |
+| 32 | 1420.5 | 544.2 | 64 | 64 |
+
+Connection counts did not change. The single-item sample was slower.
+At 32 Worlds the APP inventory phase fell from 827.0 to 311.6 ms. The
+remaining provider and display phase fell from 596.5 to 232.5 ms.
+21 focused checks passed. The isolated Chromium workflow retained order
+through two-World review, one interrupted receipt, fresh-tab recovery
+and peer refresh. No production performance claim.

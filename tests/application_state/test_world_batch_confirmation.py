@@ -224,6 +224,8 @@ def test_batch_preview_scans_once_and_isolates_blocked_worlds(stamp_dsn, tmp_pat
     keys = ["one", "denied", "blocked", "offline", "mismatch", "badcounts", "two"]
     for key in keys:
         _preview(key)
+    from threading import Event
+    second_read = Event()
     calls, scans = [], []
     original = drafts._scan
 
@@ -238,6 +240,10 @@ def test_batch_preview_scans_once_and_isolates_blocked_worlds(stamp_dsn, tmp_pat
     def preview(*, actor_subject, operation_id, local):
         key = local.binding.managed_world_id
         calls.append(key)
+        if key == "one":
+            assert second_read.wait(timeout=5)
+        elif key == "two":
+            second_read.set()
         with psycopg.connect(stamp_dsn) as conn:
             conn.execute("LOCK TABLE workspace.world_native_binding IN ROW EXCLUSIVE MODE NOWAIT")
         if key == "blocked":
@@ -259,7 +265,7 @@ def test_batch_preview_scans_once_and_isolates_blocked_worlds(stamp_dsn, tmp_pat
     allowed = frozenset(keys) - {"denied"}
     result = preview_world_batch(actor_subject="owner", world_ids=keys, allowed=allowed, preview=preview)
     assert scans == [allowed]
-    assert calls == ["one", "blocked", "offline", "mismatch", "badcounts", "two"]
+    assert sorted(calls) == sorted(allowed)
     summary = result.display("owner")
     assert summary["unavailable"] == ["denied", "blocked", "offline", "mismatch", "badcounts"]
     assert [row["world_id"] for row in summary["eligible"]["worlds"]] == ["one", "two"]
@@ -353,3 +359,28 @@ def test_expiry_runtime_privileges(stamp_dsn, tmp_path, monkeypatch, broad_defau
             db.rollback()
     finally:
         engine.dispose()
+
+
+def test_world_reads_limit_workers_and_propagate_request_context():
+    from contextvars import ContextVar
+    from threading import Barrier, get_ident
+
+    from apps.live_control_server.services.world_local_review import ordered_world_reads
+
+    request = ContextVar("request")
+    request.set("owner")
+    ready = Barrier(3, timeout=5)
+
+    def read(world):
+        assert request.get() == "owner"
+        request.set(world)
+        if world in ("0", "1", "2"):
+            ready.wait()
+        return world, get_ident()
+
+    keys = [str(i) for i in range(12)]
+    results = ordered_world_reads(read, keys)
+    assert [key for key, _ in results] == keys
+    assert len({thread for _, thread in results}) == 3
+    assert request.get() == "owner"
+    assert ordered_world_reads(lambda key: get_ident(), ["single"]) == [get_ident()]
