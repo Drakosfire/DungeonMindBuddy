@@ -543,6 +543,16 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+@pytest.mark.parametrize("draft_choice", ["editable_chat_drafts", "discuss"])
+def test_world_editable_drafts(application_state_dsn, monkeypatch, tmp_path, request, surface, draft_choice):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+        draft_choice=draft_choice, message_override="Give me two versions in chat.",
+        writer_segments=[dict(kind="proposal", label="invented_idea", text="The bell rings underwater."),
+                         dict(kind="discussion", text="Or try this."),
+                         dict(kind="proposal", label="invented_idea", text="A drowned singer wakes.")])
+
+
 def _placement_reply(event, mode):
     from application_state.agent_conversation.adventure_placement import AdventureCapture
     from tests.application_state.test_plan_contextual_targets import captured_catalog
@@ -566,7 +576,7 @@ def _placement_reply(event, mode):
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None):
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -692,6 +702,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
+            if draft_choice:
+                self.calls.append(req)
+                choices = body["questions"]["requested_work"]["criteria"]
+                assert "editable_chat_drafts" in choices
+                answer = dict(type="choice", choice=draft_choice, confidence=1.,
+                              probabilities={key: float(key == draft_choice) for key in choices})
+                return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
+                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer}))
             if placement:
                 from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
                 self.calls.append(req)
@@ -1465,6 +1483,31 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert saved.get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
         assert result["saved_turn"].get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
     assert history.call_count == reads <= 1
+    if draft_choice:
+        from application_state.agent_conversation.library import read_active_messages
+        from application_state.engine import connect
+        from application_state.errors import ApplicationStateNotFoundError
+        expected = draft_choice == "editable_chat_drafts"
+        assert saved == replay["saved_turn"] and not queries and not draft_requests
+        assert len(wire.calls) == len(decisions.calls) == 1
+        assert ("per requested draft" in json.loads(wire.calls[0].content)["instructions"]) == expected
+        refs = [item for item in saved["attachments"] if item["kind"] == "action"]
+        assert refs == ([dict(kind="action", family="chat_drafts", draft_count=2,
+                             turn_id=saved["turn_id"])] if expected else [])
+        row, = read_active_messages(world, retry_lineage=True)["messages"]
+        assert row["assistant_text"] == saved["assistant_text"] and "Or try this." in row["assistant_text"]
+        assert row.get("conversation_draft_count") == (2 if expected else None)
+        assert "conversation_draft_available" not in row and "conversation_draft_count" not in (
+            read_active_messages(world)["messages"][0])
+        with connect(application_state_dsn) as conn:
+            assert conn.execute("SELECT count(*) FROM plan_action.action").fetchone() == (0,)
+        scope = (world, conversation, wire.adapter.turn.turn_id)
+        if expected:
+            for number, text in enumerate(("The bell rings underwater.", "A drowned singer wakes."), 1):
+                assert service.open_conversation_draft(*scope, draft_number=number) == dict(revision=number, markdown=text)
+        with pytest.raises(ApplicationStateNotFoundError):
+            service.open_conversation_draft(*scope, draft_number=3 if expected else 1)
+        return
     if placement:
         from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
         assert len(service.list_turns(world, wire.adapter.turn.conversation_id)) == 1
@@ -1505,7 +1548,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
         assert list(opening["questions"]) == ["requested_work"]
         choices = set(opening["questions"]["requested_work"]["criteria"])
-        assert choices == ({"discuss", "read_source"} |
+        assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))

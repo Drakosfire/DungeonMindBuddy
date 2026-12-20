@@ -6868,6 +6868,12 @@ class AgentConversationService:
                 if not variant_review_is_valid(conversation_variant.definition, native_output_proof.variant_validation):
                     conversation_variant = None
             selected_draft = False
+            if isinstance(result.completion, SurfaceNativeCompletionV1):
+                from .conversation_drafts import create_drafts, verified_passages
+
+                if passages := verified_passages(execution, result.completion):
+                    create_drafts(conn, world_id=world_id, conversation_id=turn.conversation_id,
+                                  turn_id=turn.turn_id, passages=passages)
             if isinstance(result.completion, (BuildIntentionalResponseCompletionV1, SurfaceNativeCompletionV1)) and execution is not None:
                 selected_draft = any(
                     isinstance(event, BuildRequestedWorkResolutionV1)

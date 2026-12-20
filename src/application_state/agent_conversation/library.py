@@ -368,9 +368,9 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
             THEN graph_context_receipt->'work_context'->'source_basis'
             ELSE NULL END AS citation_source_basis,
         """ + _SAVED_STATBLOCK_PREVIEW_SELECT + """,
-        EXISTS (SELECT 1 FROM agent.conversation_draft_revision d
+        (SELECT max(d.draft_number) FROM agent.conversation_draft_revision d
             WHERE d.turn_id=t.turn_id AND d.world_id=t.world_id
-                AND d.conversation_id=t.conversation_id AND d.revision=1) AS draft_available,
+                AND d.conversation_id=t.conversation_id AND d.revision=d.draft_number) AS draft_count,
         """ + _VARIANT_APPROVAL_PREVIEW_SELECT + """,
         (t.status='completed' AND t.surface_id='build' AND
         """ + CANONICAL_REVIEWED_DRAFT + """) AS variant_draft_reviewed,
@@ -441,8 +441,12 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             from .saved_citation_preview import project
             from .retry import author_interaction
             provenance=repo.turn_provenance(row,references[row["turn_id"]])
-            if row["draft_available"]:
-                message["conversation_draft_available"] = True
+            if row["draft_count"]:
+                if (include_suggestions and provenance.primary_work.resolution == "absent"
+                        and not row["variant_draft_reviewed"]):
+                    message["conversation_draft_count"] = row["draft_count"]
+                elif provenance.surface_id == "build":
+                    message["conversation_draft_available"] = True
             if suggestion := row["plan_suggestion"]:
                 if suggestion["state"] in ("applied", "discarded"):
                     message["plan_review_state"] = suggestion["state"]
@@ -715,20 +719,21 @@ def _project_saved_turns(conn, world, owner, turns):
             if pending and (card := _question_card(pending, turn_id)):
                 question["user_question"] = card
             questions[turn_id] = question
+    from .conversation_drafts import editable_chat_requested
+    from .plan_authoring import turn_parts
     draft_candidates = [
-        turn.turn_id for turn in metadata
-        if turn.status == "completed" and turn.provenance.surface_id == "build"
+        meta.turn_id for meta, turn in zip(metadata, turns, strict=True)
+        if meta.status == "completed" and (meta.provenance.surface_id == "build"
+            or editable_chat_requested(getattr(turn_parts(turn)[1], "graph_context_execution", None)))
     ]
-    draft_turn_ids = set()
+    draft_counts = {}
     if draft_candidates:
-        draft_turn_ids = {
-            turn_id for (turn_id,) in conn.execute(
-                """SELECT turn_id FROM agent.conversation_draft_revision
-                WHERE world_id = %s AND conversation_id = %s AND turn_id = ANY(%s)
-                  AND revision = 1""",
-                (world, conversation, draft_candidates),
-            ).fetchall()
-        }
+        draft_counts = dict(conn.execute(
+            """SELECT turn_id, max(draft_number) FROM agent.conversation_draft_revision
+            WHERE world_id = %s AND conversation_id = %s AND turn_id = ANY(%s)
+              AND revision = draft_number GROUP BY turn_id""",
+            (world, conversation, draft_candidates),
+        ).fetchall())
     delivery = repository.history_delivery_overrides(conn, world, metadata)
     retries = saved_turn_retries(conn, world, conversation, turns, active=active)
     return [
@@ -741,7 +746,7 @@ def _project_saved_turns(conn, world, owner, turns):
             retry_context=retry_context,
             retry_lineage=lineage,
             **plan_receipt(conn, turn, active=active),
-            draft_available=meta.turn_id in draft_turn_ids,
+            draft_count=draft_counts.get(meta.turn_id, 0),
         )
         for turn, meta, (retry_context, lineage) in zip(turns, metadata, retries, strict=True)
     ]

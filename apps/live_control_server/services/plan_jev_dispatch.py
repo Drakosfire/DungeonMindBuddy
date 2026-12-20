@@ -278,7 +278,9 @@ class PlanJevDispatch:
                     and not candidates and not examined_candidates
                     and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
                     and (turn is None or not turn.graph_context_execution.events)):
-                fields["world_opening_version"] = "v2"
+                # Only an authorized GM with the conversation draft routes can reopen drafts.
+                fields["world_opening_version"] = ("v3" if callable(getattr(adapter, "authorize_saved_context", None))
+                                                    else "v2")
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:

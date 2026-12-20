@@ -348,6 +348,14 @@ The authenticated draft GET and PUT routes take `draft_number`, defaulting to on
 
 [PostgreSQL and route checks](../../tests/application_state/test_conversation_drafts.py) cover concurrent edits, stale and foreign requests, unchanged replies and migration rollback. Storage alone does not expose an editable answer. That also requires the shared opening, verified completion, saved history and mounted editor.
 
+### C3 · Request editable alternatives in the shared conversation
+
+The [World opening](../../src/application_state/agent_conversation/surface_action_catalog.py) offers `editable_chat_drafts` on v3 for an authorized GM, including Home without a document. Older decisions replay their original offers. A split vote, ordinary discussion and preview wording alone grant no new draft. This choice uses dialogue only and authorizes no editor read, research, variant or page operation. The [verified completion](../../src/application_state/agent_conversation/service.py) stores each complete invented proposal from that answer as one alternative. Discussion, evidence and limitations remain in the immutable transcript. Never split Markdown by headings or infer an operation from prose.
+
+[Streamed checks](../../tests/test_plan_jev_harness.py) compare identical replies with different choices across four registrations. An editable reply exposes a `chat_drafts` action reference and `draft_count` through exact delivery and replay. The active v5 message carries `conversation_draft_count`. Opening a draft still needs the original World, thread, turn and position. History lists counts only, excluding edited Markdown.
+
+Local Chromium with a disposable World on #8075 plus this change first requested a watchman revision, then used the PA03 request. Two first-attempt turns survived reload in one thread. Only the first obtained a placement and a page proposal. The second stored two independent drafts in order, using one Jev 1.14.0 call and one gpt-6-luna call (2,339 ms, 2,183 input and 331 output tokens, cost unavailable). The alternatives were close paraphrases. Guidance now asks for useful variation within the GM's constraints. This storage observation does not qualify editing, creative quality or signed-in behavior.
+
 ### C3 · Saved draft and variant review
 
 [Shared draft review](../../apps/live-control-ui/src/agentInteraction/WorldDraftReview.tsx) opens a marked Build draft or an approval handoff using its original World, conversation and turn. The [draft editor](../../apps/live-control-ui/src/agentInteraction/ConversationDraftEditor.tsx) owns revisions, corrections and explicit confirmation. The current workspace supplies an optional placement bridge. Offer insertion only on the matching saved Build page and verify the captured World and document before placement.

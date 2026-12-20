@@ -100,15 +100,37 @@ def test_adventure_suggestions_require_an_explicit_world_offer(capabilities):
         assert c.selected_world_action(current, vote) is None
 
 
-@pytest.mark.parametrize("grounded", [False, True])
-def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(grounded):
+def test_editable_chat_needs_a_current_offer_and_clear_vote():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import EDITABLE_CHAT
+
+    previous = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Keep both in chat.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin="plan", draft_origin="plan",
+        suggestion_origin="plan", world_opening_version="v2", allowed_operations=("discover_more", "finish_retrieval"))
+    current = previous.model_copy(update={"world_opening_version":"v3"})
+    before, after = map(prepare_decision, (previous, current))
+    assert before.state == after.state
+    assert set(after.questions[0].options) == set(before.questions[0].options) | {EDITABLE_CHAT}
+    for share in (0.5, 1.):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(
+            selected=EDITABLE_CHAT, probabilities={EDITABLE_CHAT:share, "discuss":1-share})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(previous, vote)
+        assert c.selected_world_action(previous, vote) is None
+        assert c.selected_world_action(current, vote) == (EDITABLE_CHAT if share > 0.5 else None)
+        assert decode_selection(current, vote).operation == "finish_retrieval"
+        assert c.selected_saved_origin(current, vote) is c.selected_draft_origin(current, vote) is None
+
+
+@pytest.mark.parametrize("key,grounded", [
+    ("editable_chat_drafts", False), ("propose_adventure_edit", False), ("propose_adventure_edit_with_source", True),
+])
+def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(key, grounded):
     from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
-    from application_state.agent_conversation.surface_action_catalog import (
-        ADVENTURE_EDIT, ADVENTURE_EDIT_WITH_SOURCE, opening_choice,
-    )
+    from application_state.agent_conversation.surface_action_catalog import opening_choice
     from apps.live_control_server.services.conversation_opening import selected
 
-    key = ADVENTURE_EDIT_WITH_SOURCE if grounded else ADVENTURE_EDIT
     raw = dict(world_action=key, event_id=uuid4(), sequence=2, decision_request_id=uuid4(),
         controller_attempt_id=uuid4(), controller_envelope_sha256="a"*64, controller_response_sha256="b"*64,
         context_receipt_sha256="c"*64, execution_policy_sha256="d"*64, parent_request_sha256="e"*64,

@@ -178,7 +178,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False,
+                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -267,6 +267,14 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "and meaning from dialogue. Give preview wording when requested. Only a verified receipt "
             "establishes a save. Do not infer that Buddy lacks editing capability from this discussion "
             "or tell the author to perform the edit manually."),)
+    if editable_chat:
+        components += (ResponsePromptComponent("editable_chat", "1",
+            "The GM wants editable drafts here in chat. Use exactly one invented_idea proposal segment "
+            "per requested draft, in order. Each segment contains one complete standalone Markdown draft. "
+            "When asked for alternatives, make each useful for a different reason. Vary the approach, voice "
+            "or observable detail while keeping the GM's constraints. Avoid near paraphrases. "
+            "Keep commentary outside proposals. Do not combine alternatives in one segment or split a draft "
+            "into multiple segments. Do not offer a page change or claim a save."),)
     if suggestion_unavailable:
         components += (ResponsePromptComponent("suggestion_unavailable", "1",
             "The GM requested an Adventure edit. No reviewable change was created. "
