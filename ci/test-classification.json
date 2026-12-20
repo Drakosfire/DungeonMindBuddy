@@ -712,6 +712,7 @@
       "tests/application_state/test_purge_journal.py",
       "tests/application_state/test_surface_native_completion.py",
       "tests/application_state/test_world_batch_confirmation.py",
+      "tests/application_state/test_world_cancellation.py",
       "tests/application_state/test_world_catalog_cutover_migration.py",
       "tests/application_state/test_world_catalog_postgres.py",
       "tests/application_state/test_world_conversation_cleanup.py",

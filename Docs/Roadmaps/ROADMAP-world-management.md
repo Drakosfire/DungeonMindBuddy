@@ -934,3 +934,32 @@ row and retained the populated row’s impact. At 1360×900 and 375×725
 the irreversible warning was legible and both footer actions fit on
 one line. The same isolated mixed recovery workflow passed, as did 45
 Library checks and both TypeScript projects. Production remains gated.
+
+### D4 · Releasing a cancelled World claim
+
+DungeonMind #347 and #348 serialize confirmation and cancellation across
+both keys. WorldKeeper #26 independently verifies the durable decision.
+The provider drafts remain held under DungeonOverMind #158 and #159.
+Ten paired PG16 lost-response checks covered completion and cancellation
+for active and reserved Worlds, entities, assertions and PDF revisions.
+
+APP 0289 moves an unacknowledged claim to workspace.world_cancellation.
+The operation and purge IDs remain retired after the World becomes
+writable. The same transaction releases only untouched statblock
+reservations. Any prior acknowledgement, receipt, mismatched binding,
+progressed reservation or cleanup reference stops release. Keep this
+table in authority fingerprints and backups. Preserve database grants
+during restore. Restoring with --no-privileges discards the restrictions
+on SECURITY DEFINER functions.
+
+The server must verify the native proof, original consent and exclusive
+owner scope before invoking workspace.release_world_claim. The migration
+does not grant execution to the ordinary runtime. Grant only to the
+designated settlement principal at coordinated cutover. Never infer a
+cancellation from missing evidence. Use a new review and IDs after a
+verified cancellation. The provider pins, Buddy settlement worker,
+restricted grants, restore qualification and live release remain pending.
+
+40 focused PostgreSQL cases covered rollback, concurrent reuse of both replay
+keys, role isolation, missing restore privileges, cleanup references,
+unused reservations and statblock release.

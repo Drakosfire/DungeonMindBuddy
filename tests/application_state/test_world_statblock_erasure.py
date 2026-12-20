@@ -212,8 +212,10 @@ def _reserve(conn, targets, files=None, *, evidence=None):
 
     operation = uuid4()
     request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id="elderwyld",
-                   space_id="native:eldyrwild", target_kind="world")
+                   space_id="native:eldyrwild", target_kind="world", target_id="native:eldyrwild",
+                   binding_version=7, catalog_revision=1, expected_revision_id="rev:head")
     if files and "provisioning_id" in files["binding"]:
+        request.pop("expected_revision_id")
         binding = files["binding"]
         request.update(space_id=binding["space_id"], target_id=binding["space_id"],
                        absent_provisioning_id=binding["provisioning_id"], catalog_revision=binding["catalog_revision"],
