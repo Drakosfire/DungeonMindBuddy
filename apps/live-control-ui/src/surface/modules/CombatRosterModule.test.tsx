@@ -1537,4 +1537,35 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByText('Undo effect')).toBeNull();
     expect(screen.queryByText('1 due')).toBeNull();
   });
+
+  it('preserves plain conditions on invalid input and frees a slot after removal',async()=>{
+    const conditions=Array.from({length:31},(_,i)=>'Mark '+i);
+    const initial=record({draft:{...record().draft,entities:[{...entity,conditions}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    fireEvent.click(screen.getByRole('button',{name:'Open'}));
+    const button=await screen.findByLabelText('Effects for Geomantic Drake');
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText(/^Conditions · Mark/));
+    function add(value:string) {
+      fireEvent.change(screen.getByLabelText('Condition name'),{target:{value}});
+      fireEvent.click(screen.getByText('Add condition'));
+    }
+    for(const invalid of ['  ',' Mark 1 ']){
+      add(invalid);
+      expect(screen.getByRole('alert')).toBeVisible();
+      expect(button).toHaveAttribute('aria-description',conditions.join(', '));
+    }
+    add(' Prone ');
+    add('Slowed');
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(button).toHaveAttribute('aria-description',[...conditions,'Prone'].join(', '));
+    fireEvent.click(screen.getByLabelText('Remove condition Prone'));
+    add('Slowed');
+    expect(button).toHaveAttribute('aria-description',[...conditions,'Slowed'].join(', '));
+    fireEvent.click(screen.getByLabelText('Close effects'));
+  });
 });
