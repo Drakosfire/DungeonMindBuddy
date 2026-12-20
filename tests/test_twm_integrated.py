@@ -98,16 +98,25 @@ def test_construct_verifies_mounted_child(monkeypatch, tmp_path):
     assert pair.construct() == {"app_clone": 1, "matched_schemas": 1}
 
 
-@pytest.mark.parametrize("change", ["parent", "merge", "file", "blob", "dirty", None])
+@pytest.mark.parametrize(
+    "change", ["parent", "merge", "file", "missing", "dirty", *runner.OVERLAY, None]
+)
 def test_only_reviewed_capture_on_product(monkeypatch, change):
     def git(*args):
         base = runner.ARMS["candidate"]
+        if args[0] == "rev-parse":
+            path = args[1].removeprefix("HEAD:")
+            return "wrong" if change == path else runner.OVERLAY[path]
+        paths = sorted(runner.OVERLAY)
+        if change == "missing":
+            paths.pop()
+        if change == "file":
+            paths.append("src/unexpected")
         return {
             "show": base + " " + base
             if change == "merge"
             else ("other" if change == "parent" else base),
-            "diff": runner.CAPTURE + ("\\nsrc/unexpected" if change == "file" else ""),
-            "rev-parse": "wrong" if change == "blob" else runner.CAPTURE_BLOB,
+            "diff": "\n".join(paths),
             "status": "modified" if change == "dirty" else "",
         }[args[0]]
 
