@@ -1,6 +1,8 @@
 """Find the author’s source after an admitted passage action. No editor or Page mutation."""
 from dataclasses import dataclass
 
+from psycopg.errors import LockNotAvailable, QueryCanceled
+
 from application_state.agent_conversation import revision_discovery, revision_selection
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
 from application_state.agent_conversation.revision_destination import CitedParagraph, RevisionLeads
@@ -48,6 +50,22 @@ def _request(context, passages):
                            state=dict(**context, passages=passages), questions=tuple(questions))
 
 
+def _snapshot(world_id, search, leads=None):
+    try:
+        with pages.page_read_snapshot() as conn:
+            conn.execute("SET LOCAL statement_timeout = '500ms'")
+            if leads is None:
+                leads = revision_discovery.direct_page_leads(conn, world_id, search)
+                if not isinstance(leads, RevisionLeads):
+                    return leads
+            elif pages.prose_catalog_digest(conn, world_id) != leads.page_catalog_sha256:
+                return "stale"
+            passages = revision_selection.current_passages(conn, world_id, leads)
+            return passages if isinstance(passages, str) else (leads, passages)
+    except (LockNotAvailable, QueryCanceled):
+        return "unavailable"
+
+
 async def compare(action, *, world_id, message, dialogue, authorize):
     """Require one verified original even when discovery yielded only one passage."""
     def check_access():
@@ -57,13 +75,10 @@ async def compare(action, *, world_id, message, dialogue, authorize):
     context = _context(dialogue, message)
     search = [message, *(value for pair in context["completed_exchanges"] for value in pair.values())]
     check_access()
-    with pages.page_read_snapshot() as conn:
-        leads = revision_discovery.direct_page_leads(conn, world_id, search)
-        if not isinstance(leads, RevisionLeads):
-            return leads
-        passages = revision_selection.current_passages(conn, world_id, leads)
-        if isinstance(passages, str):
-            return passages
+    snapshot = _snapshot(world_id, search)
+    if isinstance(snapshot, str):
+        return snapshot
+    leads, passages = snapshot
 
     selection = None
 
@@ -79,10 +94,9 @@ async def compare(action, *, world_id, message, dialogue, authorize):
     check_access()
     if selection == "discovery_required":
         return selection
-    with pages.page_read_snapshot() as conn:
-        if (pages.prose_catalog_digest(conn, world_id) != leads.page_catalog_sha256
-                or revision_selection.current_passages(conn, world_id, leads) != passages):
-            return "stale"
+    checked = _snapshot(world_id, search, leads)
+    if checked != snapshot:
+        return "unavailable" if checked == "unavailable" else "stale"
     check_access()
     # A page vote is still ambiguous about the paragraph.
     return Comparison(leads, passages, selection if isinstance(selection, CitedParagraph) else None)

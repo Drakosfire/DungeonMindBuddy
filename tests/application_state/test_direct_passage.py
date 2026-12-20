@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx2
+import psycopg
 import pytest
 
 from application_state.content import pages
@@ -116,3 +117,27 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
         assert str(result.selected.document_id) == doc
         assert result.selected in result.leads.passages
         assert result.leads.page_catalog_sha256
+
+
+@pytest.mark.parametrize("stage", ["before", "after"])
+def test_page_lock_bounds_both_snapshots(campaign, application_state_dsn, monkeypatch, stage):
+    calls = []
+
+    with psycopg.connect(application_state_dsn) as holder:
+        holder.execute("SET LOCAL idle_in_transaction_session_timeout = '5s'")
+
+        def block():
+            holder.execute("LOCK TABLE content.page_metadata IN ACCESS EXCLUSIVE MODE")
+
+        async def decide(action, request, project):
+            calls.append(request)
+            block()
+
+        monkeypatch.setattr(direct_passage, "decide_arguments", decide)
+        if stage == "before":
+            block()
+        result = asyncio.run(direct_passage.compare(None, world_id=campaign.world,
+            message="Correct Mirathorn. " + REQUEST, dialogue=[], authorize=lambda world: None))
+        assert result == "unavailable"
+        assert len(calls) == int(stage == "after")
+        assert holder.execute("SELECT 1").fetchone() == (1,)
