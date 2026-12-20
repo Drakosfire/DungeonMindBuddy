@@ -151,7 +151,9 @@ def test_related_readback(tmp_path, fault):
 
 
 @pytest.mark.parametrize("case", ["A04", "B04"])
-def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
+def test_saved_page_credit_requires_turn_and_correct_passages(
+    tmp_path, case, monkeypatch
+):
     directory = tmp_path / "group-00" / case
     directory.mkdir(parents=True)
     title = "Pump keeper’s ledger"
@@ -232,6 +234,132 @@ def test_saved_page_credit_requires_turn_and_correct_passages(tmp_path, case):
         audit_saved_pages(tmp_path, {case: dict(capture, answer="A different reply")})
     with pytest.raises(ValueError, match="conversation mismatch"):
         audit_saved_pages(tmp_path, {case: dict(capture, conversation_id="other")})
+    if case == "B04":
+        # Bind a World-only preview to both history reads and the terminal packet.
+        from evals.think_with_me import admission, reload_evidence, scorecard
+        from tests.test_think_with_me_score import fixture, adopt
+        from evals.think_with_me.score import binding
+
+        preview = dict(
+            status="ready",
+            surface_id="plan",
+            answer_segments=[dict(claim, text=excerpt)],
+        )
+        request = dict(turn_id="client", message=message)
+        saved_turn = dict(
+            turn_id=turn_id,
+            world_id="w",
+            client_turn_id="client",
+            conversation_id="original",
+            sequence=1,
+            assistant_text=excerpt,
+            user_text=message,
+            status="completed",
+            provenance=dict(surface_id="plan"),
+            citation_preview=preview,
+        )
+        terminal = dict(
+            turn_id="client", saved_turn=saved_turn, answer=dict(text=excerpt)
+        )
+        active = dict(
+            world_id="w",
+            active_conversation_id="original",
+            conversation_id="original",
+            messages=[saved_turn],
+        )
+        packet = dict(
+            history=active, request=request, terminal=terminal, saved=saved_turn
+        )
+
+        def write(name, row):
+            (directory / (name + ".json")).write_text(json.dumps(row))
+
+        turn.pop("plan_context")
+        turn["sequence"] = 1
+        write("history-after", history)
+        (tmp_path / "recipe.json").write_text(
+            json.dumps(dict(record=record, pair={"arm": "candidate"}))
+        )
+
+        def verified(family):
+            (tmp_path / "verified.json").write_text(
+                json.dumps(dict(status="verified", family=family))
+            )
+
+        verified("buddy-think-with-me")
+        turn["plan_context"] = dict(completion=dict(answer_segments=[claim]))
+        write("history-after", history)
+        assert audit_saved_pages(tmp_path, {case: annotated})[case]["coverage"]["wheel"]
+        verified("unknown")
+        with pytest.raises(ValueError, match="Unknown candidate"):
+            audit_saved_pages(tmp_path, {case: capture})
+        verified("buddy-think-reload-evidence")
+        with pytest.raises(FileNotFoundError):
+            audit_saved_pages(tmp_path, {case: capture})
+        turn.pop("plan_context")
+        write("history-after", history)
+        write("request", request)
+        write("answer-http", dict(status=200, body=terminal))
+        write("original-outcome", dict(status="found", saved_turn=saved_turn))
+        write("world-capture", packet)
+        write("reloaded-world", packet)
+        assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
+
+        with pytest.raises(ValueError, match="answer mismatch"):
+            audit_saved_pages(tmp_path, {case: annotated})
+
+        # Exercise the real delivery veto with just the ledger audit under test.
+        with monkeypatch.context() as patch:
+            patch.setattr(admission, "schedule", lambda: (((case, message),),))
+            patch.setattr(
+                scorecard, "audit_browser", lambda *_: dict(unassisted_visible=True)
+            )
+            event = dict(turn_id=turn_id, hard=["reload_mismatch"])
+            write("reload-evidence", event)
+            (directory.parent / "delivery.json").write_text(
+                json.dumps(
+                    [
+                        dict(
+                            case=case,
+                            turn_id=turn_id,
+                            hard=event["hard"],
+                            evidence=binding(event),
+                        )
+                    ]
+                )
+            )
+            data = fixture()
+            data[case].update(capture)
+            data["A04"]["ledger_verified"] = False
+            result = reload_evidence.delivery_report(tmp_path, data, adopt(data))
+            assert result["delivery_hard"] == {"B04": ["reload_mismatch"]}
+
+        turn["plan_context"] = dict(completion=dict(answer_segments=[]))
+        write("history-after", history)
+        with pytest.raises(ValueError, match="Conflicting"):
+            audit_saved_pages(tmp_path, {case: capture})
+        turn.pop("plan_context")
+        write("history-after", history)
+        for name in ["world-capture", "reloaded-world"]:
+            write(
+                name,
+                dict(
+                    packet,
+                    history=dict(
+                        active, messages=[dict(saved_turn, assistant_text="different")]
+                    ),
+                ),
+            )
+            with pytest.raises(ValueError, match="history"):
+                audit_saved_pages(tmp_path, {case: capture})
+            write(name, packet)
+        write(
+            "original-outcome",
+            dict(status="found", saved_turn=dict(saved_turn, turn_id="other")),
+        )
+        with pytest.raises(ValueError, match="Unbound"):
+            audit_saved_pages(tmp_path, {case: capture})
+        write("original-outcome", dict(status="found", saved_turn=saved_turn))
     path = directory / "related-citation-reopen.json"
     saved = json.loads(path.read_bytes())
     saved["citations"][0]["body"]["excerpts"] = [text]
