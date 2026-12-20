@@ -326,7 +326,7 @@ describe("CombatRosterModule", () => {
     expect(new Set(submitted.entities.map(e=>e.id)).size).toBe(3);
   });
 
-  it('edits a complete roster row without a dialog and autosaves the same actor', async () => {
+  it('autosaves inline edits and conditions from the effects panel on the same actor', async () => {
     const initial = record();
     vi.spyOn(combatApi, 'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
     vi.spyOn(combatApi, 'getAnyWorldCombatEncounter').mockResolvedValue(initial);
@@ -344,13 +344,22 @@ describe("CombatRosterModule", () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Storage quota exceeded');
     for (const [field, value] of Object.entries({
       Initiative:'-2', Team:'ally', AC:'17', HP:'21', 'Maximum HP':'45', 'Temp HP':'5',
-      Conditions:'Prone, Stunned', Notes:'Behind cover', Name:'River Drake',
+      Notes:'Behind cover', Name:'River Drake',
     })) {
       const input = row.getByLabelText(field + ' for Geomantic Drake');
       expect(input).toBeVisible();
       fireEvent.change(input, {target:{value}});
     }
     expect(screen.queryByRole('dialog')).toBeNull();
+    const button=row.getByLabelText('Effects for River Drake');
+    fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Conditions'));
+    for(const value of ['Prone','Stunned']){
+      fireEvent.change(screen.getByLabelText('Condition name'),{target:{value}});
+      fireEvent.click(screen.getByText('Add condition'));
+    }
+    fireEvent.click(screen.getByLabelText('Close effects'));
+    expect(button).toHaveAttribute('aria-description','Prone, Stunned');
     await screen.findByText('Saved · rev 2', {}, {timeout:2500});
     expect(save.mock.calls[0][3].entities[0]).toMatchObject({
       id:entity.id, name:'River Drake', init:-2, team:'ally', ac:17, hp:21, max_hp:45, temp_hp:5,
@@ -1299,7 +1308,7 @@ describe("CombatRosterModule", () => {
       locator:{provider:'dungeonmind',statblock_id:resource.statblock_id,revision_id:resource.revision_id,contract:resource.contract,contract_version:resource.contract_version,definition_digest:resource.definition_digest},resource,snapshot_digest:'sha256:'+'b'.repeat(64)} as CombatMechanicsSnapshot;
     const first={...entity,init:null,mechanics_snapshot:snapshot};
     const fallen={...entity,id:'fallen',name:'Fallen guard',order:2,defeated:true,hp:0};
-    const guard={...entity,id:'guard',name:'Watch guard',order:3,init:null,hp:12,notes:'Retained guard note'};
+    const guard={...entity,id:'guard',name:'Watch guard',order:3,init:null,hp:12,conditions:['Prone'],notes:'Retained guard note'};
     const initial=record({draft:{...record().draft,round:4,active_turn_entity_id:'guard',entities:[first,fallen,guard],
       groups:[{group_key:'patrol',label:'Patrol',statblock_path:null,member_ids:[first.id,guard.id],collapsed:false}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
@@ -1311,7 +1320,17 @@ describe("CombatRosterModule", () => {
     expect(await screen.findByRole('button',{name:'Turn and HP for Watch guard'})).toHaveTextContent('/');
     expect(screen.getByLabelText('Name for Watch guard').closest('table')?.querySelector('.combat-turn-control, .combat-roster-quick-adjust')).toBeNull();
     expect(screen.getByLabelText('Notes for Watch guard')).toHaveAttribute('rows','1');
-    expect(screen.getByLabelText('Conditions for Watch guard')).toHaveAttribute('rows','1');
+    const effects=screen.getByLabelText('Effects for Watch guard');
+    expect(effects.closest('td')?.querySelector('input,textarea')).toBeNull();
+    expect(effects).toHaveTextContent('Prone');
+    fireEvent.click(effects);
+    fireEvent.click(screen.getByText('Conditions · Prone'));
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Slowed'}});
+    fireEvent.click(screen.getByText('Add condition'));
+    expect(effects).toHaveTextContent('Prone +1');
+    fireEvent.click(screen.getByLabelText('Remove condition Slowed'));
+    fireEvent.click(screen.getByLabelText('Close effects'));
+    expect(effects).toHaveTextContent('Prone');
     expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
     expect(screen.queryByText('⋯')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Watch guard'}));
@@ -1517,5 +1536,36 @@ describe("CombatRosterModule", () => {
     click('Wait to enter');
     expect(screen.queryByText('Undo effect')).toBeNull();
     expect(screen.queryByText('1 due')).toBeNull();
+  });
+
+  it('preserves plain conditions on invalid input and frees a slot after removal',async()=>{
+    const conditions=Array.from({length:31},(_,i)=>'Mark '+i);
+    const initial=record({draft:{...record().draft,entities:[{...entity,conditions}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByLabelText('Encounter'),initial.encounter_id);
+    fireEvent.click(screen.getByRole('button',{name:'Open'}));
+    const button=await screen.findByLabelText('Effects for Geomantic Drake');
+    fireEvent.click(button);
+    fireEvent.click(screen.getByText(/^Conditions · Mark/));
+    function add(value:string) {
+      fireEvent.change(screen.getByLabelText('Condition name'),{target:{value}});
+      fireEvent.click(screen.getByText('Add condition'));
+    }
+    for(const invalid of ['  ',' Mark 1 ']){
+      add(invalid);
+      expect(screen.getByRole('alert')).toBeVisible();
+      expect(button).toHaveAttribute('aria-description',conditions.join(', '));
+    }
+    add(' Prone ');
+    add('Slowed');
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(button).toHaveAttribute('aria-description',[...conditions,'Prone'].join(', '));
+    fireEvent.click(screen.getByLabelText('Remove condition Prone'));
+    add('Slowed');
+    expect(button).toHaveAttribute('aria-description',[...conditions,'Slowed'].join(', '));
+    fireEvent.click(screen.getByLabelText('Close effects'));
   });
 });
