@@ -469,19 +469,25 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     const before = draftRef.current;
     const actor = before?.entities.find(item => item.id === entityId);
     const defeated = actor && !actor.defeated && replacement.defeated;
+    if (before && defeated && before.active_turn_entity_id===entityId) {
+      const entities=before.entities.map(item=>item.id===entityId?replacement:item);
+      // Step with the original round anchor, but wait for decisions before committing defeat.
+      const next=entities.some(isCombatantInAction)?stepCombatTurn(before,'next'):
+        {...before,active_turn_entity_id:null};
+      const applied=effects.advance({...next,entities});
+      if(applied && draftRef.current) {
+        setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
+      }
+      return applied;
+    }
     const applied = updateDraft(current => {
       const entities = current.entities.map(entity => entity.id === entityId ? replacement : entity);
       if (current.active_turn_entity_id !== entityId || isCombatantInAction(replacement)) {
         const updated={...current,entities};
         return damage?damageCheck(updated,entityId,damage):updated;
       }
-      if (!entities.some(isCombatantInAction)) {
-        const empty={...current, entities, active_turn_entity_id:null};
-        return defeated?effectBoundary(current,empty):empty;
-      }
-      // Step with the original round anchor before removing the current actor.
-      const next = stepCombatTurn(current, 'next');
-      return defeated?effectBoundary(current,{...next,entities}):{...next,round:current.round,entities};
+      if (!entities.some(isCombatantInAction)) return {...current,entities,active_turn_entity_id:null};
+      return {...stepCombatTurn(current,'next'),round:current.round,entities};
     });
     if (applied && before && defeated && draftRef.current) {
       setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});

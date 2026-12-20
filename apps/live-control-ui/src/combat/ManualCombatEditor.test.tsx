@@ -306,3 +306,20 @@ it.each([false,true])('keeps final decisions when concentration expires (inherit
   fireEvent.click(screen.getByLabelText('Close effects'));
   expect(screen.getByLabelText('Concentration for Crew')).toHaveAttribute('aria-pressed','false');
 });
+
+it('holds Pass side between actors until a pending check is adjudicated',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const record=sideCombatRecord();
+  const id=record.draft.entities[0].id;
+  record.draft.turn={kind:'side',active_actor_id:null,active_side_id:'crew',acted_actor_ids:[id]};
+  record.draft.effects={active:[{id:'focus',name:'Ward',source_id:id,owner_id:null,concentration:true,
+    notes:'',rounds_left:null,target_ids:[],summon_ids:[],instructions:[]}],recent:[],review_summons:[],cursor:0,processed:0,
+    pending:[{id:'hit',actor_id:id,effect_id:'focus',instruction_index:null,damage:4,dc:10,amount:'',instruction:'Concentration'}]};
+  await open(record);
+  fireEvent.click(screen.getByText('Pass side'));
+  expect(screen.getByText('Took a turn')).toBeTruthy();
+  fireEvent.click(screen.getByText('Success'));
+  fireEvent.click(screen.getByText('Pass side'));
+  expect(screen.getByLabelText('Active side')).toHaveValue('river');
+});

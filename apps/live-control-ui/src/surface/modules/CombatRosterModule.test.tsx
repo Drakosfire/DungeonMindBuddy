@@ -1499,6 +1499,10 @@ describe("CombatRosterModule", () => {
     click('Close effects');
     expect(next).toBeDisabled();
     expect(row).toHaveClass('combat-roster-active-row');
+    click('Defeated: Geomantic Drake');
+    expect(screen.getByText('Resolve before advancing')).toBeVisible();
+    click('Close effects');
+    expect(row).toHaveClass('combat-roster-active-row');
     click('1 due');
     click('Failure');
     click('Close effects');

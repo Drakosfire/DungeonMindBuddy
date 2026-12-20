@@ -155,8 +155,13 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     try {
       const same=(draft.turn.kind==='side'||draft.turn.kind==='spotlight')
         &&draft.turn.active_actor_id===next.turn.active_actor_id;
-      return same?update(next):effects.advance(next);
+      return same&&!effects.pending?update(next):effects.advance(next);
     } catch(caught){setError(String(caught));return false;}
+  }
+  function rosterChange(next:ManualCombatDraft) {
+    // A roster repair may change the active selection, but does not tick turn timers.
+    if(effects.pending && next.turn.active_actor_id!==draft.turn.active_actor_id)return effects.advance(next);
+    return update(next);
   }
   const quiet = !state.current.pending || saving;
   const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}</span>;
@@ -194,8 +199,8 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
         </div>)}
         <ManualCombatRosterTable draft={draft} profile={base.ruleset} disabled={disabled} projection={projection} sourceRegionId={sourceRegionId}
           effectButton={effects.row} concentrationButton={effects.concentration} onTurnChange={turnChange}
-          onActorChange={actorChange} onParticipation={(id,participation)=>update(setManualParticipation(draft,id,participation))}
-          onMove={move} onRemove={id=>{if(update(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
+          onActorChange={actorChange} onParticipation={(id,participation)=>rosterChange(setManualParticipation(draft,id,participation))}
+          onMove={move} onRemove={id=>{if(rosterChange(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
           onProject={(id,trigger)=>{sourceTrigger.current=trigger;setProjection(id);}} onError={setError}/>
         {!draft.entities.length&&<p>Add participants to begin. Values come from this encounter’s profile.</p>}
         {draft.turn.kind==='side'&&<ManualCombatSides draft={draft} disabled={disabled} onChange={update}/>}
