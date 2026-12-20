@@ -59,19 +59,19 @@ export async function runDeletion(scope: string, review: SelectionReview | undef
   retryIds: readonly string[], signal: AbortSignal, update: (report: Report) => void) {
   const pending = pendingDeletions(scope);
   const retry = new Set(retryIds);
-  const report: Report = new Map();
   const jobs = review ? review.batches.map(batch => ({
     key: prefix(scope) + batch.worlds[0].operation_id, pairs: batch.worlds, batch,
   })) : pending.filter(item => item.pairs.every(w => retry.has(w.world_id)))
     .map(item => ({...item, batch:undefined}));
   for (const {key, pairs, batch} of jobs) {
+    const report: Report = new Map();
     if (signal.aborted) return;
     if (batch) {
       try {
         save({key, pairs:[...pairs]});
       } catch {
         for (const w of pairs) report.set(w.world_id, "skipped");
-        update(new Map(report));
+        update(report);
         continue;
       }
     }
@@ -82,7 +82,7 @@ export async function runDeletion(scope: string, review: SelectionReview | undef
       return state !== "complete" && state !== "changed";
     });
     // A stale record can safely repeat a receipt lookup after a storage failure.
-    if (!signal.aborted) update(new Map(report));
+    if (!signal.aborted) update(report);
     save({key, pairs:remaining});
   }
 }

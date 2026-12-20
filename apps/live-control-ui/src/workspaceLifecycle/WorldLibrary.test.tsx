@@ -628,3 +628,27 @@ it("cancels without submitting and refuses to send if recovery storage fails", a
     expect(request).toHaveBeenCalledTimes(2);
   } finally { write.mockRestore(); }
 });
+
+it("announces each removal once when confirmation crosses the group limit", async () => {
+  const records = Array.from({length:65}, (_,i)=>({...world, world_id:"w"+i, name:"World "+i}));
+  vi.mocked(api.listWorldContainers).mockResolvedValue({schema_version:"dmb_world_container_registry_v1",
+    records, deletion_available:true});
+  const reported: string[] = [];
+  const observe = (event: Event) => reported.push((event as CustomEvent).detail.worldId);
+  window.addEventListener("dmb:workspace-inventory-changed", observe);
+  try {
+    vi.mocked(api.authenticatedApiFetch).mockImplementation(async (_, init) => {
+      const {world_ids, action} = JSON.parse(String(init?.body)) as {world_ids:string[],action:string};
+      if (action === "confirm") return deletionResponse(Object.fromEntries(world_ids.map(id => [id,"complete"])));
+      const sample = worldReview().eligible;
+      return deletionResponse({unavailable:[],eligible:{...sample,totals:{...sample.totals,pages:2*world_ids.length},
+        worlds:world_ids.map(world_id=>({...sample.worlds[0], world_id, operation_id:crypto.randomUUID()}))}});
+    });
+    render(<WorldLibrary close={vi.fn()} />);
+    await click("Select all matching");
+    await click("Review deletion");
+    await click("Delete 65 Worlds permanently");
+    await screen.findByText("Deletion results");
+    expect(reported.sort()).toEqual(records.map(w=>w.world_id).sort());
+  } finally { window.removeEventListener("dmb:workspace-inventory-changed", observe); }
+});
