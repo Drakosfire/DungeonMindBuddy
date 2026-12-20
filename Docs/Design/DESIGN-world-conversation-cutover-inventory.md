@@ -221,6 +221,12 @@ The [World opening](../../src/application_state/agent_conversation/jev_retrieval
 
 A suggestion uses the conversation writer and later placement checks. It grants no direct effect or prior approval. [Contract tests](../../tests/test_jev_retrieval_contract.py) use controlled decisions. Runtime registration waits for proposal ownership and recovery.
 
+### C3 · Resolve Adventure locations
+
+After a suggestion choice, the [placement resolver](../../src/application_state/agent_conversation/adventure_placement.py) asks Jev only about location. It uses the current request, bounded recent exchanges and the relevant text of the returned editor. A replacement is limited to the original selection or card body. Insertions use the complete paragraph catalog or the captured layout. The host expands all matching occurrences and resolves only a unique destination. A missing section cannot silently become an unscoped match. Unresolved placement grants no edit.
+
+[Placement controls](../../tests/application_state/test_adventure_placement.py) exercise the shared argument transport with controlled responses, duplicate text across columns, missing sections and forbidden host wording checks. Historical decisions retain their original questions. Writer reservation, signed-in review and production activation remain open.
+
 ### C3 · Adventure placement on demand
 
 The [stream](../../apps/live_control_server/services/discussion_draft.py) reserves one private response for the original turn. A `plan_authoring` request identifies the saved document revision and digest, active thread and pointer, and derived turn key. Only a selected suggestion may request it. Keep these coordinates out of Jev's menu. Intake, ordinary discussion and the `saved_scene` receipt never collect placement data.
