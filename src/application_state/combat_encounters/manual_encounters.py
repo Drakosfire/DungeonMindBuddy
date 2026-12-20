@@ -13,6 +13,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from application_state.combat_encounters.effects import EncounterEffects
 from application_state.combat_encounters.manual_profiles import (
     ManualActorValues,
     ManualCombatProfile,
@@ -115,6 +116,7 @@ class SpotlightTurn(_Model):
 class ManualEncounterDraft(_Model):
     schema_: Literal["dmb_combat_encounter_draft_v2"] = Field(default="dmb_combat_encounter_draft_v2", alias="schema")
     title: Name
+    effects: EncounterEffects | None = Field(default=None, exclude_if=lambda value: value is None)
     entities: list[ManualParticipant] = Field(default_factory=list, max_length=100)
     groups: list[ManualGroup] = Field(default_factory=list, max_length=100)
     sides: list[ManualSide] = Field(default_factory=list, max_length=32)
@@ -125,6 +127,8 @@ class ManualEncounterDraft(_Model):
         if self.title != self.title.strip():
             raise ValueError("encounter title must not have surrounding whitespace")
         actors = {actor.id: actor for actor in self.entities}
+        if self.effects is not None:
+            self.effects.check_roster(set(actors))
         if len(actors) != len(self.entities):
             raise ValueError("participant IDs must be unique")
         side_ids = {side.id for side in self.sides}

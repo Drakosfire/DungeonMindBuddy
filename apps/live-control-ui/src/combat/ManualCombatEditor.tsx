@@ -1,3 +1,5 @@
+import {guardLinks,useEffectControls} from './useEffectControls';
+import {effectBoundary} from './effectTiming';
 import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -78,9 +80,11 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   function update(next:ManualCombatDraft) {
     if(blocked||state.current.pending&&!saving)return false;
     try {
+      guardLinks(next);
       if(!validManualDraft(state.current.base,next))throw new Error('Enter valid values for the pinned profile before applying this change.');
       if(combatDraftEqual(state.current.draft,next))return true;
       session.write(state.current.base,next,state.current.pending);
+      effects.track(state.current.draft,next);
       state.current.draft=next;setMessage(null);setDraft(next);setError(null);return true;
     } catch(caught){setError(String(caught));return false;}
   }
@@ -147,6 +151,14 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
+  const effects=useEffectControls(draft,disabled,(before,next)=>state.current.draft===before&&update(next));
+  function turnChange(next:ManualCombatDraft) {
+    try {
+      const same=(draft.turn.kind==='side'||draft.turn.kind==='spotlight')
+        &&draft.turn.active_actor_id===next.turn.active_actor_id;
+      return update(same?next:effectBoundary(draft,next));
+    } catch(caught){setError(String(caught));return false;}
+  }
   const quiet = !state.current.pending || saving;
   const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}</span>;
   const actions = (
@@ -167,12 +179,13 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     {recovery&&<aside aria-label="Retained Combat draft"><p>Local edits are available. Recover or discard them before editing.</p><button onClick={recover}>Recover local edits</button><button onClick={discard}>Discard retained draft</button></aside>}
     <label>Encounter title<ManualCombatValueInput label="Encounter title" kind="name" value={draft.title} maxLength={160} disabled={disabled} onValue={value=>update({...draft,title:String(value)})}/></label>
     <section ref={rail} className="combat-roster-turn-rail" aria-label="Turn order">
-      {draft.turn.kind==='side'?<ManualSideTurnRail draft={draft} disabled={disabled} onChange={update}/>
-        :draft.turn.kind==='spotlight'?<ManualSpotlightRail draft={draft} disabled={disabled} onChange={update}/>:<>
+      {draft.turn.kind==='side'?<ManualSideTurnRail draft={draft} disabled={disabled} onChange={turnChange}/>
+        :draft.turn.kind==='spotlight'?<ManualSpotlightRail draft={draft} disabled={disabled} onChange={turnChange}/>:<>
       {draft.turn.kind==='ordered_rounds'&&<strong>Round {draft.turn.round}</strong>}
       <span>Current: {active?.name??'Not started'}</span><span>Next: {next?.name??'No participants'}</span>
-      <button disabled={disabled||!participating.length} onClick={()=>{try{update(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
+      <button disabled={disabled||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
       </>}
+      {effects.rail}
     </section>
     <div className="manual-combat-workspace">
       <div className="manual-combat-roster">
@@ -181,7 +194,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
           <button disabled={disabled} onClick={()=>update({...draft,groups:draft.groups.filter(item=>item.id!==group.id)})}>Ungroup {group.label}</button>
         </div>)}
         <ManualCombatRosterTable draft={draft} profile={base.ruleset} disabled={disabled} projection={projection} sourceRegionId={sourceRegionId}
-          onTurnChange={update}
+          effectButton={effects.row} onTurnChange={turnChange}
           onActorChange={actorChange} onParticipation={(id,participation)=>update(setManualParticipation(draft,id,participation))}
           onMove={move} onRemove={id=>{if(update(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
           onProject={(id,trigger)=>{sourceTrigger.current=trigger;setProjection(id);}} onError={setError}/>
