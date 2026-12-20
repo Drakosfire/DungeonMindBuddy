@@ -1,6 +1,6 @@
 from unittest import TestCase
 from .comparison import profile
-from .fields import field_routes, indexed_probe
+from rules_precision.fields import field_routes, indexed_probe
 from rules_precision.srd_dependency_index import DependencyIndex
 
 

@@ -109,7 +109,7 @@ def prepare(gate, arm, fixture, folder, cache, out):
     else:
         shutil.copyfile(cache / "claim.npy", target)
     if variant in ("I", "J", "K"):
-        from .fields import field_routes
+        from rules_precision.fields import field_routes
 
         data["field_routes"] = field_routes(generated["source"], generated["supports"])
     if variant == "K":
