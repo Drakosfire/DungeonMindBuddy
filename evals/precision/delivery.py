@@ -34,7 +34,7 @@ def verify_wire(raw, ask, sources):
         raise ValueError("Altered passage delivery")
     alias = next(reversed(sources))
     answer = lawyer.resolve(
-        json.dumps({"answer_segments": [dict(role="ruling", text="probe", sources=[alias])]}), sources
+        json.dumps({"answer_segments": [dict(role="clarification", text="probe?", sources=[alias])]}), sources
     )
     if answer["passages"] != [sources[alias].model_dump()]:
         raise ValueError("Late citation mismatch")

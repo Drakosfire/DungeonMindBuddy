@@ -71,7 +71,7 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_in
         ask = ask.model_copy(update=dict(book=result.book, edition=result.edition))
         alias = "R276"
         passage = sources[alias]
-    text = json.dumps({"answer_segments": [{"role": "ruling", "text": "First line.", "sources": [alias]}]})
+    text = json.dumps({"answer_segments": [dict(role=r, text=t, sources=[alias]) for r,t in (("ruling","First line."), ("example","Story"), ("detail","Hidden"))]})
     seen = []
     calls = []
 
@@ -115,7 +115,8 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_in
         return lawyer.resolve(json.dumps(dict(answer_segments=claims)), sources)
     story = resolve("ruling", "example", "detail")
     assert story["segments"][1] == dict(role="example", text="example", sources=[passage.id])
-    for bad in [("example",), ("ruling", "detail", "example"), ("ruling", "ruling")]:
+    assert resolve("clarification")["segments"]
+    for bad in [("ruling",), ("example",), ("ruling", "detail", "example"), ("ruling", "ruling")]:
         with pytest.raises(ValueError):
             resolve(*bad)
     assert answer["segments"][0]["sources"] == [passage.id]
@@ -173,7 +174,7 @@ def test_published_rules_precision_full_index_and_cited_subset(tmp_path):
     assert sources["R1"].page is None and "<th>Heading</th>" in sources["R1"].text
     assert sources["R276"].section == "PDF pp. 3, 4 · Movement"
     assert sources["R276"].id != sources["R275"].id
-    raw = json.dumps({"answer_segments": [{"role":"ruling", "text":"Ruling", "sources":["R276"]}]})
+    raw = json.dumps({"answer_segments": [{"role":"clarification", "text":"Which?", "sources":["R276"]}]})
     assert lawyer.resolve(raw, sources)["passages"] == [sources["R276"].model_dump()]
 
 

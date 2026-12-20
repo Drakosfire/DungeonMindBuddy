@@ -40,7 +40,7 @@ class Ask(books.Selection):
 
 
 class Claim(books.Closed):
-    role: Literal["ruling", "example", "detail"]
+    role: Literal["clarification", "ruling", "example", "detail"]
     text: str = Field(min_length=1, max_length=1600)
     sources: list[str] = Field(min_length=1, max_length=4)
 
@@ -53,7 +53,8 @@ INSTRUCTIONS = """You are Rules Lawyer, a friendly, precise tabletop referee. Gi
 a concise, explicit answer in this order, without printing headings:
 1. One ruling segment. Lead with the outcome, then the decisive mechanic and any
 condition that changes it. Aim for two short sentences. If a fact is missing,
-give the supported alternatives and ask one direct question for that fact.
+use a single clarification segment instead, give the supported alternatives
+and ask one direct question for that fact. Keep each segment on one line.
 2. For a resolved ruling, always give one example segment. Tell a one or two
 sentence story showing the ruling in play with fictional characters and a concrete
 outcome. Cite the mechanics it illustrates. Never imply the scene actually happened.
@@ -88,8 +89,8 @@ def evidence(packet, context=None):
 def resolve(raw, sources):
     result = Response.model_validate(strict_json(raw))
     roles = [claim.role for claim in result.answer_segments]
-    if roles:
-        prefix = ["ruling", "example"] if "example" in roles else ["ruling"]
+    if roles and roles != ["clarification"]:
+        prefix = ["ruling", "example"]
         if roles != prefix + ["detail"] * (len(roles) - len(prefix)):
             raise ValueError("Invalid ruling order")
     segments = []
@@ -131,7 +132,20 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
     async def record(event):
         return event.request.attempt_id == prepared_once
 
-    observer = BuildAnswerObserver(lambda text: emit({"kind": "draft", "text": text}))
+    # BuildReplyProjection separates segments with a newline. Only preview
+    # the first line until the cited example and disclosure are validated.
+    preview_done = False
+
+    def preview(delta):
+        nonlocal preview_done
+        if preview_done:
+            return
+        line, boundary, _ = delta.partition("\n")
+        preview_done = bool(boundary)
+        if line:
+            emit({"kind": "draft", "text": line})
+
+    observer = BuildAnswerObserver(preview)
     provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record),
                                   sdk_event_observer=observer, api_key=api_key,
                                   transport=transport or _writer_transport())
