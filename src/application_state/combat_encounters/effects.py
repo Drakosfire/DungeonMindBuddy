@@ -42,7 +42,7 @@ class OngoingEffect(_State):
     owner_id: Identity | None
     concentration: bool
     notes: str = Field(max_length=1000)
-    rounds_left: int | None = Field(ge=1, le=9999)
+    rounds_left: int | None = Field(ge=0, le=9999)
     instructions: list[EffectInstruction] = Field(max_length=8)
 
 

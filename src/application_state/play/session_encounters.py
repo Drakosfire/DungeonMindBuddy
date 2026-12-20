@@ -215,6 +215,11 @@ def _initialize_effects(body, actor_map):
     if state is None:
         return
     state.update(cursor=0, processed=0, pending=[], recent=[], review_summons=[])
+    expired = {row["id"] for row in state["active"] if row["rounds_left"] == 0}
+    while children := {row["id"] for row in state["active"]
+                       if row["owner_id"] in expired and row["id"] not in expired}:
+        expired.update(children)
+    state["active"] = [row for row in state["active"] if row["id"] not in expired]
     for effect in state["active"]:
         effect["source_id"] = actor_map[effect["source_id"]]
         for field in ("target_ids", "summon_ids"):
