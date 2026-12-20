@@ -1955,8 +1955,17 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     case.writer.discussion_segment = dict(kind="revision_offer",
         text="Replace the truce with a broken oath and keep the ending?",
         author_quote="broken oath", basis_quote=case.turn.assistant_text)
-    request = case.request | dict(turn_id=str(uuid4()), message="Actually use a broken oath and keep the ending.")
-    assert send(case.client, case.world, request, case.decisions).status_code == 200
+    def followup(message):
+        service = AgentConversationService()
+        pointer = service.get_world_pointer(case.world)
+        previous = service.list_turns(case.world, pointer.active_conversation_id)[-1]
+        return case.request | dict(turn_id=str(uuid4()), message=message, conversation_baseline=dict(
+            expected_active_conversation_id=str(previous.conversation_id), expected_pointer_revision=pointer.revision,
+            observed_reply_id=str(previous.turn_id)))
+
+    request = followup("Actually use a broken oath and keep the ending.")
+    offered = send(case.client, case.world, request, case.decisions)
+    assert offered.status_code == 200, offered.text[:320]
     case.writer.discussion_segment = dict(kind="discussion", text="The correction was a broken oath.")
     case.writer.revision_relation = "accept"
     case.writer.replacement = "The oath was broken."
@@ -2015,7 +2024,7 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
         return saved
 
     monkeypatch.setattr(AgentConversationService, "complete_revision_turn", finish)
-    data = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    data = followup("Do it.")
     response = send(case.client, case.world, data, case.decisions)
     assert response.status_code == 200, response.text[:320]
     receipt, = commits
@@ -2024,7 +2033,17 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     assert after.revision.markdown == "Unrelated. 🌿\n\nThe oath was broken.\n\nFin."
     assert receipt.after.work_revision_id == after.revision.work_revision_id
     assert after.page.object_revision == before.page.object_revision + 1
+    path = f"/api/live/agent/worlds/{case.world}/conversation/turns/{receipt.accepting_turn_id}/saved-passage"
+    # An edit outside the passage's section changes the document digest, not the link's identity.
+    save_page(tmp_path, doc.document_id, after.revision.markdown + "\n\n## Other business\n\nA different treaty.")
+    elsewhere = snapshot()
+    location = case.client.get(path)
+    assert location.status_code == 200, location.text
+    assert location.json() == dict(turn_id=str(receipt.accepting_turn_id), document_id=str(doc.document_id),
+        content_sha256=elsewhere.revision.content_sha256, start_line=3, end_line=3)
+    assert snapshot() == elsewhere
     save_page(tmp_path, doc.document_id, "A later change.")
+    assert case.client.get(path).status_code == 409
     later = snapshot()
     assert send(case.client, case.world, data, case.decisions).status_code == 200
     assert dispatched == (len(case.writer.calls), len(case.decisions.calls))
