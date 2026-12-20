@@ -20,11 +20,20 @@ class Binding:
     undo: Callable
     can_start: Callable | None = None
 
-    def allows(self, request, principal):
+    def allows(self, request, principal, *, start=None):
+        """Only new operations require a start check. Every path needs eligibility."""
         baseline = getattr(request, "conversation_baseline", None)
-        if getattr(baseline, "retry_discussion", None):
+        if (getattr(baseline, "retry_discussion", None)
+                or request.surface.surface_id not in self.capability.surfaces):
             return False
-        return request.surface.surface_id in self.capability.surfaces and self.eligible(request, principal)
+        try:
+            return (self.eligible(request, principal)
+                    and (start is None or self.can_start is None or self.can_start(start)))
+        except Exception as exc:
+            # Eligibility may inspect private state. Never include the exception message.
+            logging.getLogger(__name__).warning("World action check failed for %s (%s)",
+                                                self.capability.key, type(exc).__name__)
+            return False
 
 
 class ReceiptUnavailable(RuntimeError):
@@ -97,22 +106,12 @@ def bindings():
     return (CONNECT_BINDING, PREPARE_BINDING)
 
 
-def _eligible(binding, adapter, *, continuation=False):
-    """A failed optional check withdraws only its own operation."""
-    try:
-        return (binding.allows(adapter.request, getattr(adapter, "native_principal", None))
-                and (continuation or binding.can_start is None or binding.can_start(adapter)))
-    except Exception as exc:
-        # Eligibility may inspect private state. Never include the exception message.
-        logging.getLogger(__name__).warning("World action check failed for %s (%s)",
-                                            binding.capability.key, type(exc).__name__)
-        return False
-
-
 def available(adapter):
     if getattr(adapter.request, "_admission", None) is None:
         return ()
-    return tuple(binding.capability.key for binding in bindings() if _eligible(binding, adapter))
+    principal = getattr(adapter, "native_principal", None)
+    return tuple(binding.capability.key for binding in bindings()
+                 if binding.allows(adapter.request, principal, start=adapter))
 
 
 def pending_offer(adapter, candidates, examined_candidates):
@@ -137,7 +136,8 @@ def selected(event):
 def dispatch(adapter, event, dialogue, calls, transport):
     binding = selected(event)
     if (binding is None or getattr(adapter.request, "_admission", None) is None
-            or not _eligible(binding, adapter, continuation=type(event) is binding.capability.reply_type)):
+            or not binding.allows(adapter.request, adapter.native_principal,
+                                  start=None if type(event) is binding.capability.reply_type else adapter)):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("This operation is unavailable.",
                                     code="conversation_action_denied", status_code=403)
@@ -212,9 +212,14 @@ class Opening:
     def pending(self):
         request = self.adapter.request
         admission = getattr(request, "_admission", None)
-        return (admission is not None and admission.question_turn is not None and not request.retry_of
-                and any(b.capability.key == admission.question_capability and b.allows(
-                    request, self.adapter.native_principal) for b in bindings()))
+        if admission is None or admission.question_turn is None or request.retry_of:
+            return False
+        # An explicit control must go through resolve_question even if its owner
+        # disappeared after admission. It must never become a new instruction.
+        if getattr(getattr(request, "conversation_baseline", None), "question_answer", None):
+            return True
+        return any(b.capability.key == admission.question_capability and b.allows(
+            request, self.adapter.native_principal) for b in bindings())
 
 
 class PendingOpening:

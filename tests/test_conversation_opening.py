@@ -114,6 +114,26 @@ def test_preparation_never_sends_a_redundant_opening(monkeypatch, claimed, outco
     )
 
 
+def test_bound_answer_cannot_become_a_fresh_request(monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+
+    adapter = _adapter("plan", "owner")
+    question = uuid4()
+    adapter.request._admission = SimpleNamespace(question_turn=question,
+                                                 question_capability=_connect_binding().capability.key)
+    adapter.request.conversation_baseline = SimpleNamespace(
+        question_answer=SimpleNamespace(action="apply", question_turn=question))
+    adapter.fence = object()
+    opening_turn = opening.Opening(adapter, [])
+    assert opening_turn.pending()
+    monkeypatch.setattr(opening, "bindings", lambda: ())
+    assert opening_turn.pending()
+    client = opening.PendingOpening(opening_turn, None, None, None)
+    client.client = SimpleNamespace(decide=lambda *_: pytest.fail("Reinterpreted the explicit button as new work"))
+    with pytest.raises(ApplicationStateConflictError, match="owner of this question"):
+        asyncio.run(client.decide("unused"))
+
+
 def test_preparation_error_propagates_without_a_continuation():
     async def failed(request):
         raise RuntimeError("SDK preparation failed")
