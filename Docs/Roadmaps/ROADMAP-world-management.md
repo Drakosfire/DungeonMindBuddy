@@ -459,3 +459,12 @@ transaction locks without waiting, rereads saved history and external links
 and compares the complete reviewed lineage before returning exact targets.
 A conflict aborts the transaction. The coordinator must still persist those
 targets atomically with the World claim before releasing the locks.
+
+APP0284 · Serialize confirmed targets with world_statblock_manifest into
+owner_preview.statblock_targets. The journal insert reserves their IDs in
+mechanics_revision.purge in the same transaction. A failed insert leaves
+neither reservations nor a World operation. The runtime role cannot set
+world_operation_id directly. Individual deletion cannot replay a World
+reservation. Until provider acknowledgements and retirement are wired,
+pending reservations block terminal cleanup. Preview still blocks
+unresolved provider history. Do not activate this migration independently.

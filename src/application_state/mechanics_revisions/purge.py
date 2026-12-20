@@ -32,13 +32,15 @@ def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] |
     """Read the exact retry target after the draft has left the store."""
     with checked_unit_of_work() as conn:
         row = conn.execute(
-            """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete
+            """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete, world_operation_id
                FROM mechanics_revision.purge WHERE world_id=%s AND draft_id=%s""",
             (world_id, draft_id),
         ).fetchone()
     if row is None:
         return None
-    statblock_id, bound_world, bound_draft, draft_version, revision_id, complete = row
+    statblock_id, bound_world, bound_draft, draft_version, revision_id, complete, operation = row
+    if operation is not None:
+        raise ApplicationStateConflictError("Statblock belongs to a World deletion")
     return PurgeTarget(statblock_id, bound_world, bound_draft, draft_version, revision_id), complete
 
 
@@ -69,15 +71,15 @@ def _lock(conn, statblock_id: str) -> None:
 
 def _receipt(conn, target: PurgeTarget):
     rows = conn.execute(
-        """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete
+        """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete, world_operation_id
            FROM mechanics_revision.purge WHERE statblock_id=%s OR draft_id=%s""",
         (target.statblock_id, target.draft_id),
     ).fetchall()
     if not rows:
         return None
-    if len(rows) != 1 or tuple(rows[0][:-1]) != target.key():
+    if len(rows) != 1 or rows[0][-1] is not None or tuple(rows[0][:-2]) != target.key():
         raise ApplicationStateConflictError("Deletion already belongs to a different saved statblock")
-    return rows[0][-1]
+    return rows[0][-2]
 
 
 def claim(target: PurgeTarget, *, authorize) -> bool:
@@ -223,3 +225,14 @@ def lock_world_statblocks(conn: Connection, statblock_ids: Iterable[str]) -> Non
     )
     if not all(row[0] for row in rows):
         raise ApplicationStateConflictError("Statblock mechanics are changing. Retry World deletion.")
+
+
+def world_statblock_manifest(world_id: str, targets: Iterable[PurgeTarget]) -> list[dict]:
+    """Identifier-only statblock_targets for the immutable World owner preview."""
+    result = []
+    for target in targets:
+        if target.world_id != world_id:
+            raise ApplicationStateConflictError("Statblock belongs to another World")
+        result.append(dict(statblock_id=target.statblock_id, draft_id=str(target.draft_id),
+                           draft_version=target.draft_version, expected_revision_id=target.expected_revision_id))
+    return result
