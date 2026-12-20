@@ -60,6 +60,16 @@ def test_paragraph_requires_one_match_and_complete_answers(captured_page, choice
             placement.resolve(invalid)
 
 
+@pytest.mark.parametrize("key", ["caret", "page_end", "page_body"])
+def test_catalog_cannot_default_while_scope_is_unresolved(captured_page, key):
+    placement = offer(capture(captured_page))
+    votes = {q.name:"exclude" for q in placement.request.questions}
+    votes.update(target=key, relation="unresolved", scope="unscoped")
+    assert placement.resolve(votes) == key
+    for scope in ("unresolved", "named"):
+        assert placement.resolve(dict(votes, scope=scope)) is None
+
+
 def test_selection_cannot_broaden_to_page_extent(captured_page):
     placement = offer(capture(captured_page, selection=True))
     assert placement.request.state["selected_passage"] == "West"

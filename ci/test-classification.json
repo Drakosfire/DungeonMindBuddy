@@ -707,6 +707,7 @@
       "tests/application_state/test_plan_author_location.py",
       "tests/application_state/test_plan_contextual_targets.py",
       "tests/application_state/test_adventure_placement.py",
+      "tests/application_state/test_build_placement.py",
       "tests/application_state/test_plan_work_object_postgres.py",
       "tests/application_state/test_runbook_work_object_postgres.py",
       "tests/application_state/test_saved_citation_preview.py",

@@ -71,7 +71,7 @@ class BuildPlacement:
         if target == "unresolved":
             return None
         if target != "paragraph":
-            if self.catalog and (answers["relation"] != "unresolved" or answers["scope"] == "named"):
+            if self.catalog and (answers["relation"] != "unresolved" or answers["scope"] != "unscoped"):
                 return None
             return target
         judgment = BuildBoundaryJudgment(
