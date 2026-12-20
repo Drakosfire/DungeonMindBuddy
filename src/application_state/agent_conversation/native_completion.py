@@ -82,9 +82,6 @@ class SurfaceNativeCompletionV1(Strict):
                     or any(not request.strip() or len(request) > 2000 for request in self.contextual_choice_requests)):
                 raise ValueError("Contextual choice requests require their exact Build question options")
         build=[s for s in self.answer_segments if isinstance(s,(t.DraftReferenceClaimV1,t.SavedSourceClaimV1,StatblockPdfClaim))]
-        related = any(isinstance(s,t.RelatedPageClaim) for s in self.answer_segments)
-        if related and self.surface_id not in {'build','plan'}:
-            raise ValueError('Saved authored claims require their actual authoring surface')
         if isinstance(self.collaboration, ProposedLorePage) and any(
             segment.kind not in {"source_passage_claim", "limitation"}
             and not (segment.kind == "proposal" and segment.label == "invented_idea")
@@ -184,10 +181,10 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
             raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
         if completion.collaboration is not None or any(not isinstance(segment, (
-                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, DraftDiscussionV1, RevisionOffer,
+                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, t.RelatedPageClaim, DraftDiscussionV1, RevisionOffer,
                 t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
         )) for segment in completion.answer_segments):
-            raise ValueError("World discussion cannot contain work claims or authoring")
+            raise ValueError("World discussion cannot contain unregistered claims or authoring")
     elif (completion.surface_id in {"plan", "play"} and any(
             isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)
           and not adventure_revision_discussion(execution)):
@@ -586,8 +583,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':
-                from .build_related_pages import plan_read_enabled
-                if (row.get('kind') != 'related_page_claim' or not plan_read_enabled(execution)):
+                from .build_related_pages import discussion_page_read_enabled
+                if (row.get('kind') != 'related_page_claim' or not discussion_page_read_enabled(execution)):
                     raise ValueError('Build work output cannot borrow another surface')
                 row = dict(row)
                 from .native_plan_work_view import resolve_related_read_alias
@@ -596,6 +593,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)
             segment,citation=normalize_native_segment(row,draft_record=evidence.draft_record,
+                projected_pages=execution.policy.action.surface_id == 'world',
                 saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments))
             segments.append(segment)
             if citation is not None:
@@ -667,10 +665,15 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         and (collaboration is not None or any(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,t.SavedSourceClaimV1,DraftDiscussionV1)) for s in segments))
         and all(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,t.SavedSourceClaimV1,DraftDiscussionV1,t.PlanWorldGraphProposalSegmentV1))
             for s in segments))
+    local_authored = local_authored or (execution.policy.action.surface_id == "world"
+        and any(isinstance(s, t.RelatedPageClaim) for s in segments)
+        and all(isinstance(s, (t.RelatedPageClaim, DraftDiscussionV1, t.PlanWorldGraphProposalSegmentV1))
+                for s in segments))
     local_authored = local_authored or (execution.policy.action.surface_id=='play'
         and any(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1)) for s in segments)
         and all(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1,t.PlanWorldGraphProposalSegmentV1)) for s in segments))
     has_cited_answer = bool(body_cites or statement_cites or assertion_cites or saved_cites
+                            or (action.surface_id == "world" and any(isinstance(s, t.RelatedPageClaim) for s in segments))
                             or any(isinstance(s, StatblockPdfClaim) for s in segments))
     from .revision_objective import resolved_title
     title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None

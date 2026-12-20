@@ -366,6 +366,15 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 frame["current_draft"] = draft.model_dump()
             else:
                 raise ValueError("Discussion draft must be read-only")
+        from .build_related_pages import ROLE, records
+        reads = records(execution)
+        if reads:
+            from .model_markdown import project_retained_source_markdown
+            frame["related_authored_pages"] = {"role": ROLE, "pages": [
+                {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
+                 "markdown": project_retained_source_markdown(read.markdown)}
+                for i, read in enumerate(reads)
+            ]}
         return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
@@ -514,6 +523,9 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
             from .native_execution import requested_draft_origin, requested_saved_origin
+            from .build_related_pages import records
+            if records(execution):
+                keys.add("related_authored_pages")
             if requested_saved_origin(execution):
                 keys.add("saved_work")
             if execution.policy.action.intent.working_text is not None or requested_draft_origin(execution):

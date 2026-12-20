@@ -354,6 +354,59 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
     return reader
 
 
+@pytest.mark.parametrize("surface", ["plan", "workspace", "play", "build"])
+def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request):
+    from tests.page_fixtures import create_page_fixture, save_page
+    title = "Canals ![Bridge](dmb-media:private-cover)"
+    text = ("![Plan](dmb-media:private-map)\n\nNévé hid the [silver bell]"
+            "(/build?documentId=22222222-2222-4222-8222-222222222222).")
+    for title, text in [(title, text), ("Forest", "A private red herring.")]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, text)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                      message_override="What did Névé hide?")
+
+
+def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
+    from apps.live_control_server.services import build_related_pages
+    from tests.page_fixtures import create_page_fixture, save_page
+    for title, text in [("Canals", "Névé hid the silver bell."), ("Harbor", "Névé took the early ferry.")]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, text)
+    materialize = build_related_pages.materialize
+    changed = []
+
+    def change_once(pointer):
+        if pointer.title == "Harbor" and not changed:
+            changed.append(pointer.document_id)
+            save_page(tmp_path, str(pointer.document_id), "Névé went somewhere else.")
+        return materialize(pointer)
+
+    monkeypatch.setattr(build_related_pages, "materialize", change_once)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
+                      message_override="What did Névé hide?")
+    assert len(changed) == 1
+
+
+@pytest.mark.parametrize("evidence", ["unavailable", "direct"])
+def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_path, request, evidence):
+    from apps.live_control_server.services import build_related_pages
+    from apps.live_control_server.services.workspace_document_registry import WorkspaceDocumentRegistryError
+    calls = []
+
+    def unavailable(*args, **kwargs):
+        calls.append(kwargs["world_id"])
+        raise WorkspaceDocumentRegistryError("inventory unavailable", status_code=503)
+
+    monkeypatch.setattr(build_related_pages, "list_workspace_documents", unavailable)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
+    assert calls == ([] if evidence == "direct" else ["managed"])
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None):
     wants_saved = evidence.startswith("saved_")
@@ -474,7 +527,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
-    research = published or source or evidence == "unavailable"
+    world_page = evidence in {"world_page", "world_page_stale"}
+    research = published or source or evidence == "unavailable" or world_page
     reply_relation = None
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
@@ -571,7 +625,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source else "review_after_reads"
+                    choice = "finish_if_selected_reads_succeed" if published or source or world_page else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
@@ -579,6 +633,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
+                    if world_page:
+                        if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
+                            assert "névé" in candidate["kind"]
+                            item.update(choice="include", probabilities={"include": 1., "exclude": 0.})
+                        else:
+                            item.update(choice="exclude", probabilities={"include": 0., "exclude": 1.})
+                        continue
                     if candidate["kind"].startswith(target) or (source and
                             candidate["kind"] == "Select passage from inspected source"
                             and relevant):
@@ -635,6 +696,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
+            elif world_page:
+                work = json.loads(packet["input"][0]["content"])
+                page, = work["related_authored_pages"]["pages"]
+                assert set(page) == {"title", "read_id", "markdown"} and page["title"].startswith("Canals")
+                assert "private red herring" not in req.content.decode()
+                assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
+                segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
+                               read_id=page["read_id"], supporting_quotes=["Névé hid the silver bell."])
             elif source:
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
@@ -1104,7 +1173,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source)
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page)
     if evidence in {"source", "graph"} and (source or published):
         from application_state.agent_conversation.library import read_active_messages
         preview = saved["citation_preview"]
@@ -1120,7 +1189,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if source else 1)
+    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -1130,6 +1199,45 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    if world_page:
+        assert "Névé hid the silver bell." in saved["assistant_text"]
+        claim, = turn.completion.answer_segments
+        assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
+        for call in [*decisions.calls, *wire.calls]:
+            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
+        assert all(b"silver bell" not in call.content for call in decisions.calls)
+        from application_state.agent_conversation.build_related_pages import records, validate_claims
+        from apps.live_control_server.services.build_related_pages import open_page
+        from application_state.agent_conversation.library import read_active_messages
+
+        execution = turn.graph_context_execution
+        read, = records(execution)
+        assert read.read_id == claim.read_id
+        preview = read_active_messages(world)["messages"][-1]["citation_preview"]
+        assert preview == saved["citation_preview"] and preview["surface_id"] == surface
+        passage = open_page(service, world, turn.turn_id, claim.read_id, segment_index=0)
+        expected = ("Névé hid the silver bell." if evidence == "world_page_stale" else
+                    "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+        assert passage["excerpts"] == [expected]
+        with pytest.raises(ValueError):
+            open_page(service, world, turn.turn_id, uuid4())
+        bad_claim = claim.model_copy(update={"read_id": uuid4()})
+        with pytest.raises(ValueError, match="unincluded"):
+            validate_claims(turn.completion.model_copy(update={"answer_segments": [bad_claim]}), execution)
+
+        # A changed catalog cannot launder a foreign page or a different revision.
+        for mutation in ("foreign", "revision", "duplicate"):
+            data = execution.model_dump(mode="json", by_alias=True)
+            pages = next(e["world_pages"] for e in data["events"] if e.get("world_pages"))
+            pointer = next(row for row in pages if row["title"].startswith("Canals"))
+            if mutation == "foreign":
+                pointer["world_id"] = "elsewhere"
+            elif mutation == "revision":
+                pointer["registry_revision"] += 1
+            else:
+                pages.append(pointer)
+            with pytest.raises(ValueError, match="admitted World|acknowledged selection"):
+                type(execution).model_validate_json(json.dumps(data))
     if draft_offer:
         selection, = [e for e in turn.graph_context_execution.events if e.kind == "native_retrieval_selected_v1"]
         assert selection.draft_origin == (surface if wants_draft else None)

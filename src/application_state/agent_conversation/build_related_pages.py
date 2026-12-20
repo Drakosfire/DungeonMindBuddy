@@ -164,6 +164,15 @@ def catalog(policy):
     return policy.related_page_catalog
 
 
+def world_page_catalog(execution):
+    """Non-World actions never acquire a World page offer from the shared settlement."""
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+
+    if getattr(getattr(execution.policy, "action", None), "surface_id", None) == "world":
+        return next((e.world_pages for e in execution.events if type(e) is NativePlaySourceSettledV1), ())
+    return None
+
+
 def effective_catalog(execution):
     from .native_execution import BuildSourceScopeAuthorizedV1
 
@@ -171,6 +180,9 @@ def effective_catalog(execution):
         from .build_source_free import shared_build_page_catalog
 
         return shared_build_page_catalog(execution.events)
+    world_pages = world_page_catalog(execution)
+    if world_pages:
+        return world_pages
     discovered = [event.discovered_pages for event in execution.events
                   if type(event) is BuildSourceScopeAuthorizedV1 and event.discovered_pages is not None]
     if discovered:
@@ -213,7 +225,7 @@ def project(execution):
         return None
     plan = is_plan_catalog(execution)
     if plan or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
-        if plan and not plan_read_enabled(execution):
+        if plan and not discussion_page_read_enabled(execution):
             return None
         acquired = {e.page.document_id for e in records(execution)}
         return {"policy": POLICY, "role": ROLE,
@@ -287,7 +299,9 @@ def is_plan_catalog(execution):
     return type(getattr(execution.policy,'action',None)) in (NativePlanActionV2, NativePlanActionV3)
 
 
-def plan_read_enabled(execution):
+def discussion_page_read_enabled(execution):
+    if world_page_catalog(execution):
+        return True
     from . import types as t
     choices = [e for e in execution.events if isinstance(e, t.PlanRequestedWorkSelectedV2)]
     from .plan_jev_decision import connected_page_review_enabled
@@ -298,7 +312,7 @@ def plan_read_enabled(execution):
 def plan_catalog_available(context, execution):
     """Conditional opening metadata does not grant a saved-page body read."""
     from .native_plan_opening import opening_metadata_available
-    return plan_read_enabled(execution) or opening_metadata_available(context, execution)
+    return discussion_page_read_enabled(execution) or opening_metadata_available(context, execution)
 
 
 def plan_handle(page):
@@ -310,8 +324,8 @@ def _validate_ballot_reads(execution):
     from .native_retrieval import NativeRetrievalSelectedV1
     from . import types as t
     offered = {p.document_id: p for p in (effective_catalog(execution) or ())}
-    if is_plan_catalog(execution):
-        can_read = plan_read_enabled(execution)
+    if is_plan_catalog(execution) or world_page_catalog(execution) is not None:
+        can_read = discussion_page_read_enabled(execution)
     else:
         from .build_source_free import shared_explicit_page_work
 
@@ -343,7 +357,8 @@ def _validate_ballot_reads(execution):
 
 
 def validate_events(execution):
-    if is_plan_catalog(execution) or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
+    if (is_plan_catalog(execution) or world_page_catalog(execution) is not None
+            or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False)):
         return _validate_ballot_reads(execution)
     from .types import (
         ProviderAttemptAuthorizedEventV3,
@@ -556,7 +571,7 @@ def validate_packet(packet, execution):
         raise ValueError("Related authored pages differ from exact admitted reads")
 
 
-def project_claim(segment, reads, *, passage_quotes=()):
+def project_claim(segment, reads, *, passage_quotes=(), locate=None):
     """Derive the existing page pin from one actual read, never model metadata."""
     selected = RelatedPageDraftClaim.model_validate(segment)
     rows = [read for read in reads if read.read_id == selected.read_id]
@@ -567,7 +582,7 @@ def project_claim(segment, reads, *, passage_quotes=()):
     read = rows[0]
     passages = {}
     for quote in passage_quotes:
-        span = unique_quote_span(read.markdown, quote)
+        span = locate(quote) if locate else unique_quote_span(read.markdown, quote)
         if span is None:
             passages.clear()
             break

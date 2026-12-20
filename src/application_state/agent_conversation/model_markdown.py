@@ -172,7 +172,7 @@ def _origin_wrapper(children):
     return bool(separator and dash and revision.isdecimal() and start.isdecimal() and end.isdecimal())
 
 
-def _project_retained_source(markdown):
+def _project_retained_source(markdown, *, replacements=None):
     # Preserve surrounding source exactly. Only owned controls/provenance become
     # visible labels; read hashes/ranges continue to use the original bytes.
     environment = {}
@@ -217,7 +217,7 @@ def _project_retained_source(markdown):
                     collect(child.children or (), base + picture['label_start'])
         collect(children)
 
-    def render(start, end):
+    def render(start, end, *, outer=False):
         result, cursor = [], start
         for node in sorted(nodes, key=lambda item: (item['start'], -item['end'])):
             left, right = node['start'], node['end']
@@ -242,10 +242,39 @@ def _project_retained_source(markdown):
             original_ends = re.findall(r'\r\n|\r|\n', markdown[left:right])
             projected_ends = re.findall(r'\r\n|\r|\n', value)
             value += ''.join(original_ends[len(projected_ends):])
+            if outer and replacements is not None:
+                replacements.append((left, right, len(value)))
             result.append(value)
             cursor = right
         return ''.join(result) + markdown[cursor:end]
-    return render(0, len(markdown))
+    return render(0, len(markdown), outer=True)
+
+
+def retained_quote_locator(markdown):
+    """Map a unique visible quotation back to complete controls in the retained source."""
+    from .source_quote_binding import unique_quote_span
+
+    replacements = []
+    visible = _project_retained_source(markdown, replacements=replacements)
+
+    def boundary(position, *, end):
+        shift = 0
+        for left, right, size in replacements:
+            start = left + shift
+            if position < start or (position == start and end):
+                break
+            if position < start + size:
+                return right if end else left
+            shift += size - (right - left)
+        return position - shift
+
+    def locate(quote):
+        span = unique_quote_span(visible, quote)
+        if span is None:
+            return None
+        return boundary(span[0], end=False), boundary(span[1], end=True)
+
+    return visible, locate
 
 
 # Pure immutable text projection, never access/receipt/permission caching. Match
