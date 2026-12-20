@@ -21,6 +21,8 @@ export function WorldDeletionPanel({scope, selected, current, recovery, stageRec
   stageRecovery: () => void; busy: boolean; setBusy: (value: boolean) => void; cancel: () => void; applied: (report: Report) => void;
 }) {
   const recovering = !!recovery;
+  // Catalog labels can arrive during recovery. Only a new review owns a selection.
+  const selection = recovering ? undefined : selected;
   const [review, setReview] = useState<SelectionReview>();
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
@@ -32,15 +34,15 @@ export function WorldDeletionPanel({scope, selected, current, recovery, stageRec
     const task = new AbortController();
     controller.current = task;
     title.current?.focus();
-    if (!recovering) {
-      void reviewSelection(selected, task.signal).then(value => {
+    if (selection) {
+      void reviewSelection(selection, task.signal).then(value => {
         if (!task.signal.aborted) setReview(value);
       }).catch(() => {
         if (!task.signal.aborted) setError("Couldn’t verify this selection. Go back and review again.");
       });
     }
     return () => task.abort();
-  }, [selected, recovering]);
+  }, [selection]);
 
   async function run() {
     const signal = controller.current?.signal;

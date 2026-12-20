@@ -730,5 +730,6 @@ reads in that tab (open, first removal, recovery). The surviving World
 remained checked and current. The dark drawer showed one selected row
 and no stale pending action after recovery. The only mutation requests
 were the original confirmation and explicit recovery. TypeScript, build
-and 129 focused checks passed. This covers catalog views only. Active
+and 180 focused checks passed, including a pre-removal request in flight
+and a catalog response during recovery. This covers catalog views only. Active
 editors and unsaved draft recovery need separate handling.

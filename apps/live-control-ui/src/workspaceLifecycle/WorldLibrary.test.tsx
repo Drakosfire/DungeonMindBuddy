@@ -855,3 +855,28 @@ it("drops passive peer discoveries after remote completion without losing tab re
     vi.unstubAllGlobals();
   }
 });
+
+it("finishes recovery even if peer catalog labels arrive during receipt verification", async () => {
+  enableDeletion();
+  const channel = {onmessage: (_event: {data: unknown}) => {}, close: vi.fn()};
+  vi.stubGlobal("BroadcastChannel", class { constructor() { return channel; } });
+  try {
+    render(<WorldLibrary close={vi.fn()} />);
+    await screen.findByText("Willow");
+    await waitFor(() => expect(deletion.discoverDeletions).toHaveBeenCalledOnce());
+    let list!: (value: Awaited<ReturnType<typeof api.listWorldContainers>>) => void;
+    vi.mocked(api.listWorldContainers).mockReturnValueOnce(new Promise(resolve => { list = resolve; }));
+    vi.mocked(deletion.discoverDeletions).mockResolvedValueOnce([{world_id:"w",operation_id:crypto.randomUUID()}]);
+    let reply!: (value: ReturnType<typeof deletionResponse>) => void;
+    vi.mocked(api.authenticatedApiFetch).mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+    act(() => channel.onmessage({data:"refresh"}));
+    await click("Check pending deletions (1)");
+    await click("Check pending deletions");
+    expect(await screen.findByText("Checking receipts…")).toBeVisible();
+    await act(async () => list({schema_version:"dmb_world_container_registry_v1",records:[world],deletion_available:true}));
+    expect(screen.getByText("Willow",{selector:"strong"})).toBeVisible();
+    await act(async () => reply(deletionResponse({w:"complete"})));
+    await click("Done");
+    expect(await screen.findByText("No Worlds found.")).toBeVisible();
+  } finally { vi.unstubAllGlobals(); }
+});

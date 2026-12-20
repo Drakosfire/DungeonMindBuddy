@@ -1,3 +1,4 @@
+import { startReadWave } from "../api/inFlightReads";
 import { WORLD_CATALOG_CHANGED } from "./worldSelectionNavigation";
 
 // One endpoint per tab. BroadcastChannel excludes the sender, including
@@ -10,7 +11,9 @@ export function watchPeerCatalog(refresh: () => void) {
     if (!channel) {
       channel = new BroadcastChannel(WORLD_CATALOG_CHANGED);
       channel.onmessage = event => {
-        if (event.data === "refresh") listeners.forEach(listener => listener());
+        if (event.data !== "refresh") return;
+        startReadWave();
+        listeners.forEach(listener => listener());
       };
     }
   } catch { return; } // Opening a picker still reads the catalog without channel support.
