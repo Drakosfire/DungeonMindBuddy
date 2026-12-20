@@ -665,7 +665,7 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(create).toHaveBeenCalledOnce();
   });
 
-it.each(["archive","restore","delete","bulk","peer","busy","late"])(
+it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied"])(
   "binds the next send after library actions through the World session (%s)",async mode=>{
     const prototype=HTMLDialogElement.prototype;
     const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
@@ -684,7 +684,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late"])(
     history.mockImplementation(async(url,init)=>{
       const path=String(url);
       if (path.includes("/active/messages")) {
-        const current=mode==="peer" && revision>3 ? nextId : active;
+        const current=(mode==="peer" || mode==="lost with peer") && revision>3 ? nextId : active;
         return payload(path.includes("view=selection")
           ? {...vacantSelection,active_conversation_id:current,pointer_revision:revision}
           : {...(current ? page : vacant),conversation_id:current,active_conversation_id:current,pointer_revision:revision});
@@ -694,8 +694,13 @@ it.each(["archive","restore","delete","bulk","peer","busy","late"])(
         commands.push(command);
         const operation=path.split("/").pop();
         if (mode==="delete" && commands.length===1) throw new TypeError("receipt lost");
-        if (mode==="late") await delayed;
+        if (mode==="not applied") throw new TypeError("Request interrupted");
+        if (mode.startsWith("late")) await delayed;
         if (command.conversation_id===active) active=null;
+        if (mode.includes("lost")) {
+          revision++;
+          throw new TypeError("Archive response lost");
+        }
         return payload({world_id:world,command_id:command.command_id,command_kind:operation,
           conversation_id:command.conversation_id,active_conversation_id:active,pointer_revision:++revision,recorded_at:at});
       }
@@ -737,15 +742,18 @@ it.each(["archive","restore","delete","bulk","peer","busy","late"])(
       }
       fireEvent.click(button(mode==="delete"?"Delete permanently":"Archive conversation"));
     }
-    if (mode!=="late") await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
+    if (!mode.startsWith("late")) {
+      if (mode.includes("lost") || mode==="not applied") await screen.findByText(/couldn’t confirm this change/);
+      else await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
+    }
     fireEvent.click(button("Close conversations"));
     expect(composer()).toHaveValue("A thought to keep");
     send("What would the pilot notice?",true);
-    if (mode==="late") {
+    if (mode.startsWith("late")) {
       expect(post).not.toHaveBeenCalled();
       await act(async()=>finish());
     }
-    if (mode==="peer") {
+    if (mode==="peer" || mode==="lost with peer") {
       await screen.findByText(/couldn’t confirm the switch/);
       expect(post).not.toHaveBeenCalled();
       expect(composer()).toBeEnabled();
@@ -754,7 +762,8 @@ it.each(["archive","restore","delete","bulk","peer","busy","late"])(
     await screen.findByText("Answer 1");
     expect(post).toHaveBeenCalledOnce();
     expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
-      expected_pointer_revision:mode==="bulk"?5:4,expected_active_conversation_id:mode==="restore"?id:null});
+      expected_pointer_revision:mode==="bulk"?5:mode==="not applied"?3:4,
+      expected_active_conversation_id:mode==="restore" || mode==="not applied"?id:null});
     expect(commands[0]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id,
       conversation_id:mode==="restore" || mode==="bulk"?nextId:id});
     if (mode==="bulk") expect(commands[1]).toMatchObject({expected_pointer_revision:4,conversation_id:id});

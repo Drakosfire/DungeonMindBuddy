@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import {changeConversationLifecycle,type ResumeConversationCommand} from "../api/conversationLibraryApi";
+import {changeConversationLifecycle,readActiveSelection,type ResumeConversationCommand} from "../api/conversationLibraryApi";
 import {runBulkConversationLifecycle} from "./conversationBulkLifecycle";
 import {clientKey,type Thread} from "./conversationController";
 import {selectThread,type Selection} from "./conversationSelection";
@@ -10,7 +10,7 @@ type LibraryProps=ComponentProps<typeof ConversationLibrary>;
 
 /** Each library write advances the World pointer, including actions on
  * archived threads. The transcript keeps its immutable baseline until close.
- * Only a verified receipt can supply a replacement destination. */
+ * An uncertain write requires a separate read before the next dispatch. */
 export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:boolean,
     busy:boolean,select:(next:Selection)=>void) {
   const [open,setOpen]=useState(false);
@@ -18,6 +18,7 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
   const current=updated ?? thread;
   const receipt=useRef<Thread|undefined>(undefined);
   const pending=useRef<Promise<void>|undefined>(undefined);
+  const uncertain=useRef<Parameters<typeof changeConversationLifecycle>|undefined>(undefined);
   const live=useRef(false);
   useLayoutEffect(()=>{
     live.current=true;
@@ -27,12 +28,27 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
   function close(){
     setOpen(false);
     const writing=pending.current;
-    if (!receipt.current && !writing) return;
+    if (!receipt.current && !writing && !uncertain.current) return;
     // Closing during a write permits typing immediately. A peer selection
     // must still fail the independent active-history check before dispatch.
     select({key:clientKey(),verify:async signal=>{
       await writing;
       signal.throwIfAborted();
+      if (uncertain.current) {
+        // Verify the destination only. Never infer a successful mutation
+        // from a pointer, or replay an unacknowledged command on close.
+        const [command,operation]=uncertain.current;
+        const head=await readActiveSelection(world,signal);
+        const before=command.expected_active_conversation_id;
+        const after=operation!=="restore" && command.conversation_id===before ? null : before;
+        const delta=head.pointer_revision-command.expected_pointer_revision;
+        if ((delta===0 && head.active_conversation_id===before)
+            || (delta===1 && head.active_conversation_id===after)) {
+          return {expected_pointer_revision:head.pointer_revision,
+            expected_active_conversation_id:head.active_conversation_id};
+        }
+        throw new Error("The active conversation changed during the library operation");
+      }
       const next=receipt.current ?? thread;
       if (!next) throw new Error("No verified library selection");
       return next;
@@ -47,7 +63,8 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
         expected_active_conversation_id:result.active_conversation_id};
       receipt.current=next;
       if (live.current) setUpdated(next);
-    },()=>undefined);
+      uncertain.current=undefined;
+    },()=>{uncertain.current=args;});
     pending.current=observing;
     void observing.then(()=>{if (pending.current===observing) pending.current=undefined;});
     return submitted;
