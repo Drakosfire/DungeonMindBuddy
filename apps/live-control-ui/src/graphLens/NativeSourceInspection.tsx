@@ -22,7 +22,7 @@ function sourceKind(source: NativeSourceMetadata) {
 const failureText=(e:unknown)=>e instanceof Error?e.message:'Sources are unavailable.';
 
 /** Human navigation and exact reads; filters never restrict agent evidence. */
-export function NativeSourceInspection({worldId,onChoose,disabled=false,initialKind=""}:{worldId:string;onChoose?:(reference:AuthoredSourceReferenceV1)=>void;disabled?:boolean;initialKind?:""|"recap"}) {
+export function NativeSourceInspection({worldId,onChoose,disabled=false,unavailableText,initialKind=""}:{worldId:string;onChoose?:(reference:AuthoredSourceReferenceV1)=>void;disabled?:boolean;unavailableText?:string;initialKind?:""|"recap"}) {
  const id=useId(),generation=useRef(0);
  const [catalog,setCatalog]=useState<NativeSourceCatalog|null>(null),[failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0),[query,setQuery]=useState(''),[kind,setKind]=useState<string>(initialKind),[campaign,setCampaign]=useState(''),[session,setSession]=useState('');
@@ -85,7 +85,7 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
  ),[matches,kind,campaign,session]);
  return <section aria-label="Source browser">
   <button type="button" onClick={()=>{setCatalog(null);setSelected(null);setBody(null);setSections([]);setPassage('');setRefresh(v=>v+1);}}>Refresh sources</button>
-  {failure?<p role="alert">{failure}</p>:!current?<p role="status">Loading sources…</p>:<>
+  {failure?<p role="alert">{unavailableText??failure}</p>:!current?<p role="status">Loading sources…</p>:<>
    <p role="status">{sources.length} admitted sources · {current.catalogue.complete?'Complete source view':'Partial source view'}</p>
    {!current.navigation_complete&&<p role="status">Some source names or filters are unavailable. Sources without titles use their list number and type. Some filtered results may omit them.</p>}
    <div className="native-source-inspection__filters">
@@ -99,7 +99,7 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
     <article aria-label="Selected source">
      {!selected?<p>Choose a source to read its saved text.</p>:<><h3>{displayNames.get(selected)}</h3>
       {selected.navigation.origin_matches_current_metadata===false&&<p>Current page name; the text below is the selected saved source version.</p>}
-      {readFailure?<p role="alert">{readFailure}</p>:body===null?<p role="status">Opening exact source…</p>:<>
+      {readFailure?<p role="alert">{unavailableText??readFailure}</p>:body===null?<p role="status">Opening exact source…</p>:<>
        <label htmlFor={`${id}-passage`}>Read passage<select id={`${id}-passage`} value={passage} onChange={e=>setPassage(e.target.value)}><option value="">Whole source</option>{attachingRecap
         ?recapPassages.map((section,index)=><option key={section.section_id} value={section.section_id}>Published passage {index+1}</option>)
         :passages.map(section=><option key={section.section_id} value={section.section_id}>{section.label} · lines {section.line_start}–{section.line_end}</option>)}</select></label>

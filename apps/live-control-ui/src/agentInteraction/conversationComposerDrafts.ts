@@ -1,11 +1,29 @@
 import {createContext,createElement,useCallback,useContext,useLayoutEffect,useRef,useState,useSyncExternalStore,type Dispatch,type ReactNode,type SetStateAction} from 'react';
 
+import {isWorldSelection} from "./authoredGraphReferences";
+import type {AuthoredReference} from "../api/types";
+
+export type WorldDraft = string | {text:string; references:readonly AuthoredReference[]};
+export type WorldDrafts = Record<string,WorldDraft>;
+
+export function worldDraft(text:string,references?:readonly AuthoredReference[]):WorldDraft {
+  return references?.length ? {text,references} : text;
+}
+
+function validWorldDraft(entry:unknown,scope:string) {
+  if (typeof entry==="string") return true;
+  if (!entry || typeof entry!=="object" || Object.keys(entry).sort().join(",")!=="references,text"
+      || !("text" in entry) || typeof entry.text!=="string" || !("references" in entry)) return false;
+  const [,world]=JSON.parse(scope);
+  return isWorldSelection(entry.references,world) && entry.references.length>0;
+}
+
 export const COMPOSER_DRAFT_WRITE_WARNING = 'This tab couldn’t save your unsent text. Keep a copy before reloading.';
 export const COMPOSER_DRAFT_READ_WARNING = 'Saved unsent text couldn’t be read. Keep a copy of new typing before reloading.';
 const schema = 'dmb_conversation_composer_drafts_v1';
 export const composerDraftStorageKey = (worldId:string) => `dmb:conversation-composer-drafts:v1:${encodeURIComponent(worldId)}`;
-type Drafts = Record<string,string>;
-interface Snapshot {worldId:string|null;drafts:Drafts;warning:string|null;readBlocked:boolean}
+type Drafts<T extends WorldDraft=string> = Record<string,T>;
+interface Snapshot<T extends WorldDraft> {worldId:string|null;drafts:Drafts<T>;warning:string|null;readBlocked:boolean}
 
 export function registeredDraftKey(route:string|null|undefined, workspace:string) {
   return JSON.stringify(["registered",route,workspace]);
@@ -17,7 +35,7 @@ function admittedKey(destination:string,index:number) {
   return JSON.stringify(["admitted",destination,index]);
 }
 
-export function composerSlots(drafts:Drafts,destination:string) {
+export function composerSlots(drafts:WorldDrafts,destination:string) {
   let current=destination;
   if (!drafts[current]) return {current,available:current};
   let index=0;
@@ -29,7 +47,7 @@ export function composerSlots(drafts:Drafts,destination:string) {
   return {current,available};
 }
 
-export function bindPendingDraft(drafts:Drafts,from:string,to:string):Drafts {
+export function bindPendingDraft<T extends WorldDraft>(drafts:Drafts<T>,from:string,to:string):Drafts<T> {
   // An empty staged value records a clear while thread selection is pending.
   if (from===to || !Object.prototype.hasOwnProperty.call(drafts,from)) return drafts;
   const next={...drafts,[to]:drafts[from]};
@@ -57,8 +75,8 @@ function validDestination(key:string) {
     && registeredDraftKey(route,workspace)===key;
 }
 
-function load(worldId:string|null):Snapshot {
-  const empty:Snapshot={worldId,drafts:{},warning:null,readBlocked:false};
+function load<T extends WorldDraft>(worldId:string|null,valid:(entry:unknown,scope:string)=>boolean):Snapshot<T> {
+  const empty:Snapshot<T>={worldId,drafts:{},warning:null,readBlocked:false};
   if(!worldId)return empty;
   try {
     const raw=window.sessionStorage.getItem(composerDraftStorageKey(worldId));
@@ -66,7 +84,7 @@ function load(worldId:string|null):Snapshot {
     const value=JSON.parse(raw);
     if(!value||Object.keys(value).sort().join(',')!=='drafts,schema,world_id'||value.schema!==schema||value.world_id!==worldId||!value.drafts
       ||typeof value.drafts!=='object'||Array.isArray(value.drafts)
-      ||!Object.entries(value.drafts).every(([key,text])=>validDraftKey(key)&&typeof text==='string'))
+      ||!Object.entries(value.drafts).every(([key,text])=>validDraftKey(key)&&valid(text,worldId)))
       throw new Error('Invalid composer recovery scope or shape');
     return {...empty,drafts:value.drafts};
   } catch {
@@ -76,16 +94,17 @@ function load(worldId:string|null):Snapshot {
 }
 
 /** Page lifetime owns memory; sessionStorage owns only the reload copy. */
-class DraftStore {
-  private worlds=new Map<string|null,Snapshot>();
+class DraftStore<T extends WorldDraft> {
+  constructor(private valid:(entry:unknown,scope:string)=>boolean) {}
+  private worlds=new Map<string|null,Snapshot<T>>();
   private listeners=new Set<()=>void>();
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
-  snapshot=(worldId:string|null):Snapshot=>{
+  snapshot=(worldId:string|null):Snapshot<T>=>{
     let value=this.worlds.get(worldId);
-    if(!value){value=load(worldId);this.worlds.set(worldId,value);}
+    if(!value){value=load<T>(worldId,this.valid);this.worlds.set(worldId,value);}
     return value;
   };
-  update(worldId:string|null,action:SetStateAction<Drafts>){
+  update(worldId:string|null,action:SetStateAction<Drafts<T>>){
     const before=this.snapshot(worldId);
     const drafts=typeof action==='function'?action(before.drafts):action;
     if(drafts===before.drafts)return;
@@ -105,26 +124,38 @@ class DraftStore {
     for(const listener of [...this.listeners])listener();
   }
 }
-const DraftOwner=createContext<DraftStore|null>(null);
+function createStores(){
+  return {text:new DraftStore<string>(entry=>typeof entry==="string"),world:new DraftStore<WorldDraft>(validWorldDraft)};
+}
+const DraftOwner=createContext<ReturnType<typeof createStores>|null>(null);
 export function ConversationComposerDraftProvider({children}:{children:ReactNode}){
-  const [owner]=useState(()=>new DraftStore());
+  const [owner]=useState(createStores);
   return createElement(DraftOwner.Provider,{value:owner},children);
 }
 
-/** One active writer, retired consumer callbacks never regain authority. */
-export function useConversationComposerDrafts(worldId:string|null): {
-  composerDrafts:Drafts;setComposerDrafts:Dispatch<SetStateAction<Drafts>>;composerDraftWarning:string|null;
-} {
+function useStores(){
   const shared=useContext(DraftOwner);
-  const [isolated]=useState(()=>new DraftStore());
-  const owner=shared??isolated;
+  const [isolated]=useState(createStores);
+  return shared??isolated;
+}
+
+export function useConversationComposerDrafts(worldId:string|null) {
+  return useScopedDrafts(useStores().text,worldId);
+}
+
+export function useWorldComposerDrafts(account:string,world:string) {
+  return useScopedDrafts(useStores().world,JSON.stringify([account,world]));
+}
+
+/** One active writer, retired consumer callbacks never regain authority. */
+function useScopedDrafts<T extends WorldDraft>(owner:DraftStore<T>,worldId:string|null) {
   const lifecycle=useRef({owner,worldId,epoch:0,mounted:true});
   if(lifecycle.current.owner!==owner||lifecycle.current.worldId!==worldId)
     lifecycle.current={owner,worldId,epoch:lifecycle.current.epoch+1,mounted:lifecycle.current.mounted};
   const epoch=lifecycle.current.epoch;
   useLayoutEffect(()=>{lifecycle.current.mounted=true;return()=>{lifecycle.current.mounted=false;};},[owner]);
   const snapshot=useSyncExternalStore(owner.subscribe,()=>owner.snapshot(worldId),()=>owner.snapshot(worldId));
-  const setComposerDrafts=useCallback<Dispatch<SetStateAction<Drafts>>>(action=>{
+  const setComposerDrafts=useCallback<Dispatch<SetStateAction<Drafts<T>>>>(action=>{
     const current=lifecycle.current;
     if(!current.mounted||current.owner!==owner||current.worldId!==worldId||current.epoch!==epoch)return;
     owner.update(worldId,action);
@@ -134,7 +165,7 @@ export function useConversationComposerDrafts(worldId:string|null): {
 
 /** Move only this tab's unsent message, without subscribing the editor to typing. */
 export function useBindComposerDraft(worldId: string | null) {
-  const owner = useContext(DraftOwner);
+  const owner = useContext(DraftOwner)?.text;
   return useCallback((from: string, to: string) => {
     if (!worldId) return;
     owner?.update(worldId, drafts => {

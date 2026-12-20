@@ -16,7 +16,7 @@ function errorText(error: unknown) {
 const INITIAL_OBJECT_LIMIT = 50;
 
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
+export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false,unavailableText}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean;unavailableText?:string}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphObjectIndex|null>(null);
@@ -69,7 +69,7 @@ export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=fals
    <label htmlFor={queryId}>Find an object</label>
    <input id={queryId} className="surface-context-select" type="search" ref={queryInput} autoFocus={autoFocusSearch} value={query} onChange={event=>setQuery(event.target.value)} />
    {failure ? <>
-    <p role="alert">{failure}</p>
+    <p role="alert">{unavailableText??failure}</p>
     <button type="button" className="surface-context-action" onClick={()=>setRefresh(value=>value+1)}>Retry</button>
    </> : !catalog ? <p role="status">Loading World objects…</p> : results.length ? (
     <ul>{results.slice(0,limit).map(result=><li key={result.id}>

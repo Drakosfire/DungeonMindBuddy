@@ -15,7 +15,8 @@ import {deferredComponent} from "../ui/deferredComponent";
 import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRosterResult";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
-import {bindPendingDraft,composerSlots,useConversationComposerDrafts} from "./conversationComposerDrafts";
+import {MessageReferences,UnsentMessage} from "./WorldMessageReferences";
+import {bindPendingDraft,composerSlots,useWorldComposerDrafts,worldDraft,type WorldDraft,type WorldDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
@@ -35,10 +36,9 @@ const DraftReview = deferredComponent(
   "draft review", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
 );
 
-const MessageReferences = deferredComponent(
-  async () => ({default:(await import("../surface/SurfaceGraphReferenceInput")).SurfaceGraphReferenceInput}),
-  "message references", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
-);
+function unsentMessage(row:Row) {
+  return worldDraft(row.text,row.references);
+}
 
 const StatblockEvidence = deferredComponent(
   async () => ({default:(await import("../planSurface/components/SavedStatblockPdfEvidence")).SavedStatblockPdfEvidence}),
@@ -86,8 +86,8 @@ export function WorldConversationSession(props:Props) {
   const {account,world} = props;
   // Retire unsaved alternative edits with this account and World, not a thread switch.
   const edits=useMemo<import("./ConversationDraftEditor").DraftEdits>(()=>new Map(),[account,world]);
-  const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
-  const [unsent,setUnsent] = useState<string[]>([]);
+  const drafts = useWorldComposerDrafts(account,world);
+  const [unsent,setUnsent] = useState<WorldDraft[]>([]);
   const retain=useRetainUnsent();
   const [active,setActive] = useState<{owner:Session;selection?:Destination}>();
   const sessions = useRef(new Set<Session>()).current;
@@ -99,7 +99,7 @@ export function WorldConversationSession(props:Props) {
     retainedKeys.add(row.key);
     return true;
   }
-  function keep(texts:string[]) {
+  function keep(texts:WorldDraft[]) {
     if (!texts.length) return;
     if (retain) retain(world,texts);
     else setUnsent(old=>[...old,...texts]);
@@ -122,7 +122,7 @@ export function WorldConversationSession(props:Props) {
         // Retain their text in the original World, never as a new submission.
         retain?.(world,session.snapshot()
           .filter(row=>!row.retryDiscussion && (takeRefusal(row) || row.observation==="queued" || row.observation==="held"))
-          .map(row=>row.text));
+          .map(unsentMessage));
         session.dispose();
       }
       sessions.clear();
@@ -143,18 +143,18 @@ export function WorldConversationSession(props:Props) {
     handoff.clear();
   },[active,handoff,world,drafts.setComposerDrafts]);
 
-  function select(next?:Destination, staged:string[] = []) {
+  function select(next?:Destination, staged:WorldDraft[] = []) {
     if (!active) return;
     const previous = active.owner;
     // Unsubmitted messages have no durable identity yet. Preserve their text
     // in this World, without sending to either side of the pointer change.
     const held = previous.snapshot().filter(row => takeRefusal(row) || previous.cancel(row.key));
-    const retained = [...held.filter(row=>!row.retryDiscussion).map(row => row.text),...staged.filter(Boolean)];
+    const retained = [...held.filter(row=>!row.retryDiscussion).map(unsentMessage),...staged.filter(Boolean)];
     keep(retained);
     // A switch retires the view. Finish observing dispatched requests against
     // their captured thread until they settle or exhaust the recovery budget.
     const release = () => {
-      keep(previous.snapshot().filter(takeRefusal).map(row=>row.text));
+      keep(previous.snapshot().filter(takeRefusal).map(unsentMessage));
       if (previous.snapshot().some(row => row.observation !== "settled"
           && row.observation !== "cancelled" && (row.recovery !== "paused" || row.memoryOnly))) return;
       unsubscribe();
@@ -171,12 +171,12 @@ export function WorldConversationSession(props:Props) {
     {unsent.length > 0 && <details>
       <summary>Unsent text from earlier conversations ({unsent.length})</summary>
       <p>Kept in this tab until reload.</p>
-      {unsent.map((text,index) => <p key={index}>{text}</p>)}
+      {unsent.map((draft,index) => <UnsentMessage key={index} draft={draft} world={world}/>)}
     </details>}
   </>;
 }
 
-type SelectedProps = Props & {edits:import("./ConversationDraftEditor").DraftEdits;selection?:Destination;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Destination,staged?:string[])=>void};
+type SelectedProps = Props & {edits:import("./ConversationDraftEditor").DraftEdits;selection?:Destination;drafts:ReturnType<typeof useWorldComposerDrafts>;select:(next?:Destination,staged?:WorldDraft[])=>void};
 
 function Conversation({world,workspace,owner,selection,select,drafts,edits}:SelectedProps & {owner:Session}) {
   const handoff=useWorldHandoff();
@@ -197,11 +197,11 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const [attempt,retry] = useState(0);
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
-  const [staged,stage] = useState<Record<string,string>>({});
+  const [staged,stage] = useState<WorldDrafts>({});
   const {draftKey:destination}=workspace;
   const {current:draftKey,available}=composerSlots({...drafts.composerDrafts,...staged},destination);
   useLayoutEffect(() => {
-    const bind=(messages:Record<string,string>)=>admissionDraftKey && admissionDraftKey!==destination
+    const bind=(messages:WorldDrafts)=>admissionDraftKey && admissionDraftKey!==destination
       ? bindPendingDraft(messages,admissionDraftKey,available) : messages;
     const commit=resolved && Object.keys(staged).length>0;
     drafts.setComposerDrafts(previous=>bind(commit ? {...previous,...staged} : previous));
@@ -414,6 +414,12 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   },[page,rows]);
   const pointer = owner.pointer();
   const switching = !!selection && !resolved;
+  const draft=staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? "";
+  const text=typeof draft==="string" ? draft : draft.text;
+  const references=typeof draft==="string" ? undefined : draft.references;
+  function updateDraft(value:WorldDraft) {
+    (switching ? stage : drafts.setComposerDrafts)(previous=>({...previous,[draftKey]:value}));
+  }
   const input=useRef<HTMLTextAreaElement>(null);
   const peer=selection && "snapshot" in selection ? selection : undefined;
   const [buildReview,setBuildReview]=useState<string>();
@@ -540,7 +546,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
       inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
-      observedReply={observedReply} text={staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? ""}
-      setText={value => (switching ? stage : drafts.setComposerDrafts)(previous => ({...previous,[draftKey]:value}))}/>
+      observedReply={observedReply} text={text} references={references}
+      picker={{world,draftKey,change:next=>updateDraft(worldDraft(text,next))}}
+      setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>updateDraft("")}/>
   </section>;
 }
