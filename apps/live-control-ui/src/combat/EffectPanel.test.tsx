@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import {useState} from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
@@ -45,7 +46,8 @@ it('requires targets and distinguishes round steps from turns',()=>{
   fill('Amount or dice','2d6');
   click('Start effect');
   expect(screen.getByRole('alert').textContent).toContain('affected');
-  fireEvent.click(screen.getAllByLabelText('Crew')[0]);
+  click('+ Add targets');
+  fireEvent.click(screen.getByLabelText('Crew'));
   click('Start effect');
   expect(screen.getByText(/Round close · damage 2d6/)).toBeTruthy();
   click('End Scorch');
@@ -57,5 +59,30 @@ it('distinguishes creatures with the same name by roster position',()=>{
   const {draft}=manualCombatRecord();
   draft.entities.push({...draft.entities[0],id:'second'});
   render(<EffectPanel draft={draft} source="second" close={()=>{}} commit={()=>true}/>);
-  expect(screen.getAllByLabelText('Crew · #1')[0]).not.toBe(screen.getAllByLabelText('Crew · #2')[0]);
+  expect(screen.queryByLabelText('Crew · #1')).toBeNull();
+  click('+ Add targets');
+  fill('Search targets','#2');
+  expect(screen.queryByLabelText('Crew · #1')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Crew · #2'));
+  fill('Search targets','missing');
+  expect(screen.getByText('No matching combatants')).toBeTruthy();
+  click('Done with targets');
+  fireEvent.click(screen.getByLabelText('Remove Crew · #2 from targets'));
+  click('+ Add targets');
+  expect(screen.getByLabelText('Crew · #2')).not.toBeChecked();
+});
+
+it('keeps search separate from Enter to start concentration without targets',async()=>{
+  const user=userEvent.setup();
+  render(<TestPanel/>);
+  expect(screen.queryByLabelText('Crew')).toBeNull();
+  await user.type(screen.getByLabelText('Effect name'),'Ward');
+  click('Concentration');
+  click('+ Add targets');
+  await user.type(screen.getByLabelText('Search targets'),'cre{Enter}');
+  expect(screen.getByLabelText('Crew')).toBeTruthy();
+  click('Done with targets');
+  await user.click(screen.getByLabelText('Effect name'));
+  await user.keyboard('{Enter}');
+  expect(screen.getByText('End Ward')).toBeTruthy();
 });

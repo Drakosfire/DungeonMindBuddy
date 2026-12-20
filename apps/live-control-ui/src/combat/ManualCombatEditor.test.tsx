@@ -246,7 +246,8 @@ it('resolves a turn prompt and undoes the resource and pending decision together
   const click=(label:string)=>fireEvent.click(screen.getByRole('button',{name:label}));
   click('Effects for Crew');
   fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Drain'}});
-  fireEvent.click(within(screen.getByRole('dialog')).getAllByLabelText('Crew')[0]);
+  click('+ Add targets');
+  fireEvent.click(within(screen.getByRole('dialog')).getByLabelText('Crew'));
   click('+ Recurring step');
   fireEvent.change(screen.getByLabelText('Amount or dice'),{target:{value:'1'}});
   click('Start effect');

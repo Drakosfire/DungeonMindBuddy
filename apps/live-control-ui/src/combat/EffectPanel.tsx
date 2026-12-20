@@ -63,6 +63,7 @@ export function EffectPanel({draft,source,commit,close}:{
   useEffect(()=>{
     const dialog=ref.current!;
     dialog.showModal();
+    dialog.querySelector<HTMLInputElement>(".effect-name")?.focus();
     return ()=>dialog.close();
   },[]);
   return createPortal(<dialog ref={ref} className="combat-effects" aria-label="Ongoing effects"
