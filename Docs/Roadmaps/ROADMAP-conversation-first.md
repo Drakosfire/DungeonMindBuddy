@@ -8,7 +8,7 @@ Delivery plan · 2026-12-19 · Signed-in World conversation across Home, Build, 
 
 A GM can also talk to Buddy with **zero surface capabilities**. With an authorized World and a working provider, the same conversation can brainstorm, answer from dialogue, remember corrections and continue across navigation. Remove every editor, saved page, active session and domain tool. The composer, replies, history and recovery still work.
 
-**Next delivery priority** — Make the existing World host run that conversation in the integration harness. Prove the empty registration and fourth workspace first. Then migrate Build and Adventure, including active sessions, to the same contract and remove their competing paths in one production cutover. Individual tools cannot substitute for this milestone.
+**Current work is C3.** The integrated test host runs the shared conversation across Home, Build and Adventure, including active play. Finish connecting authorized actions, review, recovery and saved results through that same owner. Switch all production entry points together in C4.
 
 ## G0 · A GM can always talk to Buddy
 
@@ -77,7 +77,26 @@ Keep technical details in protected diagnostics. Preserve actionable failures, s
 
 ## Where implementation stands
 
-At main `4e7a1175573`, the replacement exists in pieces. [WorldAgentConversation](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) still mounts the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). The [new controller](../../apps/live-control-ui/src/agentInteraction/conversationController.ts), [delivery](../../apps/live-control-ui/src/agentInteraction/conversationDelivery.ts), [recovery](../../apps/live-control-ui/src/agentInteraction/recoveringConversation.ts) and [composer](../../apps/live-control-ui/src/agentInteraction/ConversationComposer.tsx) have test consumers. A merged component does not establish adoption by the dock.
+[BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) accepts a conversation host. The [browser harness](../../apps/live-control-ui/tests/ConversationHostEntry.tsx) supplies [WorldConversationHost](../../apps/live-control-ui/src/LocalWorkspace.tsx). The ordinary [App entry](../../apps/live-control-ui/src/App.tsx) still uses the legacy path. Merging a slice does not switch the signed-in dock.
+
+| Stage | Evidence on the replacement path | Still to prove |
+|---|---|---|
+| C0–C1 | The [inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) records the baseline failures. [Durable turn checks](../../tests/test_saved_turn_recovery.py) exercise admission, two-tab races and exact recovery. | Reconcile submissions after another tab changes the active thread. A local two-tab run left two stale sends unanswered. Never move them to the other thread or repeat a possible effect. Keep the matched performance and regression gates. |
+| C2 | [Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise message submission, a fourth registration, an empty registration, broken history and navigation. | Complete the [fault matrix](#fault-matrix) on the integrated candidate and record the negative controls. |
+| C3 | Shared discussion, optional context and evidence run in the test host. [Completed session citations](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) reopen after navigation. [Roster selection](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) distinguishes a proposed command from missing or competing sheets. | Connect explicit preparation to the authorized executor, saved receipt, GM choices and card refresh. Finish the other operation, review, retry and result families in the inventory. |
+| C4–C5 | Production still has the conflicts below. | Remove the competing paths, qualify one candidate with Think with me, activate the reviewed release and verify the signed-in product on desktop and narrow layouts. |
+
+### Local evidence and the signed-in checkpoint
+
+These Chromium runs used disposable Worlds, local operator access, Jev 1.14.0 and gpt-6-luna. Each uses a different revision. None establishes signed-in behavior or benchmark qualification.
+
+- [Cross-page continuity](https://github.com/Drakosfire/DungeonMindBuddy/pull/7982) at `e78c1d73cf5` saved four first-attempt turns in one thread. The GM switched from Build during a reply, changed a brass heron's toll from coins to apologies in Adventure, started play and returned to Build after reload. The last answer risked attributing the invented toll to the saved page. Score recorded facts separately from ideas.
+- [Saved page recall](https://github.com/Drakosfire/DungeonMindBuddy/pull/7977) at `4a9c1c53561` found Lysandro on a different World page while Adventure was open. The quote reopened and a chat-only change survived the switch to Build and reload on Home.
+- [Session recall](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) at `a3ad01e35de` identified two participants and one absentee from Home without a document. Both the scene note and closing reflection reopened in Adventure. A follow-up produced an explicitly invented consequence. The planned, prepared and confirmed participation benchmark remains open.
+
+**Check in at the first genuine signed-in demonstration.** Repeat the four-turn path in one isolated World through the normal product UI. Verify the original targets, new context, saved sequence and effects. Report the revision, transcript highlights, failures and remaining work promptly.
+
+### Production conflicts to remove together
 
 | Conflict with G0 | Required disposition |
 |---|---|
@@ -105,7 +124,7 @@ Start every PR from refreshed main after the preceding dependency lands. Keep te
 
 ### C2 · Prove the shared owner in the actual World host
 
-**Next implementation PR.** Mount the replacement through the existing World host in the integration harness. Exercise the real registration boundary, composer, transcript, thread selection, delivery and recovery together. Start with empty capabilities. Add a fourth test workspace by registration alone. Repeat the identical interaction with a throwing reader, a working reader and a revoked action. Inspect the diff for any new surface-specific conversation logic.
+**Integration contract.** Mount the replacement through the existing World host in the integration harness. Exercise the real registration boundary, composer, transcript, thread selection, delivery and recovery together. Start with empty capabilities. Add a fourth test workspace by registration alone. Repeat the identical interaction with a throwing reader, a working reader and a revoked action. Inspect the diff for any new surface-specific conversation logic.
 
 Keep in-memory intake when persistence fails and explain loss of reload protection when material. Preserve unreadable records. Give waits tested deadlines, truthful outcomes and cancellation. Keep New conversation independent. Reconcile terminal-first, history-first and lost-response delivery without duplicate rows or lost focus.
 
