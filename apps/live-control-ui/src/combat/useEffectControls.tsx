@@ -33,8 +33,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
       ?draft.entities.find(entity=>entity.id===id)?.conditions??[]:[];
     const title=[...conditions,...items.map(a=>[a.name,...a.instructions.map(trigger)].join(' · '))].join(', ');
-    const label=conditions[0]??(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
-    const count=items.length+conditions.length;
+    const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
+    const count=items.length;
     return <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
         aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget})}>
