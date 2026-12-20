@@ -3218,10 +3218,11 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   expect(postWorldAgentNewConversation).not.toHaveBeenCalled();
 });
 
-it("registers a fourth workspace on the World host and survives losing its only capability",async()=>{
+it.each([true,false])("registers a fourth workspace on the World host (reader retained %s)",async retained=>{
   worldAccess(false);
   scope.routing=true;
-  const read=vi.fn(()=>({title:"Map",text:"Private map",selection:"",truncated:false}));
+  const excerpt={title:"Map",text:"Private map",selection:"map",truncated:false};
+  const read=vi.fn(()=>excerpt);
   const map={...atlas,draftReader:{current:()=>true,read}};
   const host=(withReader:boolean)=><SelectedWorldProvider locationSnapshot="/combat?world=world">
     <WorldConversationHost route="combat" pageAdmitted workspace={withReader ? map : atlas}>
@@ -3235,11 +3236,13 @@ it("registers a fourth workspace on the World host and survives losing its only 
   requestDraft=new Promise(resolve=>{ask=resolve;});
   send("What is on the map?");
   await waitFor(()=>expect(requests).toHaveLength(1));
-  view.rerender(host(false));
+  expect(read).not.toHaveBeenCalled();
+  expect(new Headers(vi.mocked(apiFetch).mock.calls[0][1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
+  if (!retained) view.rerender(host(false));
   await act(async()=>ask());
   await screen.findByText("Reply saved.");
-  expect(read).not.toHaveBeenCalled();
-  expect(drafts).toEqual([null]);
+  expect(read).toHaveBeenCalledTimes(retained ? 1 : 0);
+  expect(drafts).toEqual([retained ? excerpt : null]);
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
   requestDraft=undefined;
   send("Imagine a crossing instead.",true);
@@ -3247,7 +3250,7 @@ it("registers a fourth workspace on the World host and survives losing its only 
   expect(requests.map(r=>r.surface)).toEqual(Array(2).fill({surface_id:"workspace",instance_id:"atlas"}));
   expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
   expect(requests.every(r=>r.origin_work===undefined && r.primary_work===null)).toBe(true);
-  expect(read).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(retained ? 1 : 0);
 });
 
 it("keeps one live conversation through BuddyApp Home, Build and Home again",async()=>{
