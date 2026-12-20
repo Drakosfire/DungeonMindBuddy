@@ -64,6 +64,10 @@ export interface PlanPlacementCatalogV2 {
 }
 export type PlanPlacementCatalog = PlanPlacementCatalogV1 | PlanPlacementCatalogV2;
 
+export function planThreadNamespace(worldId: string, documentId: string): string {
+  return `world-plan-agent:world:${encodeURIComponent(worldId)}:document:${encodeURIComponent(documentId)}`;
+}
+
 export interface PlanAuthoredProposal {
   schema:'dmb_plan_authored_proposal_v1';capture:PlanAuthoringCapture;replacement_markdown:string;
   origin:{schema:'dmb_plan_jev_proposal_origin_v1';continuation_of_action_id?:string;action_id:string;idempotency_key:string;conversation_id:string;turn_id:string;

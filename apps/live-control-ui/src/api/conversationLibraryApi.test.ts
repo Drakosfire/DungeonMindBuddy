@@ -98,6 +98,16 @@ it('admits only scoped active-message metadata without execution or action grant
  const v={schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:4,
   messages:[{turn_id:tid,idempotency_key:tid,revision:2,sequence:3,status:'completed',user_text:'Question',assistant_text:'Answer',citation_preview:null,reply_object:null,authored_references:null,provenance:{world_id:'world',surface_id:'build'}}],next_before_sequence:3};
  response(v);expect((await readActiveConversationMessages('world')).messages[0].assistant_text).toBe('Answer');
+ const pending={...v.messages[0],plan_suggestion_id:tid,provenance:{world_id:'world',surface_id:'plan',
+   primary_work:{kind:'plan',resolution:'resolved',object_id:cid,object_revision:3}}};
+ const v5={...v,schema:'dmb_active_conversation_messages_v5'};
+ response({...v5,messages:[pending]});
+ expect((await readActiveConversationMessages('world')).messages[0].plan_suggestion_id).toBe(tid);
+ for(const patch of [{plan_review_state:'discarded'},{plan_suggestion_id:'bad'},{status:'failed'},
+   {provenance:{...pending.provenance,surface_id:'play'}},{provenance:{...pending.provenance,primary_work:{resolution:'absent'}}}]) {
+   response({...v5,messages:[{...pending,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
  const plan = {...v.messages[0], provenance:{world_id:'world',surface_id:'plan'}, plan_review_state:'discarded'};
  response({...v,messages:[plan]});
  expect((await readActiveConversationMessages('world')).messages[0].plan_review_state).toBe('discarded');

@@ -1,3 +1,5 @@
+import {webcrypto} from "node:crypto";
+import {authoredFixture} from "../test/adventureSuggestionFixture";
 import {CardCombatLink} from "../combat/CardCombatLink";
 import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
@@ -18,7 +20,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {inspectNativeGraph,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {getWorldAgentConversationHistory,inspectNativeGraph,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -35,7 +37,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  inspectNativeGraph:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -210,6 +212,96 @@ function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat")
     <div>Atlas fixture</div>
   </WorldWorkspaceLayout></StrictMode>;
 }
+
+function adventureSuggestion(state?:"applied"|"discarded"){
+  const documentId="aca8422b-644b-439a-b2b8-56e263a6f11d";
+  const proposal=authoredFixture(scope.world,documentId,thread,3);
+  const message={turn_id:proposal.origin.turn_id,idempotency_key:proposal.origin.idempotency_key,
+    user_text:"Put a visitor in the tavern.",assistant_text:"A possible visitor.",
+    revision:3,sequence:1,status:"completed",citation_preview:null,authored_references:null,reply_object:null,
+    provenance:{world_id:scope.world,surface_id:"plan",surface_resolution:"resolved",surface_instance_id:"original",
+      primary_work:{kind:"plan",resolution:"resolved",object_id:documentId,object_revision:7,
+        content_sha256:proposal.origin.basis.content_sha256,work_revision_id:proposal.origin.basis.work_revision_id,revision_n:4}}};
+  saved.push({...message,...state ? {plan_review_state:state} : {plan_suggestion_id:proposal.origin.action_id}});
+  const exact=vi.mocked(getWorldAgentConversationHistory);
+  const page={schema:"dmb_agent_conversation_history_v3",conversation_state:"active",world_id:scope.world,
+    active_conversation_id:thread,conversation_id:thread,pointer_revision:3,next_before_sequence:null,
+    turns:[{...message,lifecycle_status:"completed",plan_proposal:proposal}]};
+  exact.mockResolvedValue(page as unknown as Awaited<ReturnType<typeof getWorldAgentConversationHistory>>);
+  const bridge={canCaptureAuthoring:vi.fn(()=>true),captureAuthoring:vi.fn(),saveAuthoring:vi.fn()};
+  const current=(id=documentId)=><StrictMode>
+    <WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+      <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+        documentId={id} revision={7} surfaceInstanceId={"plan-"+id} editBridge={bridge}
+        draftGeneration={1} selectionGeneration={0} savedDirty={false} pageReady saveInFlight={false}/>
+    </WorldWorkspaceLayout>
+  </StrictMode>;
+  return {current,bridge,exact,page,proposal};
+}
+
+it.each(["applied","discarded"] as const)("shows only the final %s Adventure outcome across pages without reopening the suggestion",async state=>{
+  const {current,bridge,exact}=adventureSuggestion(state);
+  const view=render(fourth());
+  const label=state==="applied" ? "Suggestion saved in the Adventure." : "Suggestion discarded.";
+  await screen.findByText(label);
+  view.rerender(current());
+  expect(screen.getByText(label)).toBeVisible();
+  expect(screen.getByText("A possible visitor.")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Original suggestion"));
+  expect(screen.getByText("A possible visitor.")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+  expect(exact).not.toHaveBeenCalled();
+  expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+});
+
+it.each(["unavailable","identity","pointer","revision","digest","retired","applying","valid"])("isolates %s Adventure suggestion review from conversation",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const {current,bridge,exact,page,proposal}=adventureSuggestion();
+  const view=render(current(choiceKey));
+  await screen.findByText("A possible visitor.");
+  expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+  view.rerender(current());
+  const button=await screen.findByRole("button",{name:"Review Adventure suggestion"});
+  expect(exact).not.toHaveBeenCalled();
+  expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+  if(mode==="unavailable" || mode==="applying") bridge.canCaptureAuthoring.mockReturnValue(false);
+  if(mode==="identity") proposal.origin.action_id=crypto.randomUUID();
+  if(mode==="pointer") page.pointer_revision++;
+  if(mode==="revision") proposal.origin.expected_turn_revision++;
+  if(mode==="digest") proposal.replacement_markdown="Changed.";
+  let finish!:()=>void;
+  if(mode==="retired") exact.mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(page as never);}));
+  const ordinary=history.getMockImplementation()!;
+  const reviewReads:string[]=[];
+  history.mockImplementation(async(url,init,...rest)=>{
+    if(!String(url).includes("/plan-proposals/")) return ordinary(url,init,...rest);
+    reviewReads.push(init?.method??"GET");
+    return respond({schema:"dmb_plan_authoring_review_snapshot_v1",world_id:"world",action_id:proposal.origin.action_id,
+      origin_sha256:"b".repeat(64),review:{schema:"dmb_plan_authoring_review_v1",world_id:"world",
+        action_id:proposal.origin.action_id,revision:2,
+        state:mode==="unavailable"?"editing":mode==="applying"?"applying":"discarded",
+        markdown:"Retained.",origin_sha256:"b".repeat(64),
+        capture:proposal.capture,applications:[]}});
+  });
+  fireEvent.click(button);
+  if(mode==="retired"){
+    view.rerender(shell("build"));
+    await act(async()=>finish());
+    expect(exact.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  }else if(mode==="valid" || mode==="applying" || mode==="unavailable"){
+    if(mode==="applying") await screen.findByRole("button",{name:"Finish pending Save"});
+    else await screen.findByText(mode==="unavailable"?/editor is unavailable/:"Suggestion discarded.");
+    expect(exact).toHaveBeenCalledWith("world",expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true}));
+    expect(reviewReads.length).toBeGreaterThan(0);
+    expect(reviewReads.every(method=>method==="GET")).toBe(true);
+  }else await screen.findByText(/couldn’t verify this saved suggestion/);
+  if(!["valid","applying","unavailable"].includes(mode)) expect(reviewReads).toEqual([]);
+  expect(bridge.captureAuthoring).not.toHaveBeenCalled();
+  expect(bridge.saveAuthoring).not.toHaveBeenCalled();
+  send("Could the visitor be a spy?",true);
+  await screen.findByText("Reply 1");
+  expect(requests).toHaveLength(1);
+});
 
 const placements = ["build","plan","play","empty","fourth"] as const;
 function placed(place:typeof placements[number]) {

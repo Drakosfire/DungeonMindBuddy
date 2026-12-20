@@ -375,13 +375,14 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         (t.status='completed' AND t.surface_id='build' AND
         """ + CANONICAL_REVIEWED_DRAFT + """) AS variant_draft_reviewed,
         CASE WHEN t.status='completed' AND t.surface_id='plan' THEN (
-            SELECT a.authoring_review->>'state' FROM plan_action.action a
-            WHERE a.world_id=t.world_id AND a.authoring_origin IS NOT NULL
+            SELECT jsonb_build_object('id', a.action_id, 'state', a.authoring_review->>'state')
+            FROM plan_action.action a
+            WHERE a.world_id=t.world_id AND a.status='completed'
+              AND a.authoring_origin->>'schema'='dmb_plan_action_authoring_result_v1'
               AND a.authoring_origin->>'turn_id'=t.turn_id::text
               AND a.authoring_origin->>'product_attempt'=t.attempt::text
               AND a.authoring_origin->>'conversation_id'=t.conversation_id::text
-              AND a.authoring_review->>'state' IN ('applied','discarded')
-        ) END AS plan_review_state,
+        ) END AS plan_suggestion,
         t.answer_composition_kind, """ + reference_select + ", " + repo._rules_summary_select("t")) if metadata else ""
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
@@ -411,11 +412,12 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
                 ([row["turn_id"] for row in page], world, conversation, world, conversation),
             ).fetchall()}
     with storage_phase("history_message_projection"):
-        messages = _project_message_rows(page, world, conversation, metadata, references, lineage)
+        messages = _project_message_rows(page, world, conversation, metadata, references, lineage,
+                                         include_suggestions=retry_lineage)
     return messages, page[0]["sequence"] if len(rows) > limit else None
 
 
-def _project_message_rows(page, world, conversation, metadata, references, lineage):
+def _project_message_rows(page, world, conversation, metadata, references, lineage, *, include_suggestions):
     from . import repository as repo
     from .authored_reference_preview import project as reference_preview
 
@@ -440,8 +442,12 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             provenance=repo.turn_provenance(row,references[row["turn_id"]])
             if row["draft_available"]:
                 message["conversation_draft_available"] = True
-            if row["plan_review_state"]:
-                message["plan_review_state"] = row["plan_review_state"]
+            if suggestion := row["plan_suggestion"]:
+                if suggestion["state"] in ("applied", "discarded"):
+                    message["plan_review_state"] = suggestion["state"]
+                elif include_suggestions:
+                    # Only the shared history projection carries an inert lookup key.
+                    message["plan_suggestion_id"] = suggestion["id"]
             if row["variant_draft_reviewed"]:
                 message["variant_draft_reviewed"] = True
             if row["variant_approval_requested"]:
