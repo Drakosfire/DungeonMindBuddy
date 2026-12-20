@@ -1142,14 +1142,27 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false) {
+it("uses the visible saved card after autosave retires a selection without changing earlier sends", async()=>{
+  const view=render(savedView("plan",3,false,true));
+  send("Tell me about the bell.");
+  await screen.findByText("Reply 1");
+  view.rerender(savedView("plan",5,true,true,"scene:arrival"));
+  send("What is on the current card?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[0].origin_work).toMatchObject({work:{expected_revision:3},playable_target:{id:"scene:bell"}});
+  expect(requests[1].origin_work).toMatchObject({scene_saved:true,work:{expected_revision:5},
+    playable_target:{id:"scene:arrival"}});
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false,displayedSavedScene?:string) {
   const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
     revisionN:4,contentSha256:"b".repeat(64)};
   return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
     {route==="build" ? <SavedBuild revision={revision}/> : route==="play" ? <SavedRun/> :
       <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
         documentId="crossing" revision={revision} snapshotPin={pin} surfaceInstanceId="private-plan"
-        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale}
+        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale} displayedSavedScene={displayedSavedScene}
         playableTargetBasis={{revision,contentSha256:pin.contentSha256}}
         editBridge={null} draftGeneration={1} selectionGeneration={0}
         savedDirty={!clean} pageReady={clean} saveInFlight={!clean}/>}

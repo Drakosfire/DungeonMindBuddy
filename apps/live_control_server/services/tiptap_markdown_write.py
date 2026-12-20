@@ -435,6 +435,8 @@ class TiptapMarkdownWriteCommitResponse(BaseModel):
     committed_revision: int
     committed_record: WorkspaceDocumentRecordAny
     normalized_content_sha256: str
+    work_revision_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_n: int | None = Field(default=None, exclude_if=lambda value: value is None)
     writer_ok: bool
     writer_phase: str | None = None
     bytes_written: int | None = None
@@ -813,6 +815,8 @@ def _commit_plan_postgres(
         committed_revision=record.revision,
         committed_record=record,
         normalized_content_sha256=revision.content_sha256,
+        **({"work_revision_id": str(revision.work_revision_id), "revision_n": revision.revision_n}
+           if obj.kind == "plan" and request.world_id is not None else {}),
         page_presentation_sha256=layout_fingerprint,
         writer_ok=True,
         writer_phase="commit",

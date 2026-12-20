@@ -269,6 +269,9 @@ def test_world_plan_revision_and_mutation_routes_emit_v2_and_reject_session(
         assert revision["schema_version"] == "dmb_workspace_committed_revision_v2"
         assert revision["world_id"] == world.world_id
         assert revision["campaign_id"] is None
+        assert committed.json()["work_revision_id"] == revision["work_revision_id"]
+        assert committed.json()["revision_n"] == revision["revision_n"]
+        assert committed.json()["normalized_content_sha256"] == revision["content_sha256"]
 
     current = client.get(f"/api/live/workspace-documents/{document_id}").json()
     patched = client.patch(

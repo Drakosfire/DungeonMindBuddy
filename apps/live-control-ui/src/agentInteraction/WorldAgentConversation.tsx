@@ -52,6 +52,7 @@ type DiscussionExcerpt = {
 };
 type SceneDraft = DiscussionExcerpt & {runId:string; revision:number; sceneId:string};
 type PlanRegistration = WorldPlanAgentConversationProps & {
+  displayedSavedScene?:string;
   cardDraft?:DiscussionExcerpt & {documentId:string};
 };
 type SceneRegistration = Registration<PlaySceneEditBridge> & {discussion?: SceneDraft};
@@ -197,7 +198,7 @@ const marker = (id:string,kind:string) => typeof id==="string" && id.startsWith(
 
 /** Copy admitted coordinates only. Resolving the document belongs to a later, authorized read. */
 function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|null,
-    plan?:WorldPlanAgentConversationProps, play?:AdmittedWorldPlayConversationContext|null):Origin["saved"] {
+    plan?:PlanRegistration, play?:AdmittedWorldPlayConversationContext|null):Origin["saved"] {
   if (build?.worldId===world && savedId(build.documentId) && positiveRevision(build.revision) && digest(build.contentSha256)) {
     return {work:{kind:"build",object_id:build.documentId,expected_revision:build.revision,
       expected_content_sha256:build.contentSha256}};
@@ -206,13 +207,16 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
   if (pin && plan?.worldId===world && pin.worldId===world && pin.documentId===plan.documentId
       && savedId(pin.documentId) && pin.objectRevision===plan.revision && positiveRevision(pin.objectRevision)
       && positiveRevision(pin.revisionN) && digest(pin.contentSha256)) {
-    const target=plan.playableTarget;
+    const settled=plan.pageReady && !plan.savedDirty && !plan.saveInFlight;
+    // The visible saved card can survive a save that retired the old explicit selection.
+    const displayed=settled && plan.displayedSavedScene;
+    const target=displayed ? {kind:"scene" as const,id:displayed} : plan.playableTarget;
     const basis=plan.playableTargetBasis;
-    if (target && (plan.playableTargetStale || basis?.revision!==pin.objectRevision
-        || basis.contentSha256!==pin.contentSha256 || !marker(target.id,target.kind))) return;
+    if (target && (!marker(target.id,target.kind) || (!displayed && (plan.playableTargetStale
+        || basis?.revision!==pin.objectRevision || basis.contentSha256!==pin.contentSha256)))) return;
     return {work:{kind:"plan",object_id:pin.documentId,expected_revision:pin.objectRevision,
         expected_revision_n:pin.revisionN,expected_content_sha256:pin.contentSha256},
-      ...(target?.kind==="scene" && plan.pageReady && !plan.savedDirty && !plan.saveInFlight
+      ...(target?.kind==="scene" && settled
         && {scene_saved:true as const}),
       ...(target && {playable_target:{schema:"dmb_plan_playable_target_v1",kind:target.kind,id:target.id}})};
   }
