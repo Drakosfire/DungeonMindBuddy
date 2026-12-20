@@ -75,7 +75,8 @@ def upgrade():
                 END IF;
             ELSIF NEW.request->>'target_kind'='world' AND EXISTS (
                 SELECT FROM workspace.world_native_binding b
-                WHERE b.world_id=NEW.world_id AND b.status='provisioning'
+                WHERE b.status='provisioning'
+                  AND (b.world_id=NEW.world_id OR b.native_world_id=NEW.space_id)
             ) THEN
                 RAISE check_violation USING MESSAGE='Expected the exact World reservation';
             END IF;

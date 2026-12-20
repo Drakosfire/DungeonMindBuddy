@@ -369,6 +369,9 @@ def test_reservation_claim_and_terminal_cleanup_require_exact_catalog_identity(a
         ):
             with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
                 _insert(conn, world, space, **invalid)
+        for wrong_world in (active.world_id, "missing"):
+            with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+                _insert(conn, wrong_world, space, target_kind="world")
         other = active.native_graph_binding.native_world_id
         with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
             _insert(conn, active.world_id, other, **dict(exact, target_id=other))
@@ -381,6 +384,7 @@ def test_reservation_claim_and_terminal_cleanup_require_exact_catalog_identity(a
         conn.execute("UPDATE workspace.managed_world SET owner_subject='owner' WHERE world_id=%s", (world,))
 
         _insert(conn, world, space, **exact)
+        _assert_downgrade_refused(application_state_dsn)
         conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
         operation, = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
             'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
@@ -398,6 +402,29 @@ def test_reservation_claim_and_terminal_cleanup_require_exact_catalog_identity(a
             remaining = conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id=%s", (world,))
             assert (remaining.fetchone() is not None) == rollback
             assert conn.execute("SELECT cleaned_at IS NULL FROM workspace.purge_operation").fetchone() == (rollback,)
+
+
+def _assert_downgrade_refused(dsn):
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import DBAPIError
+
+    migration = import_module("application_state.migrations.versions.20261219_0288_world_reservation_cleanup")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            with pytest.raises(DBAPIError, match="Cannot reinterpret a journaled World reservation"):
+                migration.downgrade()
+            db.rollback()
+            assert db.exec_driver_sql("""SELECT count(*) FROM pg_trigger
+                WHERE tgrelid='workspace.purge_operation'::regclass
+                  AND tgname='check_world_reservation' AND tgenabled='O'""").scalar_one() == 1
+            assert db.exec_driver_sql("SELECT count(*) FROM workspace.purge_operation").scalar_one() == 1
+    finally:
+        engine.dispose()
 
 
 def test_reservation_migration_preserves_existing_function_privileges(application_state_dsn):
