@@ -422,6 +422,16 @@ def admitted_authoring(plan_adapter, *, admit=True, placement="captured", select
     return catalog.resolve(capture, placement), plan_adapter.fence.turn
 
 
+def test_placement_policy_does_not_inherit_world_discussion_reads(plan_adapter):
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+    admitted_authoring(plan_adapter)
+    driver = PlanJevDriver(plan_adapter)
+    assert not driver.shared_build_pages
+    assert not driver.related_saved_pages
+    assert not driver.attempted_related_pages
+
+
 def test_agent_reservation_marks_both_owners_before_commit_and_replays_exactly(
     plan_adapter,
 ):
