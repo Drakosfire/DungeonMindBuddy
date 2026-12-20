@@ -121,3 +121,105 @@ def test_preview_rechecks_binding_and_conflicting_claim_before_native_access(own
                       native_preview=native, provider_preview=provider, confirmation=provider["confirmation"])
     monkeypatch.setattr(PostgresNativeSourceEvidenceRepository, "get_head", unexpected)
     assert preview_native_world(database, actor_subject=actor, local=current, operation_id=uuid4()) is None
+
+
+@pytest.mark.parametrize("lose_ack", [False, True])
+def test_confirm_native_world_preserves_other_owner_and_identical_pdf(owned, stamp_dsn, monkeypatch, lose_ack):
+    import asyncio
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
+    from apps.live_control_server.services.world_batch_confirmation import confirm_world_batch
+    from tests.application_state.test_world_catalog_postgres import _world
+
+    record, database, repo = owned
+    actor, world = record.owner_subject, record.world_id
+    space = record.native_graph_binding.native_world_id
+    other = "native:preserved"
+    binding = record.native_graph_binding.model_copy(update={"native_world_id": other})
+    save_world(_world("preserved", owner="neighbor", binding=binding).model_copy(update={"access_grants":[]}),
+               expected_revision=0)
+    for key in (space, other):
+        initialize(repo, key)
+        retain_pdf(repo, key)
+    survivor = repo.get_head(other)
+    from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
+
+    confirms = []
+    original_confirm = PostgresDeletionAuthority.confirm
+
+    def confirm(self, **kwargs):
+        confirms.append(kwargs["request"]["operation_id"])
+        receipt = original_confirm(self, **kwargs)
+        if lose_ack:
+            raise ConnectionError("native commit succeeded but its acknowledgement was lost")
+        return receipt
+
+    monkeypatch.setattr(PostgresDeletionAuthority, "confirm", confirm)
+
+    def pdfs():
+        with database.transaction() as conn:
+            return {r["space_id"]: bytes(r["body_bytes"]) for r in conn.execute(
+                "SELECT space_id,body_bytes FROM dungeonmind.knowledge_native_pdf_sources")}
+
+    before = pdfs()
+    assert before[space] == before[other]
+    review = preview_world_batch(actor_subject=actor, world_ids=[world,"preserved"], allowed=frozenset({world}),
+                                 preview=partial(preview_native_world, database))
+    assert review.unavailable == ("preserved",)
+    operation = review.eligible[0].operation_id
+    calls = []
+
+    def dispatch(**kwargs):
+        calls.append(kwargs)
+        with pytest.raises(ApplicationStateConflictError):
+            dispatch_native_world(database, actor_subject="neighbor", operation_id=operation)
+        dispatch_native_world(database, **kwargs)
+
+    def unexpected(**kwargs):
+        pytest.fail("verified first dispatch should not require a second readback")
+
+    def submit():
+        return asyncio.run(confirm_world_batch(
+            actor_subject=actor, selection=review.eligible,
+            confirmation=review.display(actor)["eligible"]["confirmation"], dispatch=dispatch, readback=unexpected))
+
+    assert submit() == {world:"complete"}
+    assert submit() == {world:"complete"}
+    assert calls == [dict(actor_subject=actor, operation_id=operation)]
+    assert confirms == [str(operation)]
+    with pytest.raises(ApplicationStateConflictError):
+        dispatch_native_world(database, actor_subject=actor, operation_id=operation)
+    assert repo.get_head(space) is None
+    assert repo.get_head(other) == survivor
+    assert pdfs() == {other:before[other]}
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [("preserved",)]
+        assert conn.execute("""SELECT receipt IS NOT NULL, cleaned_at IS NOT NULL
+            FROM workspace.purge_operation WHERE operation_id=%s""", (operation,)).fetchone() == (True, True)
+
+
+def test_changed_native_inventory_cannot_remove_local_or_native_world(owned, stamp_dsn):
+    from worldkeeper import PurgeVersionConflict
+    from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+
+    record, database, repo = owned
+    actor, world = record.owner_subject, record.world_id
+    space = record.native_graph_binding.native_world_id
+    initialize(repo, space)
+    local = review_local_world(actor_subject=actor, world_id=world)
+    operation = uuid4()
+    native, provider = preview_native_world(database, actor_subject=actor, local=local, operation_id=operation)
+    claim_world_purge(actor_subject=actor, world_id=world, operation_id=operation, expected=local,
+                      native_preview=native, provider_preview=provider, confirmation=provider["confirmation"])
+    retain_pdf(repo, space)
+    with pytest.raises(PurgeVersionConflict):
+        dispatch_native_world(database, actor_subject=actor, operation_id=operation)
+    assert repo.get_head(space)
+    with database.transaction() as conn:
+        assert conn.execute("SELECT 1 FROM dungeonmind.knowledge_native_pdf_sources WHERE space_id=%s",
+                            (space,)).fetchone()
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("""SELECT acknowledgement_sha256, receipt, cleaned_at
+            FROM workspace.purge_operation JOIN workspace.managed_world USING(world_id)
+            WHERE operation_id=%s""", (operation,)).fetchone() == (None, None, None)
