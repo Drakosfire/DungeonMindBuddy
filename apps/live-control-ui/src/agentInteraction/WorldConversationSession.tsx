@@ -1,3 +1,5 @@
+import {isConversationLifecycle} from "../api/types";
+import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
@@ -379,6 +381,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
             : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
+        {expanded && item.conversation && isConversationLifecycle(item.status) &&
+          <WorldReplyTrace key={id} worldId={world}
+            conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
         <p data-conversation-request="">{row.text}</p>

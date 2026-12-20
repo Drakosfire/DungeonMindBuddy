@@ -17,7 +17,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -34,7 +34,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -211,6 +211,70 @@ const placements = ["build","plan","play","empty","fourth"] as const;
 function placed(place:typeof placements[number]) {
   return place==="fourth" ? fourth() : place==="empty" ? shell("play",false) : shell(place,true,false);
 }
+
+it.each(placements)("opens the shared trace only for the saved turn after navigation and reload from %s",async place=>{
+  const view=render(placed(place));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Where did the water go?");
+  await screen.findByText("Reply 1");
+  expect(screen.queryByText("Trace")).toBeNull();
+  release();
+  await screen.findByText("Reply saved.");
+  const summary=screen.getByText("Trace");
+  expect(summary.closest("[data-conversation-reply]")).toBeNull();
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  view.unmount();
+  render(shell("plan"));
+  const trigger=await screen.findByText("Trace");
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  expect(read).not.toHaveBeenCalled();
+  const turn=String(saved[0].turn_id);
+  read.mockResolvedValueOnce({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:turn,attempts:[]});
+  fireEvent.click(trigger);
+  await screen.findByText("No retrieval trail was captured for this reply.");
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledWith("world",turn,expect.any(AbortSignal));
+  const evidence=screen.getByRole("tab",{name:"Evidence"});
+  fireEvent.keyDown(evidence,{key:"ArrowRight"});
+  expect(screen.getByRole("tab",{name:"Execution timeline"})).toHaveFocus();
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
+  expect(requests).toHaveLength(1);
+});
+
+it("cancels the shared trace read when the GM closes it",async()=>{
+  render(fourth());
+  send("What did the scout find?");
+  const trigger=await screen.findByText("Trace");
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  read.mockImplementationOnce(()=>new Promise(()=>{}));
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  const signal=read.mock.calls[0][2]!;
+  expect(signal.aborted).toBe(false);
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(signal.aborted).toBe(true));
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+it("rejects another turn’s shared trace and still accepts the next question",async()=>{
+  render(fourth());
+  send("How high is the wall?");
+  await screen.findByText("Reply saved.");
+  vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce({
+    schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:crypto.randomUUID(),attempts:[],
+  });
+  fireEvent.click(screen.getByText("Trace"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Execution trace is unavailable");
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  send("Can we climb it?",true);
+  await screen.findByText("Reply 2");
+  expect(requests.map(r=>r.message)).toEqual(["How high is the wall?","Can we climb it?"]);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+});
 
 for (const place of placements) {
   it.each([true,false])(`answers independent discussion without a workspace notice in ${place} (Enter %s)`,async enter=>{
