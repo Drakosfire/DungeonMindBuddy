@@ -129,6 +129,12 @@ The [World writer](../../src/application_state/agent_conversation/world_session_
 
 The saved transcript carries the session title, date, source type and digests. The [shared viewer](../../apps/live-control-ui/src/planSurface/components/SavedCitationAnswer.tsx) requests the exact quote on click. The server rechecks World access and the completed turn, segment and read. The viewer verifies the returned attribution and quote before display. A missing or changed passage leaves the answer and follow-up input available. Offline tests cover substituted quotations, transfer of ownership and reload on a different page. Signed-in recall and attribution quality remain unmeasured.
 
+### C3 · Combat preparation arguments
+
+After an explicit preparation decision, the [argument resolver](../../apps/live_control_server/services/roster_selection.py) can propose initial groups, counts and exact card quotes. Only card text, offered names and local aliases travel to the models. Jev checks total coverage and counts, and compares each proposed group with the whole offer. A competing name, missing sheet or split decision keeps the proposal in review with the other provisional matches. A GM choice can resolve a fully offered ambiguous group against its original card, quote and mechanics pins. A missing sheet still needs design or a fresh offer. No partial command can be created.
+
+The [binding tests](../../tests/test_roster_selection.py) cover the provider requests, Unicode offsets and refusal of altered or incomplete arguments. These functions cannot write. The shared dispatcher still needs to admit the action, retain review and GM choices, check access and the saved revision, transact once and invalidate the card after a confirmed receipt. Verify the [card and Tracker together](../../evals/adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card) before promotion.
+
 ### C3 · Original saved work
 
 The replacement host copies optional `origin_work` coordinates at Send. Build supplies the saved page revision and digest. The Adventure document supplies its verified snapshot and any matching playable focus. The active session supplies its admitted edition and focus. A missing or stale registration may omit the coordinates. The discussion keeps `primary_work` absent and can proceed with a locked editor. The recovery key retains only the original surface and instance alongside the thread coordinates.

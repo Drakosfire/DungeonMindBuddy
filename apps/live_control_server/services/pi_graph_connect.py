@@ -3,14 +3,13 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 import re
-from time import perf_counter
 from uuid import UUID
 
 from application_state.agent_conversation.conversation_objective import Dispatch
 from application_state.agent_conversation.connect_objective import ConnectionProposal, Continuation, Participant, PendingIdentity
 
-from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
-from application_state.agent_conversation.surface_action_catalog import CONNECT, validate_opening_action_wire
+from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
+from application_state.agent_conversation.surface_action_catalog import CONNECT
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest,
     NativeGraphExplorerCreateAndConnectRequest, NativeGraphExplorerOperationRequest,
@@ -260,39 +259,9 @@ class GraphAction:
         return pi_world_loop.ToolCall(self.name, arguments) if arguments else None
 
     async def decide(self, request):
-        from .plan_jev_dispatch import decision_client
-        admitted = None
-        prior_calls = len(self.calls)
+        from .action_arguments import decide_arguments
 
-        async def authorize(prepared):
-            nonlocal admitted
-            if admitted is not None:
-                return False
-            validate_opening_action_wire(request, prepared.body)
-            self.renew()
-            admitted = prepared
-            return True
-
-        async def record(event):
-            if admitted is None or event.request != admitted:
-                return False
-            if event.outcome == "sending":
-                self.calls.append(dict(provider=PROVIDER, requested_model=MODEL, status="error",
-                    runtime_api_request_id=f"generationengine:{admitted.attempt_id}", usage=dict(status="unavailable")))
-            return True
-
-        client = decision_client(authorize=authorize, record=record, transport=self.transport, trace=self.trace)
-        start = perf_counter()
-        try:
-            result = await client.decide(request)
-            duration_ms = (perf_counter() - start) * 1000
-            observation = result.observation
-            self.calls[-1].update(status="ok", duration_ms=duration_ms, response_model=observation.response_model,
-                usage=dict(status="reported" if observation.input_tokens is not None else "unavailable",
-                           input_tokens=observation.input_tokens, output_tokens=observation.output_tokens))
-            answers = validated_choice_answers(result, {q.name for q in request.questions})
-            if any(answers[q.name] not in q.options for q in request.questions):
-                raise ValueError("Unoffered Graph decision")
+        def project(answers, result):
             evidence = {}
             if self.question_turn:
                 selected = answers["action"]
@@ -302,18 +271,9 @@ class GraphAction:
                 evidence["connect_choice"] = dict(
                     question_turn=self.question_turn, selected=selected, effective=answers["action"],
                     offered=list(request.questions[0].options))
-            if self.observe:
-                self.observe(dict(kind="provider_call", **evidence, provider_attempt_id=admitted.attempt_id,
-                                  provider=PROVIDER, model=observation.response_model or MODEL,
-                                  outcome="response_received", input_tokens=observation.input_tokens,
-                                  output_tokens=observation.output_tokens, duration_ms=duration_ms))
-            return answers
-        finally:
-            if len(self.calls) > prior_calls:
-                self.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
-                if self.trace:
-                    self.trace.capture_accounting(model_calls=self.calls)
-            await client.aclose()
+            return evidence
+
+        return await decide_arguments(self, request, project)
 
     async def invoke(self, call):
         arguments = call.arguments
