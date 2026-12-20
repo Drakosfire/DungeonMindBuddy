@@ -97,6 +97,14 @@ Run `node --test evals/think_with_me/page.test.cjs` with the UI Playwright depen
 
 After the ordinary mount, the worker installs temporary evidence collection only in each newly owned disposable App database. Each table has BEFORE row triggers for insert, update and delete and a BEFORE statement trigger for truncate. The triggers increment dedicated PostgreSQL sequences with cache size one. Sequence increments survive transaction and savepoint rollback. The worker verifies the trigger set and table identities at the boundaries and rejects unexplained changes between turns. The clone and its instrumentation are dropped together.
 
+The current A/B development worker requires coverage of the combat schema
+including scene_roster_receipt. Any observed combat operation stops the
+development run after journal retention. Treat it as an unexpected effect
+even after rollback or a failed constraint. If delivery itself fails, inspect
+the retained counters alongside the original error. Keep historical controls
+on their pinned workers. The separate GM rehearsal authorizes preparation
+and must verify its receipts and roster instead of applying this prohibition.
+
 Each db-effects.json records cumulative counters and their differences. Counts represent observed row operations, including failed attempts that reached the trigger. They do not prove commit or identify which row changed. Compare the saved action, request, trace, browser and protected state separately. A trigger cannot observe a client-only change, a statement rejected before row processing or a write outside the clone. Do not declare a complete action journal from counters alone.
 
 To exercise rollback with a disposable migrated local App template, set TWM_TEST_ADMIN to the loopback PostgreSQL admin URL ending in /postgres and TWM_TEST_TEMPLATE to its JSON database identity pin. Run tests/test_think_with_me_worker.py::test_effect_counters_across_rollback. The test creates its own child clone and leaves the template unchanged.

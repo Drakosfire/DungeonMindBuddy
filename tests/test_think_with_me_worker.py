@@ -412,7 +412,53 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
         _database(clone)
         with psycopg.connect(dsn) as conn:
             conn.execute("CREATE TABLE public.effect_probe (id int primary key)")
+        with psycopg.connect(dsn) as conn:
+            conn.execute("ALTER TABLE combat.scene_roster_receipt RENAME TO missing_receipt")
+        with pytest.raises(ValueError, match="Missing combat effect coverage.*scene_roster_receipt"):
+            install(clone)
+        with psycopg.connect(dsn) as conn:
+            conn.execute("ALTER TABLE combat.missing_receipt RENAME TO scene_roster_receipt")
         journal = install(clone)
+        encounter = uuid5(NAMESPACE_URL, str(tmp_path))
+        with (
+            pytest.raises(ValueError, match="Unauthorized combat attempt.*encounter/insert"),
+            journal.capture(tmp_path / "combat"),
+            psycopg.connect(dsn) as conn,
+        ):
+            with conn.transaction(force_rollback=True):
+                conn.execute("""
+                    INSERT INTO combat.encounter
+                      (encounter_id, world_id, revision, ruleset_snapshot, ruleset_digest,
+                       draft, created_at, updated_at)
+                    VALUES (%s, 'bench', 1, '{"schema":"dmb_combat_ruleset_v1"}',
+                            repeat('0',64), '{"schema":"dmb_combat_encounter_draft_v1"}', now(), now())
+                """, (encounter,))
+                conn.execute("UPDATE combat.encounter SET revision=2 WHERE encounter_id=%s", (encounter,))
+            assert not conn.execute(
+                "SELECT 1 FROM combat.encounter WHERE encounter_id=%s", (encounter,)
+            ).fetchall()
+        assert json.loads((tmp_path / "combat/db-effects.json").read_bytes())["changes"] == {
+            "combat.encounter/insert": 1, "combat.encounter/update": 1,
+        }
+        with (
+            pytest.raises(ValueError, match="Unauthorized combat attempt.*scene_roster_receipt/insert"),
+            journal.capture(tmp_path / "receipt"),
+            psycopg.connect(dsn) as conn,
+        ):
+            with pytest.raises(psycopg.errors.NotNullViolation), conn.transaction():
+                conn.execute("INSERT INTO combat.scene_roster_receipt DEFAULT VALUES")
+        assert json.loads((tmp_path / "receipt/db-effects.json").read_bytes())["changes"] == {
+            "combat.scene_roster_receipt/insert": 1,
+        }
+        with (
+            pytest.raises(psycopg.errors.NotNullViolation),
+            journal.capture(tmp_path / "receipt-error"),
+            psycopg.connect(dsn) as conn,
+        ):
+            conn.execute("INSERT INTO combat.scene_roster_receipt DEFAULT VALUES")
+        assert json.loads((tmp_path / "receipt-error/db-effects.json").read_bytes())["changes"] == {
+            "combat.scene_roster_receipt/insert": 1,
+        }
         with journal.capture(tmp_path / "read"), psycopg.connect(dsn) as conn:
             conn.execute("SELECT * FROM public.effect_probe")
         assert (

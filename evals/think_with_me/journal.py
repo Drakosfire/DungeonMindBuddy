@@ -15,6 +15,15 @@ AND n.nspname <> 'information_schema' ORDER BY c.oid
 """
 
 
+# None of the A/B development prompts authorize combat preparation or play.
+# Require the current receipt table even when the run never enters Tracker.
+COMBAT_TABLES = {
+    "encounter", "mechanics_adoption", "run_scene_cancellation", "run_scene_encounter",
+    "scene_template", "scene_template_cancellation", "scene_template_version",
+    "scene_roster_receipt",
+}
+
+
 def install(clone):
     dsn = _database(clone)
     with psycopg.connect(dsn) as conn:
@@ -26,6 +35,9 @@ def install(clone):
         tables = conn.execute(TABLES).fetchall()
         if not any((s, t) == ("plan_action", "action") for _, s, t in tables):
             raise ValueError("Missing App action table")
+        missing = COMBAT_TABLES - {t for _, s, t in tables if s == "combat"}
+        if missing:
+            raise ValueError(f"Missing combat effect coverage: {sorted(missing)}")
         conn.execute("CREATE SCHEMA twm_probe")
         conn.execute("""
         CREATE FUNCTION twm_probe.observe() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -106,15 +118,19 @@ class Journal:
             after = self.read()
             if any(after[k] < v for k, v in before.items()):
                 raise ValueError("Journal sequence reset")
+            changes = {k: after[k] - v for k, v in before.items() if after[k] != v}
             immutable_save(
                 dest,
                 "db-effects",
                 dict(
                     before=before,
                     after=after,
-                    changes={
-                        k: after[k] - v for k, v in before.items() if after[k] != v
-                    },
+                    changes=changes,
                 ),
             )
             self.last = after
+        # Preserve the original error on delivery failure. The journal above
+        # still records every attempted write for the failure review.
+        attempts = sorted(key for key in changes if key.startswith("combat."))
+        if attempts:
+            raise ValueError(f"Unauthorized combat attempt during development: {attempts}")
