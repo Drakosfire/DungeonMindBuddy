@@ -203,11 +203,16 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const slots={...drafts.composerDrafts,...staged};
   const {current:primary,available}=composerSlots(slots,destination);
   const alternate=alternateDraft && composerSlots(slots,alternateDraft.key).current;
-  const [alternateOpen,setAlternateOpen]=useState<string>();
-  const scope=alternateDraft && JSON.stringify([destination,alternateDraft.key]);
-  const showingAlternate=!!scope && alternateOpen===scope;
+  const alternateKey=alternateDraft?.key;
+  const [choice,setChoice]=useState({destination,alternateKey,showingAlternate:false});
+  // A mounted session may acquire its parent while the GM is typing. Keep
+  // that same slot active before the textarea or picker can see other work.
+  const changed=choice.destination!==destination || choice.alternateKey!==alternateKey;
+  const showingAlternate=changed
+    ? choice.destination===alternateKey && !!alternate && !!slots[alternate]
+    : choice.showingAlternate;
+  if (changed) setChoice({destination,alternateKey,showingAlternate});
   const draftKey=showingAlternate && alternate ? alternate : primary;
-  useLayoutEffect(()=>{setAlternateOpen(undefined);},[scope]);
   useLayoutEffect(() => {
     const bind=(messages:WorldDrafts)=>admissionDraftKey && admissionDraftKey!==destination
       ? bindPendingDraft(messages,admissionDraftKey,available) : messages;
@@ -560,7 +565,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
       draftSwitch={alternateDraft && alternate && (showingAlternate || !!slots[alternate]) ? {
         label:showingAlternate ? alternateDraft.back : alternateDraft.open,
-        activate:()=>{setAlternateOpen(showingAlternate ? undefined : scope);input.current?.focus({preventScroll:true});},
+        activate:()=>{setChoice({...choice,showingAlternate:!showingAlternate});input.current?.focus({preventScroll:true});},
       } : undefined}
       observedReply={observedReply} text={text} references={references}
       picker={{world,draftKey,open:pickerOpen,setOpen:setPickerOpen,change:next=>updateDraft(worldDraft(text,next))}}

@@ -549,16 +549,38 @@ it("keeps a selection-only draft on the Adventure through active play and reload
   expect(requests[0]).not.toHaveProperty("authored_references");
 });
 
-function SessionRegistration({id,world,unavailable}:{id:string;world:string;unavailable:boolean}){
-  usePublishWorldPlayConversation({worldId:world,runId:id,parentPlanId:thread,runRevision:2,
+function SessionRegistration({id,world,unavailable,parent}:{id:string;world:string;unavailable:boolean;parent:boolean}){
+  usePublishWorldPlayConversation({worldId:world,runId:id,parentPlanId:parent?thread:undefined,runRevision:2,
     beatId:"beat",sceneId:"scene",surfaceInstanceId:"session-"+id},unavailable?"unavailable":null);
   return null;
 }
-function admittedSession(id="run",world="world",unavailable=false){
+function admittedSession(id="run",world="world",unavailable=false,parent=true){
   return <WorldWorkspaceLayout route="play" pageAdmitted Conversation={RegisteredWorldConversation}>
-    <SessionRegistration id={id} world={world} unavailable={unavailable}/>
+    <SessionRegistration id={id} world={world} unavailable={unavailable} parent={parent}/>
   </WorldWorkspaceLayout>;
 }
+
+it("preserves the active session draft when its parent arrives between typing and Enter",async()=>{
+  const view=render(admittedSession());
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"Keep this Adventure draft"}});
+  view.rerender(admittedSession("run","world",false,false));
+  expect(input).toHaveValue("");
+  await chooseGate();
+  fireEvent.change(input,{target:{value:"Send only this session draft"}});
+  view.rerender(admittedSession());
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("Send only this session draft");
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply 1");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].message).toBe("Send only this session draft");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input).toHaveValue("Keep this Adventure draft");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+});
 
 it.each([true,false])("keeps both Adventure and session drafts and sends only the chosen one (text %s)",async hasText=>{
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
