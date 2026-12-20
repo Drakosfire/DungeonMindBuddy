@@ -157,3 +157,9 @@ it('checks final serialized size after healing increases HP width',()=>{
   expect(()=>resolvePrompt(draft,'once',{result:'applied',value:1})).toThrow(/full/);
   expect(draft.entities[0].hp).toBe(9);
 });
+
+it('rejects conversion of numeric HP text outside the negative storage limit',()=>{
+  const draft=withEffects(encounter(),due(burn));
+  draft.entities[0].hp='-1000000';
+  expect(()=>resolvePrompt(draft,'once',{result:'applied',value:2})).toThrow(/HP exceeds/);
+});

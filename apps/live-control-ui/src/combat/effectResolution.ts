@@ -92,7 +92,7 @@ function adjust<D extends AnyCombatDraft>(draft: D, id: string, damage: boolean,
     const maximum = String(actor.max_hp ?? '').trim() ? Number(actor.max_hp) : NaN;
     const cap = Number.isSafeInteger(maximum) ? Math.max(hp, maximum) : 999999;
     const value = damage ? Math.max(Math.min(0, hp), hp - (amount - absorbed)) : Math.min(hp + amount, cap);
-    if (value > 999999) throw new Error('HP exceeds the supported range.');
+    if (Math.abs(value) > 999999) throw new Error('HP exceeds the supported range.');
     return {...actor, hp: value, temp_hp: actor.temp_hp - absorbed};
   })};
 }
