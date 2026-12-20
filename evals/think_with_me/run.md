@@ -220,7 +220,9 @@ LEFT JOIN agent.turn_retry n ON n.predecessor_id = t.turn_id
 WHERE t.world_id = %s AND t.conversation_id = %s AND i.client_turn_id = %s
 ```
 
-Recovering the original completed row after a lost stream counts once.
+Reading back the same completed result counts once when the original terminal
+response was captured. A lost stream with only a recovered saved outcome
+must be recorded separately and cannot earn first-attempt credit.
 An explicit retry, linked successor or later product attempt cannot rescue a
 failed turn. Keep the original outcome and report any assisted continuation
 separately. Independently requested repeats have their own original client

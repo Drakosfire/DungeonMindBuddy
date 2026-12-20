@@ -508,7 +508,7 @@ test("plain history can describe uncited delivery but cannot introduce new claim
   assert.throws(() => checkTurn(capability));
 });
 
-test("recovered original counts once, linked or repeated attempts cannot replace it", () => {
+test("original with terminal counts once, linked or repeated attempts cannot replace it", () => {
   const c = sample(schedule().find((s) => s.key === "cross/R03")).capture;
   const row = c.attemptRows[0];
   const edge = {
@@ -517,8 +517,20 @@ test("recovered original counts once, linked or repeated attempts cannot replace
     predecessor_id: "parent",
     successor_id: null,
   };
+  c.saved.retry_context = c.terminal.saved_turn.retry_context = {
+    world_id: row.world_id,
+    conversation_id: row.conversation_id,
+    turn_id: row.turn_id,
+    root_id: row.turn_id,
+    ordinal: 0,
+    predecessor_id: null,
+    successor_id: null,
+  };
   checkTurn(structuredClone(c));
   for (const change of [
+    (x) => delete x.terminal,
+    (x) => (x.saved.retry_context.world_id = "other"),
+    (x) => (x.saved.retry_context.conversation_id = "other"),
     (x) => delete x.attemptRows,
     (x) => (x.history.schema = "dmb_active_conversation_messages_v4"),
     (x) => x.attemptRows.push(row),

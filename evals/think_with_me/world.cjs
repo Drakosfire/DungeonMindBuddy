@@ -354,6 +354,8 @@ function checkTurn(
   assert.equal(saved.retry_lineage, null);
   if (saved.retry_context != null) {
     const context = saved.retry_context;
+    assert.equal(context.world_id, world);
+    assert.equal(context.conversation_id, saved.conversation_id);
     assert.equal(context.turn_id, saved.turn_id);
     assert.equal(context.root_id, saved.turn_id);
     assert.equal(context.ordinal, 0);
@@ -365,6 +367,7 @@ function checkTurn(
       saved.conversation_id,
       baseline.expected_active_conversation_id,
     );
+  assert(terminal, "Missing terminal response for first-attempt credit");
   for (const packet of [request, terminal]) {
     assert.equal(packet.turn_id, client);
     assert.equal(packet.client_thread_id, client);
