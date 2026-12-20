@@ -1494,6 +1494,12 @@ describe("CombatRosterModule", () => {
     click('Success');
     click('Close effects');
     click('Turn and HP for Mage');
+    click('Done');
+    fireEvent.change(screen.getByLabelText('HP for Mage'),{target:{value:'-1000000'}});
+    click('Turn and HP for Mage');
+    click('Damage');
+    expect(screen.getByText(/Damage requires whole HP/)).toBeTruthy();
+    expect(screen.queryByText('1 due')).toBeNull();
     click('Set Mage as current actor');
     click('Wait to enter');
     expect(screen.queryByText('Undo effect')).toBeNull();

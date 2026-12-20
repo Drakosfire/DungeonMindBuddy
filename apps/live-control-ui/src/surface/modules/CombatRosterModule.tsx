@@ -133,7 +133,13 @@ function RosterRow({
     if (action === "damage") {
       const absorbed = Math.min(entity.temp_hp, amount);
       const remaining = amount - absorbed;
-      onChange({...entity,temp_hp:entity.temp_hp-absorbed,hp:Math.max(Math.min(0,hp),hp-remaining)},amount);
+      const result=Math.max(Math.min(0,hp),hp-remaining);
+      if (!Number.isSafeInteger(hp)||!Number.isSafeInteger(result)||Math.abs(result)>999999) {
+        setError("Damage requires whole HP within the supported range.");
+        return;
+      }
+      setError(null);
+      onChange({...entity,temp_hp:entity.temp_hp-absorbed,hp:result},amount);
       return;
     }
     update({ hp: maxHp === null ? hp + amount : Math.max(hp, Math.min(maxHp, hp + amount)) });
