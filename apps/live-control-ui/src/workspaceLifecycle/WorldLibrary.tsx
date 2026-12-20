@@ -199,7 +199,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       window.location.replace("/");
       return;
     }
-    setSelected(previous => new Map([...previous].filter(([id]) => !removed.has(id))));
+    settle(removed);
     setRecovery(readRecovery(scope, discovered.current));
     setPanel(undefined);
     requestAnimationFrame(() => search.current?.focus());
@@ -370,7 +370,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const reviewNames = useMemo(() => panel === "recover"
     ? new Map(worlds?.map(world => [world.world_id, world.name])) : selected, [panel, worlds, selected]);
   const available = enabled && auth.status === "authenticated" && !!auth.subject;
-  const { visible, hidden, actions, toggle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
+  const { visible, hidden, actions, toggle, settle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
   const branches = worlds && visible.map(world => <Branch key={world.world_id} world={world}
     current={current === world.world_id} checked={selected.has(world.world_id)} toggle={toggle}
     open={open} remove={remove} />);
