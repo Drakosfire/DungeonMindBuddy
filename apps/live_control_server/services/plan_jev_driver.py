@@ -90,7 +90,7 @@ class PlanJevDriver:
 
     def _refresh_related_catalog(self):
         from application_state.agent_conversation.build_related_pages import (
-            plan_catalog_available, effective_catalog, plan_handle, records,
+            plan_catalog_available, effective_catalog, plan_handle, records, world_page_catalog,
         )
         from application_state.agent_conversation.build_source_free import shared_explicit_page_work
 
@@ -103,7 +103,7 @@ class PlanJevDriver:
         self.shared_build_pages = shared_explicit_page_work(execution) is not None
         if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
             self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
-        if self.shared_build_pages or execution.policy.action.surface_id == "world":
+        if self.shared_build_pages or world_page_catalog(execution) is not None:
             self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
