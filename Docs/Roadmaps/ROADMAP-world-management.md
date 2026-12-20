@@ -493,3 +493,12 @@ evidence on the same connection. Any changed binding, revision, content
 stamp or file manifest requires another review. Unreviewed and provisioning
 callers retain the existing mechanics blocker. Native proof and other
 external inventories still belong to the coordinator.
+
+D4 · After independent native receipt verification, finish_local_world
+recovers the original active binding from the operation. Skip providers
+with no pending targets. Attempt unresolved statblocks and images before
+removing local draft files and committing APP retirement. A false result
+requires retry of that same operation. After catalog removal, check the
+terminal receipt and drain only its pending conversation files. An
+interrupted response can be retried without repeating the provider or
+file deletion. This coordinator is internal and awaits native integration.

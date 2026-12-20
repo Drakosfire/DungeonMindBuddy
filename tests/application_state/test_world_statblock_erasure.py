@@ -27,6 +27,12 @@ def claimed(tmp_path, application_state_dsn, monkeypatch):
     draft = _generated(tmp_path, "reviewed")
     store.create_threat_draft(tmp_path, _world_create_request(world_id="reviewed"))
     other = store.create_threat_draft(tmp_path, _world_create_request(world_id="other"))
+    args, files = _claim_files(tmp_path, application_state_dsn)
+    assert len(files) == 4
+    return args, files, other, draft
+
+
+def _claim_files(tmp_path, application_state_dsn):
     review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
     with locked_purge_binding(actor_subject="owner", world_id="reviewed") as (_, binding):
         manifest = statblock_manifest(binding, review)
@@ -46,8 +52,7 @@ def claimed(tmp_path, application_state_dsn, monkeypatch):
             RETURNING receipt""").fetchone()[0]
     args = dict(actor_subject="owner", world_id="reviewed", operation_id=operation, verified_receipt=receipt)
     files = [tmp_path / name for name, _ in manifest["files"]]
-    assert len(files) == 4
-    return args, files, other, draft
+    return args, files
 
 
 @pytest.mark.parametrize("stop", [1, 2, 3])
@@ -272,3 +277,31 @@ def test_world_statblock_reservation_foreign_link_rolls_back_batch(application_s
             _reserve(conn, targets)
         assert conn.execute("SELECT count(*) FROM mechanics_revision.purge").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+@pytest.mark.anyio
+async def test_local_cleanup_replays_after_catalog_removal(tmp_path, claimed, application_state_dsn, monkeypatch):
+    from apps.live_control_server.services import world_local_cleanup as cleanup
+
+    args, files, other, _ = claimed
+    for change in (dict(actor_subject="other"), dict(operation_id=uuid4()), dict(world_id="other"),
+                   dict(verified_receipt={})):
+        with pytest.raises(ApplicationStateConflictError, match="verified World"):
+            await cleanup.finish_local_world(**(args | change))
+    assert all(path.exists() for path in files)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("unexpected provider call or repeated local unlink")
+
+    monkeypatch.setattr(cleanup, "erase_world_provider_statblocks", unexpected)
+    monkeypatch.setattr(cleanup, "erase_world_images", unexpected)
+    with monkeypatch.context() as patch:
+        patch.setattr(cleanup, "finish_world_conversation_erasure", lambda **kw: False)
+        assert not await cleanup.finish_local_world(**args)
+    assert not any(path.exists() for path in files)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT FROM workspace.managed_world WHERE world_id='reviewed'").fetchone() is None
+    monkeypatch.setattr(cleanup, "erase_world_statblock_files", unexpected)
+    assert await cleanup.finish_local_world(**args)
+    assert await cleanup.finish_local_world(**args)
+    assert store.get_threat_draft(tmp_path, other.draft_id) == other

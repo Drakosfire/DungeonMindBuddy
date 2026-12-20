@@ -823,6 +823,9 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_
     with pytest.raises(ApplicationStateConflictError, match="files changed"):
         erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     draft_path.write_bytes(original)
+    import asyncio
+    from apps.live_control_server.services.world_local_cleanup import finish_local_world
+
     assert not calls
     if loss == "database":
         # Fail the second acknowledgement after the provider returned success.
@@ -838,7 +841,7 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_
             with pytest.raises(psycopg.OperationalError, match="lost database"):
                 erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     else:
-        assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
+        assert not asyncio.run(finish_local_world(**args, verified_receipt=receipt))
     assert calls == expected
     with pytest.raises(ApplicationStateConflictError, match="provider cleanup"):
         erasure.erase_world_statblock_files(**args, verified_receipt=receipt)

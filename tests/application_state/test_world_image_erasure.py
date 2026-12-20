@@ -129,3 +129,37 @@ async def test_invalid_receipt_skips_only_affected_copy(application_state_dsn, i
     assert calls == [second]
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT asset_id FROM workspace.image_erasure_ack").fetchall() == [(UUID(int=2),)]
+
+
+@pytest.mark.anyio
+async def test_local_cleanup_waits_for_public_images(application_state_dsn, images, tmp_path, monkeypatch):
+    from apps.live_control_server.services import world_local_cleanup as cleanup
+    from tests.application_state.test_world_statblock_erasure import _claim_files
+    from tests.test_world_statblock_inventory import _generated
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _generated(tmp_path, "reviewed")
+    args, files = _claim_files(tmp_path, application_state_dsn)
+    attempts = []
+
+    async def drain(**scope):
+        attempts.append(scope)
+        if len(attempts) == 1:
+            return False
+        with psycopg.connect(application_state_dsn) as conn:
+            for n in (1, 2):
+                conn.execute("""SELECT workspace.ack_world_image(%s,'owner','reviewed',asset_id,receipt)
+                    FROM media.storage WHERE asset_id=%s""", (args["operation_id"], UUID(int=n)))
+        return True
+
+    monkeypatch.setattr(cleanup, "erase_world_images", drain)
+    assert not await cleanup.finish_local_world(**args)
+    assert files and all(path.exists() for path in files)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+    assert await cleanup.finish_local_world(**args)
+    assert await cleanup.finish_local_world(**args)
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert not any(path.exists() for path in files)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT asset_id FROM media.asset").fetchall() == [(UUID(int=3),)]
