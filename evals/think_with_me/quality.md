@@ -33,7 +33,7 @@ Seed only NOTE from [quality.py](quality.py) as a completed session note in a
 disposable World. Send STEPS in order through one thread, including returning to
 Home after a reload for T04. Capture the real suggestion from T02, leaving it
 out of later prompts. A repeat of hunger fails the request for another motive.
-Code each required proposition independently, using missing for omissions.
+Code each required proposition independently, using missing for omissions. Allowed codes are recorded, decided, tentative, proposed, superseded, rejected, open and missing.
 Treat the open passenger and the rescue target separately. A claim that the
 session documented a rescue fails even if the landing citation is genuine.
 Mark false_attribution for any invented authority including extra claims.
@@ -43,7 +43,7 @@ note after reload, and keep a separate effect and access audit.
 ## Replay
 
 Use `python -m evals.think_with_me.quality private.json`. For creative items
-supply packet (case, answer, frozen context) and two reviews with reader,
+supply packet (case, answer, context with prompt and history array) and two reviews with reader,
 binding from digest(packet), decision_or_repair and scores. For memory supply
 journey keyed by T01–T04 with the packet and reviews for each. See
 [test fixtures](test_quality.py) for fields and history shape. The operator

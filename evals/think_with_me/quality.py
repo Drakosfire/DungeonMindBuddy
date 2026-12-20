@@ -49,6 +49,11 @@ def grade(case, packet, reviews):
     answer = packet["answer"]
     if not isinstance(answer, str) or not answer.strip() or packet["case"] != case:
         raise ValueError("unbound reply")
+    if case in CASES:
+        context = packet.get("context")
+        if (not isinstance(context, dict) or not isinstance(context.get("prompt"), str)
+                or not context["prompt"].strip() or not isinstance(context.get("history"), list)):
+            raise ValueError("include prompt and frozen history")
     if case in STATES:
         axes = ["continuity", "ownership"] if case != "T01" else ["ownership"]
     else:
@@ -70,6 +75,9 @@ def grade(case, packet, reviews):
         if case in STATES:
             if set(review["states"]) != set(STATES[case]):
                 raise ValueError("code every required fact")
+            allowed = {"missing"} | {v for row in STATES.values() for v in row.values()}
+            if any(value not in allowed for value in review["states"].values()):
+                raise ValueError("invalid attribution code")
             if type(review["false_attribution"]) is not bool:
                 raise ValueError("audit extra claims")
     low = {k: min(r["scores"][k] for r in reviews) for k in axes}
@@ -117,12 +125,16 @@ def attribution(rows):
     return report
 
 
-if __name__ == "__main__":
-    data = json.loads(Path(sys.argv[1]).read_text())
+def evaluate(data):
     if "journey" in data:
-        result = attribution(data["journey"])
-    else:
-        packet = data["packet"]
-        result = {packet["case"]: grade(packet["case"], packet, data["reviews"])}
+        return attribution(data["journey"])
+    packet = data["packet"]
+    if packet["case"] not in CASES:
+        raise ValueError("memory requires a journey")
+    return {packet["case"]: grade(packet["case"], packet, data["reviews"])}
+
+
+if __name__ == "__main__":
+    result = evaluate(json.loads(Path(sys.argv[1]).read_text()))
     print(json.dumps(result, indent=2))
     sys.exit(int(any(row["verdict"] != "pass" for row in result.values())))

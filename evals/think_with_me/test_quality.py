@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from .quality import CASES, STATES, STEPS, attribution, digest, grade
+from .quality import CASES, STATES, STEPS, attribution, digest, grade, evaluate
 
 
 def reviews(packet, axes):
@@ -11,9 +11,13 @@ def reviews(packet, axes):
 
 class Quality(unittest.TestCase):
     def test_creative(self):
-        packet = {"answer": "Understood.", "case": "B08"}
+        packet = {"answer": "Understood.", "case": "B08",
+                  "context": {"prompt": "Just acknowledge.", "history": []}}
         rows = reviews(packet, CASES["B08"].split())
         self.assertEqual(grade("B08", packet, rows)["verdict"], "pass")
+        for context in [None, {}, {"prompt": "Different", "history": []}]:
+            with self.assertRaises(ValueError):
+                grade("B08", packet | {"context": context}, rows)
         rows[0]["scores"]["restraint"] = 1
         self.assertEqual(grade("B08", packet, rows)["verdict"], "unknown")
         rows[1]["scores"]["restraint"] = 1
@@ -34,6 +38,12 @@ class Quality(unittest.TestCase):
                                                            else ["continuity", "ownership"]))
             history.append([message, packet["answer"]])
         self.assertEqual(attribution(rows)["T04"]["verdict"], "pass")
+        with self.assertRaises(ValueError):
+            evaluate(rows["T04"])
+        bad = deepcopy(rows)
+        bad["T04"]["reviews"][0]["states"]["landing"] = None
+        with self.assertRaises(ValueError):
+            attribution(bad)
         for fact in STATES["T04"]:
             bad = deepcopy(rows)
             for review in bad["T04"]["reviews"]:
