@@ -977,3 +977,9 @@ active and reserved content. The original confirmation remained unusable.
 Use this path for Worlds instead of the provisional #6845 receipt adapter.
 Keep the generic PDF recovery dependency separate. Provider releases,
 production grants, configuration and live verification remain pending.
+
+D7 · Hosted registration is opt-in. The [operator procedure](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md#hosted-registration-release-held)
+keeps both dedicated logins on their existing database targets. Two tests
+with isolated login configuration and eight startup, transport and recovery
+checks passed. A synthetic claim was cancelled and the same World deleted
+after fresh consent. Neither production credentials nor activation changed.

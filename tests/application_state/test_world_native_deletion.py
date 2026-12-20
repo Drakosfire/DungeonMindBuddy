@@ -689,3 +689,74 @@ def test_recover_uncommitted_claim_only_after_verified_cancellation(
     with psycopg.connect(stamp_dsn) as conn:
         assert conn.execute("SELECT proof FROM workspace.world_cancellation").fetchall() == [(proof,)]
     assert review_local_world(actor_subject=actor, world_id=world) == local
+
+
+def test_world_provider_requires_opt_in_and_separate_connections(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.world_deletion_provider import hosted_world_deletion
+
+    monkeypatch.delenv("DMB_WORLD_DELETION_ENABLED", raising=False)
+    assert hosted_world_deletion() is None
+    monkeypatch.setenv("DMB_WORLD_DELETION_ENABLED", "1")
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
+                       "postgresql://dmb_world_purge:private@localhost/native")
+    monkeypatch.setenv("DMB_WORLD_PURGE_PASSWORD", "private")
+    with pytest.raises(RuntimeError, match="World deletion configuration") as error:
+        hosted_world_deletion()
+    assert "private" not in str(error.value)
+
+
+def test_hosted_registration_with_disposable_logins(
+        owned, stamp_dsn, purge_database, native_core_dsn, monkeypatch):
+    """Opt in only on isolated clusters prepared with the two temporary logins."""
+    import os
+    from apps.live_control_server.integrations.dungeonmind.world_deletion_provider import hosted_world_deletion
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+    from apps.live_control_server.services.world_purge_status import world_purge_statuses
+
+    if os.environ.get("DMB_TEST_WORLD_LOGINS") != "1":
+        pytest.skip("requires disposable World deletion logins")
+    record, admin, repo = owned
+    actor, world = record.owner_subject, record.world_id
+    space = record.native_graph_binding.native_world_id
+    initialize(repo, space)
+    monkeypatch.setenv("DMB_WORLD_DELETION_ENABLED", "1")
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", native_core_dsn)
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""
+            GRANT USAGE ON SCHEMA workspace,application_state TO dmb_world_settlement;
+            GRANT SELECT ON application_state.schema_migrations,workspace.purge_operation,
+                workspace.managed_world,workspace.world_access_grant,workspace.guest_release_asset,
+                workspace.guest_release_pointer TO dmb_world_settlement;
+            GRANT SELECT, UPDATE ON workspace.world_native_binding,workspace.guest_release,
+                workspace.guest_release_publication_receipt TO dmb_world_settlement;
+            GRANT UPDATE(revision) ON workspace.managed_world TO dmb_world_settlement;
+            GRANT UPDATE(acknowledgement_sha256) ON workspace.purge_operation TO dmb_world_settlement;
+            GRANT EXECUTE ON FUNCTION workspace.lock_world_admission TO dmb_world_settlement;
+            GRANT EXECUTE ON FUNCTION workspace.release_world_claim TO dmb_world_settlement
+        """)
+    with pytest.raises(RuntimeError, match="permissions"):
+        hosted_world_deletion()
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.release_world_claim FROM PUBLIC")
+    provider = hosted_world_deletion()
+    assert provider is not None
+    assert os.environ["DMB_WORLD_SETTLEMENT_PASSWORD"] not in repr(provider)
+    assert os.environ["DMB_WORLD_PURGE_PASSWORD"] not in repr(provider)
+    for cancel in (True, False):
+        op = uuid4()
+        local = review_local_world(actor_subject=actor, world_id=world)
+        native, preview = provider.preview(actor_subject=actor, operation_id=op, local=local)
+        claim_world_purge(actor_subject=actor, world_id=world, operation_id=op, expected=local,
+                          native_preview=native, provider_preview=preview, confirmation=preview["confirmation"])
+        if cancel:
+            provider.settle(actor_subject=actor, operation_id=op)
+            assert repo.get_head(space) is not None
+        else:
+            provider.dispatch(actor_subject=actor, operation_id=op)
+            assert repo.get_head(space) is None
+        assert world_purge_statuses(actor_subject=actor, operations={world: op}) == {
+            world: "not_started" if cancel else "finish_local"}
+    with admin.transaction() as conn:
+        conn.execute("GRANT UPDATE ON dungeonmind.deletion_decision TO dmb_world_purge")
+    with pytest.raises(RuntimeError, match="permissions"):
+        hosted_world_deletion()

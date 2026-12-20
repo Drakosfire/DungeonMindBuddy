@@ -133,7 +133,7 @@ def locked_purge_binding(*, actor_subject: str, world_id: str) -> Iterator[tuple
 
 @contextmanager
 def locked_world_review(
-    *, actor_subject: str, world_id: str,
+    *, actor_subject: str, world_id: str, settlement_dsn: str | None = None,
 ) -> Iterator[tuple[psycopg.Connection, WorldBinding]]:
     """Check exclusive catalog ownership for active and unfinished Worlds."""
     try:
@@ -142,7 +142,7 @@ def locked_world_review(
     except ValueError as exc:
         raise ApplicationStateValidationError("Missing exact purge identity.") from exc
 
-    with checked_unit_of_work() as conn:
+    with checked_unit_of_work(settlement_dsn) as conn:
         try:
             binding = _lock_review_binding(conn, actor_subject, world_id)
         except psycopg.errors.LockNotAvailable as exc:

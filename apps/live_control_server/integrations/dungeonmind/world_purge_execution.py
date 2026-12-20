@@ -26,13 +26,14 @@ def dispatch_native_world(database: PostgresDatabase, *, actor_subject: str, ope
 
 
 def recover_native_world(database: PostgresDatabase, *, actor_subject: str, operation_id: UUID,
-                         allow_cancel: bool = False) -> None:
+                         allow_cancel: bool = False, settlement_dsn: str | None = None) -> None:
     """Only the server may enable cancellation. Recovery never dispatches a deletion."""
-    _execute(database, actor_subject, operation_id, dispatch=False, allow_cancel=allow_cancel)
+    _execute(database, actor_subject, operation_id, dispatch=False, allow_cancel=allow_cancel,
+             settlement_dsn=settlement_dsn)
 
 
 def _execute(database: PostgresDatabase, actor_subject: str, operation_id: UUID, *,
-             dispatch: bool, allow_cancel: bool) -> None:
+             dispatch: bool, allow_cancel: bool, settlement_dsn: str | None = None) -> None:
     from dungeonmind.contracts.vnext.deletion import DeletionRequest, DeletionScope
     from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
     from worldkeeper import OwnerScopedPurgeCoordinator
@@ -66,8 +67,9 @@ def _execute(database: PostgresDatabase, actor_subject: str, operation_id: UUID,
                  fenced_request_sha256=digest, confirmed_purge_id=purge_id, confirmed_preview_sha256=version)
 
     @contextmanager
-    def pending_claim():
-        with locked_world_review(actor_subject=actor_subject, world_id=intent.managed_world_id) as (conn, current):
+    def pending_claim(*, release=False):
+        with locked_world_review(actor_subject=actor_subject, world_id=intent.managed_world_id,
+                                 settlement_dsn=settlement_dsn if release else None) as (conn, current):
             if current != binding or conn.execute("""
                 SELECT FROM workspace.purge_operation
                 WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
@@ -116,7 +118,7 @@ def _execute(database: PostgresDatabase, actor_subject: str, operation_id: UUID,
             proof = dict(schema_version="dm_deletion_cancellation_v1", operation_id=decision.operation_id,
                          purge_id=decision.purge_id, request_sha256=decision.request_sha256,
                          preview_sha256=decision.preview_sha256)
-            with pending_claim() as conn:
+            with pending_claim(release=True) as conn:
                 conn.execute("SELECT workspace.release_world_claim(%s,%s,%s,%s)",
                              (operation_id, actor_subject, intent.managed_world_id, Jsonb(proof)))
             return

@@ -22,8 +22,8 @@ def unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
 
 
 @contextmanager
-def checked_unit_of_work() -> Iterator[psycopg.Connection]:
+def checked_unit_of_work(dsn: str | None = None) -> Iterator[psycopg.Connection]:
     """Check the live schema on the transaction that will use it."""
-    with unit_of_work() as conn:
+    with unit_of_work(dsn) as conn:
         assert_connection_at_head(conn)
         yield conn

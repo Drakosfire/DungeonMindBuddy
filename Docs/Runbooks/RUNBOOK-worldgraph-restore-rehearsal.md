@@ -100,3 +100,36 @@ Keep ordinary writers isolated from receipts. Before activation, review
 the separate deletion identity and verify its actual connection and
 effective grants, including absence of receipt modification and removal
 rights. Do not apply the fixture grants to the running service.
+
+## Hosted registration (release held)
+
+Leave DMB_WORLD_DELETION_ENABLED unset or 0 until the coordinated
+migration, backup, reader, grants and activation approvals clear. Set
+the two passwords only through the protected service environment. Buddy
+uses the existing database coordinates and transport settings. Do not
+supply a second database target or a connection with service or options
+overrides.
+
+* DMB_WORLD_PURGE_PASSWORD authenticates dmb_world_purge on WorldGraph.
+  Require the scoped rights exercised by purge_database above. The login
+  cannot update or erase either ledger or insert a success marker directly.
+* DMB_WORLD_SETTLEMENT_PASSWORD authenticates dmb_world_settlement on APP.
+  Only terminal cancellation release uses this login. It must read the
+  schema version, owner and pending journal, lock the original binding
+  and call workspace.lock_world_admission and workspace.release_world_claim.
+  Verify the permissions in test_hosted_registration_with_disposable_logins.
+  Keep PUBLIC execution revoked. Ordinary connections retain their existing
+  authority. Never substitute an administrator or grant journal deletion.
+
+In isolated fixtures only, precreate these LOGIN roles with random secrets
+on their respective clusters. Grant the first membership in dmb_fixture_purge.
+Supply the two matching passwords and DMB_TEST_WORLD_LOGINS=1 when running
+the registration test. It grants permissions in temporary test databases.
+Remove both fixture logins afterward.
+
+When approved, set DMB_WORLD_DELETION_ENABLED=1 and restart the hosted
+worker through the release process. Startup checks both identities and
+ledger restrictions before exposing the Library action. Verify actual
+provider privileges and disposable World deletion independently. Disable
+further dispatch by restoring the flag to 0 and restarting. Preserve all
+pending journals and recover their original decisions before re-enabling.
