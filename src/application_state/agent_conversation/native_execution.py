@@ -890,6 +890,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
     from .build_source_free import validate_pending_work_records
     validate_pending_work_records(execution)
     settled = False
+    mechanics_authority = None
     app_catalog_observed = False
     work_selected = False
     intent_selected = False
@@ -1034,11 +1035,23 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             if (isinstance(event.native_query, NativeGraphQueryV4)
                     and event.native_query.question != execution.policy.action.intent.message):
                 raise ValueError("Settled query changed the pending author request")
+            from .build_intentional_response import OTHER_SOURCE_LOOKUP
+            if work[0].resolution.get("source_scope") in {"source_lookup", OTHER_SOURCE_LOOKUP}:
+                mechanics_authority = event.source_authority
             settled = True
         elif not settled and type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2):
             if not app_retrieval or any(not handle.startswith('saved-authored-page:')
                                        for handle in event.selected_handles):
                 raise ValueError('App-only retrieval can select only saved pages')
+        elif type(event) is BuildSavedStatblockReadV1:
+            if mechanics_authority is None:
+                raise ValueError("Saved mechanics require a settled Build lookup")
+            validate_saved_statblock_read(event, execution)
+            if event.pdf_support and any(
+                getattr(event.pdf_support.scope, key) != getattr(mechanics_authority, key)
+                for key in ("managed_world_id", "native_world_id", "binding_version", "revision_id")
+            ):
+                raise ValueError("Saved statblock PDF support differs from its settled Graph pin")
         elif not settled and type(event) is NativeReadBatchConcludedV1:
             if not app_retrieval:
                 raise ValueError('Pending batch requires an admitted retrieval scope')
@@ -1093,7 +1106,7 @@ class SurfaceNativeExecutionV1(Strict):
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
-                    NativePlanAssertionReadObservedV2,
+                    NativePlanAssertionReadObservedV2, BuildSavedStatblockReadV1,
                     BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
                     BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
                     t.RelatedPagesSelection, t.RelatedPageRead, t.BuildPriorBodyEvidenceAdmittedV3,

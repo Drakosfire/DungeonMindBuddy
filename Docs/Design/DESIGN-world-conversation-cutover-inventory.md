@@ -261,7 +261,9 @@ Local Chromium opened the exact Salt Road passage after reload in Adventure. The
 
 The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) reopens the saved World, draft and revision from completed history. The [passage viewer](../../apps/live-control-ui/src/planSurface/components/SavedStatblockPdfEvidence.tsx) reads stored evidence only on request. Keep the link and source controls outside the reply prose. The [mounted host](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) checks a saved Meat Mind reference across Build, both Adventure contexts, an empty registration and a fourth workspace. The follow-up uses the same saved reply. Transports are simulated.
 
-This recovers existing references. New statblock discovery through the shared opening and signed-in proof remain open. The existing Build by-name test fails before the first simulated response at the pending native query assertion, including on main at 5b32ec84535. Preserve that failure for the selection and discovery checks.
+The [Build source tests](../../tests/test_surface_native_build_ordinary.py) separate the two startup paths that the failing by-name test at 5b32ec84535 conflated. The current path records Graph authority after opening. The earlier path prepares a deferred query. In both, Jev can request evidence without the GM naming a source type. Only a selected entry supplies mechanics. A fresh catalog handle binds the request receipt, World, draft and exact mechanics revision. A verified follow-up retains its association, but a changed source epoch requires a fresh read.
+
+These checks use simulated decisions and disposable PostgreSQL. Discovery of a new sheet through the shared World opening and signed-in verification remain open.
 
 ### C3 · Saved draft and variant review
 

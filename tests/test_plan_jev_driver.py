@@ -732,6 +732,73 @@ def test_subject_offer_excludes_failed_packets_and_duplicate_query_labels(plan_a
     assert not any(c.handle.startswith('mentions:') for c in driver.offered())
 
 
+def test_catalog_lookup_depends_on_selected_scope_and_exact_receipt(monkeypatch, tmp_path, caplog):
+    from types import SimpleNamespace
+    from application_state.world_mechanics.types import MechanicsLocator
+    from apps.live_control_server.services import statblock_saved_revision
+
+    locator = MechanicsLocator(provider="dungeonmind", statblock_id="sb_meatmind",
+        revision_id="rev_1", contract="dungeonmind.dungeonbuddy-statblocks", contract_version="1.0.0",
+        definition_digest="sha256:" + "a" * 64)
+    first, second = str(uuid4()), str(uuid4())
+    entries = [("Meat Mind", first, locator), ("Meat Mind", second, locator)]
+    reads = []
+
+    def catalog(root, *, world_id):
+        reads.append(world_id)
+        return entries
+
+    monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics", catalog)
+    work = t.BuildRequestedWorkResolutionV1.model_construct(requested_work="discuss", resolution={"source_scope": "anchored"})
+    turn = SimpleNamespace(world_id="world", sequence=1, graph_context_receipt=SimpleNamespace(context_receipt_sha256="a" * 64),
+                           graph_context_execution=SimpleNamespace(events=[work]))
+    driver = object.__new__(PlanJevDriver)
+    driver.settled_build = True
+    driver.adapter = SimpleNamespace(root=tmp_path, request=SimpleNamespace(message="Statblock, just brainstorm."),
+        native_principal=SimpleNamespace(role="gm"), fence=SimpleNamespace(turn=turn))
+    assert driver._statblock_offers() == {}
+    work.resolution["source_scope"] = "source_lookup"
+    driver.adapter.native_principal.role = "player"
+    assert driver._statblock_offers() == {}
+    assert reads == []
+    driver.adapter.native_principal.role = "gm"
+    work.requested_work = "review_variant_approval"
+    assert driver._statblock_offers() == {} and reads == []
+    work.requested_work = "discuss"
+    driver.adapter.request.message = "How hard is the Meat Mind to kill?"
+    offers = driver._statblock_offers()
+    assert reads == ["world"] and len(offers) == 2
+    entries.reverse()
+    assert driver._statblock_offers() == offers
+    entries[0] = ("Meat Mind", second, locator.model_copy(update={"revision_id": "rev_2"}))
+    assert set(driver._statblock_offers()) & set(offers) == {next(key for key, item in offers.items() if item[1] == first)}
+    bound = ("Meat Mind", first, locator, object())
+    other = ("Dust Walker", str(uuid4()), locator.model_copy(update={"statblock_id": "sb_dustwalker"}))
+    entries.append(other)
+    monkeypatch.setattr(driver, "_prior_bound_statblock", lambda: (bound,))
+    driver.adapter.request.message = "Now, what about the Dust Walker?"
+    driver.saved_statblocks = driver._statblock_offers()
+    driver.attempted_statblocks = set()
+    candidates = driver._saved_statblock_candidates()
+    assert len(candidates) == 3
+    pinned, = [c for c in candidates if c.kind == "Saved statblock; bound World reference"]
+    assert driver.saved_statblocks[pinned.handle] == bound
+    chosen, = [c for c in candidates if c.label == "Dust Walker"]
+    assert driver.saved_statblocks[chosen.handle] == other
+    assert chosen.handle != pinned.handle
+    turn.graph_context_receipt.context_receipt_sha256 = "b" * 64
+    assert not set(driver._statblock_offers()) & set(offers)
+
+    def offline(*args, **kwargs):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics", offline)
+    assert list(driver._statblock_offers().values()) == [bound]
+    monkeypatch.setattr(driver, "_prior_bound_statblock", lambda: ())
+    assert driver._statblock_offers() == {}
+    assert "Saved mechanics catalog unavailable" in caplog.text
+
+
 def test_resolved_variant_approval_offers_no_optional_retrieval():
     from types import SimpleNamespace
     from application_state.agent_conversation import types
@@ -744,7 +811,8 @@ def test_resolved_variant_approval_offers_no_optional_retrieval():
     execution = SimpleNamespace(events=(selection,))
     driver = PlanJevDriver.__new__(PlanJevDriver)
     driver.adapter = SimpleNamespace(
-        request=SimpleNamespace(surface=SimpleNamespace(surface_id="build")),
+        request=SimpleNamespace(surface=SimpleNamespace(surface_id="build"), world_question=False),
+        _is_build_turn=lambda: True,
         _broker_execution=lambda: execution,
     )
     driver.finished = False
@@ -805,6 +873,7 @@ def test_anchored_variant_scope_requires_current_draft_and_bound_base(scope, inc
     driver = PlanJevDriver.__new__(PlanJevDriver)
     driver.adapter = SimpleNamespace(
         request=SimpleNamespace(surface=SimpleNamespace(surface_id="build")),
+        _is_build_turn=lambda: True,
         _broker_execution=lambda: SimpleNamespace(events=events),
     )
     driver.finished = False

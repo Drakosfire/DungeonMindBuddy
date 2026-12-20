@@ -210,6 +210,13 @@ explicitly attached through its mention selector.
   and whether a write capability or proposal is issued. Use the same source
   fixture for the discussion and explicit-write cases.
 
+For development, also exercise a question by creature name without an
+attachment. Check that the source decision can offer saved names without
+a particular phrase. Verify the selected revision and stored passage,
+then change the source revision before a follow-up. A same-name sheet
+cannot replace a verified association. Keep these checks separate from
+the attached brainstorming control and its scoring.
+
 #### Writer check for opening a brainstorm
 
 The retained answer correctly used the existing statblock and distinguished
