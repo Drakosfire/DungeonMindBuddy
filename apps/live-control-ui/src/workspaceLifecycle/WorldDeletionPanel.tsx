@@ -58,7 +58,7 @@ export function WorldDeletionPanel({scope, selected, current, recovery, busy, se
         setReport(previous => new Map([...previous ?? [], ...results]));
         applied(results);
       });
-      if (!signal.aborted) setRetry(pendingDeletions(scope).some(item => item.pairs.some(w => targets.includes(w.world_id))));
+      if (!signal.aborted) setRetry(pendingDeletions(scope).some(w => targets.includes(w.world_id)));
     } catch {
       if (!signal.aborted) {
         setError("Couldn’t verify recovery records. Check session storage and reopen the library.");

@@ -1,5 +1,5 @@
 import { authenticatedApiFetch } from "../api/liveApi";
-import { deletionPath, validConfirmation, validOperations } from "../api/worldDeletionContract";
+import { deletionRequest, deletionPath, validConfirmation, validOperations } from "../api/worldDeletionContract";
 
 export const retainedLabels = {
   objects: "Graph objects", assertions: "Assertions", evidence_refs: "Evidence references",
@@ -40,6 +40,28 @@ function post(packet: object, signal?: AbortSignal) {
   return authenticatedApiFetch(deletionPath, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(packet), signal,
   });
+}
+
+export function operationPairs(value: unknown): Operation[] {
+  check(Array.isArray(value));
+  const worlds = new Set<string>();
+  const operations = new Set<string>();
+  return value.map(pair => {
+    check(record(pair) && typeof pair.world_id === "string" && typeof pair.operation_id === "string"
+      && deletionRequest({action:"recover", world_ids:[pair.world_id], operation_ids:[pair.operation_id]})
+      && !worlds.has(pair.world_id) && !operations.has(pair.operation_id));
+    worlds.add(pair.world_id);
+    operations.add(pair.operation_id);
+    return {world_id: pair.world_id, operation_id: pair.operation_id};
+  });
+}
+
+export async function discoverDeletions(subject: string, signal: AbortSignal): Promise<Operation[]> {
+  const {response} = await post({action:"pending"}, signal);
+  check(response.ok);
+  const result: unknown = await response.json();
+  check(record(result) && result.subject === subject);
+  return operationPairs(result.operations);
 }
 
 export async function previewDeletion(ids: readonly string[], signal?: AbortSignal): Promise<Review> {
