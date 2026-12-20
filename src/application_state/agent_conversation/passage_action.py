@@ -74,7 +74,7 @@ def _load(conn, world, conversation, answers, *, verify_history=False):
         if saved.turn_id != turn_id or answers[turn_id] != SAVED + saved.replacement:
             raise ApplicationStateIntegrityError("Saved passage differs from the originating reply")
         if verify_history:
-            _verify_revisions(conn, world, saved)
+            _, committed = _verify_revisions(conn, world, saved)
         inverse = None
         if operation_id is not None:
             undo = Edit.model_validate(restored)
@@ -84,7 +84,8 @@ def _load(conn, world, conversation, answers, *, verify_history=False):
                     or undo.original != saved.replacement or undo.replacement != saved.original):
                 raise ApplicationStateIntegrityError("Reversal differs from the saved passage")
             if verify_history:
-                _verify_revisions(conn, world, undo)
+                source, _ = _verify_revisions(conn, world, undo)
+                _verify_successor(saved, committed, undo, source)
             inverse = InverseReceipt(operation_id=operation_id, receipt=str(undo.after.work_revision_id))
         yield turn_id, saved, inverse
 
@@ -185,6 +186,22 @@ def _verify_revisions(conn, world, saved):
     if (after.revision_n != before.revision_n + 1
             or after.markdown.encode() != raw[:saved.before.start_byte] + saved.replacement.encode() + raw[saved.before.end_byte:]):
         raise ApplicationStateConflictError("Page history does not prove a single passage change")
+    return before, after
+
+
+def _verify_successor(saved, committed, undo, source):
+    """An older edit or a matching paragraph elsewhere cannot prove this Undo."""
+    from application_state.content.markdown_source_blocks import unchanged_section_span
+
+    start, end = saved.after.start_byte, saved.after.end_byte
+    if source.work_revision_id == committed.work_revision_id:
+        if undo.before == saved.after:
+            return
+    elif source.revision_n > committed.revision_n:
+        span = unchanged_section_span(committed.markdown, source.markdown, start, end)
+        if span == (undo.before.start_byte, undo.before.end_byte):
+            return
+    raise ApplicationStateConflictError("Page history does not prove reversal of this passage")
 
 
 def undo(conn, world, turn, root, principal, key):

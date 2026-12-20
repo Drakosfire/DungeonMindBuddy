@@ -50,6 +50,8 @@ def edit(application_state_dsn, tmp_path, monkeypatch):
     def save(text):
         save_page(tmp_path, document, text)
 
+    # Earlier Page history contains an authentic but unrelated reversal of the same words.
+    save(BODY.replace(OLD, NEW))
     save(BODY)
     with pages.page_read_snapshot() as conn:
         page = pages.saved_prose_snapshot(conn, UUID(document), world_id=world)
@@ -214,6 +216,31 @@ def test_undo_retry_rejects_an_inverse_without_a_restoring_revision(edit):
         fake = action.Edit(turn_id=edit.ident, document_title=saved.document_title, before=saved.after,
             after=saved.before.model_copy(update=dict(work_revision_id=uuid4(),
                 object_revision=saved.after.object_revision + 1, working_copy_revision=saved.after.working_copy_revision + 1)),
+            original=NEW, replacement=OLD)
+        conn.execute("INSERT INTO agent.passage_receipt (turn_id,inverse,operation_id,payload) VALUES (%s,true,%s,%s)",
+            (edit.ident, uuid5(edit.ident, f"undo:{action.KEY}"), Jsonb(fake.model_dump(mode="json"))))
+    before = edit.snapshot()
+    with pytest.raises(ApplicationStateConflictError, match="Page history"):
+        edit.undo()
+    assert edit.snapshot() == before and NEW in before[0]
+
+
+def test_undo_retry_cannot_use_an_older_real_reversal(edit):
+    from uuid import uuid5
+    from application_state.content.repository import get_work_revision, get_work_revision_by_n
+
+    edit.commit()
+    with unit_of_work() as conn:
+        payload, = conn.execute("SELECT payload FROM agent.passage_receipt WHERE turn_id=%s",
+                                (edit.ident,)).fetchone()
+        saved = action.Edit.model_validate(payload)
+        before = get_work_revision(conn, saved.before.work_revision_id)
+        earlier = get_work_revision_by_n(conn, saved.after.document_id, before.revision_n - 1)
+        assert earlier.markdown == BODY.replace(OLD, NEW)
+        fake = action.Edit(turn_id=edit.ident, document_title=saved.document_title,
+            before=saved.after.model_copy(update=dict(work_revision_id=earlier.work_revision_id)),
+            after=saved.before.model_copy(update=dict(object_revision=saved.after.object_revision + 1,
+                working_copy_revision=saved.after.working_copy_revision + 1)),
             original=NEW, replacement=OLD)
         conn.execute("INSERT INTO agent.passage_receipt (turn_id,inverse,operation_id,payload) VALUES (%s,true,%s,%s)",
             (edit.ident, uuid5(edit.ident, f"undo:{action.KEY}"), Jsonb(fake.model_dump(mode="json"))))
