@@ -302,7 +302,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   },[]);
   const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
-    && !page?.messages.some(item=>!terminal(item.status))
+    && !earlier.loading && !earlier.messages.some(item=>!terminal(item.status))
     && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
   const assigned=(page ?? selectionOnly)?.active_conversation_id===null && !!pointer?.expected_active_conversation_id;
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,

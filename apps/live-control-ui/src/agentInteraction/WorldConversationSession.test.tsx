@@ -892,6 +892,30 @@ it("does not make a historical reply the observed answer when the latest page ha
   expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBeNull();
 });
 
+it("keeps recovering an older reply when a peer switches during pagination",async()=>{
+  let hint!:()=>void;
+  vi.stubGlobal("BroadcastChannel",class {
+    set onmessage(fn:(event:{data:string})=>void) {hint=()=>fn({data:"refresh"});}
+    close() {}
+  });
+  try {
+    const {earlier,first,resolve}=paginated();
+    await loadPrevious();
+    history.mockClear();
+    await act(async()=>hint());
+    resolve({...earlier,messages:[{...first,status:"running",assistant_text:null}]});
+    await screen.findByText("Checking for a saved reply…");
+    await act(async()=>hint());
+    expect(history.mock.calls.filter(([url])=>!String(url).includes("before_sequence="))).toHaveLength(0);
+    history.mockImplementation(async url=>payload(String(url).includes("before_sequence=")
+      ? {...earlier,messages:[{...first,revision:2}]} : page));
+    fireEvent.focus(window);
+    await screen.findByText("The clock broke.");
+    await waitFor(()=>expect(history.mock.calls.some(([url])=>!String(url).includes("before_sequence="))).toBe(true));
+    expect(post).not.toHaveBeenCalled();
+  } finally {vi.unstubAllGlobals();}
+});
+
 it("refreshes unfinished earlier messages by their original identity without resending",async () => {
   const {earlier,first,resolve} = paginated();
   await loadPrevious();
