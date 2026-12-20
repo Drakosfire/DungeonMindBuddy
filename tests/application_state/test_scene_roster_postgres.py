@@ -128,6 +128,22 @@ def test_conversation_keeps_original_accepted_sheet_when_manual_revision_exists(
     assert prepare(again).outcome == "reused"
 
 
+def test_conversation_locked_encounter_does_not_start_selection(selected, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import psycopg
+    from apps.live_control_server.services import conversation_roster as reader
+
+    monkeypatch.setattr(reader, "select_roster", lambda *a, **kw: pytest.fail("unexpected model selection"))
+    # Release the blocking lock before joining the worker even if the timeout regresses.
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        with unit_of_work() as owner:
+            owner.execute("LOCK TABLE combat.scene_template IN ACCESS EXCLUSIVE MODE")
+            lookup = worker.submit(_resolve, selected, monkeypatch)
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                lookup.result(timeout=4)
+    assert read(selected).json() is None
+
+
 def test_conversation_rejects_changed_card_and_world_before_mechanics(selected, monkeypatch):
     from apps.live_control_server.services import conversation_roster as reader
     monkeypatch.setattr(reader, "iter_saved_mechanics", lambda *a, **kw: pytest.fail("unbound source"))

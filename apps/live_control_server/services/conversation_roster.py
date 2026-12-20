@@ -52,7 +52,10 @@ async def select_card_roster(action, *, world_id, origin, operation_id, authoriz
     check()
     pin, title, body = _card(world_id, origin)
     check()
-    scene = scene_templates.read(world_id=world_id, document_id=pin.document_id, scene_id=pin.scene_id)
+    with checked_unit_of_work() as conn:
+        conn.execute("SET LOCAL lock_timeout = '250ms'")
+        scene = scene_templates.read_in_transaction(conn, world_id=world_id, document_id=pin.document_id,
+                                                    scene_id=pin.scene_id)
     expected = None
     if scene is not None:
         if (not scene.scene_present or scene.binding.world_id != world_id
