@@ -245,6 +245,9 @@ def test_published_rules_precision_private_worker(tmp_path,monkeypatch):
         with pytest.raises(rules.Unavailable):
             local.retrieve(selected,"Never send")
         monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","local")
+        for invalid in ({"world":"secret"},"","x"*(worker.MAX_QUESTION+1)):
+            with pytest.raises(ValueError, match="Invalid question"):
+                local.retrieve(selected, invalid)
         with worker.server(directory,search) as srv:
             with pytest.raises(rules.EditionChanged):
                 local.retrieve(selection,"Wrong book")
@@ -268,3 +271,27 @@ def test_published_rules_precision_worker_request_boundary():
                     dict(question=" "),dict(question="x"*(worker.MAX_QUESTION+1))):
         with pytest.raises(ValueError):
             worker.respond(request|changed,lambda q:pytest.fail("unexpected search"))
+
+
+def test_published_rules_precision_socket_rejects_duplicate_fields(tmp_path):
+    import socket
+    import tempfile
+    import threading
+    from pathlib import Path
+    from rules_precision import local_worker as worker
+    seen=[]
+    body=dict(book=worker.BOOK,edition=worker.EDITION,question="valid")
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp)
+        with worker.server(root,seen.append) as srv:
+            for key in body:
+                thread=threading.Thread(target=srv.handle_request,daemon=True)
+                thread.start()
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(3)
+                    sock.connect(str(worker.socket_path(root)))
+                    sock.sendall(('{"'+key+'":"wrong",'+json.dumps(body)[1:]+'\n').encode())
+                    assert sock.recv(1)==b""
+                thread.join(timeout=3)
+                assert not thread.is_alive()
+    assert seen==[]

@@ -7,7 +7,13 @@ from pathlib import Path
 import socket
 import stat
 
-from rules_precision.local_worker import BOOK, EDITION, RESPONSE_LIMIT, socket_path
+from rules_precision.local_worker import (
+    BOOK,
+    EDITION,
+    RESPONSE_LIMIT,
+    socket_path,
+    validate,
+)
 
 from .precision_evidence import EvidenceIndex, ReaderSelection
 from .published_rules import EditionChanged, Selection, Unavailable
@@ -35,11 +41,12 @@ def retrieve(selection, question):
         raise Unavailable()
     if selection.book != BOOK or selection.edition != EDITION:
         raise EditionChanged()
+    data = dict(book=BOOK, edition=EDITION, question=question)
+    validate(data)
     path = socket_path(directory)
     if not stat.S_ISSOCK(path.lstat().st_mode):
         raise Unavailable()
     sources = index(directory)
-    data = dict(book=BOOK, edition=EDITION, question=question)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(12)
         conn.connect(str(path))

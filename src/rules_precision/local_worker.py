@@ -37,7 +37,14 @@ def socket_path(directory):
     return directory / "precision.sock"
 
 
-def respond(data, search):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate field")
+    return fields
+
+
+def validate(data):
     if not isinstance(data, dict) or set(data) != {"book", "edition", "question"}:
         raise ValueError("Invalid request")
     if data["book"] != BOOK or data["edition"] != EDITION:
@@ -49,7 +56,11 @@ def respond(data, search):
         or len(question) > MAX_QUESTION
     ):
         raise ValueError("Invalid question")
-    result = search(question)
+    return question
+
+
+def respond(data, search):
+    result = search(validate(data))
     ids = result["ids"]
     # Count only directed paths that delivered new evidence to this selection.
     paths = sum(
@@ -77,7 +88,9 @@ def server(directory, search):
                 line = self.rfile.readline(LIMIT + 1)
                 if len(line) > LIMIT or not line.endswith(b"\n"):
                     return
-                answer = respond(json.loads(line), search)
+                answer = respond(
+                    json.loads(line, object_pairs_hook=unique_fields), search
+                )
                 wire = json.dumps(answer).encode() + b"\n"
                 if len(wire) <= RESPONSE_LIMIT:
                     self.wfile.write(wire)
