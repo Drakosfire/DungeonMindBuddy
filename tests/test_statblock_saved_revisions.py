@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 import pytest
 from tests.test_world_mechanics_associations import prepared
+from tests.application_state.test_world_catalog_postgres import stamp_dsn
 from apps.live_control_server.services import statblock_saved_revision as service
 from apps.live_control_server.services.threat_draft_store import get_threat_draft
 from apps.live_control_server.integrations.dungeonmind_statblocks.models import ExactRevisionResourceV1
@@ -762,13 +763,14 @@ def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
 
 
 @pytest.mark.parametrize("loss", ["provider", "database"])
-def test_world_provider_retries_only_unconfirmed_revisions(revision_case, application_state_dsn, monkeypatch, loss):
+def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_dsn, monkeypatch, loss):
+    application_state_dsn = stamp_dsn
     import psycopg
     from psycopg.types.json import Jsonb
     from application_state.errors import ApplicationStateConflictError
-    from application_state.world_catalog.purge import locked_purge_binding
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
     from apps.live_control_server.services import world_statblock_erasure as erasure
-    from apps.live_control_server.services import world_statblock_inventory as inventory
+    from apps.live_control_server.services.world_statblock_inventory import provider_targets
     from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
     from tests.application_state.test_world_statblock_erasure import _reserve
     from tests.test_world_mechanics_associations import accept_test_creature
@@ -784,12 +786,11 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
             ('sb_other','other',gen_random_uuid(),gen_random_uuid(),%s)""",
             (p.revision.statblock_id, p.draft.draft_id, b'jpeg', b'kept'))
     world = p.draft.world_id
-    with inventory.locked_statblock_review(p.root, world) as review:
-        with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, binding):
-            plans = inventory.plan_world_statblocks(conn, review)
-            targets = inventory.confirm_world_statblocks(conn, review, plans)
-            manifest = erasure.statblock_manifest(binding, review, targets)
-            operation = _reserve(conn, reversed(targets), manifest)
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    binding, manifest = preview.binding, preview.files
+    targets = provider_targets(preview.plans)
+    with confirm_local_world(actor_subject="owner", world_id=world, expected=preview) as (conn, evidence):
+        operation = _reserve(conn, reversed(targets), manifest, evidence=evidence)
     expected = [(t.statblock_id, t.expected_revision_id) for t in sorted(targets, key=lambda t: t.draft_id)]
     assert len(expected) == 2
     calls = []
@@ -881,3 +882,53 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
         assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
         assert conn.execute("SELECT jpeg FROM mechanics_revision.pdf_portrait").fetchall() == [(b'kept',)]
         assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE complete").fetchone() == (2,)
+
+
+def test_local_world_review_rejects_changed_revision_and_owner(revision_case, stamp_dsn):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+
+    _managed_world()
+    p = revision_case
+    world = p.draft.world_id
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    with pytest.raises(ApplicationStateConflictError, match="another owner"):
+        with confirm_local_world(actor_subject="other", world_id=world, expected=preview):
+            pytest.fail("wrong owner")
+    assert p.client.post(p.url, json=p.request).json()["state"] == "committed"
+    with pytest.raises(ApplicationStateConflictError, match="Saved statblocks changed"):
+        with confirm_local_world(actor_subject="owner", world_id=world, expected=preview):
+            pytest.fail("stale plan")
+    preview = review_local_world(actor_subject="owner", world_id=world)
+    with checked_unit_of_work() as conn:
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (statblock_id,world_id,draft_id,review_id,jpeg)
+            VALUES (%s,%s,%s,gen_random_uuid(),%s)""",
+            (p.revision.statblock_id, world, p.draft.draft_id, b'jpeg'))
+    with pytest.raises(ApplicationStateConflictError, match="World contents changed"):
+        with confirm_local_world(actor_subject="owner", world_id=world, expected=preview):
+            pytest.fail("stale content")
+    with checked_unit_of_work() as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+def test_local_world_review_empty_then_draft_invalidates(stamp_dsn, tmp_path, monkeypatch):
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.threat_draft_store import create_threat_draft
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.test_threat_draft_store import _world_create_request
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _managed_world()
+    args = dict(actor_subject="owner", world_id="elderwyld")
+    preview = review_local_world(**args)
+    with confirm_local_world(**args, expected=preview) as (_, evidence):
+        assert evidence["statblock_targets"] == []
+        assert evidence["statblock_files"]["files"] == []
+    create_threat_draft(tmp_path, _world_create_request(world_id="elderwyld"))
+    with pytest.raises(ApplicationStateConflictError, match="World contents changed"):
+        with confirm_local_world(**args, expected=preview):
+            pytest.fail("stale draft inventory")

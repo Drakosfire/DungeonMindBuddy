@@ -485,3 +485,11 @@ removal after verifying absence. The terminal World transaction completes
 those reservations, removes exact revision payloads and portrait copies,
 and rolls them back together on failure. Retain identifier-only receipts.
 The provider-aware preview and end-to-end coordinator remain pending.
+
+D4 · review_local_world combines active owner binding, APP content stamp,
+verified provider lineage and draft files. Keep the review server-side.
+Inside confirm_local_world, insert the operation with the yielded local
+evidence on the same connection. Any changed binding, revision, content
+stamp or file manifest requires another review. Unreviewed and provisioning
+callers retain the existing mechanics blocker. Native proof and other
+external inventories still belong to the coordinator.

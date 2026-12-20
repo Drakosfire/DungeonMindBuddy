@@ -997,6 +997,8 @@ def test_world_content_stamp_private_scope_and_permissions(application_state_dsn
 
 
 def test_world_content_stamp_reservation(stamp_dsn):
+    from uuid import uuid4
+    from application_state.mechanics_revisions.purge import PurgeTarget
     from dataclasses import replace
     from application_state.world_catalog.purge import PurgeBinding, locked_world_review
     from application_state.world_catalog.purge_content import lock_world_confirmation, world_content_stamp
@@ -1008,6 +1010,9 @@ def test_world_content_stamp_reservation(stamp_dsn):
 
     with review() as (conn, reservation):
         empty = world_content_stamp(conn, reservation)
+        target = PurgeTarget("sb_one", "provisioning", uuid4(), 1, "rev_one")
+        with pytest.raises(ApplicationStateConflictError, match="active World"):
+            world_content_stamp(conn, reservation, reviewed_statblocks=(target,))
         with pytest.raises(ApplicationStateConflictError, match="active native"):
             lock_world_confirmation(conn, reservation)
         forged = PurgeBinding(reservation.owner_subject, reservation.managed_world_id,
@@ -1628,3 +1633,26 @@ def test_world_guest_graph_rejects_lost_restore_acl(stamp_dsn):
                 conn.execute("GRANT EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) TO PUBLIC")
                 conn.execute(query)
         assert conn.execute(query).fetchone() == (False,)
+
+
+def test_world_content_stamp_requires_exact_reviewed_mechanics(stamp_dsn):
+    from dataclasses import replace
+    from uuid import uuid4
+    from application_state.mechanics_revisions.purge import PurgeTarget
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_content import world_content_stamp
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+
+    _managed_world()
+    target = PurgeTarget("sb_one", "elderwyld", uuid4(), 1, "rev_one")
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (statblock_id,world_id,draft_id,review_id,jpeg)
+            VALUES ('sb_one','elderwyld',%s,gen_random_uuid(),%s)""", (target.draft_id, b'jpeg'))
+    with locked_purge_binding(actor_subject="owner", world_id="elderwyld") as (conn, binding):
+        with pytest.raises(ApplicationStateConflictError, match="active World"):
+            world_content_stamp(conn, binding, reviewed_statblocks=(replace(target, world_id="other"),))
+        crossed = (replace(target, draft_id=uuid4()), replace(target, statblock_id="sb_other"))
+        with pytest.raises(ApplicationStateConflictError, match="Review saved statblocks"):
+            world_content_stamp(conn, binding, reviewed_statblocks=crossed)
+        assert world_content_stamp(conn, binding, reviewed_statblocks=(target,))

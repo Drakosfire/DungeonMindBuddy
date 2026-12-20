@@ -5,6 +5,7 @@ from hashlib import sha256
 import psycopg
 
 from application_state.errors import ApplicationStateConflictError
+from application_state.mechanics_revisions.purge import PurgeTarget
 from application_state.media_deletion import check_foreign_image_links
 from application_state.world_catalog.purge import ProvisioningReservation, PurgeBinding
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
@@ -128,13 +129,38 @@ _STAMP = " UNION ALL ".join(
 )
 
 
-def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation) -> str:
+# Before the journal insert the reservation rows do not exist. Check the
+# proposed pairs in the same snapshot as the stamp. The journal independently
+# enforces these boundaries again when it reserves the exact revisions.
+_REVIEWED_MECHANICS = """
+    SELECT 'mechanics:Review saved statblocks again.', 1, NULL::bytea WHERE EXISTS (
+        WITH reviewed AS (
+            SELECT * FROM unnest(%(drafts)s::uuid[], %(statblocks)s::text[]) AS r(draft_id, statblock_id)
+        )
+        SELECT FROM mechanics_revision.operation o
+        WHERE o.world_id=%(world)s AND (o.state IN ('prepared','outcome_unknown')
+            OR NOT EXISTS (SELECT FROM reviewed r WHERE r.draft_id=o.draft_id AND r.statblock_id=o.statblock_id))
+        UNION ALL SELECT FROM mechanics_revision.pdf_portrait i
+        WHERE i.world_id=%(world)s AND NOT EXISTS (
+            SELECT FROM reviewed r WHERE r.draft_id=i.draft_id AND r.statblock_id=i.statblock_id)
+        UNION ALL SELECT FROM mechanics_revision.purge WHERE world_id=%(world)s AND NOT complete
+        UNION ALL SELECT FROM world_mechanics.association a
+            JOIN world_mechanics.association b ON b.association_id=a.previous_association_id
+            WHERE %(world)s IN (a.world_id,b.world_id) AND a.world_id<>b.world_id
+    ) UNION ALL
+"""
+
+
+def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation,
+                        *, reviewed_statblocks: tuple[PurgeTarget, ...] = ()) -> str:
     """Call inside locked_world_review. Only active bindings can proceed to confirmation.
 
     Scoped to the current APP database. Does not prove exclusive ownership of
     media, native graph state or external files.
     """
     reserved = isinstance(binding, ProvisioningReservation)
+    if reviewed_statblocks and (reserved or any(t.world_id != binding.managed_world_id for t in reviewed_statblocks)):
+        raise ApplicationStateConflictError("Expected saved statblocks from the active World.")
     rows = conn.execute(
         """SELECT 'identity', 1, NULL::bytea WHERE NOT EXISTS (
             SELECT FROM workspace.managed_world w JOIN workspace.world_native_binding b USING (world_id)
@@ -150,11 +176,14 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | Provis
         + "SELECT 'media', 1, NULL::bytea WHERE workspace.media_conflict(%(world)s) UNION ALL "
         + "SELECT 'extraction', 1, NULL::bytea WHERE workspace.extraction_conflict(%(world)s) UNION ALL "
         + "SELECT 'foreign_draft', 1, NULL::bytea WHERE workspace.foreign_player_draft(%(world)s,%(actor)s) UNION ALL "
-        + "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
-        + "WHERE reason IS NOT NULL UNION ALL "
+        + (_REVIEWED_MECHANICS if reviewed_statblocks else
+           "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
+           "WHERE reason IS NOT NULL UNION ALL ")
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {
+            "drafts": [t.draft_id for t in reviewed_statblocks],
+            "statblocks": [t.statblock_id for t in reviewed_statblocks],
             "actor": binding.owner_subject, "world": binding.managed_world_id,
             "revision": binding.catalog_revision, "version": binding.binding_version,
             "space": binding.reserved_space_id if reserved else binding.space_id,
