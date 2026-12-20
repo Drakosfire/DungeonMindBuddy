@@ -67,62 +67,151 @@ async function visible(page, sequence) {
   };
 }
 
-// Install just before one send with no other pending rows. Timing never proves identity.
+// One admitted send per probe. Return null timings if the view is replaced,
+// a competing send occurs or the reply cannot be observed in this viewport.
 async function startTiming(page) {
   const list = page
     .getByRole("region", { name: "Message history", exact: true })
     .getByRole("list", { name: "Conversation messages", exact: true });
   return list.evaluateHandle((el) => {
     const rows = () => [...el.querySelectorAll("li[data-conversation-state]")];
-    if (rows().some((r) => !r.dataset.conversationSequence))
-      throw Error("pending local turn");
+    const prior = rows();
+    if (
+      prior.some(
+        (row) =>
+          !row.dataset.conversationSequence ||
+          !["completed", "interrupted", "failed"].includes(
+            row.dataset.conversationState,
+          ),
+      )
+    )
+      throw Error("pending conversation turn");
     const max = Math.max(
       0,
-      ...rows().map((r) => Number(r.dataset.conversationSequence)),
+      ...prior.map((row) => Number(row.dataset.conversationSequence)),
     );
-    const start = performance.now();
-    let first,
-      stopped = false;
-    function tick() {
-      if (stopped) return;
-      for (const row of rows()) {
-        const seq = row.dataset.conversationSequence;
-        if (seq && Number(seq) <= max) continue;
-        const reply = row.querySelector("[data-conversation-reply]");
-        if (
-          !reply?.checkVisibility({
-            visibilityProperty: true,
-            opacityProperty: true,
-          })
-        )
+    let start,
+      request,
+      first,
+      completion,
+      frame,
+      invalid = false;
+
+    // The reply container can be visible while all its text is scrolled out.
+    function intersects(node) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      let left = 0,
+        top = 0,
+        right = innerWidth,
+        bottom = innerHeight;
+      for (let p = node.parentElement; p; p = p.parentElement) {
+        const style = getComputedStyle(p);
+        if (style.overflowX === "visible" && style.overflowY === "visible")
           continue;
-        const copy = reply.cloneNode(true);
-        copy
-          .querySelectorAll(
-            "button,[role=button],[role=status],section,[hidden],[aria-hidden=true]",
-          )
-          .forEach((n) => n.remove());
-        if (copy.textContent.trim()) {
-          first = {
-            ms: performance.now() - start,
-            sequence: seq,
-            request: row.querySelector("[data-conversation-request]")
-              ?.innerText,
-            text: copy.textContent.trim(),
-          };
-          return;
+        const box = p.getBoundingClientRect();
+        if (style.overflowX !== "visible") {
+          left = Math.max(left, box.left + p.clientLeft);
+          right = Math.min(right, box.left + p.clientLeft + p.clientWidth);
+        }
+        if (style.overflowY !== "visible") {
+          top = Math.max(top, box.top + p.clientTop);
+          bottom = Math.min(bottom, box.top + p.clientTop + p.clientHeight);
         }
       }
-      requestAnimationFrame(tick);
+      return [...range.getClientRects()].some(
+        (r) =>
+          Math.max(r.left, left) < Math.min(r.right, right) &&
+          Math.max(r.top, top) < Math.min(r.bottom, bottom),
+      );
     }
-    requestAnimationFrame(tick);
+
+    function tick() {
+      if (invalid || !el.isConnected) return;
+      const current = rows().filter(
+        (row) =>
+          !row.dataset.conversationSequence ||
+          Number(row.dataset.conversationSequence) > max,
+      );
+      if (current.length > 1) {
+        invalid = true;
+        return;
+      }
+      const row = current[0];
+      const reply = row?.querySelector("[data-conversation-reply]");
+      if (reply && !document.hidden) {
+        const question = row.querySelector(
+          "[data-conversation-request]",
+        )?.innerText;
+        if (question !== request) {
+          invalid = true;
+          return;
+        }
+        const state = row.dataset.conversationState;
+        if (["interrupted", "failed"].includes(state)) return;
+        let inView = false;
+        function prose(node) {
+          if (node.nodeType === 3) {
+            if (!inView && node.textContent.trim()) inView = intersects(node);
+            return node.textContent;
+          }
+          if (
+            node.nodeType !== 1 ||
+            node.matches(
+              'button,[role=button],[role=status],section[aria-label^="Opened source"],[aria-hidden=true]',
+            ) ||
+            !node.checkVisibility({
+              visibilityProperty: true,
+              opacityProperty: true,
+            })
+          )
+            return "";
+          const value = Array.from(node.childNodes, prose).join("");
+          return node.matches(
+            "p,li,br,div,h1,h2,h3,h4,h5,h6,th,td,blockquote,pre",
+          )
+            ? value + "\n"
+            : value;
+        }
+        const text = prose(reply).trim();
+        if (text && inView) {
+          const sample = {
+            ms: performance.now() - start,
+            sequence: row.dataset.conversationSequence,
+            request,
+            text,
+            state,
+          };
+          first ??= sample;
+          if (state === "completed") {
+            completion = sample;
+            return;
+          }
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    function submit(event) {
+      if (!event.target.matches('form[aria-label="Conversation composer"]'))
+        return;
+      if (start !== undefined) {
+        invalid = true;
+        return;
+      }
+      request = event.target
+        .querySelector('textarea[aria-label="Message DungeonBuddy"]')
+        .value.trim();
+      start = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+    document.addEventListener("submit", submit, true);
     return () => {
-      stopped = true;
-      return first ?? null;
+      document.removeEventListener("submit", submit, true);
+      cancelAnimationFrame(frame);
+      return invalid || !el.isConnected ? {} : { first, completion };
     };
   });
 }
-
 function checkTurn({
   expected,
   request,
@@ -132,6 +221,7 @@ function checkTurn({
   before,
   after,
   first,
+  completion,
 }) {
   const { world, client, surface, baseline, message } = expected;
   for (const id of [
@@ -209,8 +299,16 @@ function checkTurn({
     if (first.sequence) assert.equal(Number(first.sequence), saved.sequence);
     assert(Number.isFinite(first.ms) && first.ms >= 0 && first.text.trim());
   }
+  if (completion) {
+    assert(first && completion.state === "completed");
+    assert.equal(completion.request, message);
+    assert.equal(Number(completion.sequence), saved.sequence);
+    assert(Number.isFinite(completion.ms) && completion.ms >= first.ms);
+    assert.equal(space(completion.text), space(before.text));
+  }
   return {
-    visible_ms: first?.ms ?? null,
+    first_prose_ms: first?.ms ?? null,
+    visible_ms: completion?.ms ?? null,
     turn: saved.turn_id,
     thread: saved.conversation_id,
   };

@@ -239,7 +239,16 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
       : route.fulfill({ json: e.opened[0].data }),
   );
   await page.goto("https://synthetic.invalid/");
+  await page.evaluate((text) => {
+    const form = document.createElement("form");
+    form.ariaLabel = "Conversation composer";
+    form.innerHTML = '<textarea aria-label="Message DungeonBuddy"></textarea>';
+    form.querySelector("textarea").value = text;
+    form.onsubmit = (e) => e.preventDefault();
+    document.body.append(form);
+  }, saved.user_text);
   const timer = await startTiming(page);
+  await page.locator("form").evaluate((form) => form.requestSubmit());
   await page.locator("ol").evaluate((list, s) => {
     list.innerHTML =
       '<li data-conversation-state="local"><p data-conversation-request>' +
@@ -252,7 +261,7 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       ),
   );
-  assert.equal((await timer.evaluate((stop) => stop())).text, "Preview");
+
   await page.locator("ol").evaluate((list, s) => {
     list.innerHTML =
       '<li data-conversation-state="completed" data-conversation-sequence="1"><p data-conversation-request>' +
@@ -279,6 +288,28 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
     };
   }, saved);
   assert.equal((await visible(page, 1)).text, quote);
+  await frames(page);
+  const timing = await timer.evaluate((stop) => stop());
+  assert.equal(timing.first.text, "Preview");
+  assert.equal(timing.completion.text, quote);
+  const { checkTurn } = require("./world.cjs");
+  const capture = { ...e.capture, ...timing };
+  const result = checkTurn(capture);
+  assert(result.visible_ms > result.first_prose_ms);
+  assert.equal(checkTurn({ ...capture, completion: null }).visible_ms, null);
+  for (const change of [
+    { sequence: "2" },
+    { ms: -1 },
+    { state: "local" },
+    { text: "not saved" },
+  ]) {
+    assert.throws(() =>
+      checkTurn({
+        ...capture,
+        completion: { ...timing.completion, ...change },
+      }),
+    );
+  }
   saved.citation_preview.answer_segments.unshift({
     ...saved.citation_preview.answer_segments[0],
     text: "Other quote",
@@ -308,4 +339,51 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
       md;
   c.before = c.after = await visible(page, 1);
   require("./world.cjs").checkTurn(c);
+});
+
+async function frames(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
+test("hidden text, clipped replies, interrupted turns and competing sends cannot earn completion timing", async (t) => {
+  const browser = await chromium.launch({
+    executablePath: process.env.DMB_BENCHMARK_CHROMIUM,
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  for (const mode of [
+    "hidden",
+    "clipped",
+    "interrupted",
+    "competing",
+    "unsubmitted",
+    "offscreen",
+  ]) {
+    await page.setContent(
+      '<form aria-label="Conversation composer" onsubmit="return false"><textarea aria-label="Message DungeonBuddy">Query</textarea></form><section aria-label="Message history" style="height:140px;overflow:hidden"><ol aria-label="Conversation messages"></ol></section>',
+    );
+    const timer = await startTiming(page);
+    await page.evaluate((mode) => {
+      const send = () => document.querySelector("form").requestSubmit();
+      if (mode !== "unsubmitted") send();
+      if (mode === "competing") send();
+      const list = document.querySelector("ol");
+      list.innerHTML =
+        '<li data-conversation-state="completed" data-conversation-sequence="1"><p data-conversation-request>Query</p><div data-conversation-reply><button>1</button><span role="status">Loading</span><p>Text</p></div></li>';
+      const text = list.querySelector("div p");
+      if (mode === "hidden") text.style.opacity = "0";
+      if (mode === "clipped") text.style.marginTop = "500px";
+      if (mode === "offscreen") list.parentElement.style.marginTop = "200vh";
+      if (mode === "interrupted")
+        list.firstChild.dataset.conversationState = "interrupted";
+    }, mode);
+    await frames(page);
+    const result = await timer.evaluate((stop) => stop());
+    assert(!result.first && !result.completion, mode);
+  }
 });

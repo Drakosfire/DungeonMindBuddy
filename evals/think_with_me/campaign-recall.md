@@ -91,9 +91,17 @@ the seed, joining read IDs from the authorized ledger. Missing means omit
 participation records for the target. Only send step.message.
 
 [Capture](world.cjs) exposes Playwright helpers. For one isolated send, install
-startTiming before Send and call handle.evaluate(stop => stop()) before leaving
-the document. Preserve its first candidate separately. When concurrent replies
-could confuse timing discard the timing sample. Save expected (original world,
+startTiming after the history settles and before Send. After observing the
+completed reply and allowing a browser frame, call handle.evaluate(stop => stop())
+before leaving the document. Retain both first and completion on capture.
+World timing starts at the composer submit event. first_prose_ms may include a
+local preview. visible_ms requires matching completed prose at the verified
+saved sequence. Neither observation proves transport or persistence. Exclude
+missing samples from medians and report coverage. Keep these timings separate
+from historical Adventure timing v2, which waited for transport retention.
+Clipping checks cover rectangular overflow and viewport intersection, without
+testing occlusion by overlapping elements. Discard timings for competing
+responses or a changed view. Save expected (original world,
 client key, surface, baseline and message), actual request, terminal response,
 independently fetched saved outcome, visible(page, sequence) before and after
 restoration, and raw messages history. Archive the full stream, draft requests,
