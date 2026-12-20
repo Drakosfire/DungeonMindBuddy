@@ -72,6 +72,9 @@ def read_campaign_session(*, world_id, run_id, review_revision,
 
     with unit_of_work() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        # A selected session may involve several pinned records. Bound each
+        # statement so a locked source cannot hold the conversation open.
+        conn.execute("SET LOCAL statement_timeout = '1s'")
         assert_connection_at_head(conn)
         row = conn.execute(
             """SELECT e.revision_n, e.payload - 'draft_markdown', r.playable_work_object_id
