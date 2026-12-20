@@ -1,5 +1,7 @@
 # Think with me
 
+[Integrated release scorecard](release-integration-2026-12-20.md) · Hold creative qualification
+
 [C3 paired ordinary entry verification](c3.md) · Separate local development registration
 
 [Creative calibration and cross-page attribution](quality.md) · Supplemental diagnostics · [Writer continuity experiments](writer-continuity.md)
