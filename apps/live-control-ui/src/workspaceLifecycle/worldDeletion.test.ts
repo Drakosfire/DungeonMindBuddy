@@ -30,6 +30,7 @@ it("confirms only reviewed pairs once and recovers the unresolved operation", as
   const {eligible} = await previewDeletion(ids);
   expect(fetchMock.mock.calls[0][1]).toMatchObject({credentials:"same-origin", redirect:"error", cache:"no-store"});
   const pending = confirmDeletion(eligible!);
+  expect(() => confirmDeletion({...eligible!})).toThrow();
   expect(() => confirmDeletion(eligible!)).toThrow();
   const result = await pending;
   expect(result.get("b")).toBe("finish_files");
@@ -67,6 +68,7 @@ it.each(["lost","partial","invalid","changed"])("handles %s without reissuing co
   const {eligible} = await previewDeletion(ids);
   const state = kind === "changed" ? "changed" : "unknown";
   expect([...(await confirmDeletion(eligible!)).values()]).toEqual([state,state]);
+  expect(() => confirmDeletion({...eligible!})).toThrow();
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 

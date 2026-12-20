@@ -72,6 +72,7 @@ export async function previewDeletion(ids: readonly string[], signal?: AbortSign
     check(worlds.reduce((sum, w) => sum + w.affected[key], 0) === totals[key]);
   }
   const eligible = Object.freeze({confirmation: batch.confirmation, worlds: Object.freeze(worlds), totals});
+  ready.add(eligible);
   return Object.freeze({eligible, unavailable});
 }
 
@@ -103,10 +104,9 @@ async function submit(operations: readonly Operation[], confirmation?: string): 
   }
 }
 
-const submitted = new WeakSet<Batch>();
+const ready = new WeakSet<Batch>();
 export function confirmDeletion(batch: Batch): Promise<Results> {
-  check(!submitted.has(batch));
-  submitted.add(batch);
+  check(ready.delete(batch));
   return submit(batch.worlds, batch.confirmation);
 }
 
