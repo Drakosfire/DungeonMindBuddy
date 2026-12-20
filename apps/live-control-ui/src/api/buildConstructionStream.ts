@@ -92,6 +92,7 @@ export type SavedSceneReply = Readonly<{target:PendingScene; revision:number; re
   work_revision_id:string; content_sha256:string}>;
 
 export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
+  authored_references?: import("./types").AuthoredReferencesV2;
   origin_work?: SavedDiscussionOrigin;
   pending_scene?: PendingScene;
   surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};

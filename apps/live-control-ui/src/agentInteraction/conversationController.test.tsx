@@ -108,6 +108,41 @@ it.each([build, prep, play])("accepts before binding on $surface and preserves e
   expect(controller.bind({...bound,expected_active_conversation_id:"other"})).toBe(false);
 });
 
+it.each(["Send","Enter"])("freezes selected references at %s before the thread resolves", async activation => {
+  const {controller,calls} = deferred();
+  const selected = [{schema:"dmb_authored_graph_reference_v1" as const,managed_world_id:"world",native_world_id:"native",
+    binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate"}];
+  const original = {...selected[0]!};
+  const clear=vi.fn();
+  render(<ConversationComposer owner={controller} origin={build} text="What happened?" setText={vi.fn()}
+    references={selected} onAccepted={clear}/>);
+  if (activation==="Enter") fireEvent.keyDown(screen.getByRole("textbox"),{key:"Enter"});
+  else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  expect(clear).toHaveBeenCalledOnce();
+  selected[0]!.label="Edited";
+  selected.length=0;
+  const row=controller.snapshot()[0]!;
+  expect(row.references).toEqual([original]);
+  expect(Object.isFrozen(row.references)).toBe(true);
+  expect(Object.isFrozen(row.references![0])).toBe(true);
+  controller.accept("What happened?",play);
+  await act(async () => { controller.bind(empty); });
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.delivery.message).toMatchObject({references:[original],origin:build});
+  await act(async () => calls[0]!.resolve(saved(calls[0]!.delivery)));
+  expect(calls[1]!.delivery.message).not.toHaveProperty("references");
+  expect(calls[1]!.delivery.message.origin).toEqual(play);
+});
+
+it("isolates foreign selections without dropping the message",async()=>{
+  const {controller,calls}=deferred();
+  controller.accept("What happened?",prep,null,{references:[{schema:"dmb_authored_graph_reference_v1",
+    managed_world_id:"other",native_world_id:"native",binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate"}]});
+  await act(async()=>{controller.bind(empty);});
+  expect(calls[0]!.delivery.message.text).toBe("What happened?");
+  expect(calls[0]!.delivery.message).not.toHaveProperty("references");
+});
+
 it.each([build, prep, play])("retains only the original reader across queued navigation from $surface", async origin => {
   const {controller,calls} = deferred();
   const reader = {current:vi.fn(),read:vi.fn()};

@@ -5,7 +5,7 @@ import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstruc
 import {postSavedDiscussion} from "../api/worldTurnApi";
 import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
-import {isAuthoredReferences} from "./authoredGraphReferences";
+import {authoredReferences,isAuthoredReferences} from "./authoredGraphReferences";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
 import {decodeRetryContext} from "../api/conversationRetryApi";
@@ -23,6 +23,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     schema:"dmb_agent_turn_request_v1", turn_id:message.key, client_thread_id:message.key,
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
+    ...(message.references?.length && {authored_references:authoredReferences([...message.references])}),
     ...(message.origin.saved && {origin_work:message.origin.saved}),
     ...(message.origin.pendingScene && {pending_scene:message.origin.pendingScene}),
     primary_work:null, client_work_state:"none", message:message.text,

@@ -497,6 +497,8 @@ New HTTP submissions can carry the same references from any World origin. Only a
 
 In the [controlled HTTP checks](../../tests/application_state/test_world_reference_identity.py), every other candidate is declined. The answer uses the selected section, whole document or object even alongside a stale or failed selection. With no usable records, the request reaches the writer without citations. These tests use synthetic provider responses and disposable storage. They do not establish live model quality.
 
+The [shared queue](../../apps/live-control-ui/src/agentInteraction/conversationController.ts) freezes World selections with the text and origin on Send or Enter. The pending message shows that snapshot. Only the original discussion POST includes it. Reply recovery looks up the original key. An explicit retry sends its predecessor identity and lets the server restore the original bundle. The next message and structured answers carry no inherited selections.
+
 The composer picker, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
 
 ### C3 · Browser accent preview
