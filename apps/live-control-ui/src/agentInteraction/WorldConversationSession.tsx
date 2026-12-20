@@ -13,6 +13,7 @@ import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {selectThread,type Selection} from "./conversationSelection";
 import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
+import {usePeerSelection,type PeerSelection} from "./usePeerSelection";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
 
@@ -45,6 +46,7 @@ export function registerWorkspace(account:string, world:string, instance:string)
   return {account,world,origin:{surface:"workspace",instance:key},draftKey:"workspace:" + key};
 }
 
+type Destination = Selection | PeerSelection;
 type RowStatus = ActiveConversationMessages["messages"][number]["status"];
 type Session = ReturnType<typeof createRecoveringConversation>;
 type Props = {account:string; world:string; workspace:WorkspaceBinding};
@@ -55,12 +57,12 @@ export function WorldConversationSession(props:Props) {
   const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
   const [unsent,setUnsent] = useState<string[]>([]);
   const retain=useRetainUnsent();
-  const [active,setActive] = useState<{owner:Session;selection?:Selection}>();
+  const [active,setActive] = useState<{owner:Session;selection?:Destination}>();
   const sessions = useRef(new Set<Session>()).current;
   const command=useRef<Selection | undefined>(undefined);
-  function start(selection?:Selection) {
+  function start(selection?:Destination) {
     command.current?.retire?.();
-    command.current=selection;
+    command.current=selection && "verify" in selection ? selection : undefined;
     const owner:Session = createRecoveringConversation(account,world,
       (a,w) => sessions.has(owner) && account === a && world === w, 60_000);
     sessions.add(owner);
@@ -96,7 +98,7 @@ export function WorldConversationSession(props:Props) {
     handoff.clear();
   },[active,handoff,world,drafts.setComposerDrafts]);
 
-  function select(next?:Selection, staged:string[] = []) {
+  function select(next?:Destination, staged:string[] = []) {
     if (!active) return;
     const previous = active.owner;
     // Unsubmitted messages have no durable identity yet. Preserve their text
@@ -129,7 +131,7 @@ export function WorldConversationSession(props:Props) {
   </>;
 }
 
-type SelectedProps = Props & {selection?:Selection;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Selection,staged?:string[])=>void};
+type SelectedProps = Props & {selection?:Destination;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Destination,staged?:string[])=>void};
 
 function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
   const handoff=useWorldHandoff();
@@ -179,7 +181,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         const history = await Promise.race([
           (async () => {
             const opening = !bound && !head;
-            const intended = opening && selection ? await selection.verify(abort.signal) : undefined;
+            if (opening && selection && "snapshot" in selection) return selection.snapshot;
+            const intended = opening && selection && "verify" in selection ? await selection.verify(abort.signal) : undefined;
             if (abort.signal.aborted) throw abort.signal.reason;
             const history = opening ? await openConversation(world,abort.signal)
               : await readActiveConversationMessages(world,head?.next_turn_sequence,abort.signal);
@@ -286,6 +289,18 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   },[page,rows]);
   const pointer = owner.pointer();
   const switching = !!selection && !resolved;
+  const input=useRef<HTMLTextAreaElement>(null);
+  const peer=selection && "snapshot" in selection ? selection : undefined;
+  const idle=expanded && resolved && !library && !handoff?.pending.messages.length
+    && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
+    && !page?.messages.some(item=>!terminal(item.status))
+    && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
+  const assigned=(page ?? selectionOnly)?.active_conversation_id===null && !!pointer?.expected_active_conversation_id;
+  usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
+    (resolved && !!selection && !peer) || assigned,next=>{
+      if (owner.snapshot()!==rows || input.current?.value) return;
+      select({...next,restoreFocus:document.activeElement===input.current});
+    });
   function choose(command?:ResumeConversationCommand) {
     if (!pointer) return;
     select(selectThread(world,pointer,command));
@@ -346,7 +361,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     {paused && <button type="button" onClick={() => retry(n => n+1)}>Check conversation</button>}
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
-      restoreFocus={handoff?.pending.focused}
+      inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
       observedReply={observedReply} text={staged[draftKey] ?? drafts.composerDrafts[draftKey] ?? ""}
       setText={value => (switching ? stage : drafts.setComposerDrafts)(previous => ({...previous,[draftKey]:value}))}/>
   </section>;

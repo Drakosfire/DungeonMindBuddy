@@ -1,11 +1,12 @@
 import {DockComposer} from "./WorldConversationDock";
-import {useRef} from "react";
+import {useRef,type RefObject} from "react";
 import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, restoreFocus, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, restoreFocus, inputRef, observedReply = null}: {
+  inputRef?:RefObject<HTMLTextAreaElement|null>;
   restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
   origin:Origin;
@@ -14,7 +15,8 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
   setText:(value:string) => void;
   observedReply?:string|null;
 }) {
-  const input = useRef<HTMLTextAreaElement>(null);
+  const local = useRef<HTMLTextAreaElement>(null);
+  const input = inputRef ?? local;
   return <DockComposer><form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
     onSubmit={event => {
       event.preventDefault();
