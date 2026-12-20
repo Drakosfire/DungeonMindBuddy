@@ -39,12 +39,12 @@ def _save_reviewed_world(*, reserved):
     }), expected_revision=0)
 
 
-def _claim_files(tmp_path, application_state_dsn, *, stale_manifest=False):
+def _claim_files(tmp_path, application_state_dsn, *, stale_manifest=None):
     review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
     with locked_world_review(actor_subject="owner", world_id="reviewed") as (_, binding):
         manifest = statblock_manifest(binding, review)
     if stale_manifest:
-        manifest["binding"]["provisioning_id"] = "provision:" + "e"*32
+        manifest["binding"].update(stale_manifest)
     operation = uuid4()
     request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id="reviewed",
                    space_id=binding.space_id, target_kind="world")
@@ -321,13 +321,16 @@ async def test_local_cleanup_replays_after_catalog_removal(tmp_path, claimed, ap
 
 
 @pytest.mark.anyio
-async def test_changed_reservation_manifest_stops_before_file_cleanup(tmp_path, application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("stale", [{"provisioning_id": "provision:" + "e"*32}, {"binding_version": True}])
+async def test_changed_reservation_manifest_stops_before_file_cleanup(
+    tmp_path, application_state_dsn, monkeypatch, stale,
+):
     from apps.live_control_server.services.world_local_cleanup import finish_local_world
 
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
     _save_reviewed_world(reserved=True)
     _generated(tmp_path, "reviewed")
-    args, files = _claim_files(tmp_path, application_state_dsn, stale_manifest=True)
+    args, files = _claim_files(tmp_path, application_state_dsn, stale_manifest=stale)
     with pytest.raises(ApplicationStateConflictError, match="reservation changed"):
         await finish_local_world(**args)
     assert files and all(path.exists() for path in files)
