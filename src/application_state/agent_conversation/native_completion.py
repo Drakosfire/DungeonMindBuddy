@@ -689,7 +689,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     # Coverage describes evidence claims. Preserve explicit limitations and
     # gaps, but do not add a search diagnostic to an ordinary World reply.
     discussion_only = (action.surface_id == "world" and bool(segments)
-        and all(isinstance(segment, DraftDiscussionV1) for segment in segments))
+        and all(isinstance(segment, DraftDiscussionV1)
+                or (isinstance(segment, t.PlanWorldGraphProposalSegmentV1) and segment.label == "invented_idea")
+                for segment in segments))
     limitations = project_surface_limitations(candidate['limitations'], candidate['requested_detail_gaps'],
         user_question=execution.policy.action.intent.message, derive_missing=True,
         host_partial=evidence.frame['input_status'] == 'partial' and not (local_authored or discussion_only),
@@ -699,9 +701,14 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             action.surface_id == "plan" and collaboration is None
             and len(segments) == 1 and isinstance(segments[0], t.SurfaceAuthoredExcerptV1)
         ))
-    # A selected question phrase does not establish an absence of evidence.
+    # On World replies without citations, the validated specific notice
+    # replaces its generic counterpart. Cited replies retain only the generic
+    # notice because a selected phrase cannot establish absence of evidence.
+    specific_gap = (action.surface_id == "world" and not has_cited_answer
+                    and any(limit.question_phrase is not None for limit in limitations))
     segments.extend(limit for limit in limitations
         if (not has_cited_answer or limit.question_phrase is None)
+        and not (specific_gap and limit.code == "missing_requested_details" and limit.question_phrase is None)
         and not (evidence.frame['input_status'] == 'not_requested' and limit.code == 'partial_retrieval'))
     completion = SurfaceNativeCompletionV1(surface_id=execution.policy.action.intent.surface_id,
         context_receipt_sha256=receipt.context_receipt_sha256,producing_provider_attempt_id=authorization.provider_attempt_id,

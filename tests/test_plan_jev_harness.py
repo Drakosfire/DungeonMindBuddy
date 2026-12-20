@@ -415,7 +415,7 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None):
+                      session_kind=None, writer_segments=None, writer_gaps=()):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -778,8 +778,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     segments = [dict(kind="discussion", text="That changes the account of the bells.")]
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
                     basis_quote="Éphanna heard the guard." if quoted else "Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
+            if writer_segments is not None:
+                segments = writer_segments
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
-                                        limitations=list(writer_limitations), requested_detail_gaps=[]))
+                                        limitations=list(writer_limitations),
+                                        requested_detail_gaps=[dict(question_phrase=phrase) for phrase in writer_gaps]))
             response = await super().handle_async_request(req)
             if not json.loads(req.content).get("stream"):
                 return response
@@ -1475,6 +1478,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert len(renewals) == 1
     instructions = json.loads(wire.calls[0].content)["instructions"]
     assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
+    if draft and draft.get("requested_change"):
+        assert "A question about story possibilities" not in instructions
+        assert "Buddy prints each entry" not in instructions
     if evidence == "opening":
         assert result["plan_context"]["completion"]["answer_segments"][0]["text"] == "Dusk settled over the wall."
         assert result["plan_context"]["completion"]["answer_segments"][0]["kind"] == "proposal"
@@ -1958,6 +1964,41 @@ def test_hosted_world_discussion_survives_partial_lookup(application_state_dsn, 
     assert turn.completion.answer_context_status == "discussion"
 
 
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_possibility_survives_partial_lookup(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    idea = "Perhaps the rope frays. Do the players secure the lift or race to the top?"
+    turn = _world_discussion(
+        application_state_dsn, monkeypatch, tmp_path, surface, "unavailable", request,
+        message_override="What could complicate the climb?",
+        writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
+    proposal, = turn.completion.answer_segments
+    assert proposal.label == "invented_idea" and proposal.text == idea
+    assert turn.completion.answer_context_status == "creative_proposal"
+
+
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_specific_gap_survives_once(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    turn = _world_discussion(
+        application_state_dsn, monkeypatch, tmp_path, surface, "unavailable", request,
+        message_override="Who joined the climb and who cut the rope?",
+        writer_segments=[dict(kind="discussion", text="You mentioned the crew in chat.")],
+        writer_limitations=("missing_requested_details",),
+        writer_gaps=("who cut the rope",))
+    reply, gap = turn.completion.answer_segments
+    assert reply.kind == "discussion"
+    assert gap.code == "missing_requested_details" and gap.question_phrase == "who cut the rope"
+    assert turn.assistant_text.count(gap.text) == 1
+
+
+def test_world_keeps_explicit_limits_without_a_selected_phrase(application_state_dsn, monkeypatch, tmp_path, request):
+    turn = _world_discussion(
+        application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
+        writer_limitations=("missing_requested_details", "unresolved_conflict"))
+    _, missing, conflict = turn.completion.answer_segments
+    assert missing.code == "missing_requested_details" and missing.question_phrase is None
+    assert conflict.code == "unresolved_conflict"
+
+
 def test_world_discussion_keeps_declared_conflict(application_state_dsn, monkeypatch, tmp_path, request):
     turn = _world_discussion(
         application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
@@ -2272,6 +2313,12 @@ def test_world_revision_uses_shared_source_and_reply_votes():
 def test_world_discussion_does_not_send_authors_to_edit_manually(offers):
     from application_state.agent_conversation.response_prompt import compose_response_prompt
     prompt = compose_response_prompt(world_discussion=True, revision_offers=offers)
+    assert "world_output" in {component.name for component in prompt.components}
+    assert "response_output" not in {component.name for component in prompt.components}
+    assert "A question about story possibilities invites ideas" in prompt.instructions
+    assert "for gaps already explained in prose" in prompt.instructions
+    assert "without offering a source revision" in prompt.instructions
+    assert "For factual recall, report only what the records support" in prompt.instructions
     assert "A citation does not select an edit target" in prompt.instructions
     assert "Only a verified receipt" in prompt.instructions
     assert "tell the user where to apply it" not in prompt.instructions
