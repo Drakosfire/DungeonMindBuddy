@@ -571,7 +571,7 @@ def validate_packet(packet, execution):
         raise ValueError("Related authored pages differ from exact admitted reads")
 
 
-def project_claim(segment, reads, *, passage_quotes=()):
+def project_claim(segment, reads, *, passage_quotes=(), locate=None):
     """Derive the existing page pin from one actual read, never model metadata."""
     selected = RelatedPageDraftClaim.model_validate(segment)
     rows = [read for read in reads if read.read_id == selected.read_id]
@@ -582,7 +582,7 @@ def project_claim(segment, reads, *, passage_quotes=()):
     read = rows[0]
     passages = {}
     for quote in passage_quotes:
-        span = unique_quote_span(read.markdown, quote)
+        span = locate(quote) if locate else unique_quote_span(read.markdown, quote)
         if span is None:
             passages.clear()
             break

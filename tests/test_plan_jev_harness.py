@@ -358,8 +358,8 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
 def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
-    text = ("Névé hid the silver bell.\n\n![Plan](dmb-media:private-map) "
-            "[Tower](/build?documentId=22222222-2222-4222-8222-222222222222)")
+    text = ("![Plan](dmb-media:private-map)\n\nNévé hid the [silver bell]"
+            "(/build?documentId=22222222-2222-4222-8222-222222222222).")
     for title, text in [(title, text), ("Forest", "A private red herring.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
@@ -1216,7 +1216,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         preview = read_active_messages(world)["messages"][-1]["citation_preview"]
         assert preview == saved["citation_preview"] and preview["surface_id"] == surface
         passage = open_page(service, world, turn.turn_id, claim.read_id, segment_index=0)
-        assert passage["excerpts"] == ["Névé hid the silver bell."]
+        expected = ("Névé hid the silver bell." if evidence == "world_page_stale" else
+                    "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+        assert passage["excerpts"] == [expected]
         with pytest.raises(ValueError):
             open_page(service, world, turn.turn_id, uuid4())
         bad_claim = claim.model_copy(update={"read_id": uuid4()})
