@@ -493,7 +493,11 @@ The [World request](../../src/application_state/agent_conversation/types.py) can
 
 The [opening decision](../../src/application_state/agent_conversation/jev_retrieval_contract.py) sees only the ordered attachment kinds on a request with selections. Jev can ask for evidence or continue in chat in the same call. The host checks the offer against the original request before dispatch. Labels, keys and source text stay out of this offer. An attachment gives no permission to change anything.
 
-New World selection at the composer and HTTP boundary, exact acquisition, loss of access, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
+New HTTP submissions can carry the same references from any World origin. Only a decision to read World evidence can start [acquisition](../../apps/live_control_server/services/native_authored_references.py). The [ledger](../../src/application_state/agent_conversation/authored_graph_references.py) binds the capture to the original intent and settled authority. A selected document can supply its full text. Discovery still requires the normal passage selection. Missing attachments have no citation authority. An explicit discussion retry restores the original selection and rejects a changed bundle.
+
+In the [controlled HTTP checks](../../tests/application_state/test_world_reference_identity.py), every other candidate is declined. The answer uses the selected section, whole document or object even alongside a stale or failed selection. With no usable records, the request reaches the writer without citations. These tests use synthetic provider responses and disposable storage. They do not establish live model quality.
+
+The composer picker, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
 
 ### C3 · Browser accent preview
 

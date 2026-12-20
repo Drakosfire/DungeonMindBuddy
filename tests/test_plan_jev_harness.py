@@ -865,7 +865,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     revocations = []
     if accepting and not adventure_offer:
         evidence = "offer"
-    source = placement == "source" or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer"}
+    source = placement == "source" or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -905,7 +905,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         return core, core.authority
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
-    draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else legacy_excerpt
+    draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published and not retry_probe else legacy_excerpt
     if evidence == "replace_selection":
         draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
     if evidence in {"section", "opening", "branch"}:
@@ -1185,6 +1185,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "Éphanna heard" in excerpt["text"] and "bell is cracked" not in req.content.decode()
                 if evidence in {"note", "reordered"}:
                     assert "later reunited" not in req.content.decode()
+                if evidence == "selected_document":
+                    assert "later reunited" in excerpt["text"]
                 segment = dict(kind="native_body_claim", text="Éphanna heard the guard." if accepting else excerpt["text"].strip(),
                                excerpt_handles=[excerpt["excerpt_handle"]])
             elif published:

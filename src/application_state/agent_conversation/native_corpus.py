@@ -1307,7 +1307,10 @@ def writer_passage_supports(execution, selector, *, catalogs=None):
     supports = []
     for read in selected:
         catalog = catalogs[read.excerpt.catalog_sha256]
-        if _is_writer_passage(read, catalog):
+        # A GM-selected World document already has an exact extent. Discovery
+        # reads still require a selected passage or a verified short note.
+        if (_is_writer_passage(read, catalog)
+                or type(read) is NativeAuthoredSourceReadV1 and execution.policy.action.surface_id == "world"):
             supports.append(NativeBodySupport(selector(read), read, catalog))
     exact = {support.handle for support in supports}
     sections = {native_body_handle(catalog.catalog_sha256, section.section_id): section
@@ -1631,7 +1634,8 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
 
 
 def body_input_partial(execution):
-    return any(isinstance(event, NativeBodySearchObservedV1)
+    from .authored_graph_references import WorldSourceUnavailableV1
+    return any(isinstance(event, WorldSourceUnavailableV1) or isinstance(event, NativeBodySearchObservedV1)
         and (event.unavailable_source_count > 0 or event.published_recaps_incomplete)
         or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
 

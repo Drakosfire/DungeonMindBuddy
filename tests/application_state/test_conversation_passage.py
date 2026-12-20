@@ -111,6 +111,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
                     client_work_state="none", conversation_baseline=baseline, graph_selection=None,
                     graph_request=dict(mode="world", world_id=WORLD, campaign_id=None, revision_pin=None,
                                        focus=dict(kind="none", campaign_id=None, session_id=None)))
+                if hasattr(scenario, "selection"):
+                    scenario.payload["authored_references"] = scenario.selection
             data = asyncio.run(send("POST", "/api/live/agent/turn", json=scenario.payload,
                                     headers={"Prefer": "return=saved-turn"}))
             return data["saved_turn"]

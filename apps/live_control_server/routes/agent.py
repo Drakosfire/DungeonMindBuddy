@@ -799,9 +799,11 @@ def _plan_context_resolver(
             context, query = prepare_query(world_id, body.message, native_principal,
                 source_context=native_source_context,
                 **({'authored_only': True} if authored_only else {}),
+                **({'world_attachments': True} if body.world_question and body.authored_references else {}),
                 resolve_event_source_scope=(body.world_question or body.surface.surface_id == 'plan') and frozen_receipt is None,
                 measure_work=trace.measure_host_work if trace is not None else None,
-                authored_references=body.build_authored_references if body.surface.surface_id == 'build' else body.authored_references,
+                authored_references=(body.build_authored_references if body.surface.surface_id == 'build'
+                                     and not body.world_question else body.authored_references),
                 revision_id=frozen_query.authority.revision_id if isinstance(frozen_query, NativePlanQueryV1) else None)
         except ValueError as exc:
             raise AgentTurnServiceError('The selected native Graph scope or reference could not be verified.',

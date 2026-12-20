@@ -54,7 +54,10 @@ from .native_plan_graph_need import (
     NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1, NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
     NativePlanGraphQueryClosedV1, NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
 )
-from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3
+from .authored_graph_references import (
+    BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, BuildAuthoredReferenceReadV3,
+    WorldSourceUnavailableV1,
+)
 from .native_plan_assertions import NativeGraphQueryV4, NativePlanAssertionReadObservedV2
 
 Digest = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$", strict=True)]
@@ -783,7 +786,7 @@ SurfaceNativeEvent = Annotated[
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
     | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1
-    | t.BuildAuthoredReferencesCapturedV1 | BuildAuthoredReferenceAuthorizedV2
+    | t.BuildAuthoredReferencesCapturedV1 | BuildAuthoredReferenceAuthorizedV2 | WorldSourceUnavailableV1
     | BuildAuthoredReferenceReadV2 | BuildAuthoredReferenceReadV3 | NativePlanAssertionReadObservedV2,
     Field(discriminator="kind"),
 ]

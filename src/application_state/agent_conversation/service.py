@@ -2991,8 +2991,11 @@ class AgentConversationService:
                         raise ValueError("Related page read lacks its exact source-owner materialization")
             except (ValueError,KeyError,TypeError,AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2
-            if native_source_materializer is None and isinstance(event, (BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2)):
+            from .authored_graph_references import (
+                BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, WorldSourceUnavailableV1,
+            )
+            if native_source_materializer is None and isinstance(event, (
+                    BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, WorldSourceUnavailableV1)):
                 raise ApplicationStateValidationError('Native authored event requires its immutable read transaction owner')
             from .native_corpus import NATIVE_BODY_EVENTS
             from .types import BuildPriorBodyEvidenceAdmittedV1
