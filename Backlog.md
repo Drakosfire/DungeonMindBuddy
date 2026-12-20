@@ -34,6 +34,14 @@ Terminal work leaves this file rather than accumulating under `DONE` / `DROPPED`
 
 [ROADMAP-demo.md](Docs/Roadmaps/ROADMAP-demo.md) owns the connected Buddy demo. The [roadmap index](Docs/Roadmaps/README.md) points to workstream owners. The [conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md) records hosted Build and Plan streaming and the remaining per-surface evidence. [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838) remains open.
 
+### Conversation capability gaps
+
+Review of [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) at `5d95ef8f3cb` identified dependencies on the displaced personal World controller. These are code findings. Signed-in impact remains unverified. Keep them separate from [shared conversation delivery](Docs/Roadmaps/ROADMAP-conversation-first.md#delivery-scope).
+
+- [Build out](apps/live-control-ui/src/shared/ConnectedPageReviewControl.tsx) queues an explicit request after creating a page. The replacement session has no consumer for that queue. The page can be created without the requested reply.
+- [Reviewed work plans](apps/live-control-ui/src/buildSurface/BuildWorkPlanHost.tsx) read the old registry and queue. Reviewed step requests may lose their destination.
+- [Guided tour](apps/live-control-ui/src/guidedTour/WorldGuidedTour.tsx) reads the old registry. Tour progress may miss conversation activity.
+
 ---
 ## Product ideas at a glance
 
