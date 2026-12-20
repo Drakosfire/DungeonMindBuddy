@@ -419,3 +419,48 @@ def test_world_read_failure_drains_running_workers_and_preserves_error(monkeypat
     finally:
         release.set()
     assert review.ordered_world_reads(str.upper, ["a", "b"]) == ["A", "B"]
+
+
+def test_deletion_connections_separate_transactions_credentials_and_failures(stamp_dsn):
+    from application_state.world_catalog.purge_transactions import deletion_connections, purge_transaction
+
+    with deletion_connections():
+        with purge_transaction() as first:
+            xid = first.execute("SELECT pg_current_xact_id()").fetchone()
+            with purge_transaction() as nested:
+                assert first is not nested
+        with purge_transaction(stamp_dsn) as explicit:
+            assert explicit not in (first, nested)
+        assert explicit.closed
+        with pytest.raises(RuntimeError, match="abort"), purge_transaction() as reused:
+            assert reused is first
+            assert reused.execute("SELECT pg_current_xact_id()").fetchone() != xid
+            raise RuntimeError("abort")
+        assert reused.closed
+        with purge_transaction() as remaining:
+            assert remaining is nested
+    assert remaining.closed
+
+
+def test_deletion_connection_returned_after_request_exit_is_closed(stamp_dsn):
+    from contextvars import copy_context
+    from threading import Event, Thread
+    from application_state.world_catalog.purge_transactions import deletion_connections, purge_transaction
+
+    ready, finish = Event(), Event()
+    connections = []
+
+    def worker():
+        with purge_transaction() as conn:
+            connections.append(conn)
+            ready.set()
+            finish.wait(10)
+
+    with deletion_connections():
+        thread = Thread(target=copy_context().run, args=(worker,))
+        thread.start()
+        assert ready.wait(10)
+    assert not connections[0].closed
+    finish.set()
+    thread.join(10)
+    assert connections[0].closed

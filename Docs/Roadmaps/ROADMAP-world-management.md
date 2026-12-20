@@ -1082,3 +1082,18 @@ action. Three peer catalog requests covered opening and two removals.
 Local handler samples were 37–42 ms for preview, 167–169 ms for confirmation
 and 54–56 ms for recovery. These exclude network and rendering. Hosted
 authentication was simulated. Production verification remains pending.
+
+### Bulk deletion performance · APP sessions
+
+A hosted batch of 21 Worlds took 48.42 s from first journal confirmation
+to last cleanup timestamp. This excludes review and response delivery.
+Reuse idle APP sessions within one deletion request. Start a fresh checked
+transaction for every existing step, including the file outbox. Discard
+failed sessions. Keep settlement credentials and native access separate.
+
+On disposable PostgreSQL 16 with 21 initialized Worlds and one synthetic
+PDF each, the same service calls before and after the change opened 42 → 3
+APP connections for preview and 254 → 3 for confirmation including repeated
+review and cleanup. All 21 completed. Native connection counts stayed at
+21 and 63 respectively. Single local observations were 266 → 156 ms for
+preview and 1,910 → 799 ms for confirmation. Hosted workloads vary.
