@@ -761,6 +761,16 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it("opens the saved card from an Adventure link without reporting a missing starter card", async () => {
+  const apis = installApiMocks(navigationMarkdown);
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&card=scene%3Aregent&view=cards`);
+  renderPlan();
+  const selected = await screen.findByRole("button", { name: "Show card: Glass Regent" });
+  expect(selected).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByText(/no longer in this draft/)).toBeNull();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
 it("opens Cards directly at the first remaining scene when the selected marker disappears", async () => {
   const apis = installApiMocks(navigationMarkdown);
   window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}&view=cards`);
@@ -773,6 +783,10 @@ it("opens Cards directly at the first remaining scene when the selected marker d
   await waitFor(() => expect(screen.getByRole("button", { name: "Show card: Lantern Gate" })).toHaveAttribute("aria-current", "true"));
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(screen.queryByRole("button", { name: "Scene outline", exact: true })).toBeNull();
+  expect(await screen.findByText("The previous card is no longer in this draft. Showing Lantern Gate.")).toBeVisible();
+  act(() => { withPlanStructureEditing(dom.editor, () => dom.editor.commands.setContent(markdownToTiptapDoc(navigationMarkdown).doc)); });
+  await screen.findByRole("button", { name: "Show card: Glass Regent" });
+  expect(screen.queryByText(/no longer in this draft/)).toBeNull();
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
