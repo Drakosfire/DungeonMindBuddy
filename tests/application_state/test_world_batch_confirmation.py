@@ -1,0 +1,170 @@
+"""One owner action across real local claims with synthetic native receipts."""
+
+import asyncio
+from dataclasses import asdict, replace
+from uuid import uuid4
+
+import psycopg
+from psycopg.types.json import Jsonb
+import pytest
+from dungeonmind.domain.canonical import canonical_sha256
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog import service
+from apps.live_control_server.services.world_batch_confirmation import (
+    ReviewedWorld, batch_confirmation, confirm_world_batch,
+)
+from apps.live_control_server.services.world_local_review import local_inventory, review_local_world
+from tests.application_state.test_world_catalog_postgres import _catalog, _world, stamp_dsn
+
+
+def _preview(key):
+    space = "native:" + key
+    binding = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
+    world = _world(key, binding=binding, owner="owner")
+    service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+    local = review_local_world(actor_subject="owner", world_id=key)
+    operation = uuid4()
+    request = dict(asdict(local.binding), operation_id=str(operation), expected_revision_id="head",
+                   target_kind="world", target_id=space, inventory_sha256=canonical_sha256(local_inventory(local)))
+    native = dict(schema_version="dm_deletion_preview_v1", request=request, counts={}, protected_shared={},
+                  state_sha256="a"*64)
+    native["preview_sha256"] = canonical_sha256(native)
+    provider = dict(owner_id="owner", target=dict(space_id=space), blockers=[],
+                    authority_version=native["preview_sha256"], affected={}, protected_shared={},
+                    confirmation="confirm-"+key, purge_id="purge:"+uuid4().hex*2)
+    return ReviewedWorld(operation, local, native, provider)
+
+
+def test_batch_consent_rejects_substitutions_before_any_claim(stamp_dsn, tmp_path, monkeypatch):
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    one, two = _preview("one"), _preview("two")
+    confirmation = batch_confirmation("owner", (one, two))
+
+    def unexpected(**kwargs):
+        pytest.fail("unexpected authority call")
+
+    for selection in ((), (one,), (two, one), (one, one), (one, replace(two, operation_id=one.operation_id)),
+                      (one, replace(two, provider=dict(two.provider, blockers=["busy"]))),
+                      (one, replace(two, provider=dict(two.provider, affected={"files": 9})))):
+        with pytest.raises(ApplicationStateConflictError):
+            asyncio.run(confirm_world_batch(actor_subject="owner", selection=selection,
+                        confirmation=confirmation, dispatch=unexpected, readback=unexpected))
+    with pytest.raises(ApplicationStateConflictError):
+        batch_confirmation("other", (one, two))
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+def test_batch_dispatch_stale_lost_response_and_replay(stamp_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services.threat_draft_store import create_threat_draft
+    from tests.test_threat_draft_store import _world_create_request
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    selection = tuple(map(_preview, ("stale", "lost", "done")))
+    _preview("unrelated")
+    confirmation = batch_confirmation("owner", selection)
+    create_threat_draft(tmp_path, _world_create_request(world_id="stale"))
+    calls, reads = [], []
+
+    def journal(operation_id):
+        with psycopg.connect(stamp_dsn, autocommit=True) as conn:
+            purge_id, request, version = conn.execute("""SELECT purge_id,request_sha256,preview_sha256
+                FROM workspace.purge_operation WHERE operation_id=%s""", (operation_id,)).fetchone()
+            receipt = dict(request_sha256=request, preview_sha256=version, purge_id=purge_id)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (canonical_sha256(receipt), operation_id))
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))
+
+    def dispatch(*, actor_subject, operation_id):
+        calls.append((actor_subject, operation_id))
+        if operation_id == selection[1].operation_id:
+            raise TimeoutError
+        journal(operation_id)
+
+    def readback(*, actor_subject, operation_id):
+        reads.append((actor_subject, operation_id))
+        journal(operation_id)
+
+    def submit():
+        return asyncio.run(confirm_world_batch(actor_subject="owner", selection=selection,
+                           confirmation=confirmation, dispatch=dispatch, readback=readback))
+
+    assert submit() == submit() == dict(stale="unavailable", lost="complete", done="complete")
+    assert calls == [("owner", item.operation_id) for item in selection[1:]]
+    assert reads == calls[:1]
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id FROM workspace.managed_world ORDER BY world_id").fetchall() == [
+            ("stale",), ("unrelated",)]
+
+
+def test_ambiguous_claim_commit_only_allows_readback(stamp_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services import world_batch_confirmation as batch
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    item = _preview("interrupted")
+    original = batch.claim_world_purge
+    calls = []
+
+    def disconnect(**kwargs):
+        original(**kwargs)
+        raise ConnectionError("commit reply lost")
+
+    def unexpected(**kwargs):
+        pytest.fail("ambiguous claim must not be dispatched")
+
+    def readback(*, actor_subject, operation_id):
+        calls.append((actor_subject, operation_id))
+        raise TimeoutError("no native receipt")
+
+    args = dict(actor_subject="owner", selection=(item,), confirmation=batch_confirmation("owner", (item,)),
+                dispatch=unexpected, readback=readback)
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, "claim_world_purge", disconnect)
+        assert asyncio.run(confirm_world_batch(**args)) == {"interrupted": "recover_native"}
+    assert asyncio.run(confirm_world_batch(**args)) == {"interrupted": "recover_native"}
+    assert calls == [("owner", item.operation_id)] * 2
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT operation_id,receipt FROM workspace.purge_operation").fetchall() == [
+            (item.operation_id, None)]
+
+
+def test_concurrent_confirmation_only_dispatches_once(stamp_dsn, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    item = _preview("concurrent")
+    entered, release = Event(), Event()
+    dispatches, reads = [], []
+
+    def dispatch(*, actor_subject, operation_id):
+        dispatches.append(operation_id)
+        entered.set()
+        if len(dispatches) == 1 and not release.wait(15):
+            pytest.fail("concurrent submission stalled")
+
+    def readback(*, actor_subject, operation_id):
+        reads.append(operation_id)
+
+    def submit():
+        return asyncio.run(confirm_world_batch(
+            actor_subject="owner", selection=(item,), confirmation=batch_confirmation("owner", (item,)),
+            dispatch=dispatch, readback=readback,
+        ))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(submit)
+        try:
+            assert entered.wait(10)
+            assert submit() == {"concurrent": "recover_native"}
+            assert dispatches == reads == [item.operation_id]
+            with psycopg.connect(stamp_dsn) as conn:
+                assert conn.execute("SELECT operation_id FROM workspace.purge_operation").fetchall() == [
+                    (item.operation_id,)]
+        finally:
+            release.set()
+        assert first.result(timeout=10) == {"concurrent": "recover_native"}
+    assert dispatches == [item.operation_id]
+    assert reads == [item.operation_id] * 2
