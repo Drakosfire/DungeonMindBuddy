@@ -1,0 +1,65 @@
+"""No model requests. Exercise pinned plans, replay refusal and schema checks."""
+
+import json
+from contextlib import nullcontext
+from types import SimpleNamespace
+import pytest
+from evals import twm_integrated as runner
+
+
+def test_entry_only(monkeypatch):
+    monkeypatch.setattr(
+        runner, "inspect", lambda g, arm: ({"apps": arm, "src": "same"}, {})
+    )
+    gate = SimpleNamespace(digest=lambda path: "evidence")
+    base, trial = [runner.plan_for(gate, k) for k in runner.ARMS]
+    assert base["mode"] == "reproduction" and not base["changes"]
+    assert trial["mode"] == "comparison" and set(trial["changes"]) == {"apps"}
+    assert trial["inherit"] == ["src"]
+
+
+@pytest.mark.parametrize("changed", ["app", "core", None])
+def test_schema(monkeypatch, changed):
+    monkeypatch.setattr(runner.fixture, "_database", lambda name, key: name)
+
+    def connection(name):
+        version = "stale" if name == changed else runner.SCHEMAS[name]
+        return nullcontext(
+            SimpleNamespace(
+                execute=lambda sql: SimpleNamespace(
+                    fetchall=lambda: [{"version_num": version}]
+                )
+            )
+        )
+
+    monkeypatch.setattr(runner, "readonly", connection)
+    with pytest.raises(ValueError, match="schema") if changed else nullcontext():
+        runner.check_schemas(dict(app="app", core="core"))
+
+
+def test_prior_or_altered_plan_cannot_construct(tmp_path, monkeypatch):
+    gate = SimpleNamespace(
+        ROOT=tmp_path,
+        load=lambda path: json.loads(path.read_text()),
+        fingerprint=lambda *args: "pair",
+    )
+    monkeypatch.setattr(runner.a, "policy", lambda: gate)
+    monkeypatch.setattr(runner, "inspect", lambda *args: ({}, {}))
+    monkeypatch.setattr(runner, "plan_for", lambda *args: {"mode": "comparison"})
+    path = tmp_path / "plan.json"
+    path.write_text("{}")
+    with pytest.raises(ValueError, match="Unreviewed"):
+        runner.execute("candidate", path)
+    path.write_text('{"mode":"comparison"}')
+    history = tmp_path / "receipts" / "pair"
+    history.mkdir(parents=True)
+    for state in ["verified", "started", "failed", "completed"]:
+        (history / "one.json").write_text(json.dumps({"status": state}))
+        with pytest.raises(ValueError, match="Prior"):
+            runner.execute("candidate", path)
+
+
+def test_cross_arm_checkout_refused(monkeypatch):
+    monkeypatch.setattr(runner.a, "git", lambda *args: runner.ARMS["control"])
+    with pytest.raises(ValueError, match="exact clean"):
+        runner.inspect(None, "candidate")
