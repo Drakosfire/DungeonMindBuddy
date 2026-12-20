@@ -1,0 +1,25 @@
+{
+  "baseline": "srd-3d-h-evidence-v1",
+  "freeze": {
+    "packets": "c763b623c34fe430ffebfd4e49e8f4ee5a7d38a8548ab21ff691ab1c20efd2cb",
+    "snapshot": "3e55f6e1d7abfc6d46de59ae8529e52e70ef4ee01d05bb5fb69a40a9022e03e1",
+    "proposals": "36fedc4b88b67fbdd4ed8223395096f57844f468d2acd08caa545550f2c91d1e",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "writer": "off"
+  },
+  "evidence_sha256": "3b095c4ad7b7d5f5cb99168941ae84049aa40ad0000d045deb2a9ea9db7d2455",
+  "inherit": [
+    "archive"
+  ],
+  "changes": {
+    "inspection": {
+      "to": "proposal-context",
+      "why": "Inspect literal subject and scope availability on a fixed H ledger without reranking."
+    }
+  },
+  "mode": "comparison",
+  "question": "Can same-subject expansion with matching explicit scope cover the saved H omissions?",
+  "prior_work": "3D H missed 74 groups. 3E found no net recovery from object and reference links. The boundary ledger does not distinguish missing versus conflicting explicit scope on equal subjects.",
+  "success": "Account for all 440 groups. Count missing groups whose selected units each have another H packet owner with the same subject and explicit scope. Separate unknown and differing scopes.",
+  "decision": "If matching subject and explicit scope cannot cover even the 63 group gap from H to L, reject that as a standalone repair. No inference or admission follows."
+}

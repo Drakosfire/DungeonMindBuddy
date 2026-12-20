@@ -149,3 +149,35 @@ completed preflight receipt separately. Only elapsed and scorer times may differ
 ```sh
 python -m evals.precision.verify_l "$BENCHMARK" "$L_PACKETS" "$OUT"
 ```
+
+## Saved H binding audit
+
+[OverMind #151](https://github.com/Drakosfire/DungeonOverMind/pull/151)
+registers the frozen ledger, H, proposals and evaluation. The local receipt
+d9c4f2f6c05f6a1f5df72b5b verified 113 joins, 440 groups, 13,305 linked
+units, 7,343 nonempty normalized subjects and a live scope probe. No new
+retrieval, extraction, inference or candidate graph. Keep the report local.
+
+For each of 74 H misses the 3D ledger picks one alternative. Each flag must
+hold for every missing unit of that alternative. Different flags may have
+different witnesses and overlap. The 104 missing unit occurrences span
+71 fully bound groups. In 40 groups each missing unit has a proposal with
+explicit scope. In 39 each has one with conditions. For 13 each missing
+unit shares a proposal with a passage in the final packet, even when an
+earlier ledger category took priority. This is a support assembly lead.
+Final membership cannot establish visibility during ranking.
+
+Only two groups had another proposal on a returned passage with the same
+literal subject and nonempty matching scope for each missing unit. None
+of the 31 wide-only groups did. Reject literal subject and scope equality
+as a standalone repair for these selected alternatives. This result does
+not score other alternatives, imply semantic identity or recover K overlaps.
+Hold automatic promotion. Keep L as the reviewed reference.
+
+For an admitted repeat only, supply a copy of binding-audit.json with
+repeat_reason and a new report path. ARCHIVE contains 3B-full-srd and
+3D-precision. The evaluator reads private records only after hash checks.
+
+```sh
+python -m evals.precision.binding_audit "$PLAN" "$ARCHIVE" "$REPORT"
+```

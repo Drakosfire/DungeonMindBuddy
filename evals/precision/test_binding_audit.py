@@ -1,0 +1,68 @@
+from unittest import TestCase
+from .binding_audit import Context, join, inspect_ledger
+
+
+class BindingAudit(TestCase):
+    def setUp(self):
+        self.data = dict(
+            owners={"p": ["a"], "q": ["b"], "r": ["c"]},
+            supports={"a": ["p"], "b": ["q"], "c": ["r"]},
+            source=dict(claims=[dict(node=dict(id=k, claim="text")) for k in "abc"]),
+        )
+        self.records = {
+            k: dict(
+                subject="same",
+                scope=s,
+                binding=True,
+                rejection=None,
+                timing="",
+                exceptions="",
+                conditions="",
+                references="",
+                object="",
+            )
+            for k, s in zip("abc", ("here", "HERE", "there"))
+        }
+        self.row = dict(
+            case="example", group="1", missing="q r", automatic_boundary="outside both"
+        )
+
+    def test_all_units_must_have_support_and_same_scope(self):
+        ctx = Context(self.data, self.records)
+        self.assertEqual(ctx.probe(), 1)
+        self.assertIn("subject_same", ctx.inspect({"a"}, "q"))
+        self.assertIn("subject_different", ctx.inspect({"a"}, "r"))
+        stats = inspect_ledger(ctx, {"example": {"p"}}, [self.row])["all"]
+        self.assertEqual(stats["bound"], 1)
+        self.assertEqual(stats["subject_same"], 0)
+        self.records["c"]["scope"] = ""
+        self.assertIn("subject_unknown", ctx.inspect({"a"}, "r"))
+        self.assertEqual(ctx.probe(), 0)
+        self.assertEqual(ctx.inspect({"a"}, "other"), {"unbound"})
+
+    def test_no_self_link_or_rejected_proposal(self):
+        self.assertNotIn(
+            "subject_same", Context(self.data, self.records).inspect({"a"}, "p")
+        )
+        self.records["a"]["rejection"] = "unbound"
+        with self.assertRaises(ValueError):
+            Context(self.data, self.records)
+
+    def test_invalid_archive_join(self):
+        def check(rows):
+            return join(
+                {"k": dict(id="example", groups=[[]])},
+                [dict(id="k", ids=["p"])],
+                rows,
+                dict(p={}, q={}, r={}),
+            )
+
+        self.assertEqual(check([self.row]), {"example": {"p"}})
+        for rows in (
+            [],
+            [self.row] * 2,
+            [dict(self.row, missing="p")],
+            [dict(self.row, missing="z")],
+        ):
+            with self.assertRaises(ValueError):
+                check(rows)
