@@ -230,3 +230,29 @@ def test_historical_foreign_association_blocks_both_worlds(application_state_dsn
                     _insert(conn, world, space, target_kind="world")
                 assert conn.execute("SELECT association_id,previous_association_id FROM world_mechanics.association "
                                     "ORDER BY version").fetchall() == [(previous, None), (current, previous)]
+
+
+def test_association_excludes_concurrent_and_retired_provider_targets(application_state_dsn):
+    from application_state.mechanics_revisions.purge import _lock
+
+    first = request()
+    prior = service.append_verified(request=first, proof=proof(), actor="gm")
+    update = request(expected_version=1)
+    with psycopg.connect(application_state_dsn) as conn:
+        _lock(conn, "sb_one")
+        with pytest.raises(ApplicationStateConflictError, match="Retry linking"):
+            service.append_verified(request=update, proof=proof(), actor="gm")
+        conn.execute(
+            """INSERT INTO mechanics_revision.purge
+               (world_id, draft_id, draft_version, statblock_id, expected_revision_id)
+               VALUES ('other', %s, 3, 'sb_one', 'rev_exact')""", (uuid4(),),
+        )
+    with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+        service.append_verified(request=update, proof=proof(), actor="gm")
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE mechanics_revision.purge SET complete=true WHERE statblock_id='sb_one'")
+    with pytest.raises(ApplicationStateConflictError, match="been deleted"):
+        service.append_verified(request=update, proof=proof(), actor="gm")
+    replay = service.append_verified(request=first, proof=proof(), actor="gm")
+    assert replay.replayed and replay.association == prior.association
+    assert service.list_current(world_id="elderwyld") == [prior.association]

@@ -446,3 +446,9 @@ there are no saved drafts, so detached records cannot be missed. Draft
 lineage and competing acceptance journals protect referenced mechanics.
 The plan contains exact provider revision targets only. Dispatch,
 provider acknowledgement and terminal cleanup remain gated.
+
+D4 · New creature associations take a shared statblock lock and reject
+pending or completed deletion receipts across Worlds. Existing request
+replays remain read-only. World confirmation must acquire exclusive locks
+in statblock order before rechecking external associations and reserving
+provider targets.
