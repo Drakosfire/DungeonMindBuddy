@@ -71,7 +71,15 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_in
         ask = ask.model_copy(update=dict(book=result.book, edition=result.edition))
         alias = "R276"
         passage = sources[alias]
-    text = json.dumps({"answer_segments": [dict(role=r, text=t, sources=[alias]) for r,t in (("ruling","First line."), ("example","Story"), ("detail","Hidden"))]})
+    example = (
+        "Mira ducks through the gate with the last pie. "
+        "A guard catches her sleeve and she fails the save, so she cannot run any farther. "
+        "“You could have asked for a slice,” she says."
+    )
+    parts = [("ruling", "First line."), ("example", example), ("detail", "Hidden")]
+    text = json.dumps({"answer_segments": [
+        dict(role=role, text=body, sources=[alias]) for role, body in parts
+    ]})
     seen = []
     calls = []
 
@@ -109,9 +117,11 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_in
         assert len(body["passages"]) == 276
         assert "<th>Heading</th>" in body["passages"]["R1"]["text"]
     assert answer["passages"] == [passage.model_dump()]
+    assert answer["segments"][1] == dict(role="example", text=example, sources=[passage.id])
     assert "story" in wire["instructions"]
     assert "40 words maximum" in wire["instructions"]
-    assert "25 words maximum" in wire["instructions"]
+    assert "35 to 55 words" in wire["instructions"]
+    assert "2 or 3 sentences" in wire["instructions"]
     def resolve(*roles):
         claims = [dict(role=r, text=r, sources=[alias]) for r in roles]
         return lawyer.resolve(json.dumps(dict(answer_segments=claims)), sources)
