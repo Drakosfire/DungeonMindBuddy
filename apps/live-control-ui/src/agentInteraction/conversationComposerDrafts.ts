@@ -35,16 +35,19 @@ function admittedKey(destination:string,index:number) {
   return JSON.stringify(["admitted",destination,index]);
 }
 
+// During a thread switch earlier drafts can exist only in memory. A saved
+// continuation above them must stay reachable after reload or cancellation.
+function admittedSlots(drafts:WorldDrafts,destination:string,underlying?:WorldDrafts) {
+  const prefix=JSON.stringify(["admitted",destination]).slice(0,-1)+",";
+  return Object.keys(drafts).filter(key=>key.startsWith(prefix) && (drafts[key] || underlying?.[key]))
+    .map(key=>({key,index:Number(key.slice(prefix.length,-1))}))
+    .sort((a,b)=>a.index-b.index);
+}
+
 export function composerSlots(drafts:WorldDrafts,destination:string) {
-  let current=destination;
-  if (!drafts[current]) return {current,available:current};
-  let index=0;
-  let available=admittedKey(destination,index);
-  while (drafts[available]) {
-    current=available;
-    available=admittedKey(destination,++index);
-  }
-  return {current,available};
+  const top=admittedSlots(drafts,destination).at(-1);
+  if (top) return {current:top.key,available:admittedKey(destination,top.index+1)};
+  return {current:destination,available:drafts[destination]?admittedKey(destination,0):destination};
 }
 
 export function bindPendingDraft<T extends WorldDraft>(drafts:Drafts<T>,from:string,to:string):Drafts<T> {
@@ -163,11 +166,15 @@ function useScopedDrafts<T extends WorldDraft>(owner:DraftStore<T>,worldId:strin
   return {composerDrafts:snapshot.drafts,setComposerDrafts,composerDraftWarning:snapshot.warning};
 }
 
-type DraftHandoff = {world:string|null;bind?:(from:string,to:string)=>void};
+type DraftHandoff = {
+  world:string|null;
+  bind?:(from:string,to:string)=>void;
+  offer?:(destination:string,text:string)=>boolean;
+};
 const WorldHandoff=createContext<DraftHandoff|null>(null);
 
-/** The page and dock have different lifetimes. Only publish the save operation
- * across that boundary, never the message, references or a submit callback. */
+/** The page and dock have different lifetimes. Pages can move a draft
+ * or offer new text, never read drafts, select references or submit. */
 export function WorldDraftHandoffProvider({world,children}:{world:string|null;children:ReactNode}) {
   const value=useMemo<DraftHandoff>(()=>({world}),[world]);
   return createElement(WorldHandoff.Provider,{value},children);
@@ -191,9 +198,9 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
       const moves=new Map<string,string>();
       drafts.setComposerDrafts(previous=>{
         const saved={...previous},occupied={...previous,...staged};
-        for (let index=-1; ; index++) {
-          const slot=index<0 ? from : admittedKey(from,index);
-          if (!previous[slot] && !staged[slot]) break;
+        const sources=[from,...admittedSlots(occupied,from,previous).map(slot=>slot.key)];
+        for (const slot of sources) {
+          if (!previous[slot] && !staged[slot]) continue;
           const target=composerSlots(occupied,to).available;
           moves.set(slot,target);
           occupied[target]=previous[slot] || staged[slot];
@@ -215,9 +222,54 @@ export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWo
         return next;
       });
     };
-    return ()=>{delete handoff.bind;};
+    handoff.offer=(destination,text)=>{
+      if (!validDestination(destination) || !text.trim()) return false;
+      const staged=pending.snapshot(null).drafts;
+      let accepted=false;
+      let clear:string|undefined;
+      drafts.setComposerDrafts(previous=>{
+        const slots={...previous,...staged};
+        const {current,available}=composerSlots(slots,destination);
+        accepted=true;
+        // Only an identical plain-text draft is the same handoff. Never
+        // inherit a selection, even if the previous question reads the same.
+        if (slots[current]===text) return previous;
+        if (staged[available]==="") clear=available;
+        return {...previous,[available]:text};
+      });
+      if (clear!==undefined) {
+        const key=clear;
+        stage(previous=>{
+          const next={...previous};
+          delete next[key];
+          return next;
+        });
+      }
+      return accepted;
+    };
+    return ()=>{delete handoff.bind;delete handoff.offer;};
   },[handoff,world,drafts,pending,stage]);
   return {staged,stage};
+}
+
+/** Continue an explicit page review as editable text. The legacy host
+ * has one slot per page and remains in service until the shared cutover. */
+export function useOfferBuildDraft(worldId:string) {
+  const handoff=useContext(WorldHandoff);
+  const legacy=useConversationComposerDrafts(handoff ? null : worldId);
+  return (documentId:string,message:string):string|null=>{
+    const key="build:"+documentId;
+    if (handoff) {
+      if (handoff.world!==worldId || !handoff.offer?.(key,message))
+        return "Buddy couldn’t place the request in this World. Nothing was sent.";
+      return null;
+    }
+    if (legacy.composerDraftWarning) return legacy.composerDraftWarning;
+    const existing=legacy.composerDrafts[key];
+    if (existing && existing!==message) return "Build kept the unsent message on this page. Nothing was sent.";
+    legacy.setComposerDrafts(drafts=>drafts[key]===message?drafts:{...drafts,[key]:message});
+    return null;
+  };
 }
 
 /** Move only this tab's unsent message, without subscribing the editor to typing. */
