@@ -128,3 +128,43 @@ def test_ambiguous_claim_commit_only_allows_readback(stamp_dsn, tmp_path, monkey
     with psycopg.connect(stamp_dsn) as conn:
         assert conn.execute("SELECT operation_id,receipt FROM workspace.purge_operation").fetchall() == [
             (item.operation_id, None)]
+
+
+def test_concurrent_confirmation_only_dispatches_once(stamp_dsn, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    item = _preview("concurrent")
+    entered, release = Event(), Event()
+    dispatches, reads = [], []
+
+    def dispatch(*, actor_subject, operation_id):
+        dispatches.append(operation_id)
+        entered.set()
+        if len(dispatches) == 1 and not release.wait(15):
+            pytest.fail("concurrent submission stalled")
+
+    def readback(*, actor_subject, operation_id):
+        reads.append(operation_id)
+
+    def submit():
+        return asyncio.run(confirm_world_batch(
+            actor_subject="owner", selection=(item,), confirmation=batch_confirmation("owner", (item,)),
+            dispatch=dispatch, readback=readback,
+        ))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(submit)
+        try:
+            assert entered.wait(10)
+            assert submit() == {"concurrent": "recover_native"}
+            assert dispatches == reads == [item.operation_id]
+            with psycopg.connect(stamp_dsn) as conn:
+                assert conn.execute("SELECT operation_id FROM workspace.purge_operation").fetchall() == [
+                    (item.operation_id,)]
+        finally:
+            release.set()
+        assert first.result(timeout=10) == {"concurrent": "recover_native"}
+    assert dispatches == [item.operation_id]
+    assert reads == [item.operation_id] * 2
