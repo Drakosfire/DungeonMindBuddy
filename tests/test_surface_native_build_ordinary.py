@@ -1563,7 +1563,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             answers = {}
             candidates=body.get('state',{}).get('candidates',[])
             selected={i for i,c in enumerate(candidates) if (saved and c['kind'].startswith('Saved authored page block'))
-                or (saved_statblock and c['kind'].startswith('Saved statblock'))
+                or (saved_statblock == "associated" and c["kind"] == "Saved statblock; bound World reference")
+                or (saved_statblock and saved_statblock != "associated" and c["kind"].startswith("Saved statblock"))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence', 'Bounded recap read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
             if direct_source == "search-only":
@@ -5283,7 +5284,7 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode,
         reject({"draft_id": uuid4()}, "catalog entry")
         reject({"locator": read.locator.model_copy(update={"revision_id": "rev_changed"})}, "catalog entry")
         for key, value in [("native_world_id", "other"), ("binding_version", 999), ("revision_id", "other")]:
-            wrong = read.pdf_support.scope.model_copy(update={key:value})
+            wrong = read.pdf_support.scope.model_copy(update={key: value})
             reject({"pdf_support": read.pdf_support.model_copy(update={"scope": wrong})}, "settled Graph pin")
     sources = references[0]["pdf_sources"]
     if mode in {"associated", "by-name"}:

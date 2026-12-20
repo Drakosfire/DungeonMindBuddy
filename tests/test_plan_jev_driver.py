@@ -772,6 +772,20 @@ def test_catalog_lookup_depends_on_selected_scope_and_exact_receipt(monkeypatch,
     assert driver._statblock_offers() == offers
     entries[0] = ("Meat Mind", second, locator.model_copy(update={"revision_id": "rev_2"}))
     assert set(driver._statblock_offers()) & set(offers) == {next(key for key, item in offers.items() if item[1] == first)}
+    bound = ("Meat Mind", first, locator, object())
+    other = ("Dust Walker", str(uuid4()), locator.model_copy(update={"statblock_id": "sb_dustwalker"}))
+    entries.append(other)
+    monkeypatch.setattr(driver, "_prior_bound_statblock", lambda: (bound,))
+    driver.adapter.request.message = "Now, what about the Dust Walker?"
+    driver.saved_statblocks = driver._statblock_offers()
+    driver.attempted_statblocks = set()
+    candidates = driver._saved_statblock_candidates()
+    assert len(candidates) == 3
+    pinned, = [c for c in candidates if c.kind == "Saved statblock; bound World reference"]
+    assert driver.saved_statblocks[pinned.handle] == bound
+    chosen, = [c for c in candidates if c.label == "Dust Walker"]
+    assert driver.saved_statblocks[chosen.handle] == other
+    assert chosen.handle != pinned.handle
     turn.graph_context_receipt.context_receipt_sha256 = "b" * 64
     assert not set(driver._statblock_offers()) & set(offers)
 
@@ -779,6 +793,8 @@ def test_catalog_lookup_depends_on_selected_scope_and_exact_receipt(monkeypatch,
         raise OSError("unavailable")
 
     monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics", offline)
+    assert list(driver._statblock_offers().values()) == [bound]
+    monkeypatch.setattr(driver, "_prior_bound_statblock", lambda: ())
     assert driver._statblock_offers() == {}
     assert "Saved mechanics catalog unavailable" in caplog.text
 

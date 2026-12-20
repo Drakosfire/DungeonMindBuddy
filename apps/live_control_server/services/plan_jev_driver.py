@@ -277,6 +277,7 @@ class PlanJevDriver:
             return {}
 
         self.statblock_world = turn.world_id
+        pinned = {}
         try:
             if not self.settled_build:
                 references = object_selections(adapter.request.build_authored_references)
@@ -292,25 +293,31 @@ class PlanJevDriver:
             if not bound and not lookup:
                 return {}
             self.statblock_root = statblock_data_root(adapter.root)
-            if bound and not self.settled_build:
+            if not lookup:
                 return {"saved-statblock:0": bound[0]}
 
-            # Reordering the catalog on recovery must never retarget a selection.
-            result = {}
-            entries = bound or iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
-            for entry in entries:
-                name, draft, locator, *_ = entry
-                if name.strip():
-                    handle = catalog_handle(turn.graph_context_receipt.context_receipt_sha256, turn.world_id, draft, locator)
-                    result[handle] = entry
-            return result
+            # Keep the verified reference distinct even if another sheet has the
+            # same name. A fresh lookup can also switch to a different creature.
+            def handle(entry):
+                return catalog_handle(
+                    turn.graph_context_receipt.context_receipt_sha256, turn.world_id, entry[1], entry[2],
+                )
+
+            pinned = {handle(entry): entry for entry in bound}
+            catalog = {
+                handle(entry): entry
+                for entry in iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
+                if entry[0].strip()
+            }
+            return catalog | pinned
         except (HTTPException, OSError, ApplicationStateError, ValueError):
             logging.getLogger(__name__).warning("Saved mechanics catalog unavailable")
-            return {}
+            return pinned
 
     def _saved_statblock_candidates(self):
         return tuple(RetrievalCandidate(handle=handle, label=entry[0],
-                     kind="Saved statblock; open its exact saved mechanics revision")
+                     kind=("Saved statblock; bound World reference" if len(entry) == 4 else
+                           "Saved statblock; open its exact saved mechanics revision"))
                      for handle, entry in self.saved_statblocks.items() if handle not in self.attempted_statblocks)
 
     def _graph_read(self, operation, node=None, *, query=None):
@@ -1102,8 +1109,10 @@ class PlanJevDriver:
                 and isinstance(turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)):
             self.saved_statblocks = self._statblock_offers()
             self.mechanics_offered = True
+
         def mechanics_reads():
             return [e for e in adapter._broker_execution().events if isinstance(e, BuildSavedStatblockReadV1)]
+
         self.attempted_statblocks.update(e.handle for e in mechanics_reads())
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
