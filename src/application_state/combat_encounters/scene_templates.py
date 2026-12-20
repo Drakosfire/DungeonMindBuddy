@@ -223,10 +223,14 @@ def create(*,world_id,request:CreateSceneTemplateRequest,authorize: Callable[[],
 def read(*,world_id,document_id,scene_id):
     world_id=_world_id(world_id);dsn=load_runtime_dsn();assert_at_head(dsn=dsn)
     with unit_of_work(dsn) as conn:
-        row=_row(conn,"SELECT * FROM combat.scene_template WHERE world_id=%s AND document_id=%s AND scene_id=%s",(world_id,UUID(str(document_id)),scene_id))
-        if row is None:
-            return None
-        return _view(conn,_binding(row))
+        return read_in_transaction(conn, world_id=world_id, document_id=document_id, scene_id=scene_id)
+
+
+def read_in_transaction(conn, *, world_id, document_id, scene_id):
+    """Use the caller's checked transaction, including its local timeout."""
+    row = _row(conn, "SELECT * FROM combat.scene_template WHERE world_id=%s AND document_id=%s AND scene_id=%s",
+               (_world_id(world_id), UUID(str(document_id)), scene_id))
+    return _view(conn, _binding(row)) if row is not None else None
 
 
 def inspect_operation(*,world_id,operation_id):
