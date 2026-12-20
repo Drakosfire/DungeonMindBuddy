@@ -1021,6 +1021,15 @@ def test_world_consent_binds_exact_provider_and_local_inventory(revision_case, s
                    dict(provider_preview=dict(provider, target={"space_id": "other"}))):
         with pytest.raises(ApplicationStateConflictError):
             claim_world_purge(**(args | change))
+    stale = dict(native, request=dict(request, inventory_sha256="f"*64))
+    del stale["preview_sha256"]
+    stale["preview_sha256"] = canonical_sha256(stale)
+    with pytest.raises(ApplicationStateConflictError, match="Native request"):
+        claim_world_purge(**(args | dict(native_preview=stale, provider_preview=dict(
+            provider, authority_version=stale["preview_sha256"]))))
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.purge").fetchone() == (0,)
     claim_world_purge(**args)
     with psycopg.connect(stamp_dsn) as conn:
         row, = conn.execute("""SELECT owner_preview, native_preview, confirmation, receipt
