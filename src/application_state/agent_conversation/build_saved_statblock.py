@@ -51,6 +51,16 @@ class BuildSavedStatblockReadV1(Strict):
     reused_from_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+def statblock_authority(turn):
+    from .build_pending_native import read_source_authority
+    from .native_execution import uses_build_source_observation
+
+    execution = getattr(turn, "graph_context_execution", None)
+    if uses_build_source_observation(execution):
+        return read_source_authority(turn.graph_context_receipt, execution)
+    return getattr(turn.graph_context_receipt, "source_authority", None)
+
+
 def validate_prior_read(event, current, previous):
     """Bind reuse to one authenticated earlier read in this conversation."""
     from .native_corpus import NativeCorpusAuthorityV1
@@ -63,9 +73,9 @@ def validate_prior_read(event, current, previous):
         raise ValueError("Saved statblock reuse requires an earlier completed turn in this conversation")
     current_receipt = current.graph_context_receipt
     prior_receipt = previous.graph_context_receipt
-    authority = getattr(current_receipt, "source_authority", None)
+    authority = statblock_authority(current)
     if (not event.continuity_verified or not isinstance(authority, NativeCorpusAuthorityV1)
-            or authority != getattr(prior_receipt, "source_authority", None)
+            or authority != statblock_authority(previous)
             or current_receipt.work_context.source_basis != prior_receipt.work_context.source_basis):
         raise ValueError("Saved statblock reuse authority differs from its producing turn")
     matching = [
@@ -82,12 +92,23 @@ def validate_prior_read(event, current, previous):
         raise ValueError("Saved statblock reuse differs from its verified source evidence")
 
 
+def catalog_handle(receipt_sha256, world, draft, locator):
+    """Bind a new offer to its source instead of a mutable position in the catalog."""
+    from .types import canonical_sha256
+
+    digest = canonical_sha256([receipt_sha256, world, str(draft), locator.model_dump(mode="json")])
+    return f"saved-statblock:{int(digest[:32], 16)}"
+
+
 def validate_read(event, execution):
     from .native_execution import NativeBuildActionV1
     from .native_retrieval import native_selection_types
 
     if not isinstance(execution.policy.action, NativeBuildActionV1):
         raise ValueError("Saved statblock reads require native Build")
+    if execution.policy.build_request_opening and event.handle != catalog_handle(
+            execution.context_receipt_sha256, event.world_id, event.draft_id, event.locator):
+        raise ValueError("Saved mechanics differ from the admitted catalog entry")
     if event.pdf_support is not None and event.pdf_support.scope.managed_world_id != event.world_id:
         raise ValueError("Saved statblock PDF support belongs to another World")
     prior_events = execution.events[:event.sequence]
