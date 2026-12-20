@@ -365,6 +365,12 @@ describe("CombatRosterModule", () => {
       id:entity.id, name:'River Drake', init:-2, team:'ally', ac:17, hp:21, max_hp:45, temp_hp:5,
       conditions:['Prone','Stunned'], notes:'Behind cover',
     });
+    fireEvent.click(row.getByLabelText('Remove Prone from River Drake'));
+    expect(row.queryByText('Prone')).toBeNull();
+    expect(row.getByText('Stunned')).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await screen.findByText('Saved · rev 3', {}, {timeout:2500});
+    expect(save.mock.calls[1][3].entities[0].conditions).toEqual(['Stunned']);
   });
 
   it("renders known zero separately from unrecorded HP and uses the existing draft for quick adjustments", async () => {
@@ -1322,15 +1328,15 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('Notes for Watch guard')).toHaveAttribute('rows','1');
     const effects=screen.getByLabelText('Effects for Watch guard');
     expect(effects.closest('td')?.querySelector('input,textarea')).toBeNull();
-    expect(effects).toHaveTextContent('Prone');
+    expect(screen.getByLabelText('Remove Prone from Watch guard')).toBeVisible();
     fireEvent.click(effects);
     fireEvent.click(screen.getByText('Conditions · Prone'));
     fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Slowed'}});
     fireEvent.click(screen.getByText('Add condition'));
-    expect(effects).toHaveTextContent('Prone +1');
+    expect(effects.closest('td')).toHaveTextContent('Slowed');
     fireEvent.click(screen.getByLabelText('Remove condition Slowed'));
     fireEvent.click(screen.getByLabelText('Close effects'));
-    expect(effects).toHaveTextContent('Prone');
+    expect(screen.getByLabelText('Remove Prone from Watch guard')).toBeVisible();
     expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
     expect(screen.queryByText('⋯')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button',{name:'Turn and HP for Watch guard'}));

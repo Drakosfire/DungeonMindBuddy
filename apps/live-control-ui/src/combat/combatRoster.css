@@ -537,3 +537,18 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .combat-roster-workspace .combat-roster-table .combat-roster-defeated-row .combat-roster-row-actions {
   white-space:normal;
 }
+
+.combat-condition-pills { display:flex; flex-wrap:wrap; align-items:center; gap:.2rem; min-width:0; }
+.combat-condition-pills .combat-roster-condition {
+  display:inline-flex; align-items:center; max-width:100%; box-sizing:border-box;
+  padding:0 0 0 .45rem; margin:0;
+}
+.combat-condition-pills .combat-roster-condition > span {
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.combat-condition-pills .combat-roster-condition button {
+  flex:0 0 24px; width:24px; height:24px; min-height:24px; padding:0;
+  border:0; border-radius:50%; background:#31171e; color:#ff9393; font:bold 16px/1 sans-serif;
+}
+.combat-condition-pills .combat-roster-condition button:hover { background:#792332; color:white; }
+.combat-condition-pills .combat-roster-condition button:focus-visible { outline:2px solid var(--ui-accent-action); }
