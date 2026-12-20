@@ -1,0 +1,160 @@
+"""Evidence for the single recognized interrupted delivery. Never retry it."""
+
+import json
+from hashlib import sha256
+
+from evals.buddy_benchmark import workflow
+from evals.buddy_benchmark.artifacts import immutable_save
+from evals.buddy_benchmark.browser_capture import build_browser_terminal
+from .reload_evidence import load
+from .score import binding, messages
+
+
+def terminal(path, turn):
+    request = load(path, "request")
+    wire = load(path, "plan-wire-response")
+    raw = bytes.fromhex(wire["raw_body_hex"])
+    client = request["turn_id"]
+    body, status = build_browser_terminal(
+        raw, wire["status"], wire["content_type"], client
+    )
+    if wire["content_type"].split(";")[0].strip().lower() == "text/event-stream":
+        frames = raw.decode().replace("\r\n", "\n").split("\n\n")
+        tail = frames.pop()
+        events = []
+        for frame in frames:
+            data = "\n".join(
+                line[5:].lstrip()
+                for line in frame.splitlines()
+                if line.startswith("data:")
+            )
+            if data:
+                events.append(json.loads(data))
+        if tail.strip() or [
+            i for i, e in enumerate(events) if e.get("kind") in ("error", "result")
+        ] != [len(events) - 1]:
+            raise ValueError("Ambiguous interruption stream")
+        if events[-1].get("kind") != "error" or events[-1].get("status") != 503:
+            raise ValueError("Expected terminal 503 error")
+    elif wire["content_type"].split(";")[0].strip().lower() != "application/json":
+        raise ValueError("Unknown interruption transport")
+    browser = load(path, "browser")
+    if (
+        wire["complete"] is not True
+        or wire["status"] not in (200, 503)
+        or browser["status"] != wire["status"]
+        or status != 503
+        or body["detail"]["code"] != "plan_jev_delivery_failure"
+        or load(path, "answer-http") != dict(status=status, body=body)
+        or load(path, "delivery-failure")
+        != dict(status=status, turn_id=turn["turn_id"])
+        or browser["visible_ms"] is not None
+        or browser["visibleTurn"] is not None
+        or browser.get("completion") is not None
+    ):
+        raise ValueError("Unrecognized interrupted delivery")
+
+
+def verify(path, turn):
+    from .c3_capture import calls
+    from .turns import pin
+
+    terminal(path, turn)
+    request = load(path, "request")
+    before, after = (load(path, "history-" + name) for name in ("before", "after"))
+    world, thread = after["world_id"], after["active_conversation_id"]
+    client, tid = request["turn_id"], turn["turn_id"]
+    (matched,) = workflow._request_turns(after, request, world, browser_plan=True)
+    expected = dict(
+        world_id=world,
+        conversation_id=thread,
+        client_turn_id=client,
+        turn_id=tid,
+        sequence=turn["sequence"],
+        status="interrupted",
+        attempt=1,
+        predecessor_id=None,
+        successor_id=None,
+    )
+    if (
+        not all((client, tid, world, thread))
+        or request["owner_scope"]["world_id"] != world
+        or before["active_conversation_id"] != thread
+        or before["world_id"] != world
+        or request["message"] != messages()[path.name]
+        or turn["user_text"] != request["message"]
+        or turn["assistant_text"] is not None
+        or turn["lifecycle_status"] != "interrupted"
+        or matched != turn
+        or load(path, "attempt-rows") != [expected]
+        or pin(after)["prior_turns"][:-1] != pin(before)["prior_turns"]
+        or pin(after)["prior_turns"][-1]["turn_id"] != tid
+        or turn["sequence"]
+        != 1 + max((t["sequence"] for t in before["turns"]), default=0)
+        or load(path, "turn-inventory")["client_turn_id"] != client
+        or not isinstance(load(path, "draft-exchanges"), list)
+    ):
+        raise ValueError("Unbound interrupted attempt")
+    trace = load(path, "context-trace")
+    raw = bytes.fromhex(trace["raw_body_hex"])
+    if (
+        trace["http_status"] != 200
+        or sha256(raw).hexdigest() != trace["raw_body_sha256"]
+        or json.loads(raw) != trace["body"]
+    ):
+        raise ValueError("Missing interruption trace")
+    return calls(trace["body"], world, thread, tid, interrupted=True)
+
+
+def projection(browser, turn, arm):
+    if arm == "candidate":
+        (row,) = [r for r in browser["turns"] if r["sequence"] == str(turn["sequence"])]
+        if row["state"] != "interrupted":
+            raise ValueError("Changed interrupted state")
+    else:
+        (row,) = [r for r in browser["turns"] if r["id"] == turn["turn_id"]]
+    if row["message"] != turn["user_text"] or (row["reply"] or "").strip():
+        raise ValueError("Unbound interruption display")
+    return row
+
+
+def retain(path, browser, arm):
+    (turn,) = [
+        t
+        for t in load(path, "history-after")["turns"]
+        if t["turn_id"] == load(path, "delivery-failure")["turn_id"]
+    ]
+    if arm == "candidate":
+        for name in ("interrupted-world", "interrupted-world-reloaded"):
+            world_history(load(path, name), load(path, "history-after"), turn)
+    prior = projection(load(path, "browser"), turn, arm)
+    restored = projection(browser, turn, arm)
+    immutable_save(
+        path,
+        "reload-evidence",
+        dict(
+            arm=arm,
+            before=prior,
+            after=restored,
+            saved=turn,
+            turn_id=turn["turn_id"],
+            hard=["delivery_failure"],
+            interruption=binding(load(path, "delivery-failure")),
+        ),
+    )
+
+
+def world_history(active, history, turn):
+    (row,) = [r for r in active["messages"] if r["sequence"] == turn["sequence"]]
+    if (
+        active["schema"] != "dmb_active_conversation_messages_v5"
+        or active["world_id"] != history["world_id"]
+        or active["conversation_id"] != history["active_conversation_id"]
+        or active["active_conversation_id"] != active["conversation_id"]
+        or row["turn_id"] != turn["turn_id"]
+        or row["status"] != "interrupted"
+        or row["assistant_text"] is not None
+        or row["user_text"] != turn["user_text"]
+        or "retry_lineage" in row
+    ):
+        raise ValueError("Unbound World interruption")

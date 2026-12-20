@@ -178,6 +178,10 @@ def finish_group(directory, cases, arm):
         path = directory / case
         event = load(path, "reload-evidence")
         (turn,) = [t for t in saved["turns"] if t["turn_id"] == event["turn_id"]]
+        status_key = (
+            "status" if arm == "candidate" and turn["lifecycle_status"] == "completed"
+            else "lifecycle_status"
+        )
         if (
             event["arm"] != arm
             or turn["user_text"] != prompt
@@ -185,12 +189,26 @@ def finish_group(directory, cases, arm):
                 turn[k] != event["saved"][k]
                 for k in ("turn_id", "sequence", "assistant_text", "user_text")
             )
-            or not turn["assistant_text"].strip()
-            or turn["lifecycle_status"] != "completed"
+            or turn["lifecycle_status"] != event["saved"].get(status_key)
             or not load(path, "provider-calls")
         ):
             raise ValueError("Incomplete restored record")
-        check_binding(path, saved, turn)
+        if turn["lifecycle_status"] == "interrupted":
+            from . import interrupted
+            original = load(path, "history-after")
+            if (
+                original["world_id"] != saved["world_id"]
+                or original["active_conversation_id"] != saved["active_conversation_id"]
+                or event["hard"] != ["delivery_failure"]
+                or event["interruption"] != binding(load(path, "delivery-failure"))
+                or interrupted.verify(path, event["saved"]) != load(path, "provider-calls")
+            ):
+                raise ValueError("Unbound interrupted reload")
+        else:
+            if (turn["lifecycle_status"] != "completed" or not turn["assistant_text"].strip()
+                    or (path / "delivery-failure.json").exists()):
+                raise ValueError("Invalid completed delivery")
+            check_binding(path, saved, turn)
         counters = verify_effects(path)
         if previous is not None and previous != counters["before"]:
             raise ValueError("Discontinuous turn journal")
@@ -229,6 +247,12 @@ def delivery_report(run, captures, reviews):
                 or row["hard"] != event["hard"]
             ):
                 raise ValueError("Unbound delivery score")
+            if "delivery_failure" in row["hard"] and (
+                captures[case].get("delivered") is not False
+                or captures[case]["answer"] is not None
+                or original["turns"][case]["status"] != "fail"
+            ):
+                raise ValueError("Interrupted answer cannot receive credit")
             if row["hard"]:
                 veto[case] = row["hard"]
     return dict(

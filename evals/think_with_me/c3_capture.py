@@ -179,7 +179,7 @@ def _accounting(trace, client_id):
     return trace["model_calls"]
 
 
-def calls(trace, world, thread, turn, *, accounting=None):
+def calls(trace, world, thread, turn, *, accounting=None, interrupted=False):
     attempts = trace["attempts"]
     if (
         len(attempts) != 1
@@ -249,7 +249,7 @@ def calls(trace, world, thread, turn, *, accounting=None):
                 raise ValueError("Invalid usage-only call")
     if (
         row.get("capture_status") != "complete"
-        or row.get("terminal_status") != "completed"
+        or row.get("terminal_status") != ("interrupted" if interrupted else "completed")
         or not found
         or not prompts.keys() <= found.keys()
         or any(
@@ -286,6 +286,17 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
     rows = attempt_rows(world, thread, key)
     immutable_save(dest, "attempt-rows", rows)
     immutable_save(dest, "draft-exchanges", mount.drafts)
+    if turn["lifecycle_status"] == "interrupted":
+        from .interrupted import projection, verify, world_history
+
+        projection(visible,turn,mount.arm)
+        inventory = verify(dest, turn)
+        if mount.arm == "candidate":
+            active = active_messages(client, route)
+            immutable_save(dest, "interrupted-world", active)
+            world_history(active, history, turn)
+        immutable_save(dest, "provider-calls", inventory)
+        return
     if rows != [
         dict(
             world_id=world,
@@ -375,10 +386,14 @@ def verify_reload(session, folders, browser, directory, effect_name):
     mount, client, route, process = session
     from .reload_evidence import control_display, load, retain
 
+    from . import interrupted
+
+    failed = [p for p in folders if (p / "delivery-failure.json").exists()]
+    folders = [p for p in folders if p not in failed]
     # Retain every World projection and drain the browser before any verdict.
     try:
         if mount.arm == "candidate":
-            capture_world_reload(client, route, process, folders)
+            capture_world_reload(client, route, process, folders, failed)
     except Exception as error:
         # page.cjs drains on a command error and closes its input loop.
         packet = error.args[0] if error.args else None
@@ -397,6 +412,8 @@ def verify_reload(session, folders, browser, directory, effect_name):
         raise ValueError("Incomplete final effect evidence")
     if browser["priorEffects"] != {"complete": True, "events": []}:
         raise ValueError("Incomplete reload effect evidence")
+    for path in failed:
+        interrupted.retain(path, browser, mount.arm)
     if mount.arm == "control":
         for path in folders:
             changed = control_display(path, browser)
@@ -413,15 +430,21 @@ def verify_reload(session, folders, browser, directory, effect_name):
                measurement["reloadMismatch"])
 
 
-def capture_world_reload(client, route, process, folders):
-    packets = [
-        json.loads((path / "world-capture.json").read_bytes()) for path in folders
-    ]
-    active = (
+def active_messages(client, route):
+    return (
         client.get(route + "s/active/messages", params={"retry_lineage": "true"})
         .raise_for_status()
         .json()
     )
+
+
+def capture_world_reload(client, route, process, folders, failed):
+    packets = [
+        json.loads((path / "world-capture.json").read_bytes()) for path in folders
+    ]
+    active = active_messages(client, route)
+    for path in failed:
+        immutable_save(path, "interrupted-world-reloaded", active)
     displays = exchange(
         process, dict(snapshot=[p["saved"]["sequence"] for p in packets])
     )["displays"]
@@ -437,7 +460,11 @@ def bind_browser(browser, history):
     if (
         len(by_seq) != len(history["turns"])
         or [row.get("sequence") for row in rows] != list(by_seq)
-        or any(row.get("state") != "completed" for row in rows)
+        or any(
+            row.get("state") != turn["lifecycle_status"]
+            or turn["lifecycle_status"] not in ("completed", "interrupted")
+            for row, turn in zip(rows, history["turns"], strict=True)
+        )
     ):
         raise ValueError("Incomplete World transcript")
     for row in rows:

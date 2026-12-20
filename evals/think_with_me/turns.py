@@ -251,6 +251,10 @@ def record_group(session, group, directory):
                 observe(session, dest, history, request, answer, turn, visible,
                         trace.raise_for_status().json())
                 pending_reload.append(dest)
+        if arm and interrupted:
+            # The journal is sealed only after leaving capture(dest).
+            from .reload_evidence import verify_effects
+            verify_effects(dest)
     if arm:
         from .c3_capture import verify_reload
         with mount.journal.capture(directory / "final-reload"):

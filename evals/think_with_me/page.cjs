@@ -228,7 +228,9 @@ async function main() {
     for await (const line of input) {
       try {
         const result = await command(JSON.parse(line));
-        result.turns = await turns.evaluateAll(shared ? nodes => nodes.map(n => ({id:n.dataset.turnId,sequence:n.dataset.conversationSequence,state:n.dataset.conversationState,text:n.innerText})) : controlRows);
+        result.turns = await turns.evaluateAll(shared ? nodes => nodes.map(n => ({id:n.dataset.turnId,sequence:n.dataset.conversationSequence,state:n.dataset.conversationState,text:n.innerText,
+          message:n.querySelector("[data-conversation-request]")?.textContent,
+          reply:n.querySelector("[data-conversation-reply]")?.textContent})) : controlRows);
         result.errors = errors.splice(0);
         result.alerts = await page.getByRole("alert").allTextContents();
         console.log(JSON.stringify(result));

@@ -16,6 +16,7 @@
       "tests/test_think_with_me_worker.py",
       "tests/test_twm_c3.py",
       "tests/test_twm_reload.py",
+      "tests/test_twm_interruption.py",
       "tests/test_twm_integrated.py",
       "tests/test_full_context_followup.py",
       "tests/test_build_page_edit_assessment.py",
