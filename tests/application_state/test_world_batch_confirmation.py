@@ -464,3 +464,35 @@ def test_deletion_connection_returned_after_request_exit_is_closed(stamp_dsn):
     finish.set()
     thread.join(10)
     assert connections[0].closed
+
+
+def test_next_claim_overlaps_dispatch_but_native_calls_stay_ordered(stamp_dsn, tmp_path, monkeypatch):
+    from threading import Event
+    from apps.live_control_server.services import world_batch_confirmation as batch
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    selection = tuple(map(_preview, ("one", "two", "three")))
+    operations = [item.operation_id for item in selection]
+    claimed_second, release_first = Event(), Event()
+    calls = []
+    original = batch.claim_world_purge
+
+    def claim(**kwargs):
+        original(**kwargs)
+        if kwargs["operation_id"] == operations[1]:
+            claimed_second.set()
+
+    def dispatch(*, actor_subject, operation_id):
+        calls.append(operation_id)
+        if operation_id == operations[0] and claimed_second.wait(5):
+            release_first.set()
+        raise TimeoutError
+
+    monkeypatch.setattr(batch, "claim_world_purge", claim)
+    result = asyncio.run(confirm_world_batch(
+        actor_subject="owner", selection=selection, confirmation=batch_confirmation("owner", selection),
+        dispatch=dispatch, readback=lambda **kwargs: None,
+    ))
+    assert release_first.is_set()
+    assert calls == operations
+    assert result == dict.fromkeys(("one", "two", "three"), "recover_native")

@@ -7,7 +7,7 @@ from functools import partial
 from typing import Protocol
 from uuid import UUID
 
-from anyio import to_thread
+from anyio import create_memory_object_stream, create_task_group, to_thread
 from dungeonmind.domain.canonical import canonical_sha256
 
 from application_state.errors import ApplicationStateConflictError
@@ -58,13 +58,12 @@ def batch_confirmation(actor_subject: str, selection: tuple[ReviewedWorld, ...])
     return canonical_sha256(dict(action="delete_worlds", owner=actor_subject, items=items))
 
 
-def _start(actor: str, item: ReviewedWorld, dispatch: NativeDispatch) -> None:
+def _claim(actor: str, item: ReviewedWorld) -> None:
     # The unique operation ID elects just one first caller. Never dispatch on
     # conflict or an ambiguous commit. Only receipt readback is safe then.
     claim_world_purge(actor_subject=actor, world_id=item.local.binding.managed_world_id,
                       operation_id=item.operation_id, expected=item.local, native_preview=item.native,
                       provider_preview=item.provider, confirmation=item.provider["confirmation"])
-    dispatch(actor_subject=actor, operation_id=item.operation_id)
 
 
 async def confirm_world_batch(*, actor_subject: str, selection: tuple[ReviewedWorld, ...],
@@ -75,12 +74,29 @@ async def confirm_world_batch(*, actor_subject: str, selection: tuple[ReviewedWo
     if confirmation != batch_confirmation(actor_subject, frozen):
         raise ApplicationStateConflictError("Review the changed World selection before deleting.")
     operations = {item.local.binding.managed_world_id: item.operation_id for item in frozen}
-    # Claims share the draft store and catalog. Release both before native IO.
-    for item in frozen:
-        try:
-            await to_thread.run_sync(partial(_start, actor_subject, item, dispatch))
-        except Exception as exc:
-            _LOG.warning("World confirmation interrupted: %s", type(exc).__name__)
+    # Both phases have shared locks (draft store and native source epoch).
+    # Overlap one fresh claim with one dispatch, never two of either kind.
+    # The unbuffered handoff bounds how far committed claims can get ahead.
+    send, receive = create_memory_object_stream[UUID](0)
+
+    async def claim_in_order():
+        async with send:
+            for item in frozen:
+                try:
+                    await to_thread.run_sync(_claim, actor_subject, item)
+                except Exception as exc:
+                    _LOG.warning("World claim interrupted: %s", type(exc).__name__)
+                    continue
+                await send.send(item.operation_id)
+
+    async with create_task_group() as group, receive:
+        group.start_soon(claim_in_order)
+        async for operation in receive:
+            try:
+                await to_thread.run_sync(partial(dispatch, actor_subject=actor_subject, operation_id=operation))
+            except Exception as exc:
+                _LOG.warning("World dispatch interrupted: %s", type(exc).__name__)
+    # Drain dispatches before exclusive catalog cleanup.
     return await recover_world_batch(actor_subject=actor_subject, operations=operations, readback=readback)
 
 
