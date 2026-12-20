@@ -2,7 +2,7 @@
 
 **Origin names** — Adventure is one surface. Plan and Play below name existing code paths, tests and stored origins for its document and session. Keep evidence for both when verifying the shared conversation.
 
-**Baseline** — Existing World dock before the saved-outcome redesign. The [replacement contract](DESIGN-unified-world-conversation.md) owns the desired lifecycle. Existing checks below identify the nearest test owner. Slice 4 requires focused cutover evidence for every row, including cases where the current check covers only a subsystem.
+**Baseline** — Existing World dock before the saved-outcome redesign. The [replacement contract](DESIGN-unified-world-conversation.md) owns the desired lifecycle. Existing checks below identify the nearest test owner. Use the rows to identify regression risks and existing coverage. Slice 4 requires proof for the shared lifecycle across entry points. Follow the [delivery scope](../Roadmaps/ROADMAP-conversation-first.md#delivery-scope) and record individual capability gaps in the [backlog](../../Backlog.md#conversation-capability-gaps).
 
 The [World workspace](../../apps/live-control-ui/src/LocalWorkspace.tsx) mounts the [World registration host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), which defers to the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Function names below refer to that controller unless a different owner is named. Test filenames identify repository paths by basename.
 
