@@ -48,3 +48,24 @@ class Mentions(TestCase):
         passages[0]["page"] = 8
         with self.assertRaises(ValueError):
             construct(source, records, passages)
+
+    def test_bracketed_heading_blocks_shorter_prefix(self):
+        chunks = {
+            k: dict(section=s)
+            for k, s in enumerate(["Origin", "Attack", "Attack [Action]"])
+        }
+        record = dict(
+            rejection=False,
+            binding=dict(citations=[dict(key="ref", physical=9)]),
+            conditions="Attack [Action]",
+            exceptions="",
+            timing="",
+            scope="",
+        )
+        source = dict(chunks=chunks, owners={0: ["a"]})
+        passages = {0: dict(text="Attack [Action]", page=9, refs=["ref"])}
+        links, _ = construct(source, {"a": record}, passages)
+        self.assertEqual(set(links[0]), {2})
+        chunks[3] = dict(section="Attack [Action]")
+        links, _ = construct(source, {"a": record}, passages)
+        self.assertFalse(links)

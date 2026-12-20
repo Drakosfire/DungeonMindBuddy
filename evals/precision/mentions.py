@@ -29,7 +29,7 @@ def construct(snapshot, records, passages):
     names = defaultdict(list)
     for unit, chunk in chunks.items():
         name = normalize(chunk["section"] or "")
-        if name and name[0].isalnum() and name[-1].isalnum():
+        if name and name[0].isalnum():
             names[name].append(unit)
     targets = {name: ids[0] for name, ids in names.items() if len(ids) == 1}
     index = defaultdict(list)
