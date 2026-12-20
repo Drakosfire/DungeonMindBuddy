@@ -221,6 +221,7 @@ function conversation() {
         capability_reply: true,
         world_id: world,
         surface_id: 'plan',
+        surface_resolution: 'resolved',
         surface_instance_id: 'original',
         primary_work: { resolution: 'absent' },
       },
@@ -238,7 +239,7 @@ function conversation() {
       turn_id: client,
       client_thread_id: client,
       owner_scope: { owner_id: world },
-      surface,
+      surface: { ...surface, status: 'resolved' },
       conversation: { conversation_id: thread },
       answer: { text },
       saved_turn: structuredClone(saved),
@@ -279,7 +280,8 @@ test('reloaded historical counts remain bound to the original preparation turn',
   for (const mutate of [
     (p) => {
       const c = p.repeat.capture;
-      c.saved.citation_preview = c.terminal.saved_turn.citation_preview = c.history.messages[1].citation_preview;
+      c.saved.citation_preview = c.terminal.saved_turn.citation_preview =
+        c.history.messages[1].citation_preview;
     },
     (p) => {
       const c = p.repeat.capture;

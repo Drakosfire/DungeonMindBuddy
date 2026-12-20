@@ -242,6 +242,64 @@ async function startTiming(page) {
     };
   });
 }
+// Active history describes even uncited prose. Delivery projects citations
+// only when they can be opened. Never discard a difference on a cited answer.
+function checkPreview(saved, projected, expectedRoster) {
+  if (expectedRoster || saved.provenance.capability_reply === true) {
+    assert(!("citation_preview" in saved));
+    assert.deepEqual(projected, {
+      status: "details_required",
+      reason: "unsupported_completion",
+    });
+    return;
+  }
+  const segments = projected.answer_segments;
+  assert(Array.isArray(segments) && segments.length);
+  assert(segments.every((s) => typeof s.text === "string"));
+  assert.equal(segments.map((s) => s.text).join("\n"), saved.assistant_text);
+  if ("citation_preview" in saved) {
+    assert.deepEqual(projected, saved.citation_preview);
+    assert.equal(projected.status, "ready");
+    assert.equal(projected.surface_id, saved.provenance.surface_id);
+    const families = [
+      "native_source_citations",
+      "native_body_citations",
+      "native_clause_citations",
+      "native_assertion_citations",
+      "saved_source_citations",
+    ];
+    const claims = [
+      "session_summary",
+      "related_page_claim",
+      "session_record_claim",
+    ];
+    assert(
+      families.some(
+        (key) => Array.isArray(projected[key]) && projected[key].length,
+      ) || projected.answer_segments.some((part) => claims.includes(part.kind)),
+      "Uncited delivery must omit the preview",
+    );
+    return;
+  }
+  for (const part of segments) {
+    assert(["discussion", "proposal", "limitation"].includes(part.kind));
+    assert(typeof part.text === "string" && part.text.trim());
+    assert.deepEqual(part, { kind: part.kind, text: part.text });
+  }
+  assert.deepEqual(projected, {
+    schema: "dmb_saved_native_citation_preview_v1",
+    status: "ready",
+    surface_id: saved.provenance.surface_id,
+    answer_segments: segments,
+    native_source_citations: [],
+    native_body_citations: [],
+    native_clause_citations: [],
+    native_assertion_citations: [],
+    saved_source_citations: [],
+    source_basis: null,
+  });
+}
+
 function checkTurn(
   {
     expected,
@@ -281,8 +339,9 @@ function checkTurn(
   for (const packet of [request, terminal]) {
     assert.equal(packet.turn_id, client);
     assert.equal(packet.client_thread_id, client);
-    assert.deepEqual(packet.surface, surface);
   }
+  assert.deepEqual(request.surface, surface);
+  assert.deepEqual(terminal.surface, { ...surface, status: "resolved" });
   assert.equal(terminal.owner_scope.owner_id, world);
   assert.equal(terminal.conversation.conversation_id, saved.conversation_id);
   assert.equal(terminal.answer.text, saved.assistant_text);
@@ -291,6 +350,7 @@ function checkTurn(
   assert.equal(saved.client_thread_id, client);
   assert.equal(saved.world_id, world);
   assert.equal(saved.trace_ref.turn_id, saved.turn_id);
+  assert.equal(saved.provenance.surface_resolution, "resolved");
   assert.equal(saved.provenance.surface_id, surface.surface_id);
   assert.equal(saved.provenance.surface_instance_id, surface.instance_id);
   assert.equal(saved.provenance.world_id, world);
@@ -310,18 +370,8 @@ function checkTurn(
   assert.equal(matches.length, 1);
   for (const key of ["turn_id", "user_text", "assistant_text", "status"])
     assert.deepEqual(matches[0][key], saved[key]);
-  // Non-native roster completions have no delivery preview. The active
-  // history projector reports the unsupported completion explicitly.
-  const projected = matches[0].citation_preview;
-  if (expectedRoster) {
-    assert(!("citation_preview" in saved));
-    assert.deepEqual(projected, {
-      status: "details_required",
-      reason: "unsupported_completion",
-    });
-  } else {
-    assert.deepEqual(projected, saved.citation_preview);
-  }
+  assert.deepEqual(matches[0].provenance, saved.provenance);
+  checkPreview(saved, matches[0].citation_preview, expectedRoster);
   for (const record of [saved, matches[0]]) {
     assert(!("graph_write_receipt" in record || "saved_passage" in record));
     assert.deepEqual(record.prepared_roster, expectedRoster);

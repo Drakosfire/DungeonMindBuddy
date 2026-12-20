@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {
   chromium,
 } = require("../../apps/live-control-ui/node_modules/playwright");
-const { visible, startTiming, reopen, sha } = require("./world.cjs");
+const { visible, startTiming, reopen, sha, checkTurn } = require("./world.cjs");
 const { fixture, schedule, report } = require("./recall.cjs");
 
 function sample(s) {
@@ -90,10 +90,19 @@ function sample(s) {
     user_text: s.message,
     assistant_text: text,
     trace_ref: { turn_id: client },
-    citation_preview: { answer_segments },
+    ...(control
+      ? {}
+      : {
+          citation_preview: {
+            status: "ready",
+            surface_id: surface.surface_id,
+            answer_segments,
+          },
+        }),
     provenance: {
       world_id: world,
       surface_id: surface.surface_id,
+      surface_resolution: "resolved",
       surface_instance_id: s.page,
       primary_work: { resolution: "absent" },
     },
@@ -102,7 +111,7 @@ function sample(s) {
     turn_id: client,
     client_thread_id: client,
     owner_scope: { owner_id: world },
-    surface,
+    surface: { ...surface, status: "resolved" },
     conversation: { conversation_id: thread },
     answer: { text },
     saved_turn: saved,
@@ -113,6 +122,19 @@ function sample(s) {
     conversation_id: thread,
     messages: [structuredClone(saved)],
   };
+  if (control)
+    history.messages[0].citation_preview = {
+      schema: "dmb_saved_native_citation_preview_v1",
+      status: "ready",
+      surface_id: surface.surface_id,
+      answer_segments: [{ kind: "limitation", text }],
+      native_source_citations: [],
+      native_body_citations: [],
+      native_clause_citations: [],
+      native_assertion_citations: [],
+      saved_source_citations: [],
+      source_basis: null,
+    };
   const before = { message: s.message, text, sequence, rosterLabels: [] };
   const review = {
     answerHash: sha(text),
@@ -173,6 +195,12 @@ test("complete matrix and conservative failures", () => {
     (e) => (e.capture.after.text += " footer"),
     (e) => (e.capture.history.messages[0].assistant_text += " footer"),
     (e) => (e.capture.terminal.turn_id = "foreign"),
+    (e) => (e.capture.terminal.surface.status = "unresolved"),
+    (e) => (e.capture.terminal.surface.instance_id = "other"),
+    (e) => (e.capture.history.messages[0].provenance.surface_id = "play"),
+    (e) =>
+      (e.capture.history.messages[0].citation_preview.answer_segments[0].read_id =
+        "other"),
     (e) => (e.capture.saved.provenance.surface_instance_id = "peer"),
     (e) => (e.opened[0].data.quote += "!"),
     (e) => (e.pins[0].text = "unrelated"),
@@ -204,6 +232,14 @@ test("complete matrix and conservative failures", () => {
       String(mutate),
     );
   }
+  const mismatch = structuredClone(evidence["cross/R03"].capture);
+  for (const item of [
+    mismatch.saved,
+    mismatch.terminal.saved_turn,
+    mismatch.history.messages[0],
+  ])
+    item.citation_preview.answer_segments[0].text = "Different claim.";
+  assert.throws(() => checkTurn(mismatch));
   const mid = structuredClone(evidence);
   mid["cross/R02"].review.names = [];
   assert.deepEqual(
@@ -217,6 +253,9 @@ test("complete matrix and conservative failures", () => {
   fmt.capture.saved.assistant_text =
     fmt.capture.terminal.answer.text =
     fmt.capture.history.messages[0].assistant_text =
+      rich;
+  fmt.capture.saved.citation_preview.answer_segments[0].text =
+    fmt.capture.history.messages[0].citation_preview.answer_segments[0].text =
       rich;
   fmt.review.answerHash = sha(rich);
   assert.equal(
@@ -356,6 +395,8 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
     c.terminal.answer.text =
     c.history.messages[0].assistant_text =
       md;
+  c.saved.citation_preview.answer_segments[0].text =
+    c.history.messages[0].citation_preview.answer_segments[0].text = md;
   c.before = c.after = await visible(page, 1);
   require("./world.cjs").checkTurn(c);
 });
@@ -412,4 +453,41 @@ test("hidden text, clipped replies, interrupted turns and competing sends cannot
     const result = await timer.evaluate((stop) => stop());
     assert(!result.first && !result.completion, mode);
   }
+});
+
+test("plain history can describe uncited delivery but cannot introduce new claims", () => {
+  const base = sample(
+    schedule().find((step) => step.variant === "missing"),
+  ).capture;
+  checkTurn(base);
+  const duplicate = structuredClone(base);
+  duplicate.saved.citation_preview =
+    duplicate.terminal.saved_turn.citation_preview =
+      duplicate.history.messages[0].citation_preview;
+  assert.throws(() => checkTurn(duplicate), /Uncited delivery/);
+  for (const mutate of [
+    (p) => (p.status = "unavailable"),
+    (p) => (p.surface_id = "play"),
+    (p) => (p.source_basis = {}),
+    (p) => p.native_source_citations.push({}),
+    (p) => (p.answer_segments[0].kind = "session_record_claim"),
+    (p) => (p.answer_segments[0].text += " extra"),
+    (p) => (p.answer_segments[0].read_id = "foreign"),
+    (p) => (p.answer_segments = []),
+  ]) {
+    const c = structuredClone(base);
+    mutate(c.history.messages[0].citation_preview);
+    assert.throws(() => checkTurn(c), String(mutate));
+  }
+  const capability = structuredClone(base);
+  const h = capability.history.messages[0];
+  h.provenance.capability_reply =
+    capability.saved.provenance.capability_reply = true;
+  h.citation_preview = {
+    status: "details_required",
+    reason: "unsupported_completion",
+  };
+  checkTurn(capability);
+  h.citation_preview.reason = "invalid_presentation";
+  assert.throws(() => checkTurn(capability));
 });
