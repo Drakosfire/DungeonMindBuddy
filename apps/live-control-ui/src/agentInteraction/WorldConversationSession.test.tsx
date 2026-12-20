@@ -1,6 +1,6 @@
 import {StrictMode} from "react";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import {afterEach, beforeEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from "vitest";
 import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
 import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
@@ -663,6 +663,103 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(screen.getByText("Keep this here.")).toBeVisible();
     expect(screen.getByRole("textbox")).toBeEnabled();
     expect(create).toHaveBeenCalledOnce();
+  });
+
+it.each(["archive","restore","delete","bulk","peer","busy","late"])(
+  "binds the next send after library actions through the World session (%s)",async mode=>{
+    const prototype=HTMLDialogElement.prototype;
+    const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
+    Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+    onTestFinished(()=>{
+      if (previous) Object.defineProperty(prototype,"showModal",previous);
+      else Reflect.deleteProperty(prototype,"showModal");
+    });
+    const at="2026-12-01T00:00:00Z";
+    const item=(key:string,status:string)=>({conversation_id:key,world_id:world,title:key===id?"Harbour":"Pier",
+      status,name_revision:0,turn_count:0,created_at:at,updated_at:at});
+    let revision=3,active:string|null=id;
+    const commands:{command_id:string;conversation_id:string;expected_pointer_revision:number;expected_active_conversation_id:string|null}[]=[];
+    let finish!:()=>void;
+    const delayed=new Promise<void>(resolve=>{finish=resolve;});
+    history.mockImplementation(async(url,init)=>{
+      const path=String(url);
+      if (path.includes("/active/messages")) {
+        const current=mode==="peer" && revision>3 ? nextId : active;
+        return payload(path.includes("view=selection")
+          ? {...vacantSelection,active_conversation_id:current,pointer_revision:revision}
+          : {...(current ? page : vacant),conversation_id:current,active_conversation_id:current,pointer_revision:revision});
+      }
+      if (init?.method==="POST") {
+        const command=JSON.parse(String(init.body));
+        commands.push(command);
+        const operation=path.split("/").pop();
+        if (mode==="delete" && commands.length===1) throw new TypeError("receipt lost");
+        if (mode==="late") await delayed;
+        if (command.conversation_id===active) active=null;
+        return payload({world_id:world,command_id:command.command_id,command_kind:operation,
+          conversation_id:command.conversation_id,active_conversation_id:active,pointer_revision:++revision,recorded_at:at});
+      }
+      if (path.includes("/messages?")) return payload({schema:"dmb_conversation_messages_v1",
+        world_id:world,conversation_id:path.includes(nextId)?nextId:id,next_before_sequence:null,messages:[]});
+      const trash=path.includes("status=trashed");
+      return payload({schema:"dmb_conversation_library_v1",world_id:world,status:trash?"trashed":"recent",next_before:null,
+        items:revision>3 ? [] : trash ? [item(nextId,"trashed")] : [item(id,"active"),item(nextId,"archived")]});
+    });
+    render(host(registerWorkspace("local",world,"atlas")));
+    await ready();
+    if (mode==="busy") {
+      post.mockImplementationOnce(async r=>{await delayed;return response(r,1);});
+      send("Still answering");
+      await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+    }
+    const button=(name:string)=>screen.getByRole("button",{name,exact:true});
+    const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+    fireEvent.change(composer(),{target:{value:"A thought to keep"}});
+    fireEvent.click(button("Saved conversations"));
+    await screen.findByText("No messages in this conversation yet.");
+    if (mode==="bulk") {
+      for (const name of ["Select Pier","Select Harbour"]) fireEvent.click(screen.getByRole("checkbox",{name}));
+      fireEvent.click(button("Delete selected permanently"));
+    } else if (mode==="restore") {
+      fireEvent.click(button("Trash"));
+      fireEvent.click(await screen.findByRole("button",{name:"Restore conversation"}));
+    } else {
+      fireEvent.click(screen.getByLabelText("Conversation actions"));
+      if (mode==="busy") {
+        expect(button("Archive conversation")).toBeDisabled();
+        expect(button("Delete permanently")).toBeDisabled();
+        fireEvent.click(button("Close conversations"));
+        await act(async()=>finish());
+        await screen.findByText("Answer 1");
+        expect(commands).toHaveLength(0);
+        expect(composer()).toHaveValue("A thought to keep");
+        return;
+      }
+      fireEvent.click(button(mode==="delete"?"Delete permanently":"Archive conversation"));
+    }
+    if (mode!=="late") await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
+    fireEvent.click(button("Close conversations"));
+    expect(composer()).toHaveValue("A thought to keep");
+    send("What would the pilot notice?",true);
+    if (mode==="late") {
+      expect(post).not.toHaveBeenCalled();
+      await act(async()=>finish());
+    }
+    if (mode==="peer") {
+      await screen.findByText(/couldn’t confirm the switch/);
+      expect(post).not.toHaveBeenCalled();
+      expect(composer()).toBeEnabled();
+      return;
+    }
+    await screen.findByText("Answer 1");
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
+      expected_pointer_revision:mode==="bulk"?5:4,expected_active_conversation_id:mode==="restore"?id:null});
+    expect(commands[0]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id,
+      conversation_id:mode==="restore" || mode==="bulk"?nextId:id});
+    if (mode==="bulk") expect(commands[1]).toMatchObject({expected_pointer_revision:4,conversation_id:id});
+    if (mode==="delete") expect(commands[1]).toEqual(commands[0]);
+    expect(commands).toHaveLength(["bulk","delete"].includes(mode)?2:1);
   });
 
 it("continues a saved thread through the mounted library even if its switch response is lost",async () => {
