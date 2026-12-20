@@ -54,7 +54,7 @@ async function visible(page, sequence) {
       )
         return "";
       const value = Array.from(node.childNodes, prose).join("");
-      return node.matches("p,li,br,div,h1,h2,h3,blockquote")
+      return node.matches("p,li,br,div,h1,h2,h3,h4,h5,h6,th,td,blockquote,pre")
         ? value + "\n"
         : value;
     };

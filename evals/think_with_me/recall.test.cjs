@@ -291,4 +291,21 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
   e.opened[0].data.segment_index = 1;
   assert.equal((await reopen(page, saved, 1)).visibleQuote, quote);
   assert.equal((await visible(page, 1)).text, quote);
+
+  const md = "| Name | State |\n| --- | --- |\n| Warden | Played |";
+  await page
+    .locator("[data-conversation-reply]")
+    .evaluate(
+      (el) =>
+        (el.innerHTML =
+          "<table><tr><th>Name</th><th>State</th></tr><tr><td>Warden</td><td>Played</td></tr></table>"),
+    );
+  const item = sample(schedule()[0]);
+  const c = item.capture;
+  c.saved.assistant_text =
+    c.terminal.answer.text =
+    c.history.messages[0].assistant_text =
+      md;
+  c.before = c.after = await visible(page, 1);
+  require("./world.cjs").checkTurn(c);
 });
