@@ -23,6 +23,11 @@ import {usePeerSelection,type PeerSelection} from "./usePeerSelection";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
 
+const DraftReview = deferredComponent(
+  async () => ({default:(await import("./WorldDraftReview")).WorldDraftReview}),
+  "draft review", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
+);
+
 const StatblockEvidence = deferredComponent(
   async () => ({default:(await import("../planSurface/components/SavedStatblockPdfEvidence")).SavedStatblockPdfEvidence}),
   "statblock sources", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
@@ -46,6 +51,7 @@ export type WorkspaceBinding = Readonly<{
   draftKey: string;
   admissionDraftKey?: string;
   draftReader?: DraftReader;
+  placement?: import("./ConversationDraftEditor").VariantPagePlacement;
 }>;
 
 /** A workspace with no domain bindings needs only an opaque instance. */
@@ -275,12 +281,19 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
+      review?:import("./WorldDraftReview").DraftReview;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
         source:discussionOrigin(turn.provenance),revision:turn.revision,
+        review:turn.conversation_draft_available || turn.variant_approval_requested ? {
+          conversation_draft_available:turn.conversation_draft_available,
+          variant_approval_requested:turn.variant_approval_requested,
+          documentId:turn.provenance.primary_work?.kind==="build"
+            && turn.provenance.primary_work.resolution==="resolved" ? turn.provenance.primary_work.object_id : null,
+        } : undefined,
         answer:turn.assistant_text,status:turn.status,conversation:page?.conversation_id ?? null,result:turn});
     }
     for (const row of rows) {
@@ -415,6 +428,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
               <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
             </div>
           : <p data-conversation-reply="">{item.answer ?? item.row?.preview}</p>}
+        {item.status==="completed" && item.review && item.conversation &&
+          <DraftReview key={`review-${id}`} scope={{worldId:world,conversationId:item.conversation,turnId:id}}
+            review={item.review} placement={workspace.placement} onDraft={onDraft}/>}
         {item.status === "completed" && item.result.saved_statblocks?.map((sheet,index)=>
           <div key={`${sheet.draft_id}:${sheet.revision_id}:${index}`}>
             <a href={savedStatblockHref({worldId:sheet.world_id,draftId:sheet.draft_id,revisionId:sheet.revision_id})}>

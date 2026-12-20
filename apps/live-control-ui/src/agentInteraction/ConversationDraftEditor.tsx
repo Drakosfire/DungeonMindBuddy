@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   openConversationDraft,
   openConversationVariantApproval,
@@ -17,7 +17,7 @@ import type { BuildComposeBridge, PreparedBuildProposal } from "../buildSurface/
 import { savedConversationVariantHref } from "../statblocks/savedStatblockLocation";
 import { StatblockRenderer } from "../statblocks/render/StatblockRenderer";
 
-interface VariantPagePlacement {
+export interface VariantPagePlacement {
   documentId: string;
   bridge: BuildComposeBridge;
 }
@@ -38,7 +38,10 @@ async function loadReviewedDraft(target: ApprovalTarget) {
   return { draft, review: { id: target.reviewId, data } };
 }
 
-export function ConversationVariantApproval({ scope, placement }: {
+type DraftActivity = (key:string,active:boolean)=>void;
+
+export function ConversationVariantApproval({ scope, placement, onDraft }: {
+  onDraft?: DraftActivity;
   scope: ConversationDraftScope;
   placement?: VariantPagePlacement;
 }) {
@@ -59,7 +62,7 @@ export function ConversationVariantApproval({ scope, placement }: {
     }
   }
 
-  return opened ? <ConversationDraftEditor scope={opened.target.scope} placement={placement} initialReview={opened} /> :
+  return opened ? <ConversationDraftEditor scope={opened.target.scope} placement={placement} initialReview={opened} onDraft={onDraft} /> :
     <section aria-label="Variant approval">
       <button type="button" disabled={busy} onClick={() => void open()}>Find reviewed statblock</button>
       {error && <p role="alert">{error}</p>}
@@ -120,7 +123,8 @@ function VariantCorrectionFields({ name, rules, busy, onStage, onDirty }: {
   </details>;
 }
 
-export function ConversationDraftEditor({ scope, placement, initialReview }: {
+export function ConversationDraftEditor({ scope, placement, initialReview, onDraft }: {
+  onDraft?: DraftActivity;
   scope: ConversationDraftScope;
   placement?: VariantPagePlacement;
   initialReview?: Awaited<ReturnType<typeof loadReviewedDraft>> & { target: ApprovalTarget };
@@ -135,6 +139,13 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
 
   const [review, setReview] = useState<{ id: string; data: ConversationVariantReview } | null>(initialReview?.review ?? null);
   const [savedVariant, setSavedVariant] = useState(initialReview?.review.data.saved === true);
+
+  const editing = busy || correctionDirty || (!!draft && markdown !== draft.markdown);
+  useLayoutEffect(()=>{
+    if (!editing || !onDraft) return;
+    onDraft(id,true);
+    return ()=>onDraft(id,false);
+  },[editing,id,onDraft]);
 
   const pendingPlacement = useRef<{ href: string; prepared: PreparedBuildProposal } | null>(null);
   const [linkedHref, setLinkedHref] = useState<string | null>(null);
