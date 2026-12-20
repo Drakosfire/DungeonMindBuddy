@@ -268,9 +268,19 @@ def _fingerprint_table(
     # Table/column names come only from the static _DOMAIN_TABLES contract.
     digest = hashlib.sha256()
     row_count = 0
+    # The release operator compares this receipt across APP 0257 → 0289.
+    # Predict only the additive defaults on the source side. Always hash
+    # every stored value, including all three actual fields after migration.
+    project_receipt = (
+        domain == table == "mechanics_revision.purge"
+        and _revision_from_connection(conn) == "20261218_0257"
+    )
     with conn.cursor(name="app_state_fingerprint", row_factory=dict_row) as cursor:
         cursor.execute(f"SELECT * FROM {table} ORDER BY {order_by}")  # noqa: S608
         for row in cursor:
+            if project_receipt:
+                row = {"world_operation_id": None, "provider_confirmed": False,
+                       "files_removed": False, **row}
             digest.update(_canonical_row(dict(row)).encode("utf-8"))
             digest.update(b"\n")
             row_count += 1

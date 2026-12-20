@@ -422,3 +422,43 @@ def test_real_dump_restore_retains_edition_fingerprint(application_state_dsn, ap
         restored = compute_fingerprint(target)
         assert compare_fingerprints(expected, restored) == []
         assert expected.digest == restored.digest
+
+
+def test_release_fingerprint_preserves_statblock_receipt_across_world_upgrade(
+    application_state_dsn, application_state_database, monkeypatch,
+):
+    import hashlib
+
+    import psycopg
+    from alembic import command
+    from psycopg.rows import dict_row
+
+    from application_state.cli import alembic_config
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    from tests.application_state.conftest import empty_app_state
+
+    table = "mechanics_revision.purge"
+    with empty_app_state(application_state_database) as dsn:
+        monkeypatch.setenv(APPLICATION_STATE_DSN_ENV, dsn)
+        command.upgrade(alembic_config(), "20261218_0257")
+        with psycopg.connect(dsn) as conn:
+            conn.execute("""
+                INSERT INTO mechanics_revision.purge
+                VALUES ('sb_test', 'world-test', gen_random_uuid(), 1, 'rev_test', true)
+            """)
+            before = authority._fingerprint_table(conn, table, table, "statblock_id")
+
+        command.upgrade(alembic_config(), "20261219_0289")
+        with psycopg.connect(dsn) as conn:
+            after = authority._fingerprint_table(conn, table, table, "statblock_id")
+            with conn.cursor(row_factory=dict_row) as cursor:
+                row = cursor.execute("SELECT * FROM mechanics_revision.purge").fetchone()
+        assert before == after
+        assert after.row_count == 1
+
+        def digest(record):
+            return hashlib.sha256((authority._canonical_row(record) + "\n").encode()).hexdigest()
+
+        assert digest(row) == after.digest
+        for key in row:
+            assert digest({**row, key: "changed"}) != after.digest
