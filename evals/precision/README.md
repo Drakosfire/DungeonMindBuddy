@@ -234,3 +234,19 @@ Use the local o200k_base cache, ARCHIVE containing 3B-full-srd and
 ```sh
 python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT"
 ```
+
+## Reviewed reader startup
+
+The L runner and future serving process use the same
+[reader bootstrap](../../src/rules_precision/reader.py). Start a dedicated
+process with hash seed zero and a trusted read-only artifact mount. The
+caller must supply reviewed digests independently of that mount. The worker
+validates both vector files, the source snapshot and the complete model
+inventory before loading indexes. It requires positive live capability
+measurements and disables the five specialized routes before construction.
+Startup failure retires that process. Serialize calls within one worker.
+The bootstrap imports no evaluator and grants no publication authority.
+
+Use PYTHONPATH=src:. for the bare checkout, including the 3B preflight
+CLI. The L replay now includes live probes and the worker's independent
+verification in startup time. Compare per-question timings separately.
