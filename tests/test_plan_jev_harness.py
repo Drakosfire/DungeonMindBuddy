@@ -472,7 +472,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             entries=(location.model_copy(update=dict(target_capture_sha256=capture.sha256)),)))
         witness = AdventureReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
             baseline=baseline.model_dump(), basis=basis, editor=AdventureCapture(capture=capture, catalog=catalog),
-            dialogue=(), answers={"target":"focused"}, target_capture_sha256=capture.sha256)
+            dialogue=(), answers={"target":"selection"}, target_capture_sha256=capture.sha256)
 
         def claim(value=witness, target=capture, authorize=lambda *_: True):
             return adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
@@ -521,7 +521,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
@@ -531,7 +531,9 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
     origin = dict(work=dict(kind="plan", object_id=key, expected_revision=obj.object_revision,
                             expected_revision_n=rev.revision_n, expected_content_sha256=rev.content_sha256))
-    if mode == "wrong_scene":
+    if mode == "selection":
+        origin.update(text_selection=True)
+    if mode in {"selection", "wrong_scene"}:
         origin.update(playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"))
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
@@ -697,7 +699,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert draft_requests and body["state"]["focus"]["text"] == "Alpha."
                     if placement == "fault":
                         return httpx2.Response(503, request=req)
-                    name, choice = "target", "unresolved" if placement == "unresolved" else "focused"
+                    name, choice = "target", "unresolved" if placement == "unresolved" else "selection"
                 else:
                     if not wire.calls:
                         assert not draft_requests
@@ -1399,7 +1401,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    if evidence == "reservation" or placement == "propose":
+    proposed = placement in {"propose", "selection"}
+    if evidence == "reservation" or proposed:
         assert kinds.index("reply_context_ready") < kinds.index("result")
         assert "reply_text" not in kinds  # Proposed copy must be validated before display.
     else:
@@ -1468,16 +1471,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert result["saved_turn"] == replay["saved_turn"] == saved
         assert saved["provenance"]["primary_work"]["resolution"] == "absent"
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
-        assert ("plan_suggestion_id" in saved) == (placement == "propose")
+        assert ("plan_suggestion_id" in saved) == proposed
         assert len(draft_requests) == int(placement not in {"chat", "stale"})
-        assert len(decisions.calls) == 1 + int(placement in {"propose", "unresolved", "fault"})
+        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"})
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
         assert ADVENTURE_EDIT in first["questions"]["requested_work"]["criteria"]
         assert "Alpha." not in str(first)
         prompt = json.loads(wire.calls[0].content)
-        assert ("No reviewable change was created" in prompt["instructions"]) == (placement not in {"chat", "propose"})
-        assert ("Alpha." in str(prompt)) == (placement == "propose")
+        assert ("No reviewable change was created" in prompt["instructions"]) == (placement != "chat" and not proposed)
+        assert ("Alpha." in str(prompt)) == proposed
         # Move to Home before the next Send, including after a missing editor or a placement outage.
         before = len(draft_requests), len(decisions.calls)
         again = asyncio.run(post(stream=True, overrides=dict(

@@ -24,6 +24,10 @@ def suggestion_opening(execution):
 
 def require_card_origin(intent, editor):
     origin = intent.origin_work
+    if origin and origin.text_selection:
+        if editor.capture.target_kind != "replace_selection":
+            raise ApplicationStateValidationError("Adventure placement requires its original text selection")
+        return
     if not origin or _focus(editor.capture.playable_target) != _focus(origin.playable_target):
         raise ApplicationStateValidationError("Adventure placement differs from its submitted origin")
 

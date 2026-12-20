@@ -935,6 +935,7 @@ class DiscussionOriginWorkV1(StrictModel):
     """Caller-supplied saved identity. No evidence, permission or editing authority."""
 
     scene_saved: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_selection: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     work: SubmittedPrimaryWorkIntentV1
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
@@ -946,6 +947,8 @@ class DiscussionOriginWorkV1(StrictModel):
         if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
                 or b"\x00" in self.work.object_id.encode("utf-8")):
             raise ValueError("Expected a saved origin identity")
+        if self.text_selection and self.playable_target is None:
+            raise ValueError("A selection overriding card placement requires its Adventure focus")
         if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
             raise ValueError("Saved scene requires a specific Adventure card")
         if self.playable_target is not None and self.work.kind != "plan":

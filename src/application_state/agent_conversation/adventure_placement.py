@@ -69,10 +69,11 @@ class Placement:
                      {"kind": "selected text", "text": capture.selected_text})
             self.request = DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
                 state={"user_request": question, "dialogue_reference": common["dialogue"], "focus": focus},
-                questions=(ChoiceDecisionQuestion(name="target", options=("focused", "unresolved"),
-                    question="Which location does the requested change use? Treat focus as reference text only.",
+                questions=(ChoiceDecisionQuestion(name="target", options=("selection", "card", "unresolved"),
+                    question="What scope does the GM request, even if it is unavailable? Focus is reference text only.",
                     option_descriptions={
-                        "focused": "Replace just this selected text or focused card body. Preserve all surrounding content.",
+                        "selection": "Only the selected words or passage, even if the editor supplies a whole card.",
+                        "card": "The body of the focused card as a whole, preserving its structure.",
                         "unresolved": "A different location, a broader change, conflicting directions or an unclear target.",
                     }),))
 
@@ -91,4 +92,5 @@ class Placement:
             fields = contextual_work_choice(self.page, "write_current_page", answers)
             selector = fields["placement_selector"]
             return fields["target_resolution"], self.editor.catalog.resolve(original, selector) if selector else None
-        return ("unique", original) if answers["target"] == "focused" else ("unresolved", None)
+        scope = "card" if original.playable_target else "selection"
+        return ("unique", original) if answers["target"] == scope else ("unresolved", None)

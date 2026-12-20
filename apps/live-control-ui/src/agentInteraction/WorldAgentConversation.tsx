@@ -221,6 +221,7 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
         expected_revision_n:pin.revisionN,expected_content_sha256:pin.contentSha256},
       ...(target?.kind==="scene" && settled
         && {scene_saved:true as const}),
+      ...(target && plan.editorSelectionActive && {text_selection:true as const}),
       ...(target && {playable_target:{schema:"dmb_plan_playable_target_v1",kind:target.kind,id:target.id}})};
   }
   const edition=play?.contentBasis;
@@ -310,7 +311,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const livePlacement=useRef<DraftReader["authoring"]>(undefined);
   const draftReader=useMemo<DraftReader|undefined>(() => {
     if (!excerpt || plan?.worldId!==world || !plan.pageReady || !plan.documentId || !plan.surfaceInstanceId
-        || plan.revision==null || !plan.editBridge || plan.saveInFlight || plan.playableEditTargetStale) return excerpt;
+        || plan.revision==null || !plan.editBridge || plan.saveInFlight || (plan.playableEditTargetStale && !plan.editorSelectionActive)) return excerpt;
     const authoring:NonNullable<DraftReader["authoring"]>=adventureReader(
       plan.editBridge,world,plan.documentId,plan.revision,plan.draftGeneration,plan.selectionGeneration,
       plan.playableEditTarget,bound=>livePlacement.current===authoring && live.current.reader===excerpt
@@ -320,7 +321,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   },[excerpt,origin,world,edit,plan?.selectionGeneration,
     plan?.worldId,plan?.pageReady,documentId,plan?.revision,plan?.editBridge,plan?.saveInFlight,sceneId,
     plan?.playableEditTarget?.kind,plan?.playableEditTarget?.id,plan?.playableEditTargetGeneration,
-    plan?.playableEditTargetStale,plan?.sectionScopeKey,registry?.plan?.token]);
+    plan?.editorSelectionActive,plan?.playableEditTargetStale,plan?.sectionScopeKey,registry?.plan?.token]);
   useLayoutEffect(()=>{
     livePlacement.current=draftReader?.authoring;
     return ()=>{livePlacement.current=undefined;};
