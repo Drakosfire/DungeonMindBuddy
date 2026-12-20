@@ -86,6 +86,15 @@ def test_only_matching_replies_advance(pending, change, preview):
                 advanced.selection(question_turn=turn.turn_id, turn_id=uuid4(), key=next(iter(pending.options())))
 
 
+@pytest.mark.parametrize("title", ["City gates", "  CITY   Gates ", "Ｃity gates"])
+def test_identical_visible_choices_on_distinct_pages_are_unsafe(pending, title):
+    first = pending.passages[0]
+    other = first.model_copy(update={"title": title, "target": first.target.model_copy(update={
+        "document_id": uuid4(), "work_revision_id": uuid4()})})
+    with pytest.raises(ValueError, match="distinguish"):
+        PendingPassage.model_validate({**pending.model_dump(), "passages": [first, other]})
+
+
 def test_no_swapped_text_duplicate_or_undisclosed_preview(pending):
     a, b = pending.passages
     with pytest.raises(ValueError):

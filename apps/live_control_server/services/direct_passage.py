@@ -5,6 +5,7 @@ from psycopg.errors import LockNotAvailable, QueryCanceled
 
 from application_state.agent_conversation import revision_discovery, revision_selection
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, RetrievalDialogue, _recent_pairs
+from application_state.agent_conversation.model_markdown import project_retained_source_markdown
 from application_state.agent_conversation.revision_destination import CitedParagraph, RevisionLeads
 from application_state.content import pages
 
@@ -61,7 +62,13 @@ def _snapshot(world_id, search, leads=None):
             elif pages.prose_catalog_digest(conn, world_id) != leads.page_catalog_sha256:
                 return "stale"
             passages = revision_selection.current_passages(conn, world_id, leads)
-            return passages if isinstance(passages, str) else (leads, passages)
+            if isinstance(passages, str):
+                return passages
+            # The host keeps exact locators in leads. Subsequent choices and wording
+            # reuse these same visible titles, including managed images and links.
+            for item in passages.values():
+                item["title"] = project_retained_source_markdown(item["title"]).strip() or "Untitled page"
+            return leads, passages
     except (LockNotAvailable, QueryCanceled):
         return "unavailable"
 

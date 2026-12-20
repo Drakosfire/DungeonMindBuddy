@@ -108,15 +108,18 @@ class PendingPassage(_Question):
 
     @model_validator(mode="after")
     def distinguishable(self):
-        locators, excerpts = set(), set()
+        locators, excerpts, labels = set(), set(), set()
         for item in self.passages:
             ref = item.target
             location = (ref.document_id, ref.start_byte)
             excerpt = (ref.document_id, " ".join(normalize("NFKC", item.text).lower().split()))
-            if location in locators or excerpt in excerpts:
+            label = " · ".join((item.title, "excerpt", item.text))
+            display = " ".join(normalize("NFKC", label).casefold().split())
+            if location in locators or excerpt in excerpts or display in labels:
                 raise ValueError("The proposed excerpts do not distinguish two locations")
             locators.add(location)
             excerpts.add(excerpt)
+            labels.add(display)
         return self
 
     def options(self):
