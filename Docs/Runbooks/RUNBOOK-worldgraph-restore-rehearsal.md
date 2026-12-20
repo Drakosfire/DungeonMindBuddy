@@ -65,3 +65,26 @@ SELECT and INSERT on knowledge_native_read_artifacts, and SELECT, INSERT
 and UPDATE on knowledge_native_span_terms. No runtime TRUNCATE on these
 47 tables. Recheck at cutover. No new receipt or guard privileges have
 been proven on the live authority.
+
+## Restricted World deletion rehearsal
+
+Use only the opt-in, disposable native PG16 cluster with the 0027 guard
+and separate disposable APP fixture. Create an unprivileged NOLOGIN
+NOINHERIT role named dmb_fixture_purge there before running
+`python -m pytest -q -rs tests/application_state/test_world_native_deletion.py`.
+Check that both restricted-role cases ran. The tests skip without this
+role and grant privileges only inside fresh fixture databases. Dispose
+of the cluster after qualification.
+
+The purge_database fixture records the tested permissions. Core reads
+knowledge_deletion_receipts during preview and inserts the receipt during
+commit. World removal also deletes read artifacts and span terms. Several
+tables need column UPDATE permission for SELECT FOR UPDATE. The fixture
+uses SET ROLE at connection startup with an administrator session.
+It proves effective query permissions only. It does not test service
+credentials, login isolation or the serving role configuration.
+
+Keep ordinary writers isolated from receipts. Before activation, review
+the separate deletion identity and verify its actual connection and
+effective grants, including absence of receipt modification and removal
+rights. Do not apply the fixture grants to the running service.

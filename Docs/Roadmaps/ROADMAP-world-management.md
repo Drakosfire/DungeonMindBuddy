@@ -803,3 +803,10 @@ remaining provider and display phase fell from 596.5 to 232.5 ms.
 The isolated Chromium workflow retained order
 through two-World review, one interrupted receipt, fresh-tab recovery
 and peer refresh. No production performance claim.
+
+D4 · [Restricted role rehearsal](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md#restricted-world-deletion-rehearsal)
+on Core 2c2a106f and WorldKeeper baed3dc1 passed 11 focused paired tests.
+Removing receipt read access stopped preview before claim. With scoped
+grants, the provider recovered a lost commit response without redispatch
+and preserved a different owner's identical PDF. Production identity,
+effective grants, migrations and activation remain gated.
