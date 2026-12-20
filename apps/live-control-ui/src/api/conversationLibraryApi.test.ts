@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
+import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages,validateMessageLinks} from './conversationLibraryApi';
 import {authenticatedApiFetch} from './liveApi';
 import type {BrowserHistoryStep, ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
@@ -274,6 +274,20 @@ it('accepts only bounded display lineage in the versioned active-message project
  response({...v,schema:'dmb_active_conversation_messages_v4'});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  response({...v,messages:[{...row,provenance:{...row.provenance,world_id:'foreign'}}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  const child={...row,turn_id:next,idempotency_key:next,sequence:2,retry_lineage:{root_id:tid,predecessor_id:tid,successor_id:null,ordinal:1}};
+ const origin={world_id:'world',surface_id:'build',surface_instance_id:'original',primary_work:{resolution:'absent',kind:null}};
+ const parent={...row,provenance:origin};
+ response({...v,messages:[parent,{...child,provenance:origin}]});
+ expect((await readActiveConversationMessages('world')).messages).toHaveLength(2);
+ for(const provenance of [child.provenance,{...origin,surface_id:'plan'},{...origin,surface_instance_id:'other'}]){
+  const other={...child,provenance};
+  response({...v,messages:[parent,other]});
+  await expect(readActiveConversationMessages('world')).rejects.toThrow('retry origin');
+  response({...v,messages:[other],next_before_sequence:2});
+  const newest=await readActiveConversationMessages('world');
+  response({...v,messages:[parent]});
+  const earlier=await readActiveConversationMessages('world',2);
+  expect(()=>validateMessageLinks([...earlier.messages,...newest.messages])).toThrow('retry origin');
+ }
  response({...v,messages:[row,child]});expect((await readActiveConversationMessages('world')).messages).toHaveLength(2);
  response({...v,messages:[{...row,retry_lineage:{...lineage,successor_id:'44444444-4444-4444-8444-444444444444'}},child]});await expect(readActiveConversationMessages('world')).rejects.toThrow('predecessor');
  response({...v,messages:[row,{...child,retry_lineage:{...child.retry_lineage,root_id:next}}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();

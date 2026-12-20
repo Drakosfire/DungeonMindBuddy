@@ -486,6 +486,13 @@ export function validateMessageLinks(messages:ActiveConversationMessages["messag
     if (!r) continue;
     const predecessor=r.predecessor_id ? byId.get(r.predecessor_id) : null;
     const successor=r.successor_id ? byId.get(r.successor_id) : null;
+    if (predecessor) {
+      const a=predecessor.provenance, b=row.provenance;
+      const authoring=a.primary_work?.kind==='build';
+      if (authoring!==(b.primary_work?.kind==='build') || (!authoring &&
+        (a.surface_id!==b.surface_id || a.surface_instance_id!==b.surface_instance_id)))
+        throw new Error('Saved retry origin does not match its predecessor.');
+    }
     if (predecessor && (!predecessor.retry_lineage || predecessor.retry_lineage.root_id!==r.root_id
       || predecessor.retry_lineage.successor_id!==row.turn_id || predecessor.retry_lineage.ordinal+1!==r.ordinal
       || predecessor.sequence>=row.sequence)) throw new Error('Saved retry lineage does not match its predecessor.');
