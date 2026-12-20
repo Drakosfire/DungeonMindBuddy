@@ -108,6 +108,14 @@ it('admits only scoped active-message metadata without execution or action grant
    response({...v5,messages:[{...pending,...patch}]});
    await expect(readActiveConversationMessages('world')).rejects.toThrow();
  }
+ const shared={...pending,provenance:{...pending.provenance,primary_work:{kind:null,resolution:"absent"}},
+   plan_suggestion_basis:{world_id:"world",document_id:cid,work_revision_id:tid,object_revision:3,revision_n:2,content_sha256:"f".repeat(64)}};
+ response({...v5,messages:[shared]});
+ expect((await readActiveConversationMessages('world')).messages[0].plan_suggestion_basis).toEqual(shared.plan_suggestion_basis);
+ for(const change of [{world_id:"foreign"},{object_revision:0},{work_revision_id:"bad"},{editor_json:"private"}]){
+   response({...v5,messages:[{...shared,plan_suggestion_basis:{...shared.plan_suggestion_basis,...change}}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
  const plan = {...v.messages[0], provenance:{world_id:'world',surface_id:'plan'}, plan_review_state:'discarded'};
  response({...v,messages:[plan]});
  expect((await readActiveConversationMessages('world')).messages[0].plan_review_state).toBe('discarded');

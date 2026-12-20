@@ -25,6 +25,7 @@ from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
 from application_state.agent_conversation.types import BuildGraphContextReceiptV1, PlayWorldGraphContextReceiptV1, ConversationCommand, CommandResolutionRequestV1, PlayGraphBindingReceiptV1, PlayRunTurnContextReceiptV2, TurnProvenance, decode_play_run_turn_context_references, request_fingerprint
+from application_state.agent_conversation.plan_authoring import PlanAuthoredProposalV1
 from application_state.plan_action_dialogue.authoring_review import (
     PlanAuthoringReviewV1, PlanReviewSnapshotV1, PlanReviewCommand,
 )
@@ -1392,6 +1393,24 @@ def _verified_world_id(world_id: str) -> str:
             status_code=exc.status_code,
             detail={"code": "world_owner_unavailable", "message": str(exc)},
         ) from exc
+
+
+@router.get("/worlds/{world_id}/plan-proposals/{action_id}/suggestion", response_model=PlanAuthoredProposalV1)
+def get_world_suggestion(world_id: str, action_id: UUID, request: Request, response: Response, conversation_id: UUID,
+                         turn_id: UUID, revision: int = Query(gt=0), pointer_revision: int = Query(gt=0)):
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+    from application_state.plan_action_dialogue.authoring_review import read_world_suggestion
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        proposal = read_world_suggestion(verified, action_id, conversation_id=conversation_id, turn_id=turn_id,
+                                         revision=revision, pointer_revision=pointer_revision)
+        require_conversation_access(request, verified, authorize_local=enforce_native_graph_gm)
+        response.headers["Cache-Control"] = "no-store"
+        return proposal
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code":"suggestion_unavailable"}) from exc
 
 
 @router.get("/worlds/{world_id}/plan-proposals/{action_id}/review",

@@ -201,7 +201,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, draft_available=False, delivery_status=None, client_thread_id=None,
+    plan_action_id=None, suggestion=None, draft_available=False, delivery_status=None, client_thread_id=None,
     user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
@@ -221,6 +221,7 @@ def project_saved_turn(
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     return {
         "schema": "dmb_saved_turn_v1",
+        **(suggestion or {}),
         "world_id": meta.world_id,
         "conversation_id": str(meta.conversation_id),
         "turn_id": str(meta.turn_id),
@@ -249,7 +250,13 @@ def project_saved_turn(
     }
 
 
-def plan_authoring_action_id(conn, turn):
+def plan_reference(action_id, basis, state):
+    if state in ("applied", "discarded"):
+        return {"plan_review_state":state}
+    return {"plan_suggestion_id":str(action_id), "plan_suggestion_basis":basis}
+
+
+def plan_receipt(conn, turn, *, active):
     from application_state.errors import ApplicationStateIntegrityError
     from application_state.plan_action_dialogue import repository as actions
     from .plan_authoring import validate_stored_authoring_result
@@ -260,12 +267,17 @@ def plan_authoring_action_id(conn, turn):
         event for event in reversed(execution.events)
         if isinstance(event, types.PlanRequestedWorkSelectedV1)
     ), None) if execution else None
-    if meta.status != "completed" or selected is None or selected.requested_work != "write_current_page":
-        return None
+    world = execution and any(getattr(row, "adventure", None) for row in execution.events)
+    if meta.status != "completed" or not world and (selected is None or selected.requested_work != "write_current_page"):
+        return {}
     action = actions.get_authoring_for_turn(
         conn, world_id=meta.world_id, turn_id=meta.turn_id, attempt=meta.attempt,
     )
     if action is None:
         raise ApplicationStateIntegrityError("Completed Plan writing has no paired Plan proposal")
-    validate_stored_authoring_result(action, turn)
-    return action.action_id
+    proposal = validate_stored_authoring_result(action, turn)
+    fields = {"plan_action_id":action.action_id}
+    if world and active:
+        fields["suggestion"] = plan_reference(action.action_id, proposal.origin.basis.model_dump(mode="json"),
+                                              getattr(action.authoring_review, "state", None))
+    return fields

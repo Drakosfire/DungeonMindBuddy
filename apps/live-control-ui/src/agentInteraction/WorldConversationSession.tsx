@@ -284,7 +284,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
       review?:import("./WorldDraftReview").DraftReview;
-      suggestion?:ActiveConversationMessages["messages"][number];
+      suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
@@ -306,6 +306,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       if (prior && (terminal(prior.status) || prior.sequence !== row.saved.sequence || prior.text !== row.text)) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
+        suggestion:row.saved.suggestion,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
     // A live retry can postdate the page. Join its exact receipt to the
@@ -449,7 +450,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         {renderReply(id,item)}
         {item.suggestion?.plan_suggestion_id && item.conversation && pointer?.expected_active_conversation_id===item.conversation
           && origin.surface==="plan" && workspace.adventure
-          && workspace.adventure.documentId===item.suggestion.provenance.primary_work.object_id &&
+          && workspace.adventure.documentId===(item.suggestion.plan_suggestion_basis?.document_id
+            ?? item.suggestion.provenance?.primary_work.object_id) &&
           <AdventureSuggestion key={JSON.stringify([id,origin.instance,pointer.expected_pointer_revision,item.suggestion.plan_suggestion_id])}
             world={world} conversation={item.conversation} pointer={pointer.expected_pointer_revision}
             message={item.suggestion} target={workspace.adventure} onDraft={onDraft}

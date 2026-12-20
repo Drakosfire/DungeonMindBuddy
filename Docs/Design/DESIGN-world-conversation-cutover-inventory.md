@@ -225,7 +225,13 @@ A suggestion uses the conversation writer and later placement checks. It grants 
 
 The [reservation proof](../../src/application_state/agent_conversation/adventure_reservation.py) joins the first World decision, exact returned editor and placement judgments to the submission. Check the stored conversation baseline even when the first Send created the thread. Lock the same action, pointer, conversation, turn and content revision used for reviewed Plan suggestions. Recheck access in the transaction. No second user message or Plan primary work is created. A matching repeat reuses the pending action. A reserved action and its producer must finish together.
 
-The [World turn check](../../tests/test_plan_jev_harness.py) supplies a controlled opening and placement. The actual shared writer, working against controlled provider responses and disposable PostgreSQL, now produces one reviewable suggestion. The normal menu and visible review handoff are still inactive.
+The [World turn check](../../tests/test_plan_jev_harness.py) supplies a controlled opening and placement. The actual shared writer, working against controlled provider responses and disposable PostgreSQL, now produces one reviewable suggestion. The runtime menu still awaits activation.
+
+### C3 · Reopen a suggestion from the World conversation
+
+For a World suggestion the active V5 message and saved outcome carry `plan_suggestion_id` and `plan_suggestion_basis` with the original World, document, version and content digest. Primary work stays absent. A live reply must include a matching action attachment. On Save or Discard the next read returns `plan_review_state` in place of the pending link. Ordinary messages carry none of these extra fields. Historical document-owned suggestions keep their existing correlated history read.
+
+Only an explicit [Review Adventure suggestion](../../apps/live-control-ui/src/agentInteraction/AdventureSuggestion.tsx) opens the private capture on the original Adventure. The [owner read](../../src/application_state/plan_action_dialogue/authoring_review.py) checks the active thread, pointer, exact turn and completed revision before disclosing a pending proposal. The client verifies the action, basis, identity and digests before mounting the existing review. Errors stay with that button and leave the next question available. The hosted access fixture simulates DMS owner and nonowner responses. Signed-in verification remains open.
 
 ### C3 · Deliver one Adventure fragment and its review record
 

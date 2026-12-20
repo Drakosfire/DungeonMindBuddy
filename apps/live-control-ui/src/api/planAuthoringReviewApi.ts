@@ -129,6 +129,16 @@ async function responseJson(world:string,action:string,command?:PlanReviewComman
     :'The Plan suggestion could not be checked. Your local copy and operation identity are retained.');
   return response.json();
 }
+export async function readWorldSuggestion(world:string,action:string,conversation:string,turn:string,
+    revision:number,pointer:number,signal:AbortSignal):Promise<unknown>{
+  const query=new URLSearchParams({conversation_id:conversation,turn_id:turn,
+    revision:String(revision),pointer_revision:String(pointer)});
+  const url=`/api/live/agent/worlds/${encodeURIComponent(world)}/plan-proposals/${encodeURIComponent(action)}/suggestion?${query}`;
+  const {response}=await authenticatedApiFetch(url,{cache:"no-store",signal});
+  if(!response.ok) throw new Error("Adventure suggestion unavailable.");
+  return response.json();
+}
+
 export async function readPlanAuthoringReview(world:string,action:string):Promise<PlanReviewSnapshot>{
   const snapshot=await responseJson(world,action) as PlanReviewSnapshot;
   if(snapshot?.schema!=='dmb_plan_authoring_review_snapshot_v1'||snapshot.world_id!==world||snapshot.action_id!==action

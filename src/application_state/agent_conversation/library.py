@@ -375,7 +375,8 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
         (t.status='completed' AND t.surface_id='build' AND
         """ + CANONICAL_REVIEWED_DRAFT + """) AS variant_draft_reviewed,
         CASE WHEN t.status='completed' AND t.surface_id='plan' THEN (
-            SELECT jsonb_build_object('id', a.action_id, 'state', a.authoring_review->>'state')
+            SELECT jsonb_build_object('id', a.action_id, 'state', a.authoring_review->>'state',
+                                      'basis', a.authoring_origin->'basis')
             FROM plan_action.action a
             WHERE a.world_id=t.world_id AND a.status='completed'
               AND a.authoring_origin->>'schema'='dmb_plan_action_authoring_result_v1'
@@ -447,7 +448,11 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                     message["plan_review_state"] = suggestion["state"]
                 elif include_suggestions:
                     # Only the shared history projection carries an inert lookup key.
-                    message["plan_suggestion_id"] = suggestion["id"]
+                    if provenance.primary_work.resolution == "absent":
+                        from .saved_outcome import plan_reference
+                        message.update(plan_reference(suggestion["id"], suggestion["basis"], suggestion["state"]))
+                    else:
+                        message["plan_suggestion_id"] = suggestion["id"]
             if row["variant_draft_reviewed"]:
                 message["variant_draft_reviewed"] = True
             if row["variant_approval_requested"]:
@@ -670,7 +675,7 @@ def read_turns(
 def _project_saved_turns(conn, world, owner, turns):
     from . import repository
     from .retry import saved_turn_retries
-    from .saved_outcome import plan_authoring_action_id, project_saved_turn
+    from .saved_outcome import plan_receipt, project_saved_turn
     from .types import world_turn_key
 
     if not turns:
@@ -735,7 +740,7 @@ def _project_saved_turns(conn, world, owner, turns):
             **questions.get(meta.turn_id, {}),
             retry_context=retry_context,
             retry_lineage=lineage,
-            plan_action_id=plan_authoring_action_id(conn, turn),
+            **plan_receipt(conn, turn, active=active),
             draft_available=meta.turn_id in draft_turn_ids,
         )
         for turn, meta, (retry_context, lineage) in zip(turns, metadata, retries, strict=True)

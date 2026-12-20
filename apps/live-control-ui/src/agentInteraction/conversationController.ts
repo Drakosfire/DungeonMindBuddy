@@ -42,6 +42,7 @@ export type SavedReply = Readonly<{
   retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
   saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
+  suggestion?: import("../api/conversationLibraryApi").SuggestionReference;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {

@@ -3,7 +3,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
+import {suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
@@ -102,8 +102,22 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     if (retry) throw error;
     retryDetails={};
   }
+  let suggestion:SavedReply["suggestion"];
+  if (message.origin.surface==="plan" && saved.status==="completed" && typeof saved.assistant_text==="string"
+      && !direct && !capability && !retry) {
+    const base={turn_id:saved.turn_id, idempotency_key:saved.idempotency_key, sequence:saved.sequence,
+      revision:saved.revision,user_text:saved.user_text,assistant_text:saved.assistant_text};
+    if (saved.plan_review_state==="applied" || saved.plan_review_state==="discarded") {
+      suggestion={...base,plan_review_state:saved.plan_review_state};
+    } else if (uuid(saved.plan_suggestion_id) && suggestionBasis(saved.plan_suggestion_basis,world)
+        && saved.attachments.some(row=>row.kind==="action" && row.family==="plan_authoring"
+          && row.turn_id===saved.turn_id && row.action_id===saved.plan_suggestion_id)) {
+      suggestion={...base,plan_suggestion_id:saved.plan_suggestion_id,plan_suggestion_basis:saved.plan_suggestion_basis};
+    }
+  }
   return {
     ...retryDetails,
+    ...(suggestion && {suggestion}),
     ...(saved.status === "completed" && validSavedStatblocks(saved.saved_statblocks,world)
       && {saved_statblocks:saved.saved_statblocks}),
     ...(saved.status === "completed" && saved.citation_preview != null && {
