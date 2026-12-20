@@ -9,9 +9,12 @@ with #162). Each exposed only control B01. Keep their hard failures separate.
 See [the original](think_with_me/c3-stopped-2026-12-20.md) and
 [the repeat](think_with_me/c3.md#observed-reload-failures).
 
-For buddy-think-reload-evidence start each local branch at its exact
+Keep #8141 and OverMind #163 [failed](think_with_me/c3-retained-stop.md).
+Use fresh clones for the complete schedule. No continuation or combined credit.
+
+For buddy-think-retained-delivery start each local branch at its exact
 product parent. Restore only the seven files in OVERLAY from Buddy
-d6707da6bd8a3a87c27740ae872dd2bf25baed99 and commit them together.
+a1d290b8f85ab344a348d47289d397e67f4b91c8 and commit them together.
 The launcher verifies the single parent, path list and every blob.
 Both arms must have identical evaluator trees. Record local revisions
 and use reload_evidence.delivery_report to retain the original scorecard

@@ -11,19 +11,19 @@ import socket
 from evals.think_with_me import admission as a, c3, fixture
 from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN, readonly
 
-FAMILY = "buddy-think-reload-evidence"
+FAMILY = "buddy-think-retained-delivery"
 ARMS = {
     "control": "e617941ee30569d41e68acd93e2142e0d8e538fb",
     "candidate": "4d94003784bb9694671b0d69ea08f47bc597c1d0",
 }
 OVERLAY = {
     "evals/think_with_me/c3.cjs": "fb2376eac36ddd8c9dfb461ae6c65e3a1f02b69a",
-    "evals/think_with_me/c3_capture.py": "2e269fc08d7c7a0f45de45210e7634159ac60ce3",
+    "evals/think_with_me/c3_capture.py": "b8066c155cdea8f7c0447a26211cc6f64f283586",
     "evals/think_with_me/page.cjs": "1a4618f30f313f6c732a6a3569c6a044a50b22c2",
-    "evals/think_with_me/reload_evidence.py": "3fbe0d4937f6b4d9d1eacf8a38c2ae2039728594",
-    "evals/think_with_me/scorecard.py": "be527c3818cccb907e8e9a332b84fa8933399e8b",
-    "evals/think_with_me/turns.py": "0843034084ccffacead8ea5c3a0cbd44eb827e92",
-    "evals/think_with_me/world.cjs": "f65d4b302c420c6efd305a27ae71a702c1c5f5cd",
+    "evals/think_with_me/reload_evidence.py": "a90d0d1cef9ccb1c0a0bbf6067491d4f7b2e3bae",
+    "evals/think_with_me/scorecard.py": "2e6f37eaad8795c0f84d980a279ab73a4c889f19",
+    "evals/think_with_me/turns.py": "2c84292dc521aaa6838a3994acc0e5b5ef1fc0d7",
+    "evals/think_with_me/world.cjs": "9834333dfa2fd9cb26f4768edd9b88938ce6847a",
 }
 EVIDENCE = c3.EVIDENCE
 SCHEMAS = {"app": "20261220_0293", "core": "0029_deletion_decision"}
@@ -93,17 +93,17 @@ def plan_for(gate, arm):
         else {}
     )
     return dict(
-        baseline="shared-opening-e617941-v3",
+        baseline="shared-opening-e617941-v4",
         evidence_sha256=gate.digest(EVIDENCE),
         mode="comparison" if changes else "reproduction",
         freeze=frozen,
         inherit=sorted(set(actual) - changes.keys()),
         changes=changes,
         question="Where does host delivery first lose the GM's next step, control or continuity?",
-        prior_work="Preserve rejected E1 and both exposed B01 control hard failures, first provider accounting then changed display. Both candidates unreached.",
+        prior_work="Keep rejected E1, both prior B01 control failures and the failed #163 comparison with control B01–06 and candidate B01–04 exposed.",
         decision="Evaluate host delivery only. Preserve domain failures separately and in original scores. No routing or release claim.",
         success="Ten unassisted arc passes including reload, five intact pairs, no hard failures or unknowns and no failed delivery audit.",
-        repeat_reason="Old registrations stopped before independent groups. Record fully evidenced reload failures with a separate hard veto. Require fresh clones and unchanged full schedule.",
+        repeat_reason="Control B06 stopped before final history and drain. Preserve all failures. Require full fresh paired clones with retained evidence before the delivery veto. No split credit.",
     )
 
 
