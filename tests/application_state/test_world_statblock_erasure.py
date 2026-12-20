@@ -157,3 +157,22 @@ def test_world_provider_plan_rejects_foreign_association(application_state_dsn):
         assert world_purge_history(conn, world_id="elderwyld", targets=keys) == {body.draft_id: []}
         with pytest.raises(ApplicationStateConflictError, match="shared"):
             world_purge_history(conn, world_id="other", targets=keys)
+
+
+def test_world_provider_plan_distinguishes_individual_purge_receipts(application_state_dsn):
+    from application_state.mechanics_revisions.service import world_purge_history
+    from application_state.unit_of_work import checked_unit_of_work
+
+    draft = uuid4()
+    with checked_unit_of_work() as conn:
+        conn.execute("""INSERT INTO mechanics_revision.purge
+            (statblock_id, world_id, draft_id, draft_version, expected_revision_id)
+            VALUES ('sb_saved','reviewed',%s,1,'rev_first')""", (draft,))
+        with pytest.raises(ApplicationStateConflictError, match="being removed"):
+            world_purge_history(conn, world_id="reviewed", targets={})
+        assert conn.execute("""SELECT mechanics_revision.complete_statblock_purge(
+            'sb_saved','reviewed',%s,1,'rev_first')""", (draft,)).fetchone() == (True,)
+        assert world_purge_history(conn, world_id="reviewed", targets={}) == {}
+        for targets in ({draft: "sb_other"}, {uuid4(): "sb_saved"}):
+            with pytest.raises(ApplicationStateConflictError, match="being removed"):
+                world_purge_history(conn, world_id="reviewed", targets=targets)
