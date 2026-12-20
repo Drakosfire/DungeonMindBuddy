@@ -1,4 +1,4 @@
-import {beginEffect,endEffect,expiredIds} from './effectResolution';
+import {beginEffect,canEndDirectly,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
@@ -29,17 +29,32 @@ export function useEffectControls<D extends AnyCombatDraft>(
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
-    const items=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
+    const related=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
+    const simple=draft.schema==='dmb_combat_encounter_draft_v1'
+      ?related.filter(item=>canEndDirectly(draft,item)):[];
+    const items=related.filter(item=>!simple.includes(item));
     const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
       ?draft.entities.find(entity=>entity.id===id)?.conditions??[]:[];
     const title=[...conditions,...items.map(a=>[a.name,...a.instructions.map(trigger)].join(' · '))].join(', ');
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
-    return <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
+    return <>
+      {simple.map(item=><span key={item.id} className="combat-roster-condition">
+        <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
+          title={item.name} onClick={e=>open({source:id,anchor:e.currentTarget})}>{item.name}</button>
+        <button type="button" disabled={disabled} aria-label={'End '+item.name+' for '+actor}
+          onClick={()=>{
+            try {
+              if(write(draft,endEffect(draft,item.id)))warn('');
+            } catch(e){warn(String(e));}
+          }}>×</button>
+      </span>)}
+      <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
         aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget})}>
         {label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
-    </button>;
+      </button>
+    </>;
   }
   function concentration(id:string) {
     if(!draft)return null;

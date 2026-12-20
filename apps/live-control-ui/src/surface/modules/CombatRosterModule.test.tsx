@@ -1480,6 +1480,31 @@ describe("CombatRosterModule", () => {
   });
 
 
+  it('ends simple effects directly from the panel or pill and supports undo',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    await screen.findByLabelText('Effects for Mage');
+    fireEvent.click(screen.getByLabelText('Effects for Mage'));
+    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Bardic Inspiration'}});
+    click('Start effect');
+    click('Close effects');
+    click('Bardic Inspiration');
+    click('End Bardic Inspiration');
+    expect(screen.queryByText('Confirm end')).toBeNull();
+    click('Close effects');
+    expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
+    click('Undo effect');
+    click('End Bardic Inspiration for Mage');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
+  });
+
   it('checks concentration on damage and restores the pending check on undo',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {actorLabel,EffectAuthor,consequence,trigger,type Change} from './EffectAuthor';
-import {damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
+import {canEndDirectly,damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
 
@@ -116,7 +116,8 @@ export function EffectPanel({draft,source,commit,close}:{
       </details>}
       {ending===item.id?<><p>{consequence(draft,item.id)}</p>
         <button onClick={()=>change(()=>endEffect(draft,item.id))}>Confirm end</button>
-        <button onClick={()=>confirm('')}>Cancel</button></>:<button onClick={()=>confirm(item.id)}>End {item.name}</button>}
+        <button onClick={()=>confirm('')}>Cancel</button></>:<button onClick={()=>canEndDirectly(draft,item)
+          ?change(()=>endEffect(draft,item.id)):confirm(item.id)}>End {item.name}</button>}
     </article>)}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}
