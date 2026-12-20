@@ -259,3 +259,38 @@ def test_recover_world_batch_lost_response_and_partial_retry(application_state_d
     assert resume() == resume() == dict(absent="unavailable", offline="complete", interrupted="complete", lost="complete")
     assert len(reads) == 4 and reads.count(operations["offline"]) == 2
     assert cleanups == ["interrupted", "lost", "offline", "interrupted"]
+
+
+def test_world_batch_reuses_bounded_workers_after_failure(monkeypatch):
+    import asyncio
+    from threading import Barrier, Lock
+    from apps.live_control_server.services import world_batch_recovery as recovery
+
+    operations = {str(i): uuid4() for i in range(8)}
+    states = dict.fromkeys(operations, recovery.Status.RECOVER_NATIVE)
+    monkeypatch.setattr(recovery, "_snapshot", lambda actor, batch: (states.copy(), {}))
+    started = Barrier(3, timeout=5)
+    lock = Lock()
+    calls = []
+    active = peak = 0
+
+    def readback(*, actor_subject, operation_id):
+        nonlocal active, peak
+        with lock:
+            calls.append(operation_id)
+            position = len(calls)
+            active += 1
+            peak = max(peak, active)
+        try:
+            if position <= 3:
+                started.wait()
+                raise TimeoutError
+        finally:
+            with lock:
+                active -= 1
+
+    assert asyncio.run(recovery.recover_world_batch(
+        actor_subject="owner", operations=operations, readback=readback,
+    )) == states
+    assert not started.broken and peak == 3
+    assert sorted(calls) == sorted(operations.values())
