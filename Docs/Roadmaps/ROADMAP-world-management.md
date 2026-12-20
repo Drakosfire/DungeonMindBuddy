@@ -1097,3 +1097,12 @@ APP connections for preview and 254 → 3 for confirmation including repeated
 review and cleanup. All 21 completed. Native connection counts stayed at
 21 and 63 respectively. Single local observations were 266 → 156 ms for
 preview and 1,910 → 799 ms for confirmation. Hosted workloads vary.
+
+### Bulk deletion performance · ordered confirmation
+
+Overlap the next World claim with the previous native dispatch. A rendezvous
+between workers allows one committed claim to wait for dispatch. Keep the
+draft store checks serial, the native source epoch writes serial, and the
+catalog cleanup after all dispatches. Recover ambiguous results by operation
+ID. The same disposable 21-World check completed all 21 in 649 ms including
+the fresh review, with three APP connections and 63 native connections.
