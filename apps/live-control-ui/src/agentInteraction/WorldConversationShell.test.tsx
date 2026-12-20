@@ -128,7 +128,7 @@ beforeEach(()=>{
     if (String(url).endsWith("/conversation/draft-reply")) {
       dispatch!();
       const body=JSON.parse(String(init?.body));
-      if(body.purpose==="saved_scene" || body.purpose==="plan_authoring") receipts.push(body);
+      if(body.purpose==="saved_scene" || body.purpose==="plan_authoring" || body.purpose==="build_authoring") receipts.push(body);
       drafts.push(body.draft);
       return;
     }
@@ -1690,6 +1690,83 @@ function SavedBuild({revision,documentId="bridge",bridge}:{revision:number;docum
   usePublishWorldBuildConversation(source,undefined,bridge);
   return null;
 }
+
+it.each(["ordinary","caret","selection","different document","different thread","wrong key","detached",
+  "remounted","changed editor","changed selection","changed during capture","locked","wrong basis","throws"])(
+  "keeps Build placement private until an exact request (%s)",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Private copper lamp.</p>"});
+  page.commands.setTextSelection(mode==="selection"?{from:1,to:8}:1);
+  const worldId=scope.world;
+  const documentId="gate";
+  const source={worldId,documentId,revision:3,contentSha256:"a".repeat(64),
+    surfaceInstanceId:"book",title:"Gate",dirty:true};
+  const state={...source,editor:page,visibility:"internal" as const,
+    draftGeneration:2,selectionGeneration:4,canEdit:mode!=="locked"};
+  const bridge=createBuildComposeBridge(()=>state,()=>{});
+  const original=bridge.capture;
+  const capture=vi.spyOn(bridge,"capture").mockImplementation(async()=>{
+    if(mode==="throws")throw new Error("private capture error");
+    const current=await original();
+    if(mode==="changed during capture")page.commands.setTextSelection(2);
+    if(mode==="wrong basis")current.basis.registry_revision++;
+    return current;
+  });
+  function Page(){
+    const target=useWorkingTarget({surface:"build",worldId,localId:"book",generation:2,editable:state.canEdit,
+      editor:page,title:"Gate",populated:true,documentId,revision:3,dirty:true});
+    usePublishWorldBuildConversation(source,undefined,bridge,target);
+    return null;
+  }
+  const host=(key=1)=><StrictMode><WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <Page key={key}/>
+  </WorldWorkspaceLayout></StrictMode>;
+  let ask!:()=>void,finish!:()=>void;
+  if(mode!=="ordinary"){
+    requestDraft=new Promise(resolve=>{ask=resolve;});
+    const hold=new Promise<void>(resolve=>{finish=resolve;});
+    requestReceipt=()=>hold;
+    requestAuthoring={purpose:"build_authoring",target:{document_id:mode==="different document"?"other":documentId,
+      content_sha256:source.contentSha256,revision:3,conversation_id:mode==="different thread"?choiceKey:thread,
+      pointer_revision:3},...(mode==="wrong key" && {idempotency_key:crypto.randomUUID()})};
+  }
+  const view=render(host());
+  try{
+    send("Could the gate be alive?",true);
+    await waitFor(()=>expect(requests).toHaveLength(1));
+    expect(capture).not.toHaveBeenCalled();
+    expect(JSON.stringify(requests[0])).not.toContain("Private copper lamp");
+    expect(requests[0].primary_work).toBeNull();
+    if(mode!=="ordinary"){
+      if(mode==="detached")view.rerender(shell("plan"));
+      if(mode==="remounted")view.rerender(host(2));
+      if(mode==="changed editor")act(()=>{page.commands.insertContent("Later ");});
+      if(mode==="changed selection")act(()=>{page.commands.setTextSelection(3);});
+      await act(async()=>ask());
+      await waitFor(()=>expect(receipts).toHaveLength(1));
+      expect(receipts[0]).toMatchObject({purpose:"build_authoring",draft:null,
+        build:mode==="selection"||mode==="caret"?{
+          idempotency_key:await worldTurnIdempotencyKey(worldId,requests[0].turn_id),
+          expected_pointer_revision:3,conversation_id:thread,draft_markdown:expect.stringContaining("Private copper lamp."),
+          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:1,
+            ...(mode==="selection" && {selection:{end:8,text:"Private"}})},
+        }:null});
+      if(mode==="selection")expect(receipts[0]).not.toHaveProperty("build.boundary_editor_json");
+      if(mode==="caret")expect(receipts[0]).toHaveProperty("build.boundary_editor_json",JSON.stringify(page.getJSON()));
+      await act(async()=>finish());
+    }
+    await screen.findByText("Reply 1");
+    requestReceipt=requestDraft=requestAuthoring=undefined;
+    send("Could it bargain?");
+    await screen.findByText("Reply 2");
+    expect(capture).toHaveBeenCalledTimes(["caret","selection","changed during capture","wrong basis","throws"].includes(mode)?1:0);
+    expect(JSON.stringify(requests[1])).not.toContain("Private copper lamp");
+  }finally{
+    finish?.();
+    view.unmount();
+    page.destroy();
+  }
+});
 
 function SavedRun() {
   usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",

@@ -5032,7 +5032,7 @@ def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):
     proposal_service.list.assert_called_once_with("managed", conversation_id)
 
 
-@pytest.mark.parametrize("purpose", ["draft", "plan_authoring", "saved_scene"])
+@pytest.mark.parametrize("purpose", ["draft", "plan_authoring", "saved_scene", "build_authoring"])
 def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkeypatch, purpose):
     from unittest.mock import Mock
     from apps.live_control_server.routes import agent
@@ -5043,7 +5043,7 @@ def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkey
     body = dict(request_id=str(uuid4()), client_turn_id="ask", turn_id=str(uuid4()),
                 attempt=1, surface_id="build", instance_id="page", draft=None)
     if purpose != "draft":
-        body.update(surface_id="plan", purpose=purpose)
+        body.update(surface_id="build" if purpose == "build_authoring" else "plan", purpose=purpose)
     assert hosted.client.request("POST", path, origin=None, json=body).status_code == 403
     assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
     deliver.assert_not_called()
