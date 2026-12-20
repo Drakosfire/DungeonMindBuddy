@@ -21,7 +21,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from .neighborhood_replay import NeighborhoodReplay, RetrievalExclusionReplay
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator, model_serializer
 
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
@@ -996,6 +996,7 @@ class SavedSceneReply(StrictModel):
 
 
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    authored_references: AuthoredReferencesV2 | None = Field(default=None, exclude_if=lambda value: value is None)
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1011,6 +1012,10 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.authored_references is not None:
+            if not self.authored_references.references:
+                raise ValueError("Omit an empty World reference selection")
+            self.authored_references.require_world(self.world_id)
         if self.pending_scene and (self.surface_id != "plan" or self.client_work_state != "none"
                                    or not self.pending_scene.compatible(self.origin_work) or self.working_text):
             raise ValueError("Pending card identity requires an independent Adventure turn")
@@ -7423,6 +7428,9 @@ class ConversationGraphWriteReceipt(StrictModel):
 
 
 class Turn(StrictModel):
+    # Display only. Reconstructed from the transferred opening, never caller input.
+    _transferred_references: AuthoredReferencesV2 | None = PrivateAttr(default=None)
+
     @property
     def effect_root(self) -> UUID:
         return self.provenance.graph_write_root_turn_id or self.turn_id
