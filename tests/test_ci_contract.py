@@ -43,6 +43,12 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
     assert any(step.get("run") == "python scripts/ci_contract.py run world-conversation-ui" for step in checks)
     catalog = ci.contracts()
     assert {
+        "tests/test_plan_jev_harness.py::test_world_discussion_without_capabilities",
+        "tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer",
+        "tests/test_plan_jev_harness.py::test_world_discussion_without_graph_write",
+        "tests/test_plan_jev_harness.py::test_hosted_world_discussion_survives_partial_lookup",
+        "tests/test_plan_jev_harness.py::test_world_possibility_survives_partial_lookup",
+        "tests/test_plan_jev_harness.py::test_world_finds_saved_page_without_open_document",
         "tests/test_saved_turn_recovery.py",
         "tests/application_state/test_world_discussion_retry.py",
         "tests/application_state/test_world_reference_identity.py",

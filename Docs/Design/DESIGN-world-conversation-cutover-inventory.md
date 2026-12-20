@@ -6,6 +6,10 @@
 
 The [World workspace](../../apps/live-control-ui/src/LocalWorkspace.tsx) mounts the [World registration host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), which defers to the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Function names below refer to that controller unless a different owner is named. Test filenames identify repository paths by basename.
 
+## Shared conversation regression checks
+
+The [query-and-answer contract](../../ci/contracts.json) runs the [World discussion cases](../../tests/test_plan_jev_harness.py) with a disposable App database and controlled providers. Verify that an empty workspace can converse, a broken offer stays local and a GM without Graph write permission can still ask. Check useful creative answers during partial lookup and saved-page discovery without an open document across Home, Build and both Adventure contexts. The [contract test](../../tests/test_ci_contract.py) checks that these cases remain scheduled. Simulated account responses exercise the HTTP boundary. Real sign-in and creative qualification remain separate.
+
 ## G0 gate inventory
 
 The rows below qualify the historical inventory. Its work capture requirements apply to requested capabilities only. Remove the listed intake gates as their replacement checks pass in the shared host. Keep authoritative guards at use.
