@@ -571,6 +571,22 @@ Local Chromium reproduced the failure with two tabs. The stale New request recei
 
 [The mounted history reader](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) requests earlier messages only on demand. It checks the active pointer, thread, sequence, identities and retry links before prepending. Page reads cannot replace a live reply or change the submission baseline. Switching conversations retires the read. The viewport follows replies at the bottom and preserves the previous first row when prepending. Mounted tests simulate layout measurements. Verify actual scroll and keyboard behavior during signed-in desktop and narrow rehearsals.
 
+### Shared conversation regression checks
+
+The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
+
+On `1cc5778326e` with the CI changes, the five UI files passed 520 checks. The three selected backend files and dispatcher bypass controls passed 65 checks with disposable PostgreSQL. The workflow and manifest checks passed 25 tests.
+
+In a disposable source archive at the same revision, the [independent discussion cases](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) passed all ten combinations of placement and submit gesture. Each change below failed all ten in isolation, with mocked transport.
+
+| Deliberate regression in the workspace adapter | First observed failure |
+| --- | --- |
+| Require saved work before mounting chat | No message input |
+| Submit an extra turn during form capture | Two requests for one gesture |
+| Publish an editor status during independent discussion | Extra status beside the saved reply |
+
+These checks exercise the replacement path. The serving entry and signed-in end-to-end proof remain open.
+
 ### C2 · World workspace layout
 
 [LocalWorkspace](../../apps/live-control-ui/src/LocalWorkspace.tsx) supplies a single conversation slot, outside the page and editor lifetimes. Production still supplies the existing dock. The [shell integration suite](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) mounts RegisteredWorldConversation in the same layout. It uses the Build and Adventure registration hooks for pages, documents and sessions, an empty registration during page admission, the actual composer, streaming decoder, saved message reader and recovery controller. The fourth workspace uses the same neutral protocol as the empty registration. An additional instance requires no module changes beyond registering the instance in a fixture.

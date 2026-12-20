@@ -6,6 +6,16 @@ on:
     paths:
       - .github/workflows/test-inventory.yml
       - ci/test-classification.json
+      - ci/contracts.json
+      - apps/live-control-ui/src/agentInteraction/**
+      - apps/live-control-ui/src/App.tsx
+      - apps/live-control-ui/src/BuddyApp.tsx
+      - apps/live-control-ui/src/LocalWorkspace.tsx
+      - apps/live-control-ui/tests/ConversationHostEntry.tsx
+      - apps/live-control-ui/src/api/conversation*.ts
+      - apps/live-control-ui/src/api/buildConstructionStream.ts
+      - apps/live-control-ui/src/api/worldTurnApi.ts
+      - apps/live-control-ui/src/surface/SurfaceGraphReferenceInput.tsx
       - scripts/ci_contract.py
       - scripts/check_frontend_discovery.py
       - pyproject.toml
@@ -75,3 +85,6 @@ jobs:
         working-directory: apps/live-control-ui
       - run: python scripts/check_frontend_discovery.py
         if: steps.scope.outputs.skip != 'true'
+      - name: Exercise the World conversation host
+        if: steps.scope.outputs.skip != 'true'
+        run: python scripts/ci_contract.py run world-conversation-ui
