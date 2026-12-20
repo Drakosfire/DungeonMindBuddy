@@ -3950,6 +3950,23 @@ def test_ordinary_selected_proposal_is_persisted_in_same_conversation(lane, monk
     assert case.client.get(path + "/suggestion", params=params).json()["review_state"] is None
     assert case.client.post(path + "/review", json={"operation":"open","expected_revision":0}).status_code == 200
     assert case.client.get(path + "/suggestion", params=params).json()["review_state"] == "editing"
+
+    # Resuming the same conversation cannot refresh the original page grant.
+    from application_state.agent_conversation.service import AgentConversationService
+    observer = AgentConversationService()
+    observer.new_conversation(t.ConversationCommand(
+        world_id=case.world, command_id=uuid4(), expected_pointer_revision=params["pointer_revision"],
+        expected_active_conversation_id=case.turn.conversation_id,
+    ))
+    other = observer.get_world_pointer(case.world)
+    observer.reopen_conversation(t.ReopenCommand(
+        world_id=case.world, command_id=uuid4(), expected_pointer_revision=other.revision,
+        expected_active_conversation_id=other.active_conversation_id, conversation_id=case.turn.conversation_id,
+    ))
+    resumed = observer.get_world_pointer(case.world)
+    assert resumed.active_conversation_id == case.turn.conversation_id and resumed.revision > other.revision
+    stale = case.client.get(path + "/suggestion", params=params | {"pointer_revision": resumed.revision})
+    assert stale.status_code == 409 and action.proposal.replacement_markdown not in stale.text
     assert len(case.writer.calls) == 1
 
 
