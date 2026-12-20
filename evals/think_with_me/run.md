@@ -121,3 +121,35 @@ SELECT and INSERT access under the deployment runbook. Preserve the receipts
 on rollback. Disable dispatch and use a schema-compatible build if the table
 has been used. The migration refuses to discard history. Do not activate
 the agent effect until integrated authorization and qualification pass.
+
+### Independent check for the fixed preparation case
+
+Run `node evals/think_with_me/preparation.cjs private.json` locally on the
+fixed Burrower, Stitch Golem and Drain Stalker exercise. This additional
+check compares the saved roster with the intended sheets. A correct Tracker
+rendering of the wrong saved roster fails the exercise. Keep this fixed case
+out of the free-choice GM rehearsal and out of the read-only A/B run.
+
+1. Before sending, retain world and firstPin from the GM's saved card and
+   sheets keyed by exact creature name. Each contains the independently
+   verified saved override snapshot, ac and hp. Choose distinct ACs and
+   distinct HP totals. Never derive the expected sheets from the result.
+2. Retain create, retry, repeat and update. Each has the operation_id from
+   dispatch, result from the domain receipt and view from the independent
+   scene-template read. Use the original operation for transport retry and
+   new operations for repeat and update. Verify the association of each
+   operation with its request independently in the trace.
+3. After repeat select an existing actor and record edit with id, nonempty
+   notes and reduced positive hp. Let Tracker autosave the changes. Retain
+   the resulting scene-template view as manual. Change the card from a pair
+   to three Drain Stalkers and request preparation for update.
+4. The [checker](preparation.cjs) validates this specific revision sequence
+   and compares full retained actors. Run the link and browser checks above
+   separately. Inspect original and revised prose, sibling and unrelated
+   state, permission, operations, absence of transient Play effects and
+   manual intervention in the private evidence. A passing roster alone
+   cannot establish those facts. Keep assertion details private.
+
+Run `node --test evals/think_with_me/preparation.test.cjs` for synthetic
+positive and negative controls. The sample demonstrates the input shape
+with abbreviated records. Use validated full owner records during capture.
