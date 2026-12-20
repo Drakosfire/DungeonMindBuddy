@@ -430,7 +430,14 @@ it('accepts only distinct choices attached to the saved question', async () => {
     conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[message],next_before_sequence:null}
   response(page)
   expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(question)
-  for (const patch of [{surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
+  const first = {...choice, view:{path:'/build',parameter:'documentId',id:'one'}, kind:'excerpt'}
+  const second = {...first, key:cid, detail:'Ferryman'}
+  const shared = {...question, choices:[first, second]}
+  response({...page, messages:[{...message,user_question:shared}]})
+  expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(shared)
+  for (const patch of [{choices:[first, {...second, key:tid}]},
+      {choices:[first, {...second, detail:'  Keeps  the FLOCK '}]},
+      {choices:[first, {...second, detail:' '}]}, {surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
       {choices:[choice, {...other, href:'bad'}]}]) {
     response({...page, messages:[{...message, user_question:{...question,...patch}}]})
     await expect(readActiveConversationMessages('world')).rejects.toThrow()

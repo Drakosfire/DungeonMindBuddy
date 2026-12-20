@@ -1217,6 +1217,29 @@ it("keeps conversation when the workspace registration is pending, foreign or mi
 });
 
 
+it("restores two choices in one document and submits only the chosen key from another workspace",async()=>{
+  effect="choice";
+  const view=render(shell("build"));
+  send("Compare the accounts.");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  view.unmount();
+  const question_turn=saved[0].turn_id;
+  saved[0].user_question={question_turn,mode:"choose",surfaces:["build","workspace"],
+    prompt:"Which account?",preview:"City chronicle",consequence:"Choosing updates that account.",
+    choices:[crypto.randomUUID(),choiceKey].map((key,i)=>({key,name:"Chronicle",kind:"excerpt",
+      detail:i?"The crossing":"The founding",view:{path:"/build",parameter:"documentId",id:"city"}}))};
+  effect=undefined;
+  render(fourth());
+  const pick=await screen.findByRole("button",{name:/Chronicle excerpt · The crossing/});
+  const links=screen.getAllByRole("link",{name:/View Chronicle/});
+  expect(links).toHaveLength(2);
+  expect(links[0].getAttribute("href")).toBe(links[1].getAttribute("href"));
+  fireEvent.click(pick);
+  await waitFor(()=>expect(requests).toHaveLength(2));
+  expect(requests[1].message).toBe("Chronicle · excerpt · The crossing");
+  expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
+});
+
 it("answers a retained Adventure sheet choice from a fourth workspace without a false View link",async()=>{
   effect="choice";
   const view=render(shell("plan"));
