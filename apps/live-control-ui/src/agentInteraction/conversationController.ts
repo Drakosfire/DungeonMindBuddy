@@ -1,4 +1,4 @@
-import {isAuthoredReferenceList} from "./authoredGraphReferences";
+import {isWorldSelection} from "./authoredGraphReferences";
 import type {AgentConversationTurnLifecycleV1, AuthoredReference, WorldConversationSubmission} from "../api/types";
 
 type Retry = Readonly<NonNullable<Baseline["retry_discussion"]>>;
@@ -260,14 +260,14 @@ export function createConversation(
     accept(text: string, origin: Origin, observedReply: string | null = null, submission:Submission = {}) {
       const {reader,answer,retry,references} = submission;
       if (disposed || !text.trim()) return null;
-      if (retry && (origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
+      if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
         || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
       if (answer && (!observedReply || !thread?.expected_active_conversation_id
         || questionState(rows,answer.question_turn) !== "available")) return null;
       const key = clientKey();
       // Each selection is a flat, closed record. Copy it before notifying
       // subscribers or waiting for the thread, without opening any source.
-      const selected = references?.length && isAuthoredReferenceList(references, world)
+      const selected = references?.length && isWorldSelection(references, world)
         ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
       const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
         ...(retry && {retryDiscussion:Object.freeze({...retry})}),

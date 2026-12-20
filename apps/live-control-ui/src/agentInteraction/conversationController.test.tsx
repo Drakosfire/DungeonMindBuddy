@@ -111,7 +111,7 @@ it.each([build, prep, play])("accepts before binding on $surface and preserves e
 it.each(["Send","Enter"])("freezes selected references at %s before the thread resolves", async activation => {
   const {controller,calls} = deferred();
   const selected = [{schema:"dmb_authored_graph_reference_v1" as const,managed_world_id:"world",native_world_id:"native",
-    binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate"}];
+    binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate 🗝️"}];
   const original = {...selected[0]!};
   const clear=vi.fn();
   render(<ConversationComposer owner={controller} origin={build} text="What happened?" setText={vi.fn()}
@@ -134,10 +134,11 @@ it.each(["Send","Enter"])("freezes selected references at %s before the thread r
   expect(calls[1]!.delivery.message.origin).toEqual(play);
 });
 
-it("isolates foreign selections without dropping the message",async()=>{
+it.each([{managed_world_id:"other"},{label:"Gate\u0000"},{node_id:"gate\ud800"}])(
+  "isolates unusable selections without dropping the message (%#)",async overrides=>{
   const {controller,calls}=deferred();
   controller.accept("What happened?",prep,null,{references:[{schema:"dmb_authored_graph_reference_v1",
-    managed_world_id:"other",native_world_id:"native",binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate"}]});
+    managed_world_id:"world",native_world_id:"native",binding_version:2,graph_revision:"r2",node_id:"gate",label:"Gate",...overrides}]});
   await act(async()=>{controller.bind(empty);});
   expect(calls[0]!.delivery.message.text).toBe("What happened?");
   expect(calls[0]!.delivery.message).not.toHaveProperty("references");
