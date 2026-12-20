@@ -14,7 +14,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
   draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,
 ) {
   const undo=useRef<{before:D;after:D}|null>(null);
-  const [panel,open]=useState<{source:string|null;anchor:HTMLElement}|null>(null);
+  const [panel,open]=useState<{source:string|null;anchor:HTMLElement;editor?:{condition?:string}}|null>(null);
   const [error,warn]=useState('');
   function track(before:D,after:D) {
     undo.current=before.effects!==after.effects&&undo.current?.before!==after?{before,after}:null;
@@ -30,8 +30,8 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
     const related=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
-    const simple=draft.schema==='dmb_combat_encounter_draft_v1'
-      ?related.filter(item=>canEndDirectly(draft,item)):[];
+    const standard=draft.schema==='dmb_combat_encounter_draft_v1';
+    const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
     const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
       ?draft.entities.find(entity=>entity.id===id)?.conditions??[]:[];
@@ -39,6 +39,10 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
     return <>
+      {standard&&items.map(item=>
+        <button key={item.id} type="button" className="combat-effect-chip" disabled={disabled}
+          aria-haspopup="dialog" title={[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>◇ {item.name}</button>)}
       {simple.map(item=><span key={item.id} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
           title={item.name} onClick={e=>open({source:id,anchor:e.currentTarget})}>{item.name}</button>
@@ -50,9 +54,9 @@ export function useEffectControls<D extends AnyCombatDraft>(
           }}>×</button>
       </span>)}
       <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
-        aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={title||'Add ongoing effect'}
-        onClick={e=>open({source:id,anchor:e.currentTarget})}>
-        {label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
+        aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={standard?'Add condition':title||'Add ongoing effect'}
+        onClick={e=>open({source:id,anchor:e.currentTarget,editor:standard?{}:undefined})}>
+        {!standard&&label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
       </button>
     </>;
   }
@@ -91,8 +95,11 @@ export function useEffectControls<D extends AnyCombatDraft>(
       const last=undo.current;
       if(last?.after===draft)write(draft,last.before);
     }}>Undo effect</button>}
-    {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} close={close}
+    {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} editor={panel.editor} close={close}
       commit={next=>next.schema===draft.schema&&write(draft,next as D)}/>}
   </>;
-  return {track,row,concentration,rail};
+  function editCondition(source:string,condition:string,anchor:HTMLElement) {
+    open({source,anchor,editor:{condition}});
+  }
+  return {track,row,concentration,rail,editCondition};
 }
