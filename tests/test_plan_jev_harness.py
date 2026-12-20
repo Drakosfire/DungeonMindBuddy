@@ -413,7 +413,8 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=()):
+                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
+                      session_kind=None):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -630,7 +631,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source or world_page else "review_after_reads"
+                    choice = "finish_if_selected_reads_succeed" if published or source or world_page or session_kind else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
@@ -638,6 +639,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
+                    if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
+                        target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
+                            session_kind, "Session notes")
+                        include = candidate["kind"].startswith(target)
+                        item.update(choice="include" if include else "exclude",
+                                    probabilities={"include": float(include), "exclude": float(not include)})
+                        continue
                     if world_page:
                         if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
                             assert "névé" in candidate["kind"]
@@ -1216,7 +1224,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" else 1)
+    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -2025,6 +2033,75 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
     with pytest.raises(HTTPException) as failure:
         catalog.discover_world_catalogs(adapter)
     assert failure.value.status_code == 403
+
+
+@pytest.mark.parametrize(("surface", "kind"), [
+    ("workspace", "review"), ("plan", "review"), ("build", "review"), ("play", "review"),
+    ("workspace", "plan"), ("workspace", "preparation"), ("workspace", "stale"), ("workspace", "mixed"),
+])
+def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_path, request, surface, kind):
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.play import campaign_session
+    from tests.application_state import test_play_run_editions_postgres as editions
+    from tests.application_state import test_session_evidence_consumers as sessions
+    from tests.hosted_world_discussion import hosted_discussion
+
+    monkeypatch.setattr(editions, "WORLD", "managed")
+    monkeypatch.setattr(sessions, "WORLD", "managed")
+    run = sessions.ended_session("The ferryman joined.", "The Watcher stayed home.")
+    actual = campaign_session.read_campaign_session
+    opened = []
+
+    def record_read(**kwargs):
+        opened.append(kwargs)
+        if kind == "stale":
+            raise ApplicationStateNotFoundError("Superseded review")
+        return actual(**kwargs)
+
+    monkeypatch.setattr(campaign_session, "read_campaign_session", record_read)
+    if kind == "mixed":
+        from tests.page_fixtures import create_page_fixture, save_page
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id,
+                  "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(
+            application_state_dsn, monkeypatch, tmp_path, surface,
+            "world_page" if kind == "mixed" else "unavailable", request,
+            message_override="What happened last session and what did Névé hide?",
+            hosted=boundary, session_kind=kind)
+    read, = opened
+    assert str(read["run_id"]) == run and read["world_id"] == "managed" and read["review_revision"] == 1
+    assert read["include_plan"] == (kind == "plan")
+    assert read["include_preparation"] == (kind == "preparation")
+    execution = turn.graph_context_execution
+    event, = (e for e in execution.events if e.kind == "world_session_read_v1")
+    if kind == "stale":
+        assert event.record is None
+        assert not any(e.kind == "native_read_batch_concluded_v1"
+                       and e.selection_event_id == event.selection_event_id for e in execution.events)
+        return
+    assert event.record.source.kind == ("review" if kind == "mixed" else kind)
+    closure, = (e for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+    assert event.event_id in closure.read_event_ids and event.selection_event_id == closure.selection_event_id
+    assert len(closure.read_event_ids) == (2 if kind == "mixed" else 1)
+    from application_state.agent_conversation import world_session_selection as selection
+    before = execution.model_copy(update={"events": execution.events[:event.sequence]})
+    with pytest.raises(ValueError, match="Only the App owner"):
+        selection.materialize(before, event, lambda _: None)
+    pending = event.model_copy(update={"record": None})
+    with pytest.raises(ValueError, match="unused World selection"):
+        selection.materialize(before, pending.model_copy(update={"handle": "completed-session:forged"}), lambda _: None)
+    with pytest.raises(PermissionError):
+        selection.materialize(before, pending, lambda _: False)
+    assert len(opened) == 1
+    data = execution.model_dump(mode="json", by_alias=True)
+    data["events"][event.sequence]["record"]["session"]["review_revision"] += 1
+    with pytest.raises(ValueError, match="exact selected record"):
+        type(execution).model_validate_json(json.dumps(data))
 
 
 def test_world_revision_uses_shared_source_and_reply_votes():

@@ -2746,6 +2746,7 @@ class AgentConversationService:
         requested_work_proof: dict | None = None,
         related_page_materializer=None,
         saved_statblock_materializer=None,
+        session_authorize=None,
         authored_object_result_proof=None,
         authored_prepared_request_json=None,
         plan_authoring_reservation=None,
@@ -2957,6 +2958,9 @@ class AgentConversationService:
                 return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
+                from .world_session_selection import WorldSessionRead, materialize
+                if type(event) is WorldSessionRead:
+                    event = materialize(execution, event, session_authorize)
                 if isinstance(event,RelatedPageInclusion):
                     validate_related_inclusion(event,turn.graph_context_execution,(related_page_proof or {}).get("request_json"))
                 if isinstance(event,RelatedPagesSelection):
@@ -3684,6 +3688,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_world_session_read(self, world_id, conversation_id, turn_id, *,
+                                  expected_revision, expected_attempt, event, authorize):
+        from .world_session_selection import WorldSessionRead
+
+        if type(event) is not WorldSessionRead:
+            raise ApplicationStateValidationError("Expected a World session read")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id", session_authorize=authorize)
 
     def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):

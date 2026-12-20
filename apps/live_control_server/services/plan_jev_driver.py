@@ -258,6 +258,9 @@ class PlanJevDriver:
                 for match in query.assertion_matches if match.assertion_id not in self.native_assertion_attempts)
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
+        if getattr(self.adapter.request, "world_question", False):
+            from application_state.agent_conversation.world_session_selection import candidates
+            result.extend(candidates(self.adapter._broker_execution().events))
         result.extend(self._saved_statblock_candidates())
         result.extend(self.native_sources.offered(view=source_view) if source_view is not None
                       else self.native_sources.offered())
@@ -454,7 +457,17 @@ class PlanJevDriver:
 
             def acquire_other(handle, following):
                 nonlocal combined_pages
-                if handle in self.saved_statblocks:
+                from application_state.agent_conversation.world_session_selection import PREFIX, WorldSessionRead
+                if handle.startswith(PREFIX):
+                    from uuid import uuid4
+                    from .agent_turn_service import _require_fresh_execution_append
+
+                    adapter = self.adapter
+                    read = WorldSessionRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+                        handle=handle, selection_event_id=admitted.event_id, record=None)
+                    adapter.turn = _require_fresh_execution_append(adapter.fence.append(
+                        "record_world_session_read", "event", read, authorize=adapter.authorize_saved_context))
+                elif handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
                     if self.shared_build_pages or handle in combined_pages:

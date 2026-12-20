@@ -39,6 +39,7 @@ from .native_retrieval import (
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
 from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection, validate_selection_history
+from .world_session_selection import WorldSessionRead, require_selection as require_session_selection
 from .native_play_source_settlement import (
     NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
 )
@@ -758,7 +759,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildGeneratedImageCompletionBindingV1
     | t.BuildImageMoveCompletionBindingV1
     | t.PlanJevRetrievalSelectionV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativePlayIntentSelectedV1 | NativeReadBatchConcludedV1 | t.PlanRequestedWorkSelectedV2 | NativePlanRequestedWorkSelectedV3 | NativePlanOpeningSelectedV1 | NativePlanOpeningSelectedV2 | NativePlanOpeningSelectedV3
-    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1
+    | NativePlaySourceStartedV1 | NativePlaySourceSettledV1 | WorldSessionRead
     | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativePlanRequestSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1 | t.NativeAuthoredSourceReadV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
@@ -1210,6 +1211,8 @@ class SurfaceNativeExecutionV1(Strict):
                                or str(page.document_id) == str(action.intent.primary_work.object_id)
                                for page in event.pages)):
                     raise ValueError("Plan page catalog differs from the settled source-seeking work")
+            if type(event) is WorldSessionRead:
+                require_session_selection(self, event)
             if type(event) is NativePlaySourceSettledV1 and event.world_sessions is not None:
                 if (type(self.policy.action) is not NativeWorldActionV1
                         or event.world_sessions.world_id != self.policy.action.intent.world_id):
