@@ -72,6 +72,14 @@ def _buddy_navigation(destination):
         if (url.scheme not in {'', 'http', 'https'}
                 or url.hostname not in {None, 'buddy.dungeonmind.net', 'localhost', '127.0.0.1'}):
             return False
+        if url.path == '/play':
+            query = parse_qs(url.query)
+            runs = query.get('run', [])
+            revisions = query.get('evidence_revision', [])
+            if len(runs) != 1 or len(revisions) != 1 or not revisions[0].isdecimal():
+                return False
+            UUID(runs[0])
+            return True
         if url.path == '/build':
             values = parse_qs(url.query).get('documentId', [])
             if len(values) != 1:
