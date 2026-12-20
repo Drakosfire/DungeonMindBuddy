@@ -335,8 +335,7 @@ def test_separate_usage_receipt():
             read(bad)
 
 
-def test_placement_usage_requires_separate_accounting(tmp_path):
-    import json
+def test_placement_usage_requires_separate_accounting():
 
     def event(key, sequence, **fields):
         return dict(
@@ -375,9 +374,8 @@ def test_placement_usage_requires_separate_accounting(tmp_path):
         runtime_api_request_id="generationengine:placement",
         usage=dict(status="reported", input_tokens=12, output_tokens=4),
     )
-    path = tmp_path / "worker.log"
 
-    def read(extra, records, client="key"):
+    def read(extra, records, client="key", opening=None, truncated=False):
         log = dict(
             schema="dmb_agent_turn_trace_v1",
             turn_id=client,
@@ -388,8 +386,11 @@ def test_placement_usage_requires_separate_accounting(tmp_path):
             ]
             + records,
         )
-        path.write_text("dmb_agent_turn_trace " + json.dumps(log) + "\n")
+        if opening:
+            log["model_calls"][0].update(opening)
         events = lifecycle("opening", 0) + extra + lifecycle("writer", 6)
+        if truncated:
+            events = events[3:]
         row = dict(
             world_id="w",
             conversation_id="c",
@@ -404,10 +405,20 @@ def test_placement_usage_requires_separate_accounting(tmp_path):
             "w",
             "c",
             "t",
-            accounting=lambda: capture._accounting(path, "key"),
+            accounting=lambda: capture._accounting(log, "key"),
         )
 
     assert len(read([one], [account])) == 3
+    with pytest.raises(ValueError):
+        read([one], [account], truncated=True)
+    for change in (
+        {"status": "error"},
+        {"usage": dict(account["usage"], input_tokens=99)},
+    ):
+        with pytest.raises(ValueError):
+            read([one], [account], opening=change)
+    with pytest.raises(ValueError):
+        read([dict(one, sequence=3)], [account])
     with pytest.raises(ValueError):
         read([], [account])
     with pytest.raises(ValueError):

@@ -134,13 +134,12 @@ def _valid_call(events, prompts):
     )
 
 
-def _single_usage(event, accounting):
+def _matches_usage(event, accounting):
     # Placement and revision selection emit usage directly. Require a
     # separate successful runtime record for the same GenerationEngine ID.
     duration = event.get("duration_ms")
     if (
         event["outcome"] != "response_received"
-        or (event["provider"], event["model"]) != ("typesafe", "jev-1.14.0")
         or type(duration) not in (int, float)
         or not 0 <= duration < float("inf")
         or type(event.get("sequence")) is not int
@@ -170,21 +169,14 @@ def _single_usage(event, accounting):
     )
 
 
-def _accounting(path, client_id):
-    rows = []
-    with path.open() as stream:
-        for line in stream:
-            if line.startswith("dmb_agent_turn_trace "):
-                row = json.loads(line.split(" ", 1)[1])
-                if row.get("turn_id") == client_id and row.get("model_calls"):
-                    rows.append(row)
+def _accounting(trace, client_id):
     if (
-        len(rows) != 1
-        or rows[0].get("schema") != "dmb_agent_turn_trace_v1"
-        or rows[0].get("status") != "ok"
+        trace.get("schema") != "dmb_agent_turn_trace_v1"
+        or trace.get("turn_id") != client_id
+        or trace.get("status") != "ok"
     ):
         raise ValueError("Missing or ambiguous runtime accounting")
-    return rows[0]["model_calls"]
+    return trace["model_calls"]
 
 
 def calls(trace, world, thread, turn, *, accounting=None):
@@ -239,11 +231,22 @@ def calls(trace, world, thread, turn, *, accounting=None):
             or {r.get("runtime_api_request_id") for r in records} != expected
         ):
             raise ValueError("Runtime attempt IDs differ from context trace")
-        if any(
-            len(events[k]) != 1 or not _single_usage(events[k][0], records)
-            for k in singles
-        ):
-            raise ValueError("Invalid usage-only call")
+        if any(not _matches_usage(group[-1], records) for group in events.values()):
+            raise ValueError("Inconsistent runtime usage")
+        if singles:
+            first = next(iter(events))
+            jev = ("typesafe", "jev-1.14.0")
+            if (
+                first not in prompts
+                or (found[first]["provider"], found[first]["model"]) != jev
+                or any(
+                    len(events[k]) != 1
+                    or (found[k]["provider"], found[k]["model"]) != jev
+                    or events[k][0]["sequence"] <= events[first][-1]["sequence"]
+                    for k in singles
+                )
+            ):
+                raise ValueError("Invalid usage-only call")
     if (
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != "completed"
@@ -302,7 +305,7 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         world,
         thread,
         tid,
-        accounting=lambda: _accounting(dest.parents[2] / "worker.log", key),
+        accounting=lambda: _accounting(answer["answer"]["trace"], key),
     )
     immutable_save(dest, "provider-calls", inventory)
     if not inventory or visible["visible_ms"] is None:
