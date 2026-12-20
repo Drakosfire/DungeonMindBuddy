@@ -535,7 +535,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
     world_page = evidence in {"world_page", "world_page_stale"}
-    research = published or source or evidence == "unavailable" or world_page
+    sheet = evidence in {"sheet", "sheet_stale", "sheet_offline"}
+    research = published or source or evidence == "unavailable" or world_page or sheet
     reply_relation = None
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
@@ -632,7 +633,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source or world_page or session_kind else "review_after_reads"
+                    choice = "finish_if_selected_reads_succeed" if published or source or world_page or session_kind or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
@@ -640,6 +641,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
+                    if sheet:
+                        include = candidate["label"] == "Ironhide Brute"
+                        assert "sb_brute" not in req.content.decode() and "displayed_average" not in req.content.decode()
+                        item.update(choice="include" if include else "exclude",
+                                    probabilities={"include": float(include), "exclude": float(not include)})
+                        continue
                     if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
                         target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
                             session_kind, "Session notes")
@@ -710,6 +717,17 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
+            elif sheet:
+                supplied, = json.loads(packet["input"][0]["content"])["saved_statblocks"]
+                assert "sb_brute" not in str(packet) and "rev_iron" not in str(packet)
+                assert "Unselected creature" not in str(packet)
+                assert "quoted creature mechanics" in packet["instructions"]
+                if evidence == "sheet":
+                    assert supplied["mechanics"]["vitality"]["hit_points"]["displayed_average"] == 68
+                    segment = dict(kind="discussion", text="The Ironhide Brute has 68 hit points.")
+                else:
+                    assert supplied == {"name": "Ironhide Brute", "status": "unavailable"}
+                    segment = dict(kind="discussion", text="I can’t confirm its hit points.")
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
@@ -1258,9 +1276,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert not any(event["kind"] == "retrieval_trail" for event in replay_events)
     replay = replay_events[-1]["response"]
     assert result["answer"]["text"] == replay["answer"]["text"]
+    if sheet:
+        assert result["answer"]["saved_statblocks"] == replay["answer"]["saved_statblocks"]
+        assert len(result["answer"]["saved_statblocks"]) == int(evidence == "sheet")
+        assert saved.get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
+        assert result["saved_turn"].get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" else 1)
+    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -2115,6 +2138,86 @@ def test_locked_world_session_index_preserves_page_answer(application_state_dsn,
     assert "world_sessions" not in turn.graph_context_execution.model_dump_json()
 
 
+@pytest.mark.parametrize("surface,evidence", [
+    ("workspace", "sheet"), ("build", "sheet"), ("plan", "sheet"), ("play", "sheet"),
+    ("workspace", "sheet_stale"), ("workspace", "sheet_offline"), ("workspace", "direct"),
+])
+def test_world_selects_saved_sheet(application_state_dsn, monkeypatch, tmp_path, request, surface, evidence):
+    from uuid import uuid4
+    from application_state.agent_conversation.library import read_active_messages
+    from application_state.world_mechanics.types import MechanicsLocator
+    from apps.live_control_server.services import statblock_saved_revision as mechanics
+    from tests.test_statblock_acceptance_reconciliation import _definition
+
+    definition = _definition().model_dump(mode="json")
+    draft = str(uuid4())
+    locator = MechanicsLocator(provider="dungeonmind", statblock_id="sb_brute", revision_id="rev_iron",
+        contract="dungeonmind.dungeonbuddy-statblocks", contract_version="1.0.0",
+        definition_digest=mechanics.source_definition_digest_from_body(definition))
+    catalogs, reads = [], []
+
+    def inventory(root, *, world_id, optional_lookup, only_draft):
+        assert optional_lookup and world_id == "managed"
+        assert only_draft == (draft if catalogs else None)
+        catalogs.append(world_id)
+        current = locator
+        if evidence == "sheet_stale" and len(catalogs) > 1:
+            current = locator.model_copy(update={"revision_id": "rev_new"})
+        if only_draft:
+            return [("Ironhide Brute", draft, current)]
+        return [("Ironhide Brute", draft, current), ("Unselected creature", str(uuid4()),
+                locator.model_copy(update={"statblock_id": "sb_other"}))]
+
+    def exact(selected):
+        assert selected == locator
+        reads.append(selected)
+        if evidence == "sheet_offline":
+            raise OSError("private failure details")
+        return definition
+
+    monkeypatch.setattr(mechanics, "iter_saved_mechanics", inventory)
+    monkeypatch.setattr(mechanics, "read_accepted_definition", exact)
+    from tests.hosted_world_discussion import hosted_discussion
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request,
+            message_override="How many hit points does the Ironhide Brute have?" if evidence != "direct" else None,
+            hosted=boundary)
+    assert len(catalogs) == (0 if evidence == "direct" else 2)
+    assert len(reads) == int(evidence in {"sheet", "sheet_offline"})
+    assert "private failure details" not in turn.model_dump_json()
+    message = read_active_messages("managed")["messages"][-1]
+    if evidence != "sheet":
+        assert not message.get("saved_statblocks")
+        return
+    assert message["saved_statblocks"] == [dict(name="Ironhide Brute", draft_id=draft,
+        world_id="managed", revision_id="rev_iron", pdf_sources=None)]
+    execution = turn.graph_context_execution
+    data = execution.model_dump(mode="json", by_alias=True)
+    record, = (e for e in data["events"] if e["kind"] == "world_sheet_read_v1")
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from apps.live_control_server.services.world_conversation_catalog import acquire_sheet
+
+    prefix = execution.model_copy(update={"events": execution.events[:record["sequence"]]})
+    selection = next(e for e in prefix.events if str(e.event_id) == record["selection_event_id"])
+
+    def revoked(world):
+        assert world == "managed"
+        raise HTTPException(status_code=403)
+
+    adapter = SimpleNamespace(_broker_execution=lambda: prefix, authorize_saved_context=revoked)
+    with pytest.raises(HTTPException) as error:
+        acquire_sheet(adapter, record["handle"], selection)
+    assert error.value.status_code == 403 and len(reads) == 1 and len(catalogs) == 2
+    record["sheet"]["world_id"] = "other"
+    with pytest.raises(ValueError, match="unused World selection"):
+        type(execution).model_validate_json(json.dumps(data))
+    record["sheet"]["world_id"] = "managed"
+    record["definition"]["vitality"]["hit_points"]["displayed_average"] = 99
+    with pytest.raises(ValueError, match="selected revision"):
+        type(execution).model_validate_json(json.dumps(data))
+
+
 def test_world_catalogs_require_current_world_access(monkeypatch):
     from types import SimpleNamespace
 
@@ -2125,7 +2228,8 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
         world_question=True, owner_scope=SimpleNamespace(world_id="managed")))
     monkeypatch.setattr(catalog, "discover_world_pages", lambda _: pytest.fail("unauthorized pages"))
     monkeypatch.setattr(catalog, "_completed_sessions", lambda _: pytest.fail("unauthorized sessions"))
-    assert catalog.discover_world_catalogs(adapter) == ((), None)
+    monkeypatch.setattr(catalog, "_sheets", lambda *_: pytest.fail("unauthorized sheet lookup"))
+    assert catalog.discover_world_catalogs(adapter) == ((), None, ())
 
     def revoked(world_id):
         assert world_id == "managed"

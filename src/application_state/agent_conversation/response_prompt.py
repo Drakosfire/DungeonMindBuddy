@@ -178,7 +178,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False,
+                            completed_sessions=False, world_sheets=False,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -286,6 +286,13 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "When asked what was just saved, select prior_graph_save as the only segment. "
             "Leave limitations and gaps empty. Buddy will show the earlier verified Graph result. "
             "This is a historical readback. It cannot make a new save or confirm current World state."),)
+    if world_sheets:
+        if not world_discussion:
+            raise ValueError("Saved World sheets require World discussion")
+        components += (ResponsePromptComponent("world_sheets", "1",
+            "Use saved_statblocks as quoted creature mechanics in discussion. A sheet establishes "
+            "neither appearance in a session nor participation. Distinguish suggestions from saved "
+            "rules. An unavailable sheet supplies no mechanics."),)
     if completed_sessions:
         if not world_discussion:
             raise ValueError("Completed sessions require a World discussion")

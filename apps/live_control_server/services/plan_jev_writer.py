@@ -713,6 +713,7 @@ class PlanJevWriter:
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
+                world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
@@ -877,10 +878,13 @@ class PlanJevWriter:
                 code='build_writer_context_over_budget', actual=estimate+self.output_reserve, limit=self.context_limit)
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
-            if getattr(self, "provider_work", None) and self.provider_work.get("completed_sessions"):
+            if getattr(self, "provider_work", None) and (
+                self.provider_work.get("completed_sessions")
+                or a.request.world_question and self.provider_work.get("saved_statblocks")
+            ):
                 check = getattr(a, "authorize_saved_context", None)
                 if not callable(check) or check(a.fence.turn.world_id) is not None:
-                    raise ApplicationStateConflictError("World session access changed before writer dispatch")
+                    raise ApplicationStateConflictError("World evidence access changed before writer dispatch")
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,

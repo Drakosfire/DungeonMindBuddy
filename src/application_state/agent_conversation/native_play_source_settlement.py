@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, Field, model_validator
 
+from application_state.world_mechanics.types import MechanicsLocator
 from .build_related_pages import PagePointer
 from .native_corpus import NativeCorpusAuthorityV1
 from .native_context import Digest, NativePlayWorldPendingV1
@@ -42,6 +43,13 @@ class WorldSessionCatalog(Strict):
         return self
 
 
+class WorldSheetPointer(Strict):
+    world_id: str
+    name: str = Field(min_length=1)
+    draft_id: UUID
+    locator: MechanicsLocator
+
+
 class NativePlaySourceSettledV1(Strict):
     kind: Literal["native_play_source_settled_v1"] = "native_play_source_settled_v1"
     event_id: UUID
@@ -50,6 +58,7 @@ class NativePlaySourceSettledV1(Strict):
     authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
     query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
     # Host-only offer captured once after a World evidence decision.
+    world_sheets: tuple[WorldSheetPointer, ...] = Field(default=(), exclude_if=lambda entries: not entries)
     world_sessions: WorldSessionCatalog | None = Field(default=None, exclude_if=lambda value: value is None)
     world_pages: tuple[PagePointer, ...] = Field(default=(), exclude_if=lambda pages: not pages)
 

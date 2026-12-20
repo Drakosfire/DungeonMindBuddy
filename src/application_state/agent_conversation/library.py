@@ -293,7 +293,7 @@ def _message_reply_object(row, provenance, conversation):
     return _reply_object_projection(completion,provenance,row['world_id'],conversation,row['turn_id'])
 
 
-_SAVED_STATBLOCK_PREVIEW_SELECT = """CASE WHEN surface_id='build' AND status='completed' THEN (
+_SAVED_STATBLOCK_PREVIEW_SELECT = """CASE WHEN status='completed' THEN (
             SELECT jsonb_agg(jsonb_build_object(
                 'name', event->'definition'->'identity'->'name',
                 'world_id', event->'world_id', 'draft_id', event->'draft_id',
@@ -309,9 +309,15 @@ _SAVED_STATBLOCK_PREVIEW_SELECT = """CASE WHEN surface_id='build' AND status='co
                             AND claim->>'assertion_id'=item->>'assertion_id'
                             AND claim->>'evidence_ref_id'=item->>'evidence_ref_id')))
                 ELSE NULL END))
-            FROM jsonb_array_elements(graph_context_execution->'events') AS event
-            WHERE event->>'kind'='build_saved_statblock_read_v1'
-                AND event->>'world_id'=t.world_id
+            FROM (
+                SELECT CASE WHEN item->>'kind'='world_sheet_read_v1'
+                    THEN (item->'sheet') || jsonb_build_object('definition', item->'definition')
+                    ELSE item END AS event
+                FROM jsonb_array_elements(graph_context_execution->'events') AS item
+                WHERE (item->>'kind'='world_sheet_read_v1' AND jsonb_typeof(item->'definition')='object')
+                   OR (t.surface_id='build' AND item->>'kind'='build_saved_statblock_read_v1')
+            ) AS sheets
+            WHERE event->>'world_id'=t.world_id
         ) END AS saved_statblocks"""
 
 

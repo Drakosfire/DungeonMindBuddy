@@ -8,6 +8,13 @@ from application_state.world_mechanics.types import MechanicsLocator
 from .native_statement_input import Strict
 
 
+MECHANICS_FIELDS = (
+    'identity', 'abilities', 'challenge', 'communication', 'defenses',
+    'flavor_text', 'lair', 'movement', 'phases', 'proficiencies',
+    'resources', 'rule_elements', 'senses', 'vitality',
+)
+
+
 class SavedStatblockPdfCrop(Strict):
     assertion_id: str = Field(min_length=1)
     evidence_ref_id: str = Field(pattern=r"^(?:pdf-region:.+|ev:[0-9a-f]{64})$")

@@ -460,16 +460,8 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       (t.conversation_draft_available !== true || t.status !== 'completed' || t.provenance.surface_id !== 'build')) {
       throw new Error('Invalid conversation draft marker.');
     }
-    if (t.saved_statblocks !== undefined && (!Array.isArray(t.saved_statblocks)
-      || t.saved_statblocks.some((reference: unknown) => !reference || typeof reference !== 'object'
-        || !('name' in reference) || !('world_id' in reference)
-        || !('draft_id' in reference) || !('revision_id' in reference)
-        || !exactObject(reference, ['name', 'world_id', 'draft_id', 'revision_id', ...(Object.hasOwn(reference, 'pdf_sources') ? ['pdf_sources'] : [])])
-        || typeof reference.name !== 'string' || reference.world_id !== world
-        || !uuid(reference.draft_id) || typeof reference.revision_id !== 'string'
-        || !/^rev_[a-z0-9]+$/.test(reference.revision_id)
-        || ('pdf_sources' in reference && reference.pdf_sources !== null
-          && !validSavedStatblockPdfSources(reference.pdf_sources, world))))) throw new Error('Saved statblock references are invalid.');
+    if (t.saved_statblocks !== undefined && !validSavedStatblocks(t.saved_statblocks,world))
+      throw new Error('Saved statblock references are invalid.');
     t.citation_preview=t.status==='completed'?readSavedCitationPreview(t.citation_preview,world,t.provenance.surface_id,t.assistant_text):null;
     last = t.sequence;
 }
@@ -500,6 +492,20 @@ export function validateMessageLinks(messages:ActiveConversationMessages["messag
       || successor.retry_lineage.predecessor_id!==row.turn_id || successor.retry_lineage.ordinal!==r.ordinal+1
       || successor.sequence<=row.sequence)) throw new Error('Saved retry lineage does not match its successor.');
   }
+}
+
+export function validSavedStatblocks(value: unknown, world: string):
+  value is NonNullable<ActiveConversationMessages["messages"][number]["saved_statblocks"]> {
+  return Array.isArray(value)
+      && !value.some((reference: unknown) => !reference || typeof reference !== 'object'
+        || !('name' in reference) || !('world_id' in reference)
+        || !('draft_id' in reference) || !('revision_id' in reference)
+        || !exactObject(reference, ['name', 'world_id', 'draft_id', 'revision_id', ...(Object.hasOwn(reference, 'pdf_sources') ? ['pdf_sources'] : [])])
+        || typeof reference.name !== 'string' || reference.world_id !== world
+        || !uuid(reference.draft_id) || typeof reference.revision_id !== 'string'
+        || !/^rev_[a-z0-9]+$/.test(reference.revision_id)
+        || ('pdf_sources' in reference && reference.pdf_sources !== null
+          && !validSavedStatblockPdfSources(reference.pdf_sources, world)));
 }
 
 function validSavedStatblockPdfSources(value: unknown, world: string): boolean {
