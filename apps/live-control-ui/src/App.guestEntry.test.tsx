@@ -253,7 +253,8 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
     const mounted = render(<App />);
 
-    expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
+    // The first visit also transforms the deferred graph module on a cold runner.
+    expect(await screen.findByRole("button", { name: "Lina, person" }, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
     const launcher = screen.getByRole("button", { name: "Open conversation" });
     expect(launcher).toHaveAttribute("aria-expanded", "false");

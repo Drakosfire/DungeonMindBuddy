@@ -292,7 +292,7 @@ describe("App inspector integration", () => {
     window.history.pushState({}, "", "/graph");
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /buddy graph playground/i }, { timeout: 3000 })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
     expect(screen.getByText("Buddy playground · private graph")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Graph tools" }));
