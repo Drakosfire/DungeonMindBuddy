@@ -92,6 +92,23 @@ export interface UserQuestion {
   choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string} | null}[]
 }
 
+// A document link opens a container. Two choices in it need distinct visible
+// excerpts as well as distinct keys. A node link already identifies one choice.
+function distinctDestinations(choices: UserQuestion['choices']) {
+  const seen = new Map<string, Set<string>>()
+  for (const {view, detail} of choices) {
+    if (!view) return false
+    const destination = view.path + ':' + (uuid(view.id) ? view.id.toLowerCase() : view.id)
+    const excerpt = detail.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')
+    const prior = seen.get(destination)
+    if (prior) {
+      if (view.parameter !== 'documentId' || !excerpt || prior.has('') || prior.has(excerpt)) return false
+      prior.add(excerpt)
+    } else seen.set(destination, new Set([excerpt]))
+  }
+  return true
+}
+
 export function validQuestion(value: unknown, turn: string): value is UserQuestion {
   const question = value as UserQuestion
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
@@ -111,9 +128,9 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
         exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
       && ((c.view.path === '/graph' && c.view.parameter === 'node')
         || (c.view.path === '/build' && c.view.parameter === 'documentId'))))
-    && new Set(question.choices.map(c => c.key)).size === question.choices.length
+    && new Set(question.choices.map(c => c.key.toLowerCase())).size === question.choices.length
     && (question.choices.every(c=>c.view !== null)
-      ? new Set(question.choices.map(c => c.view!.path + ':' + c.view!.id)).size === question.choices.length
+      ? distinctDestinations(question.choices)
       : question.choices.length > 1 && question.choices.every(c=>c.view === null)
         && new Set(question.choices.map(c => c.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))).size === question.choices.length)
 }
