@@ -997,9 +997,16 @@ def test_world_opening_keeps_factual_source_scope_and_verifies_earlier_discussio
     for contextual in (True, False):
         assert c.opening_work_question(prior, contextual=contextual)["criteria"] == (
             c.opening_work_question(before_preview, contextual=contextual)["criteria"])
-        assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
+        pre_creation = "5a39e6487a25e582df6012af1302b02f196dfcc370f2b3a97c277e58f3605c4d"
+        assert c.known_semantics(pre_creation, "0947d6bd9e564290c487bc116c89020af11113d657ca3c1505ee642d8da2dddc")
+        previous = c.opening_work_question(pre_creation, contextual=contextual)["criteria"]
+        assert previous == {
             **c.opening_work_question(before_preview, contextual=contextual)["criteria"],
-            "preview_graph_connect": None,
+            "preview_graph_connect": None, "prepare_combat": None, "preview_prepare_combat": None,
+            "revise_passage": None, "preview_revise_passage": None,
+        }
+        assert c.opening_work_question(c.WORLD_MENU, contextual=contextual)["criteria"] == {
+            **previous, "graph_add": None, "graph_create_and_connect": None,
         }
     current = c.opening_discussion_source_question(menu_digest=c.WORLD_MENU)
     assert c._PRIOR_SCOPED_MENU == "7d7ae328158fef4e7483da3c64f34c0440fab377dd44119ab6478ba5dc2cfa59"

@@ -613,8 +613,8 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("interrupted", [False, True])
-def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted):
+@pytest.mark.parametrize("interrupted", [False, True, "legacy"])
+def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted, application_state_dsn):
     import json
     from apps.live_control_server.services import conversation_graph_write as commands
 
@@ -630,9 +630,24 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         "message": "Create a person named Witness and connect it to Tower as located in.",
     }
     writes = []
+    import psycopg
+    from tests.test_pi_graph_connect import Wire
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    wire = Wire("graph_create_and_connect")
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic")
 
     def execute(command, *, principal, world_id, turn_id, **context):
         assert command.name == "Witness" and world_id == chat.world
+        if interrupted == "legacy":
+            assert not wire.calls and command.dispatch is None
+            writes.append(turn_id)
+            raise commands.GraphWriteUnverified("Legacy commit reply interrupted")
+        assert wire.calls == 1 and command.dispatch.capability == command.tool
+        # Model the owner's journal transaction. Worker loss tests use the real store.
+        with psycopg.connect(application_state_dsn) as conn:
+            command.dispatch.authorize(conn, world_id, principal.subject)
+            conn.execute("INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
+                         (turn_id, turn_id))
         writes.append(turn_id)
         if interrupted and len(writes) == 1:
             raise commands.GraphWriteUnverified("Commit reply interrupted")
@@ -640,18 +655,20 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
             node_id="witness", assertion_id="witness-at-tower"))
 
     monkeypatch.setattr(commands, "execute", execute)
-    # A local GM has conversation access without the hosted write grant.
-    # Exercise that identity through the governed harness, not this injected FakeRuntime.
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
         role="player", subject="fixture", auth_method="hosted_owner"))
     denied = chat.client.post(TURN_URL, json=payload)
     assert denied.status_code == 403, denied.text[:300]
-    assert not writes and not chat.runtime.invocations
+    assert not writes and not wire.calls
     assert _status(chat.client, chat.world, key).json() == {"status": "unseen"}
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
         role="gm", subject="fixture", auth_method="hosted_owner"))
     if interrupted:
-        first = chat.client.post(TURN_URL, json=payload)
+        # The old direct path dropped the editor and Graph context before
+        # accepting v1. Resume that same key using today's World envelope.
+        original = ({**payload, "working_text": None, "graph_request": {"mode": "none"}}
+                    if interrupted == "legacy" else payload)
+        first = chat.client.post(TURN_URL, json=original)
         assert first.status_code == 503, first.text[:300]
         failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert failed["status"] == "unconfirmed" and failed["provenance"]["direct_graph_write"]
@@ -664,8 +681,10 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                    "continuation": {k: uncertain[k] for k in ("conversation_id", "turn_id", "revision")}}
         lookups = []
 
-        def lookup(identity, principal, *, receipt_only):
+        def lookup(identity, principal, *, receipt_only, resume=False, expected_kind=None):
             assert receipt_only
+            if interrupted != "legacy":
+                assert resume and expected_kind == "create_and_connect"
             lookups.append(identity)
             if len(lookups) == 1:
                 raise commands.explorer.NativeGraphExplorerError("binding_unavailable", "Busy", 503)
@@ -694,7 +713,7 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     replay = chat.client.post(TURN_URL, json=payload)
     assert replay.status_code == 200, replay.text[:300]
     assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
-    assert writes == [saved["turn_id"]]
+    assert writes == [saved["turn_id"]] and wire.calls == int(interrupted != "legacy")
     if interrupted:
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]

@@ -7071,7 +7071,7 @@ def test_clarification_cannot_dispatch_a_direct_graph_command():
     assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
 
 
-def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
+def test_complete_only_index_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7079,7 +7079,7 @@ def test_explicit_graph_write_uses_durable_turn_without_writer(monkeypatch, tmp_
     from apps.live_control_server.services import conversation_graph_write
 
     request = _request(
-        surface={"surface_id": "build", "instance_id": "build-main"},
+        surface={"surface_id": "index", "instance_id": "index-main"},
         owner_scope={"kind": "world", "world_id": "test-world"},
         graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None, "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         message="Create a person named Witness and connect it to Tower as located in.",
@@ -7167,16 +7167,21 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(monkeypatc
             )
         assert denied.value.status_code == 409
         return
+    from application_state.agent_conversation import AgentConversationService
+    durable = AgentConversationService()
+    monkeypatch.setattr(durable, "reconcile_turn", lambda *a, **kw: None)
+    monkeypatch.setattr(durable, "admit_conversation", lambda *a, **kw: SimpleNamespace())
     with pytest.raises(service.AgentTurnServiceError) as denied:
         service.execute_agent_turn(
             request, root=tmp_path, pointer_store=None,
             owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
             work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
             graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
-            conversation_service=SimpleNamespace(reconcile_turn=lambda *_: None),
+            conversation_service=durable,
             native_principal=principal, operator_subject=principal.subject,
         )
-    assert denied.value.code == "conversation_graph_write_denied"
+    assert denied.value.code == ("native_source_access_denied" if role == "player"
+                                 else "conversation_graph_write_denied")
 
 
 @pytest.mark.parametrize("message,transferred", [
@@ -7216,6 +7221,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
         root_id = None
     previous = service.Turn.model_construct(
         turn_id=previous_id, conversation_id=conversation_id, revision=2,
+        submitted_intent_fingerprint_v1="a" * 64 if not transferred else None,
         user_text=message, provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
     )
     current = service.Turn.model_construct(
