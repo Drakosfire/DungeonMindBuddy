@@ -11,7 +11,7 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from application_state.world_catalog.types import _validate_subject
 
 
@@ -142,7 +142,7 @@ def locked_world_review(
     except ValueError as exc:
         raise ApplicationStateValidationError("Missing exact purge identity.") from exc
 
-    with checked_unit_of_work(settlement_dsn) as conn:
+    with purge_transaction(settlement_dsn) as conn:
         try:
             binding = _lock_review_binding(conn, actor_subject, world_id)
         except psycopg.errors.LockNotAvailable as exc:
@@ -243,7 +243,7 @@ def world_library_impacts(
     if not world_ids:
         return {}
 
-    with checked_unit_of_work() as conn:
+    with purge_transaction() as conn:
         rows = conn.execute(
             """WITH eligible AS MATERIALIZED (
                 SELECT w.world_id

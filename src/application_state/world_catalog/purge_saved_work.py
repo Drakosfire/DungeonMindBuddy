@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.media_deletion import check_foreign_image_links
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from application_state.world_catalog.purge import WorldBinding, _lock_review_binding, require_world_reservation
 from application_state.world_catalog.purge_content import CONVERSATION_CONFLICT
 from application_state.world_catalog.purge_sessions import SESSION_CONFLICT
@@ -22,7 +22,7 @@ def finish_world_cleanup(binding: WorldBinding, operation_id: UUID, verified_rec
     """
     actor, world, space = binding.owner_subject, binding.managed_world_id, binding.space_id
     try:
-        with checked_unit_of_work() as conn:
+        with purge_transaction() as conn:
             row = conn.execute("""
                 SELECT cleaned_at, request FROM workspace.purge_operation
                 WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s

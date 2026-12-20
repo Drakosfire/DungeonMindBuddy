@@ -11,7 +11,7 @@ from dungeonmind.domain.canonical import canonical_sha256
 from dungeonmind.infrastructure.postgres import PostgresDatabase
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from application_state.world_catalog.purge import (
     journal_world_binding, locked_world_review, world_request_identity,
 )
@@ -39,7 +39,7 @@ def _execute(database: PostgresDatabase, actor_subject: str, operation_id: UUID,
     from worldkeeper import OwnerScopedPurgeCoordinator
     from worldkeeper.integrations.dungeonmind import DungeonMindPurgeAuthority
 
-    with checked_unit_of_work() as conn:
+    with purge_transaction() as conn:
         row = conn.execute("""
             SELECT request, native_preview, owner_preview, confirmation,
                    request_sha256, preview_sha256, purge_id, acknowledgement_sha256
