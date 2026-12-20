@@ -94,3 +94,30 @@ def retain_pdf(repo, space):
         authority="primary", visibility={"kind": "public"},
     ), data)
     return len(data)
+
+
+def test_preview_rechecks_binding_and_conflicting_claim_before_native_access(owned, monkeypatch):
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+
+    record, database, repo = owned
+    actor, world = record.owner_subject, record.world_id
+    stale = review_local_world(actor_subject=actor, world_id=world)
+    new_binding = record.native_graph_binding.model_copy(update={"native_world_id": "native:replacement",
+                                                                 "binding_version": 8})
+    save_world(record.model_copy(update={"native_graph_binding": new_binding}),
+               expected_revision=stale.binding.catalog_revision)
+    current = review_local_world(actor_subject=actor, world_id=world)
+    initialize(repo, new_binding.native_world_id)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("native head read before verifying exclusive ownership")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PostgresNativeSourceEvidenceRepository, "get_head", unexpected)
+        assert preview_native_world(database, actor_subject=actor, local=stale, operation_id=uuid4()) is None
+    operation = uuid4()
+    native, provider = preview_native_world(database, actor_subject=actor, local=current, operation_id=operation)
+    claim_world_purge(actor_subject=actor, world_id=world, operation_id=operation, expected=current,
+                      native_preview=native, provider_preview=provider, confirmation=provider["confirmation"])
+    monkeypatch.setattr(PostgresNativeSourceEvidenceRepository, "get_head", unexpected)
+    assert preview_native_world(database, actor_subject=actor, local=current, operation_id=uuid4()) is None
