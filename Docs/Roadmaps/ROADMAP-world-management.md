@@ -568,3 +568,9 @@ still drain for the original owner after dynamic admission disappears.
 
 No provider is installed by default. Keep the route disabled until native
 integration, cancellation, provisioning and production gates are met.
+
+D5 · The browser transport admits only exact hosted deletion packets.
+Validate the ordered partition, operation IDs, counts and totals before
+offering consent. Submit each reviewed batch once. A changed review needs
+fresh consent. Treat ambiguous results as unknown and recover with the
+original pairs. The client alone enables no deletion controls.

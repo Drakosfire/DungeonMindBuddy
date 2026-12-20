@@ -1,3 +1,4 @@
+import { deletionPath, deletionRequest } from "./worldDeletionContract";
 import { guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
 import type {
   WorldPlanGraphContextFailureV1,
@@ -1253,6 +1254,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     if (entryScene) expected.set("entry_scene_id", entryScene);
     return path === `${preparationPath}?${expected}`;
   }
+  if (path === deletionPath) return method === "POST" && deletionRequest(requestBodyRecord(init?.body));
   if (path === "/api/live/world-containers/inventory") {
     const body = requestBodyRecord(init?.body);
     const ids = body?.world_ids;
