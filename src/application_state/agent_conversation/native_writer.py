@@ -367,6 +367,9 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             else:
                 raise ValueError("Discussion draft must be read-only")
         from .build_related_pages import ROLE, records
+        from .world_session_answers import selected_records, writer_records
+        if selected_records(execution):
+            frame["completed_sessions"] = writer_records(execution)
         reads = records(execution)
         if reads:
             from .model_markdown import project_retained_source_markdown
@@ -526,6 +529,9 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
             from .build_related_pages import records
             if records(execution):
                 keys.add("related_authored_pages")
+            from .world_session_answers import selected_records
+            if selected_records(execution):
+                keys.add("completed_sessions")
             if requested_saved_origin(execution):
                 keys.add("saved_work")
             if execution.policy.action.intent.working_text is not None or requested_draft_origin(execution):

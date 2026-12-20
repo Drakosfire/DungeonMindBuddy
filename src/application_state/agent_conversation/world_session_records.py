@@ -157,10 +157,11 @@ def visible_record(record):
 class SessionWitness(Strict):
     record_sha256: Digest
     passage: int = Field(strict=True, ge=0)
+    visible_chars: int = Field(strict=True, gt=0, le=12000)
     quote: str = Field(min_length=1)
 
 
-def witness(record, passage, quote):
+def witness(record, passage, quote, *, visible_chars=None):
     """Bind a unique visible quote to this record. A quote is not an entailment check."""
     if type(passage) is not int or passage < 0 or not isinstance(quote, str) or not quote.strip():
         raise ValueError("Invalid session passage or quote")
@@ -168,15 +169,22 @@ def witness(record, passage, quote):
     if passage >= len(passages):
         raise ValueError("Session passage was not offered")
     text = passages[passage]["text"]
+    if visible_chars is not None:
+        if type(visible_chars) is not int or not 0 < visible_chars <= len(text):
+            raise ValueError("Invalid visible session passage length")
+        text = text[:visible_chars]
     span = unique_quote_span(text, quote)
     if span is None or span[0] == span[1]:
         raise ValueError("Session quote does not locate one visible passage")
-    return SessionWitness(record_sha256=canonical_sha256(record), passage=passage, quote=text[slice(*span)])
+    return SessionWitness(record_sha256=canonical_sha256(record), passage=passage,
+                          visible_chars=len(text), quote=text[slice(*span)])
 
 
 def open_witness(record, reference):
     """Reopen the exact visible passage after the caller authorizes the saved turn."""
-    if witness(record, reference.passage, reference.quote) != reference:
+    if (reference.record_sha256 != canonical_sha256(record)
+            or witness(record, reference.passage, reference.quote,
+                       visible_chars=reference.visible_chars) != reference):
         raise ValueError("Session citation differs from its selected record")
     view = visible_record(record)
     return {"title": view["title"], "ended_at": view["ended_at"],

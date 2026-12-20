@@ -1,5 +1,7 @@
 """Stored answer presentation only; exact source reads retain admission ownership."""
 
+from hashlib import sha256
+
 from pydantic import ValidationError
 from application_state.errors import ApplicationStateIntegrityError
 from .rules_authority_reads import validate_base_composition_summary
@@ -31,6 +33,7 @@ _SEGMENTS = {
     "draft_reference_claim",
     "related_page_claim",
     "session_summary",
+    "session_record_claim",
 }
 
 
@@ -68,7 +71,7 @@ def delivery_preview(turn):
     if (not isinstance(completion, SurfaceNativeCompletionV1)
             or not (any(getattr(completion, name, ()) for name in _FAMILIES)
                     or completion.saved_source_citations
-                    or any(s.kind in {"session_summary", "related_page_claim"} for s in completion.answer_segments))):
+                    or any(s.kind in {"session_summary", "related_page_claim", "session_record_claim"} for s in completion.answer_segments))):
         return None
     context = getattr(turn.graph_context_receipt, "work_context", None)
     preview = _present({
@@ -112,6 +115,9 @@ def _present(row, completion):
                 return details_required("invalid_presentation")
         if completion.surface_id != "plan" and any(s.kind == "session_summary" for s in completion.answer_segments):
             return details_required("unsupported_sources")
+        if any(s.kind == "session_record_claim" and s.world_id != row["world_id"]
+               for s in completion.answer_segments):
+            return details_required("invalid_presentation")
         related = [s for s in completion.answer_segments if s.kind == "related_page_claim"]
         if any(s.page.world_id != row["world_id"] for s in related):
             return details_required("invalid_presentation")
@@ -133,6 +139,10 @@ def _present(row, completion):
             "status": "ready",
             "surface_id": completion.surface_id,
             "answer_segments": [
+                dict(kind=s.kind, text=s.text, world_id=s.world_id, read_id=str(s.read_event_id),
+                     title=s.title, source=s.source, ended_at=s.ended_at, record_sha256=s.support.record_sha256,
+                     quote_sha256=sha256(s.support.quote.encode()).hexdigest())
+                if s.kind == "session_record_claim" else
                 s.model_dump(mode="json", by_alias=True) if s.kind in {"session_summary", "related_page_claim"} else {
                     "kind": s.kind,
                     "text": s.text,

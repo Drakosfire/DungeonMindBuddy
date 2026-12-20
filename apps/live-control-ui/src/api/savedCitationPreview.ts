@@ -6,11 +6,12 @@ import {isNativeBodyCitation,isNativeSourceCitation} from '../shared/nativeSourc
 import {isNativeClauseCitationShape} from '../shared/nativeStatementAnswerProtocol';
 import {isNativeAssertionCitationShape} from '../shared/nativeAssertionProtocol';
 
+import {isSessionPreview,type SessionPreview} from "../shared/sessionRecordClaim";
 import {discussionSurfaces} from './types';
 
 export type SavedCitationPreview = {
   schema:'dmb_saved_native_citation_preview_v1';status:'ready';surface_id:import('./types').DiscussionSurface;
-  answer_segments:({kind:string;text:string;content_sha256?:string}|Extract<import('./types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>|import('./types').SessionSummarySegment)[];
+  answer_segments:(SessionPreview|{kind:string;text:string;content_sha256?:string}|Extract<import('./types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>|import('./types').SessionSummarySegment)[];
   native_source_citations:SurfaceEvidenceCompletionV3['native_source_citations'];
   native_body_citations:SurfaceNativeCompletionV1['native_body_citations'];
   native_clause_citations:SurfaceNativeCompletionV1['native_clause_citations'];
@@ -31,6 +32,8 @@ export function readSavedCitationPreview(v:unknown,world:string,surface:string,a
   const segments=v.answer_segments;
   if(!segments.every(s=>s?.kind==='session_summary'
       ? surface==='plan'&&isSessionSummary(s)&&s.supports.every(support=>{try {sessionCitationTarget(world,support);return true;}catch{return false;}})
+      : s?.kind==='session_record_claim'
+      ? isSessionPreview(s,world)
       : s?.kind==='related_page_claim'
       ? isRelatedPageClaim(s,world)
       : exact(s,s?.kind==='saved_source_claim'?['kind','text','content_sha256']:['kind','text'])

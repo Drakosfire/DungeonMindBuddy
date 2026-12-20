@@ -709,6 +709,23 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
+            elif session_kind and not world_page:
+                work = json.loads(packet["input"][0]["content"])
+                selected, = work["completed_sessions"]["records"]
+                assert "session_record_claim" in packet["instructions"]
+                if session_kind == "review":
+                    note, reflection = selected["passages"]
+                    assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
+                    assert "session_record_claim" in json.dumps(packet["text"]["format"])
+                    segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
+                                   selection_id=note["selection_id"], supporting_quote=note["text"])
+                else:
+                    if session_kind == "stale":
+                        assert selected["status"] == "unavailable"
+                    else:
+                        assert selected["kind"] == session_kind
+                    assert "The ferryman joined." not in req.content.decode()
+                    segment = dict(kind="discussion", text="I can’t verify participation.")
             elif world_page:
                 work = json.loads(packet["input"][0]["content"])
                 page, = work["related_authored_pages"]["pages"]
@@ -1208,7 +1225,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page)
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page or session_kind == "review")
     if evidence in {"source", "graph"} and (source or published):
         from application_state.agent_conversation.library import read_active_messages
         preview = saved["citation_preview"]
@@ -1234,6 +1251,29 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    if session_kind == "review":
+        from application_state.agent_conversation.world_session_answers import claim_projector, validate_claims
+        from tests.hosted_world_discussion import check_hosted_history
+        preview = saved["citation_preview"]
+        assert preview["status"] == "ready" and preview["surface_id"] == surface
+        segment, = preview["answer_segments"]
+        claim, = turn.completion.answer_segments
+        assert segment["kind"] == "session_record_claim" and segment["source"] == "scene_note"
+        assert segment["text"] == saved["assistant_text"] and segment["title"] == claim.title
+        from hashlib import sha256 as digest
+        assert "quote" not in segment and segment["world_id"] == world
+        assert segment["quote_sha256"] == digest(b"The ferryman joined.").hexdigest()
+        asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_event_id,
+                                         "The ferryman joined.", monkeypatch, session=True))
+        execution = turn.graph_context_execution
+        for key, quote in (("record0.0", "The ferryman fled."), ("record0.1", "The ferryman joined."),
+                           ("record1.0", "The ferryman joined.")):
+            with pytest.raises(ValueError):
+                claim_projector(execution)(dict(kind=claim.kind, text=claim.text, selection_id=key, supporting_quote=quote))
+        for changed in ({"source": "original_plan"}, {"read_event_id": uuid4()}, {"world_id": "elsewhere"}):
+            invalid = turn.completion.model_copy(update={"answer_segments": (claim.model_copy(update=changed),)})
+            with pytest.raises(ValueError):
+                validate_claims(invalid, execution)
     if world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
         claim, = turn.completion.answer_segments
@@ -2087,6 +2127,9 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     assert read["include_preparation"] == (kind == "preparation")
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
+    if kind == "review":
+        claim, = turn.completion.answer_segments
+        assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined."
     if surface == "build":
         from application_state.agent_conversation.world_session_records import visible_record
         assert len(event.record.session.title) == 240
