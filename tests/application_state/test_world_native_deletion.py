@@ -368,6 +368,32 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert reads == [str(op), str(op)]
     assert retries == [op, op]
 
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+    from apps.live_control_server.services.world_batch_recovery import recover_world_batch
+
+    def no_cancel(*args, **kwargs):
+        pytest.fail("a pinned success must never be cancelled")
+
+    def recover():
+        provider = WorldDeletionProvider.native(database, allow_cancel=True)
+        return asyncio.run(recover_world_batch(
+            actor_subject=actor, allowed=frozenset({world}), operations={world: op}, readback=provider.settle))
+
+    def pin():
+        with psycopg.connect(stamp_dsn) as conn:
+            return conn.execute("SELECT acknowledgement_sha256 FROM workspace.purge_operation "
+                                "WHERE operation_id=%s", (op,)).fetchone()[0]
+
+    original = pin()
+    monkeypatch.setattr(PostgresDeletionAuthority, "cancel", no_cancel)
+    with monkeypatch.context() as patch:
+        patch.setattr(PostgresDeletionAuthority, "decision", lambda *args, **kwargs: None)
+        assert recover() == {world: "recover_native"}
+        assert pin() == original
+    assert recover() == {world: "complete"}
+    assert pin() == original
+    assert dispatches == [op]
+
 
 def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
     from application_state.world_catalog.service import get_world
