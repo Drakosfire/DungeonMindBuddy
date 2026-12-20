@@ -595,3 +595,16 @@ kept hidden rows in review. The red permanent action and outlined Cancel
 remained distinct and readable. The simulated partial result survived
 reload. Recovery sent only the unfinished original pair. The excluded
 World remained available. Production, active exit and cache checks remain.
+
+D5 · If confirmation never reaches Buddy, a missing journal row is
+ambiguous. On explicit recovery lock the admitted owner's World as for
+first confirmation. Recheck the journal. In the absence of a conflicting
+claim, APP0287 records the exact World and operation IDs in
+workspace.expired_world_review. Return not_started only after commit.
+A delayed confirmation checks that record under the same lock and cannot
+claim the expired operation. No browser-supplied revision is trusted.
+This leaves other reviews intact. A new confirmation requires a fresh
+preview. Deleting the World retires its expired pairs by cascade.
+Busy, inaccessible or conflicting Worlds remain pending. This path cannot
+cancel a native claim or replace terminal native proof. Runtime needs
+SELECT and INSERT only on the new table. Verify grants before activation.

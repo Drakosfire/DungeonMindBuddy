@@ -4,6 +4,7 @@ import { impactLabels, retainedLabels } from "./worldDeletion";
 import { pendingDeletions, reviewSelection, runDeletion, type Report, type SelectionReview } from "./worldDeletionWorkflow";
 
 const messages = {
+  not_started: "Deletion did not start. Review again to delete.",
   complete: "Deleted", finish_files: "World removed. File cleanup pending.",
   finish_local: "Local cleanup pending", recover_native: "Graph receipt pending",
   unknown: "No verified reply", unavailable: "Couldn’t verify deletion",

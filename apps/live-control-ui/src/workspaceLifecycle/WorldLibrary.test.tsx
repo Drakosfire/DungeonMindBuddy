@@ -652,3 +652,28 @@ it("announces each removal once when confirmation crosses the group limit", asyn
     expect(reported.sort()).toEqual(records.map(w=>w.world_id).sort());
   } finally { window.removeEventListener("dmb:workspace-inventory-changed", observe); }
 });
+
+it("requires proof before allowing fresh review after an undelivered confirmation", async () => {
+  enableDeletion();
+  const request = vi.mocked(api.authenticatedApiFetch)
+    .mockResolvedValueOnce(deletionResponse(worldReview()))
+    .mockRejectedValueOnce(new Error("lost before dispatch"))
+    .mockResolvedValueOnce(deletionResponse({a:"unavailable",w:"not_started"}))
+    .mockResolvedValueOnce(deletionResponse({a:"not_started"}))
+    .mockResolvedValueOnce(deletionResponse(worldReview()));
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  await click("Review deletion");
+  await click("Delete 2 Worlds permanently");
+  await click("Check pending deletions");
+  expect(await screen.findByText(/Deletion did not start/)).toBeVisible();
+  await click("Done");
+  expect(screen.queryByText("Review deletion")).toBeNull();
+  await click("Check pending deletions (1)");
+  await click("Check pending deletions");
+  await click("Done");
+  await click("Review deletion");
+  expect(await screen.findByRole("button",{name:"Delete 2 Worlds permanently"})).toBeVisible();
+  expect(request.mock.calls.map(([,init]) => JSON.parse(String(init?.body)).action))
+    .toEqual(["preview","confirm","recover","recover","preview"]);
+});

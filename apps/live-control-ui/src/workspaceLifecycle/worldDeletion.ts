@@ -76,7 +76,7 @@ export async function previewDeletion(ids: readonly string[], signal?: AbortSign
   return Object.freeze({eligible, unavailable});
 }
 
-const statuses = ["complete", "finish_local", "finish_files", "recover_native", "unavailable"] as const;
+const statuses = ["not_started", "complete", "finish_local", "finish_files", "recover_native", "unavailable"] as const;
 export type Outcome = typeof statuses[number] | "changed" | "unknown";
 export type Results = ReadonlyMap<string, Outcome>;
 
@@ -94,7 +94,7 @@ async function submit(operations: readonly Operation[], confirmation?: string): 
     const results = new Map<string, Outcome>();
     for (const id of world_ids) {
       const state = statuses.find(status => status === result[id]);
-      check(state);
+      check(state && !(confirmation && state === "not_started"));
       results.set(id, state);
     }
     return results;

@@ -286,3 +286,70 @@ def test_batch_preview_rejects_malformed_selection_before_scan(monkeypatch, inva
     with pytest.raises(ApplicationStateValidationError):
         batch.preview_world_batch(actor_subject="owner", world_ids=invalid,
                                   allowed=frozenset({"a", "b"}), preview=unexpected)
+
+
+def test_unclaimed_recovery_serializes_with_first_claim(stamp_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services.world_batch_recovery import recover_world_batch
+    from apps.live_control_server.services.world_purge_consent import claim_world_purge
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    late, claimed = _preview("late"), _preview("claimed")
+
+    def claim(item):
+        claim_world_purge(actor_subject="owner", world_id=item.local.binding.managed_world_id,
+                          operation_id=item.operation_id, expected=item.local, native_preview=item.native,
+                          provider_preview=item.provider, confirmation=item.provider["confirmation"])
+
+    def recover(item, allowed, actor="owner"):
+        key = item.local.binding.managed_world_id
+        return asyncio.run(recover_world_batch(actor_subject=actor, operations={key:item.operation_id},
+                           allowed=frozenset(allowed), readback=lambda **kwargs: None))[key]
+
+    assert recover(late, []) == "unavailable"
+    assert recover(late, ["late"], "foreign") == "unavailable"
+    with psycopg.connect(stamp_dsn) as conn:
+        conn.execute("SELECT FROM workspace.managed_world WHERE world_id='late' FOR UPDATE")
+        assert recover(late, ["late"]) == "unavailable"
+    assert review_local_world(actor_subject="owner", world_id="late") == late.local
+    assert recover(late, ["late"]) == recover(late, ["late"]) == "not_started"
+    assert review_local_world(actor_subject="owner", world_id="late") == late.local
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id, operation_id FROM workspace.expired_world_review").fetchall() == [
+            ("late", late.operation_id)]
+    with pytest.raises(ApplicationStateConflictError):
+        claim(late)
+    claim(claimed)
+    assert recover(claimed, ["claimed"]) == "recover_native"
+    assert recover(replace(claimed, operation_id=uuid4()), ["claimed"]) == "unavailable"
+
+
+@pytest.mark.parametrize("broad_defaults", [False, True])
+def test_expiry_runtime_privileges(stamp_dsn, tmp_path, monkeypatch, broad_defaults):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _preview("expiry")
+    migration = import_module("application_state.migrations.versions.20261219_0287_expired_world_review")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(stamp_dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
+                db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
+            db.exec_driver_sql("GRANT USAGE ON SCHEMA workspace TO dmb_app_runtime")
+            db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM dmb_app_runtime, PUBLIC")
+            if broad_defaults:
+                db.exec_driver_sql("ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO dmb_app_runtime, PUBLIC")
+            migration.upgrade()
+            db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+            db.exec_driver_sql("""INSERT INTO workspace.expired_world_review
+                VALUES ('expiry',gen_random_uuid()) ON CONFLICT DO NOTHING""")
+            assert db.exec_driver_sql("SELECT count(*) FROM workspace.expired_world_review").scalar_one() == 1
+            assert not db.exec_driver_sql("""SELECT has_table_privilege(current_user,
+                'workspace.expired_world_review', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')""").scalar_one()
+            db.rollback()
+    finally:
+        engine.dispose()

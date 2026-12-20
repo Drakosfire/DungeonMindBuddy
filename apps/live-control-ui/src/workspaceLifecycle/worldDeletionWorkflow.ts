@@ -79,7 +79,7 @@ export async function runDeletion(scope: string, review: SelectionReview | undef
     for (const [id, state] of results) report.set(id, state);
     const remaining = pairs.filter(w => {
       const state = results.get(w.world_id);
-      return state !== "complete" && state !== "changed";
+      return state !== "complete" && state !== "changed" && state !== "not_started";
     });
     // A stale record can safely repeat a receipt lookup after a storage failure.
     if (!signal.aborted) update(report);
