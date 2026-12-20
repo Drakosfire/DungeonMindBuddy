@@ -1010,6 +1010,13 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     graph_selection: None = None
     graph_write_root_turn_id: None = None
 
+    @property
+    def reference_kinds(self):
+        """The opening can recognize an attachment without its identity or content."""
+        if self.authored_references is None:
+            return ()
+        return tuple(getattr(ref, "selection_kind", "object") for ref in self.authored_references.references)
+
     @model_validator(mode="after")
     def current_world_only(self):
         if self.authored_references is not None:

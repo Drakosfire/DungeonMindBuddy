@@ -118,12 +118,10 @@ def test_lightweight_projection_keeps_world_input_separate_from_legacy_capture(a
         assert project(action.model_copy(update={"surface_id": "build"}), captured) == legacy
 
 
-def test_passage_transfer_preserves_only_the_original_selection(chat, monkeypatch):
-    from uuid import UUID
-    from application_state.agent_conversation import library
+def attach_selection(patch):
     from apps.live_control_server.services import agent_turn_service
 
-    # Exercise the real transfer before HTTP admission of new references.
+    # Exercise the shared opening before HTTP admission of new references.
     original = agent_turn_service._submitted_turn_intent
     selected = AuthoredReferencesV2(references=tuple(
         item.model_copy(update={"managed_world_id": WORLD}) for item in choices().references))
@@ -132,8 +130,57 @@ def test_passage_transfer_preserves_only_the_original_selection(chat, monkeypatc
     def with_selection(*args, **kwargs):
         return original(*args, **kwargs).model_copy(update={"authored_references": selected})
 
+    patch.setattr(agent_turn_service, "_submitted_turn_intent", with_selection)
+    return expected
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_attached_question_can_stay_in_chat_without_acquisition(chat, monkeypatch, tamper):
+    import json
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+    from tests.test_plan_jev_harness import Finish
+
+    observed = []
+    send = Finish.handle_async_request
+
+    async def record(self, request):
+        observed.append(json.loads(request.content)["state"])
+        return await send(self, request)
+
+    monkeypatch.setattr(Finish, "handle_async_request", record)
     with monkeypatch.context() as patch:
-        patch.setattr(agent_turn_service, "_submitted_turn_intent", with_selection)
+        attach_selection(patch)
+        if tamper:
+            init = PlanJevDispatch.__init__
+
+            def drop_selection(self, *args, **kwargs):
+                init(self, *args, **kwargs)
+                self.parent = self.parent.model_copy(update={"reference_kinds": ()})
+
+            patch.setattr(PlanJevDispatch, "__init__", drop_selection)
+            with pytest.raises(AssertionError, match="503"):
+                chat.discuss(None)
+            assert not observed
+            from application_state.agent_conversation import library
+            active = library.read_active_messages(WORLD)
+            failed, = active["messages"]
+            assert failed["status"] == "interrupted"
+            first = dict(conversation_id=active["conversation_id"], turn_id=None)
+        else:
+            first = chat.discuss(None)
+            assert observed == [dict(surface="world", user_utterance="Give me a strange detail for the river.",
+                                     attached_references=["object", "section"])]
+    chat.discuss(first)
+    assert len(observed) == (1 if tamper else 2)
+    assert "attached_references" not in observed[-1]
+
+
+def test_passage_transfer_preserves_only_the_original_selection(chat, monkeypatch):
+    from uuid import UUID
+    from application_state.agent_conversation import library
+
+    with monkeypatch.context() as patch:
+        expected = attach_selection(patch)
         first = chat.post()
         assert chat.post(repeat=True)["turn_id"] == first["turn_id"]
         assert [a["value"] for a in first["attachments"] if a["kind"] == "authored_references"] == [expected]

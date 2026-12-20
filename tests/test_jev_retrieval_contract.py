@@ -794,6 +794,44 @@ def test_build_batch_distinguishes_whole_page_from_world_evidence():
     assert "private" not in str(choices)
 
 
+@pytest.mark.parametrize("version", ["v2", "v4"])
+def test_reference_kinds_are_context_for_one_world_decision(version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What could this mean?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), world_opening_version=version,
+        allowed_operations=("discover_more", "finish_retrieval"))
+    plain = c.NativeRetrievalDecisionInputV2(**args)
+    kinds = ("section", "object", "full_document")
+    offered = c.NativeRetrievalDecisionInputV2(**args, reference_kinds=kinds)
+    assert "reference_kinds" not in plain.model_dump(by_alias=True)
+    assert plain.digest != offered.digest
+    payload = offered.model_dump(mode="json", by_alias=True)
+    assert c.parse_native_retrieval_input(payload, surface_id="world") == offered
+    with pytest.raises(ValueError):
+        c.parse_native_retrieval_input(payload, surface_id="plan")
+    for change in (dict(world_opening_version=None), dict(reference_kinds=["private-label"]),
+                   dict(allowed_operations=["finish_retrieval"])):
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(payload | change, surface_id="world")
+    decision = prepare_decision(offered)
+    assert decision.state == dict(prepare_decision(plain).state, attached_references=list(kinds))
+    question, = decision.questions
+    assert question.options == prepare_decision(plain).questions[0].options
+    assert "attached references" in question.option_descriptions["read_source"]
+    wire = json.dumps({"model": c.MODEL, "state": decision.state, "questions": {
+        question.name: {"type": "choice", "instructions": question.question,
+                        "criteria": dict(question.option_descriptions)}}}).encode()
+    c.validate_wire_body(offered, wire)
+    with pytest.raises(ValueError):
+        c.validate_wire_body(plain, wire)
+    for choice, operation in [("discuss", "finish_retrieval"), ("read_source", "discover_more")]:
+        answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=choice)})
+        assert decode_selection(offered, answer).operation == operation
+        assert c.selected_world_action(offered, answer) is None
+
+
 @pytest.mark.parametrize("surface", [None, "build", "plan", "play"])
 def test_world_source_demand_preserves_the_original_wire_and_offers(surface):
     from application_state.agent_conversation import jev_retrieval_contract as c

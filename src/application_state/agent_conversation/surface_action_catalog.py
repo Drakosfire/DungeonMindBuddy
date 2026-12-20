@@ -408,6 +408,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Answer from World records or rules. Identify people, check established facts, recall "
             "what actually happened in play or ground a new idea in specific existing material."
         )
+    if surface == "world" and state.get("attached_references"):
+        menu["read_source"] += (
+            " Use this for questions or creative work that depend on the attached references."
+            " The attachments alone do not request lookup or changes."
+        )
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
