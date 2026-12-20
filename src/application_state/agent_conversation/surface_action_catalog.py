@@ -248,7 +248,8 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in (CANCEL_CONNECT, EDITABLE_CHAT):
+    if (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
+            or choice in (CANCEL_CONNECT, EDITABLE_CHAT)):
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -264,6 +265,25 @@ DRAFT_WITH_SOURCE = "read_draft_and_source"
 # A reviewable suggestion uses the current writer. It cannot transfer an effect
 # claim, save an edit or accept an earlier suggestion.
 EDITABLE_CHAT = "editable_chat_drafts"
+
+# The opening offers a view only. No browser setting is read or saved by a turn.
+ACCENT_PREVIEWS = MappingProxyType({
+    "preview_sky_accent": "sky",
+    "preview_theme_accent": "preset",
+})
+
+
+def requested_accent(execution):
+    from .native_execution import NativeWorldActionV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+
+    if type(getattr(getattr(execution, "policy", None), "action", None)) is NativeWorldActionV1:
+        opening = next((e for e in execution.events if type(e) is NativeRetrievalSelectedV1), None)
+        if opening:
+            return ACCENT_PREVIEWS.get(opening.world_action)
+    return None
+
+
 ADVENTURE_EDIT = "propose_adventure_edit"
 ADVENTURE_EDIT_WITH_SOURCE = "propose_adventure_edit_with_source"
 ADVENTURE_SUGGESTIONS = MappingProxyType({
@@ -296,7 +316,7 @@ SUGGESTIONS_WITH_SOURCE = frozenset((ADVENTURE_EDIT_WITH_SOURCE, BUILD_EDIT_WITH
 
 
 def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
-                        suggestion_origin=None, editable_chat=False):
+                        suggestion_origin=None, editable_chat=False, accent_previews=False):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
@@ -348,6 +368,15 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
             "The GM explicitly wants one or more editable drafts kept in chat for review. "
             "Use dialogue alone. No page change, research or statblock operation."
         )
+    if accent_previews:
+        if surface != "world":
+            raise ValueError("Browser previews belong to the World conversation")
+        for key, accent in ACCENT_PREVIEWS.items():
+            name = "Sky blue" if accent == "sky" else "the theme default"
+            menu[key] = (
+                f"The GM wants to preview or change Buddy’s interface accent to {name}. "
+                "Exclude quotes, negation, fictional colors and page content."
+            )
     if suggestion_origin:
         menu.update(SUGGESTIONS_BY_ORIGIN[suggestion_origin])
     if capabilities and plan_operation is None:
@@ -364,10 +393,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
 
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
                                draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin,
-                               editable_chat=world_opening_version == "v3")
+                               editable_chat=world_opening_version in ("v3", "v4"),
+                               accent_previews=world_opening_version == "v4")
     # V2 changes only the meaning presented to Jev. The same optional reads
     # and actions are admitted and decoded for both versions.
-    if world_opening_version in ("v2", "v3"):
+    if world_opening_version in ("v2", "v3", "v4"):
         if surface != "world":
             raise ValueError("World opening criteria require World discussion")
         menu["discuss"] = (

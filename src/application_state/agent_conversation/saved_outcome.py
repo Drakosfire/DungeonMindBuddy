@@ -220,6 +220,8 @@ def project_saved_turn(
     completed = (delivery_status or meta.status) == "completed"
     from .world_statblock_selection import references as sheet_references
     sheets = sheet_references(execution) if completed and isinstance(intent, types.WorldQuestionIntentV1) else ()
+    from .surface_action_catalog import requested_accent
+    accent = requested_accent(execution) if completed else None
     roster = getattr(meta, "prepared_roster", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
@@ -240,6 +242,7 @@ def project_saved_turn(
            if getattr(meta, "graph_write_receipt", None) else {}),
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
         **({"saved_statblocks": sheets} if sheets else {}),
+        **({"accent_preview": accent} if accent else {}),
         **({"prepared_roster": roster.model_dump(mode="json")} if roster else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         **({"user_question": user_question} if user_question else {}),

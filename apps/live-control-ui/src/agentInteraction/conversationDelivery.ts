@@ -3,7 +3,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
+import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
@@ -61,6 +61,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   const graph = saved.graph_write_receipt;
   const passage = saved.saved_passage;
   const roster = saved.prepared_roster;
+  const accent = accentPreview(saved);
   if (roster !== undefined && !isPreparedRoster(roster,saved))
     throw new Error("Invalid saved combat preparation.");
   if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
@@ -136,6 +137,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     && positive(drafts.draft_count) && drafts.draft_count<=128 ? drafts.draft_count : undefined;
   return {
     ...retryDetails,
+    ...(accent && {accent_preview:accent}),
     ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),
     ...(build && {build}),

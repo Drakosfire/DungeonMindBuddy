@@ -281,7 +281,7 @@ class PlanJevDispatch:
                 if fields["dialogue"]:
                     fields["history_format"] = "completed_pairs"
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
-                fields["world_opening_version"] = ("v3" if callable(getattr(adapter, "authorize_saved_context", None))
+                fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id

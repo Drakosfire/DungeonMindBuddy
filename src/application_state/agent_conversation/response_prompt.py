@@ -178,7 +178,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, build_review=None,
+                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -267,6 +267,12 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "and meaning from dialogue. Give preview wording when requested. Only a verified receipt "
             "establishes a save. Do not infer that Buddy lacks editing capability from this discussion "
             "or tell the author to perform the edit manually."),)
+    if accent_preview:
+        name = {"sky": "Sky blue", "preset": "the theme default"}[accent_preview]
+        components += (ResponsePromptComponent("accent_preview", "1",
+            f"Offer a brief preview of {name} for Buddy’s interface accent. The reply includes a Preview accent "
+            "button. Only Apply saves the preference in this browser across Worlds. Nothing has changed yet. "
+            "Do not claim to know the current setting or to have changed it."),)
     if editable_chat:
         components += (ResponsePromptComponent("editable_chat", "1",
             "The GM wants editable drafts here in chat. Use exactly one invented_idea proposal segment "
