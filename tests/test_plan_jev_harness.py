@@ -355,7 +355,8 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
 
 
 @pytest.mark.parametrize("surface", ["plan", "workspace", "play", "build"])
-def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request):
+@pytest.mark.parametrize("hosted", [False, True], ids=["local", "hosted"])
+def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
     text = ("![Plan](dmb-media:private-map)\n\nNévé hid the [silver bell]"
@@ -365,8 +366,12 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
         save_page(tmp_path, page.document_id, text)
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
-                      message_override="What did Névé hide?")
+    from contextlib import nullcontext
+    from tests.hosted_world_discussion import hosted_discussion
+
+    with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
+        _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                          message_override="What did Névé hide?", hosted=boundary)
 
 
 def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
@@ -408,7 +413,7 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None):
+                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -837,11 +842,18 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         saved_reader = _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
                                            evidence == "saved_stale", decisions, forbidden)
-    app = FastAPI()
-    app.include_router(live_router)
     from apps.live_control_server.routes import conversation_library
-    app.include_router(conversation_library.router)
-    monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+    if hosted:
+        app, owner_headers = hosted
+        request = request.model_copy(update={"client_thread_id": request.turn_id, "client_work_state": "none"})
+        monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", forbidden)
+    else:
+        app = FastAPI()
+        app.include_router(live_router)
+        app.include_router(conversation_library.router)
+        monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+    client_options = ({"base_url": owner_headers["Origin"], "headers": owner_headers}
+                      if hosted else {"base_url": "http://test"})
 
     runtime = None
 
@@ -910,34 +922,45 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
     async def post(*, stream=False, continuation=None, overrides=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
-        if evidence in {"direct", "source"}:
+        if hosted or evidence in {"direct", "source"}:
             headers["Prefer"] = "return=saved-turn"
         if evidence == "draft_stream":
             headers["X-Buddy-Draft-Stream"] = "1"
         target = answer_draft if evidence == "draft_stream" else app
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), **client_options) as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
                                          **({"working_text": None} if continuation else {}),
                                          "conversation_baseline": baseline, "continuation": continuation, **(overrides or {})},
                                      headers=headers)
 
     async def recover(conversation):
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), **client_options) as client:
             return await client.get(f"/api/live/agent/worlds/{world}/conversations/turn-outcome", params={
                 "client_turn_id": request.turn_id, "expected_conversation_id": str(conversation)})
 
     def denied(_):
         raise HTTPException(403)
     monkeypatch.setattr(agent, "enforce_native_graph_gm", denied)
-    denial = asyncio.run(post())
-    assert denial.status_code == 403, denial.text
+    if hosted:
+        with monkeypatch.context() as wrong_origin:
+            wrong_origin.setitem(owner_headers, "Origin", "https://other.example.test")
+            assert asyncio.run(post(stream=True)).status_code == 403
+        with monkeypatch.context() as denied_owner:
+            denied_owner.setitem(owner_headers, "Cookie", "dungeonmind_session=two")
+            assert asyncio.run(post(stream=True)).status_code == 403
+        with monkeypatch.context() as expired:
+            expired.delitem(owner_headers, "Cookie")
+            assert asyncio.run(post(stream=True)).status_code == 401
+    else:
+        denial = asyncio.run(post())
+        assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     def access(_):
         if revocations:
             revocations.append("denied")
             raise HTTPException(403)
         return SimpleNamespace(role="gm", subject="test", auth_method="local_operator")
-    monkeypatch.setattr(agent, "enforce_native_graph_gm", access)
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", forbidden if hosted else access)
     def check_delivery_reads(info, expected):
         from application_state.agent_conversation import library
         from application_state.agent_conversation.types import world_turn_key
@@ -1155,7 +1178,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     conversation = wire.adapter.turn.conversation_id
     assert asyncio.run(recover(uuid4())).status_code == 409
     saved = asyncio.run(recover(conversation)).json()["saved_turn"]
-    if evidence in {"direct", "source"}:
+    if hosted or evidence in {"direct", "source"}:
         assert result["saved_turn"] == saved
         assert result["turn_id"] == request.turn_id
         assert result["client_thread_id"] == request.client_thread_id
@@ -1219,6 +1242,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         expected = ("Névé hid the silver bell." if evidence == "world_page_stale" else
                     "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
         assert passage["excerpts"] == [expected]
+        if hosted:
+            from tests.hosted_world_discussion import check_hosted_history
+            asyncio.run(check_hosted_history(app, owner_headers, saved, claim.read_id, expected, monkeypatch))
         with pytest.raises(ValueError):
             open_page(service, world, turn.turn_id, uuid4())
         bad_claim = claim.model_copy(update={"read_id": uuid4()})
