@@ -163,7 +163,7 @@ function report(evidence, inventory = pages) {
     if (!e) return { ...step, status: "unreached" };
     try {
       const identity = checkTurn(e.capture);
-      const { thread, turn, visible_ms } = identity;
+      const { thread, turn, visible_ms, first_prose_ms } = identity;
       const prior = groups.get(step.group);
       assert(!turns.has(turn), "reused turn");
       if (prior) {
@@ -182,7 +182,7 @@ function report(evidence, inventory = pages) {
         world: e.capture.saved.world_id,
       });
       grade(step, e, identity);
-      return { ...step, status: "pass", visible_ms };
+      return { ...step, status: "pass", first_prose_ms, visible_ms };
     } catch (err) {
       return { ...step, status: "fail", reason: err.message };
     }
