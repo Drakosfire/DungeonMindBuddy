@@ -111,3 +111,13 @@ class ReaderStartup(TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "PYTHONHASHSEED"):
                 reader.open_reviewed(Path("."), {}, "")
+
+    def test_mixed_diagnostic_never_loads_unpinned_search_vectors(self):
+        from rules_precision.reader import select_reviewed
+
+        data = dict(source={}, chunks={}, objects={}, supports={}, owners={}, adjacent={})
+        for key in ("search_claims", "walk_source", "index_fields", "source_only"):
+            with self.assertRaisesRegex(ValueError, "snapshot fields"):
+                select_reviewed(dict(data, **{key: []}))
+        select_reviewed(data)
+        self.assertTrue(data["without_srd_routes"])

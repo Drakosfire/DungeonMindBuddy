@@ -39,6 +39,13 @@ def verify(root, inputs, models):
         raise ValueError("Reader model inventory mismatch")
 
 
+def select_reviewed(bundle):
+    # Mixed research arms may load other indexes (notably search.npy).
+    if set(bundle) != {"source", "chunks", "objects", "supports", "owners", "adjacent"}:
+        raise ValueError("Unexpected reviewed snapshot fields")
+    bundle["without_srd_routes"] = True
+
+
 def require_ready(counts):
     inactive = sorted(
         k for k in REQUIRED if type(counts.get(k)) is not int or counts[k] <= 0
@@ -69,7 +76,7 @@ def open_reviewed(root: Path, inputs, models):
     from .snapshot import bundle
 
     # Set before the first import of core and its static indexes.
-    bundle["without_srd_routes"] = True
+    select_reviewed(bundle)
     from . import pipeline
 
     counts = probes.measure()
