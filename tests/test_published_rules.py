@@ -110,6 +110,8 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_in
         assert "<th>Heading</th>" in body["passages"]["R1"]["text"]
     assert answer["passages"] == [passage.model_dump()]
     assert "story" in wire["instructions"]
+    assert "40 words maximum" in wire["instructions"]
+    assert "25 words maximum" in wire["instructions"]
     def resolve(*roles):
         claims = [dict(role=r, text=r, sources=[alias]) for r in roles]
         return lawyer.resolve(json.dumps(dict(answer_segments=claims)), sources)
