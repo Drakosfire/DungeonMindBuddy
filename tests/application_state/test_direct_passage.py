@@ -30,7 +30,8 @@ def campaign(application_state_dsn, tmp_path, monkeypatch):
         save_page(tmp_path, doc.document_id, body)
         return doc.document_id
 
-    target = add("Mirathorn", ORIGINAL)
+    target = add("[Mirathorn](/build?documentId=22222222-2222-4222-8222-222222222222) "
+                 "![Ships](dmb-media:private-cover)", ORIGINAL)
     add("Maelthor", "Only the open page.")
     add("Mirathorn", "Foreign material.", "other-" + uuid4().hex)
     recap = pages.create_page(world_id=world, title="Mirathorn", campaign_id=world,
@@ -72,7 +73,9 @@ def test_find_the_original_without_an_offer_or_focused_page(campaign, case):
             assert all(len(value) <= 1200 for pair in state["completed_exchanges"] for value in pair.values())
             assert not any(x in str(payload) for x in (scope, doc, "Retelling", "Foreign", "Only the open",
                                                       "Private notes", "discarded", "out of scope"))
+            assert "private-cover" not in str(payload) and "22222222" not in str(payload)
             options = state["passages"]
+            assert any("Mirathorn" in item["title"] for item in options.values())
             statements = {ORIGINAL, SECOND} if case in ("prose", "competing", "same_page") else {ORIGINAL}
             assert {p["text"] for p in options.values()} == statements
             intended = next(key for key, p in options.items() if p["text"] == ORIGINAL)
