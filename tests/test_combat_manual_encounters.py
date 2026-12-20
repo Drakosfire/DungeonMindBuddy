@@ -486,6 +486,12 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
     assert fresh.effects.active[0].target_ids == [mapping["crew-a"]]
     assert fresh.effects.pending == fresh.effects.recent == []
     assert fresh.effects.cursor == fresh.effects.processed == 0
+    reopened.effects.active[0].rounds_left = 0
+    reopened.effects.active.append(reopened.effects.active[0].model_copy(
+        update=dict(id="child", owner_id="a", concentration=False, rounds_left=1)))
+    assert initialize_draft(source, fresh_ids=True)[0].effects.active == []
+    reopened.effects.active.pop()
+    reopened.effects.active[0].rounds_left = 2
     assert reopened.model_dump(mode="json", by_alias=True) == payload
     for change in [
         dict(active=[effect, dict(effect, id="b")]),

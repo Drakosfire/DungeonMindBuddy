@@ -22,6 +22,10 @@ function record(state: EncounterEffects, receipt: EffectReceipt): EncounterEffec
 }
 
 export function endEffect<D extends AnyCombatDraft>(draft: D, id: string): D {
+  return settleExpired(removeBranch(draft, id));
+}
+
+function removeBranch<D extends AnyCombatDraft>(draft: D, id: string): D {
   const state = draft.effects ?? emptyEffects();
   const {ended, remaining, reviewSummons} = planEffectEnd(state.active, id);
   const ending = new Set(ended.map(effect => effect.id));
@@ -155,7 +159,7 @@ export function settleExpired<D extends AnyCombatDraft>(draft: D): D {
   for (const item of draft.effects?.active ?? []) {
     if (item.rounds_left !== 0 || !next.effects?.active.some(row => row.id === item.id)) continue;
     const branch = new Set(planEffectEnd(next.effects.active, item.id).ended.map(effect => effect.id));
-    if (!next.effects.pending.some(row => branch.has(row.effect_id))) next = endEffect(next, item.id);
+    if (!next.effects.pending.some(row => branch.has(row.effect_id))) next = removeBranch(next, item.id);
   }
   return next;
 }

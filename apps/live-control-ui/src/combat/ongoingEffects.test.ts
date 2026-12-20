@@ -1,3 +1,4 @@
+import {endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -217,6 +218,7 @@ it('preserves final decisions when duration runs out, including dependent effect
   expect(wrapped.effects?.pending).toHaveLength(1);
   expect(wrapped.effects?.pending[0].instruction_index).toBe(0);
   expect(step(step(wrapped,'previous'))).toEqual(wrapped);
+  expect(endEffect(wrapped,burn.id).effects?.active).toEqual([]);
   const later=step(step(step(wrapped)));
   expect(later.effects?.pending).toHaveLength(1);
   const after=resolvePrompt(later,later.effects!.pending[0].id,{result:'applied',value:3});
@@ -230,10 +232,13 @@ it('supports explicit round close without duplicating turn prompts on roundless 
   const id=draft.entities[0].id;
   const active=beginEffect(draft,{...burn,source_id:id,target_ids:[id],rounds_left:2,
     instructions:[damage,{...damage,timing:'round',whose:'round'}]});
-  const marked=effectBoundary(active,active,'round');
+  const back=effectBoundary(active,{...active,turn:{...active.turn,active_actor_id:id}},'previous');
+  const marked=effectBoundary(back,back,'round');
+  expect(marked.effects?.processed).toBe(1);
+  expect(effectBoundary(marked,{...marked}).effects?.pending).toHaveLength(1);
   expect(marked.effects?.pending.map(row=>row.instruction_index)).toEqual([1]);
   expect(marked.effects?.active[0].rounds_left).toBe(1);
-  expect(marked.turn).toEqual(active.turn);
+  expect(marked.turn).toEqual(back.turn);
 });
 
 it('does not tick durations again after repeated Back before the first tracked position',()=>{
@@ -242,4 +247,10 @@ it('does not tick durations again after repeated Back before the first tracked p
   const replay=step(step(back));
   expect(replay.effects?.active[0].rounds_left).toBe(2);
   expect(step(step(step(replay))).effects?.active[0].rounds_left).toBe(1);
+});
+
+it('consumes replay distance while the roster has no effects',()=>{
+  const back=step(step(beginEffect(encounter(),focus)),'previous');
+  const forward=step(endEffect(back,focus.id));
+  expect(step(beginEffect(forward,{...burn,target_ids:['target'],instructions:[damage]})).effects?.pending).toHaveLength(1);
 });

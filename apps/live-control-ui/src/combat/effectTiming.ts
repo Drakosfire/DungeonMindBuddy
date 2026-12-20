@@ -40,7 +40,7 @@ export function effectBoundary<D extends AnyCombatDraft>(
   before: D, after: D, movement: 'next' | 'previous' | 'round' = 'next',
 ): D {
   const state = before.effects;
-  if (!state?.active.length) return after;
+  if (!state || (!state.active.length && state.cursor === state.processed)) return after;
   const from = actor(before);
   const to = actor(after);
   if (movement === 'round') {
@@ -53,8 +53,8 @@ export function effectBoundary<D extends AnyCombatDraft>(
     return withEffects(after, {...state, cursor:Math.max(0, state.cursor - 1),
       processed:state.processed + (state.cursor === 0 ? 1 : 0)});
   }
-  const cursor = state.cursor + 1;
-  if (cursor <= state.processed) return withEffects(after, {...state, cursor});
+  const cursor = movement === 'round' ? state.cursor : state.cursor + 1;
+  if (movement !== 'round' && cursor <= state.processed) return withEffects(after, {...state, cursor});
 
   const closeRound = movement === 'round' || (roundNumber(after) ?? 0) > (roundNumber(before) ?? 0);
   const pending = [...state.pending];
@@ -66,5 +66,5 @@ export function effectBoundary<D extends AnyCombatDraft>(
       ? {...effect, rounds_left:effect.rounds_left - 1} : effect);
   }
   if (movement !== 'round') pending.push(...due(active, 'start', to));
-  return settleExpired(withEffects(after, {...state, active, pending, cursor, processed:cursor}));
+  return settleExpired(withEffects(after, {...state, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
 }
