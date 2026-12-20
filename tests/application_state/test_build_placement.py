@@ -124,6 +124,15 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     with pytest.raises(ValueError, match="dialogue"):
         saved.writer_work(execution, dialogue=[dict(role="user", content="new"),
             dict(role="assistant", content="unrelated")], **identity)
+    if target == "caret":
+        assert work["preceding_text"] == "" and work["following_text"].startswith("West")
+        # At the second occurrence, immediately after the moon glyph (two UTF-16 units).
+        new_basis = basis.model_copy(update=dict(caret=location.catalog.passages[1].after - 2))
+        moved = editor.model_copy(update=dict(basis=new_basis))
+        other = saved.model_copy(update=dict(editor=moved, arguments_sha256=argument_digest(location, moved, votes)))
+        nearby = other.writer_work(execution, dialogue=(), **identity)
+        assert nearby["preceding_text"].endswith("East\n\nThe moon is 🌘") and nearby["following_text"] == "."
+        assert "page" not in nearby
     changed = dict(votes, target="page_end" if target != "page_end" else "caret")
     with pytest.raises(ValueError, match="exact original target"):
         saved.model_copy(update=dict(answers=changed)).reservation(execution)

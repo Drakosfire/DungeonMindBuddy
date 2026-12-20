@@ -553,7 +553,7 @@ def test_world_editable_drafts(application_state_dsn, monkeypatch, tmp_path, req
                          dict(kind="proposal", label="invented_idea", text="A drowned singer wakes.")])
 
 
-@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("interrupted", [False, True, "revoked"])
 def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path, request, interrupted):
     """Use the real claim, writer and recovery with a controlled offer and editor."""
     from hashlib import sha256
@@ -579,6 +579,11 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
     def bind(adapter, proof, rules):
         if "build_suggestion" in proof:
             assert interrupted and observed == [proof["build_suggestion"]]
+            if interrupted == "revoked":
+                def revoked(world):
+                    observed.append("denied")
+                    return False
+                adapter.authorize_saved_context = revoked
             return writer(adapter, proof, rules)
         turn = adapter.fence.turn
         execution = turn.graph_context_execution
@@ -623,7 +628,10 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
         saved_origin=origin, lose_reservation_worker=interrupted, draft_choice=BUILD_EDIT,
         message_override="Suggest a replacement for my selected text.",
         writer_segments=[dict(kind="proposal", label="invented_idea", text="Twilight.")])
-    assert len(observed) == 1
+    if interrupted == "revoked":
+        assert observed[1:] == ["denied"]
+    else:
+        assert len(observed) == 1
 
 
 def _placement_reply(event, mode):
@@ -1464,6 +1472,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert busy.status_code == 503, busy.text[:200]
             assert library.read_turn_status(world, request.turn_id)["continuation"] is True
             assert not wire.calls
+    if lose_reservation_worker == "revoked":
+        token = reply_sink.set(lambda *_: None)
+        try:
+            denied = asyncio.run(post(continuation=continuation))
+        finally:
+            reply_sink.reset(token)
+        assert denied.status_code == 503, denied.text[:300]
+        assert not wire.calls and not draft_requests and len(decisions.calls) == 1
+        return
     if evidence == "pi_terminal_loss":
         from apps.live_control_server.services import pi_world_loop
 

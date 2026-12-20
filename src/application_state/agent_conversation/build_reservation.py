@@ -113,6 +113,14 @@ class BuildReservation(Frozen):
             return dict(target=target, passage=self.editor.basis.selection.text)
         if target == "page_end":
             return dict(target=target, ending=draft[-1200:])
+        if target == "caret":
+            if not placement.catalog:
+                return dict(target=target, surrounding_text="unavailable")
+            from .plan_authoring import strict_json
+            from .plan_slot_layout import insertion_context
+
+            nodes = strict_json(self.editor.boundary_editor_json)["content"]
+            return dict(target=target, **insertion_context(nodes, self.editor.basis.caret))
         return dict(target=target, page=draft)
 
 
