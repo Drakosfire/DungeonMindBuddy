@@ -109,6 +109,33 @@ async def capture_draft(mount, scope, receive, send):
     await mount.app(scope, observe, reply)
 
 
+def _valid_call(events, prompts):
+    # Older captures have a single receipt. The current collector separately
+    # appends provider_usage after recording the lifecycle response.
+    outcomes = [event["outcome"] for event in events]
+    if outcomes in (["authorized", "response_received"], ["response_received"]):
+        return True
+    if (
+        outcomes != ["authorized", "response_received", "response_received"]
+        or len(prompts) != 1
+    ):
+        return False
+    auth, receipt, usage = events
+    prompt = prompts[0]
+    sequence = [e.get("sequence") for e in (prompt, auth, receipt, usage)]
+    fields = ("input_tokens", "output_tokens", "duration_ms")
+    duration = usage.get("duration_ms")
+    return (
+        all(type(n) is int and n >= 0 for n in sequence)
+        and sequence == sorted(set(sequence))
+        and all(prompt.get(k) == auth[k] for k in ("provider", "model"))
+        and all(e.get(k) is None for e in (auth, receipt) for k in fields)
+        and all(type(usage.get(k)) is int for k in fields[:2])
+        and type(duration) in (int, float)
+        and 0 <= duration < float("inf")
+    )
+
+
 def calls(trace, world, thread, turn):
     attempts = trace["attempts"]
     if (
@@ -125,11 +152,16 @@ def calls(trace, world, thread, turn):
         turn,
     ):
         raise ValueError("Unrelated trace")
-    found = {}
+    found, events, prompts = {}, {}, {}
     for event in row["observations"]:
+        if event["kind"] == "prompt_reference":
+            prompts.setdefault(event.get("provider_attempt_id"), []).append(event)
         if event["kind"] != "provider_call":
             continue
-        key = event["provider_attempt_id"]
+        key = event.get("provider_attempt_id")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Missing call identity")
+        events.setdefault(key, []).append(event)
         call = found.setdefault(
             key, dict(provider=event["provider"], model=event["model"], outcomes=[])
         )
@@ -149,10 +181,10 @@ def calls(trace, world, thread, turn):
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != "completed"
         or not found
+        or (prompts and prompts.keys() != found.keys())
         or any(
-            c["outcomes"]
-            not in (["authorized", "response_received"], ["response_received"])
-            for c in found.values()
+            not _valid_call(group, prompts.get(key, []))
+            for key, group in events.items()
         )
     ):
         raise ValueError("Incomplete provider trace")
