@@ -180,6 +180,7 @@
         "tests/application_state/test_adventure_placement.py",
         "tests/application_state/test_build_placement.py",
         "tests/test_plan_jev_harness.py::test_world_suggestion_reserves_only_its_original_turn",
+        "tests/test_plan_jev_harness.py::test_world_build_writer_binding",
         "tests/test_plan_jev_harness.py::test_world_placement_channel",
         "tests/test_build_construction_stream.py::test_bound_draft_reply",
         "tests/test_plan_jev_harness.py::test_world_editable_drafts",

@@ -553,6 +553,79 @@ def test_world_editable_drafts(application_state_dsn, monkeypatch, tmp_path, req
                          dict(kind="proposal", label="invented_idea", text="A drowned singer wakes.")])
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path, request, interrupted):
+    """Use the real claim, writer and recovery with a controlled offer and editor."""
+    from hashlib import sha256
+    from uuid import UUID, uuid4
+    from application_state.agent_conversation.build_placement import BuildPlacement
+    from application_state.agent_conversation.build_reservation import BuildReservation, argument_digest, build_opening
+    from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT
+    from application_state.build_proposal.types import BuildWriteCapability
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from apps.live_control_server.services import play_jev_harness, plan_jev_dispatch
+
+    draft = "West\n\nPrivate other paragraph."
+    origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3, expected_content_sha256="a"*64))
+    dispatch = plan_jev_dispatch.PlanJevDispatch.__init__
+    writer = play_jev_harness.PlanJevWriter
+    observed = []
+
+    def offer(self, *args, **kwargs):
+        dispatch(self, *args, **kwargs)
+        if getattr(self.parent, "world_opening_version", None):
+            self.parent = self.parent.model_copy(update={"suggestion_origin":"build", "draft_origin":"build"})
+
+    def bind(adapter, proof, rules):
+        if "build_suggestion" in proof:
+            assert interrupted and observed == [proof["build_suggestion"]]
+            return writer(adapter, proof, rules)
+        turn = adapter.fence.turn
+        execution = turn.graph_context_execution
+        opening = build_opening(execution)
+        baseline = adapter.request.conversation_baseline
+        editor = BuildWriteCapability(conversation_id=turn.conversation_id, idempotency_key=turn.idempotency_key,
+            expected_pointer_revision=baseline.expected_pointer_revision + 1, draft_markdown=draft,
+            basis=dict(world_id=turn.world_id, document_id="watch", registry_revision=3, content_sha256="a"*64,
+                visibility="internal", editor_sha256="b"*64, draft_sha256=sha256(draft.encode()).hexdigest(),
+                caret=1, selection=dict(end=5, text="West"), draft_generation=1, selection_generation=3))
+        placement = BuildPlacement(opening, editor, question=turn.user_text, dialogue=(), title="Shore")
+        answers = dict(target="selection")
+        binding = BuildReservation(turn_id=turn.turn_id, attempt=turn.attempt, baseline=baseline.model_dump(),
+            opening_id=opening.event_id, client_turn_id=UUID(adapter.request.turn_id), editor=editor, title="Shore",
+            dialogue=(), answers=answers, arguments_sha256=argument_digest(placement, editor, answers))
+        identity = dict(turn_id=turn.turn_id, attempt=turn.attempt, conversation_id=turn.conversation_id,
+                        idempotency_key=turn.idempotency_key)
+        assert binding.writer_work(execution, dialogue=(), **identity) == dict(target="selection", passage="West")
+        assert binding.reservation(execution).basis == editor.basis
+        changed = editor.basis.model_copy(update=dict(registry_revision=4))
+        for change in (dict(opening_id=uuid4()), dict(client_turn_id=uuid4()), dict(answers={"target":"unresolved"}),
+                       dict(editor=editor.model_copy(update=dict(basis=changed))),
+                       dict(editor=editor.model_copy(update=dict(expected_pointer_revision=4))),
+                       dict(title="Other page"), dict(arguments_sha256="0"*64)):
+            with pytest.raises(ValueError):
+                binding.model_copy(update=change).resolve(execution)
+        for change in (dict(attempt=9), dict(conversation_id=uuid4()), dict(turn_id=uuid4()), dict(idempotency_key=uuid4())):
+            with pytest.raises(ValueError, match="different World turn"):
+                binding.writer_work(execution, dialogue=(), **(identity | change))
+        with adapter.service._transaction() as conn:
+            with pytest.raises(ApplicationStateConflictError, match="access"):
+                binding.require_turn(conn, turn, lambda _: False)
+            stale = binding.baseline.model_copy(update=dict(expected_pointer_revision=9))
+            with pytest.raises(ApplicationStateValidationError, match="admission"):
+                binding.model_copy(update=dict(baseline=stale)).require_turn(conn, turn, lambda _: None)
+        observed.append(binding)
+        return writer(adapter, dict(proof, build_suggestion=binding), rules)
+
+    monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
+    monkeypatch.setattr(play_jev_harness, "PlanJevWriter", bind)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "direct", request,
+        saved_origin=origin, lose_reservation_worker=interrupted, draft_choice=BUILD_EDIT,
+        message_override="Suggest a replacement for my selected text.",
+        writer_segments=[dict(kind="proposal", label="invented_idea", text="Twilight.")])
+    assert len(observed) == 1
+
+
 def _placement_reply(event, mode):
     from application_state.agent_conversation.adventure_placement import AdventureCapture
     from tests.application_state.test_plan_contextual_targets import captured_catalog
@@ -1483,6 +1556,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert saved.get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
         assert result["saved_turn"].get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
     assert history.call_count == reads <= 1
+    if draft_choice == "propose_build_edit":
+        assert saved == replay["saved_turn"] and not queries and not draft_requests
+        assert len(wire.calls) == len(decisions.calls) == 1
+        assert "West" in wire.calls[0].content.decode() and "Private other paragraph" not in wire.calls[0].content.decode()
+        completed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        binding, = [event.build_suggestion for event in completed.graph_context_execution.events
+                    if getattr(event, "build_suggestion", None)]
+        assert binding.payload_utf8_bytes == len(wire.calls[0].content)
+        assert binding.placement.reservation(completed.graph_context_execution).origin.durable_turn_id == completed.turn_id
+        return
     if draft_choice:
         from application_state.agent_conversation.library import read_active_messages
         from application_state.engine import connect

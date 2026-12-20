@@ -337,6 +337,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         keys = {"dialogue", "discussion_draft"} if origin else {"dialogue"}
         if saved:
             keys.add("discussion_saved")
+        if isinstance(work_proof, dict) and "build_suggestion" in work_proof:
+            keys.add("build_suggestion")
         if isinstance(work_proof, dict) and "adventure" in work_proof:
             keys.add("adventure")
         if (not isinstance(work_proof, dict) or set(work_proof) != keys
@@ -344,6 +346,13 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if "build_suggestion" in keys:
+            from .build_reservation import BuildReservation
+            placement = work_proof["build_suggestion"]
+            if type(placement) is not BuildReservation or keys != {"dialogue", "build_suggestion"}:
+                raise ValueError("Build writing requires its own placement proof")
+            frame["build_suggestion"] = placement.writer_work(execution, turn_id=turn_id, attempt=attempt,
+                conversation_id=conversation_id, idempotency_key=idempotency_key, dialogue=dialogue)
         if "adventure" in keys:
             from .adventure_reservation import AdventureReservation
             placement = work_proof["adventure"]
@@ -515,7 +524,7 @@ def _require_selection_messages(messages, *, writing):
         raise ValueError("Selection-only writing requires three JSON frames")
 
 
-def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None):
+def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None, build_suggestion=False):
     """One actual producer packet, selected by the stored operation."""
     from .native_execution import NativeBuildActionV1
     from .build_intentional_response import placement_question, selected_action
@@ -537,6 +546,8 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if build_suggestion:
+                keys.add("build_suggestion")
             if isinstance(work, dict) and work.get("requested_work") == "write_current_page":
                 keys.add("focused_edit_target")
                 if "current_page_draft" in work:
@@ -636,6 +647,11 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         receipt,evidence_prefix(prefix),provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
+    if prefix.policy.action.surface_id == "world":
+        binding = authorization.build_suggestion
+        if ((binding.placement if binding else None) != work_proof.get("build_suggestion")
+                or binding and binding.payload_utf8_bytes != len(raw.encode("utf-8"))):
+            raise ValueError("Writer authorization lost its Build placement or prepared size")
     if prefix.policy.action.surface_id == "world" and authorization.adventure != work_proof.get("adventure"):
         raise ValueError("Writer authorization lost its Adventure placement")
     if prefix.policy.action.surface_id == "world" and authorization.discussion_draft != work_proof.get("discussion_draft"):
@@ -695,7 +711,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:
         raise ValueError('Plan compact prose markers require native Plan prose')
-    frame,work_frame = _input_frames(body,prefix,expected_work['schema'],prose_frame=prose_frame, prose_work=prose_work)
+    frame,work_frame = _input_frames(body,prefix,expected_work['schema'],prose_frame=prose_frame,
+        prose_work=prose_work, build_suggestion=authorization.build_suggestion is not None)
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
     from .native_execution import NativeBuildActionV1
     if isinstance(prefix.policy.action, NativeBuildActionV1):

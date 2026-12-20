@@ -38,6 +38,8 @@ class _Discussion(GovernedConversationRuntime):
                 from .plan_source_turn import native_writer_work_proof
                 proof = native_writer_work_proof(adapter, dialogue)
                 last = adapter.fence.turn.graph_context_execution.events[-1]
+                if getattr(last, "build_suggestion", None) is not None:
+                    proof["build_suggestion"] = last.build_suggestion.placement
                 if getattr(last, "adventure", None) is not None:
                     from application_state.errors import ApplicationStateConflictError
                     turn = adapter.fence.turn
