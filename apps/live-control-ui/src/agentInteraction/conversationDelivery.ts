@@ -107,12 +107,16 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       && !direct && !capability && !retry) {
     const base={turn_id:saved.turn_id, idempotency_key:saved.idempotency_key, sequence:saved.sequence,
       revision:saved.revision,user_text:saved.user_text,assistant_text:saved.assistant_text};
-    if (saved.plan_review_state==="applied" || saved.plan_review_state==="discarded") {
-      suggestion={...base,plan_review_state:saved.plan_review_state};
-    } else if (uuid(saved.plan_suggestion_id) && suggestionBasis(saved.plan_suggestion_basis,world)
-        && saved.attachments.some(row=>row.kind==="action" && row.family==="plan_authoring"
-          && row.turn_id===saved.turn_id && row.action_id===saved.plan_suggestion_id)) {
-      suggestion={...base,plan_suggestion_id:saved.plan_suggestion_id,plan_suggestion_basis:saved.plan_suggestion_basis};
+    const actions=saved.attachments.filter(row=>row.kind==="action" && row.family==="plan_authoring");
+    const [action]=actions;
+    if (actions.length===1 && action.turn_id===saved.turn_id && uuid(action.action_id)) {
+      if ((saved.plan_review_state==="applied" || saved.plan_review_state==="discarded")
+          && !("plan_suggestion_id" in saved) && !("plan_suggestion_basis" in saved)) {
+        suggestion={...base,plan_review_state:saved.plan_review_state};
+      } else if (!("plan_review_state" in saved) && saved.plan_suggestion_id===action.action_id
+          && suggestionBasis(saved.plan_suggestion_basis,world)) {
+        suggestion={...base,plan_suggestion_id:action.action_id,plan_suggestion_basis:saved.plan_suggestion_basis};
+      }
     }
   }
   return {

@@ -67,6 +67,24 @@ it("settles JSON without a second read", async () => {
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
 });
 
+it.each(["applied","discarded"] as const)("requires a unique action receipt for %s on delivery and recovery",async state=>{
+  const ordinary=fixture().saved_turn;
+  const receipt={kind:"action",family:"plan_authoring",turn_id:turn,action_id:conversation};
+  const settled={...ordinary,plan_review_state:state,attachments:[receipt]};
+  expect(decodeDiscussion(delivery,settled).suggestion?.plan_review_state).toBe(state);
+  for(const patch of [{attachments:[]},{attachments:[receipt,receipt]},
+    {attachments:[{...receipt,turn_id:key}]},{attachments:[{...receipt,action_id:"bad"}]},
+    {attachments:[{...receipt,family:"other"}]},{plan_suggestion_id:conversation},{plan_suggestion_basis:{}}]){
+    const bad={...settled,...patch};
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:bad});
+    const recovered=await readDiscussion(delivery,current,new AbortController().signal);
+    for(const reply of [decodeDiscussion(delivery,bad),recovered]){
+      expect(reply?.answer).toBe(ordinary.assistant_text);
+      expect(reply?.suggestion).toBeUndefined();
+    }
+  }
+});
+
 it.each(["lost","wrong terminal","wrong text"])("recovers a %s response only by exact key", async failure => {
   const response = fixture();
   if (failure === "lost") vi.mocked(apiFetch).mockRejectedValue(new Error("connection lost"));
