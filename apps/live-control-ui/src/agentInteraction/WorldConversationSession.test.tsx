@@ -665,7 +665,7 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(create).toHaveBeenCalledOnce();
   });
 
-it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer","stalled restore"])(
+it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer","stalled restore","bulk timeout"])(
   "binds the next send after library actions through the World session (%s)",async mode=>{
     const prototype=HTMLDialogElement.prototype;
     const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
@@ -695,7 +695,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
         const operation=path.split("/").pop();
         if (mode==="delete" && commands.length===1) throw new TypeError("receipt lost");
         if (mode==="not applied") throw new TypeError("Request interrupted");
-        if (mode==="stalled restore") await new Promise<never>(()=>{});
+        if (mode==="stalled restore" || mode==="bulk timeout") await new Promise<never>(()=>{});
         if (mode.startsWith("late")) await delayed;
         if (command.conversation_id===active) active=null;
         if (mode.startsWith("stalled")) {
@@ -727,9 +727,20 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
     fireEvent.change(composer(),{target:{value:"A thought to keep"}});
     fireEvent.click(button("Saved conversations"));
     await screen.findByText("No messages in this conversation yet.");
-    if (mode==="bulk") {
+    if (mode.startsWith("bulk")) {
       for (const name of ["Select Pier","Select Harbour"]) fireEvent.click(screen.getByRole("checkbox",{name}));
-      fireEvent.click(button("Delete selected permanently"));
+      if (mode==="bulk timeout") {
+        vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+        try {
+          fireEvent.click(button("Delete selected permanently"));
+          await act(async()=>vi.advanceTimersByTimeAsync(10_001).then(()=>{}));
+          expect(commands).toHaveLength(1);
+          fireEvent.click(button("Retry unconfirmed action"));
+          await act(async()=>vi.advanceTimersByTimeAsync(10_001).then(()=>{}));
+          expect(commands).toEqual([commands[0],commands[0]]);
+          fireEvent.click(button("Clear selection and refresh"));
+        } finally { vi.useRealTimers(); }
+      } else fireEvent.click(button("Delete selected permanently"));
     } else if (mode.endsWith("restore")) {
       fireEvent.click(button("Trash"));
       fireEvent.click(await screen.findByRole("button",{name:"Restore conversation"}));
@@ -747,7 +758,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
       }
       fireEvent.click(button(mode==="delete"?"Delete permanently":"Archive conversation"));
     }
-    if (!mode.startsWith("late") && !mode.startsWith("stalled")) {
+    if (!mode.startsWith("late") && !mode.startsWith("stalled") && mode!=="bulk timeout") {
       if (mode.includes("lost") || mode==="not applied") await screen.findByText(/couldn’t confirm this change/);
       else await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
     }
@@ -767,13 +778,13 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
     await screen.findByText("Answer 1");
     expect(post).toHaveBeenCalledOnce();
     expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
-      expected_pointer_revision:mode==="bulk"?5:mode==="not applied" || mode==="stalled restore"?3:4,
-      expected_active_conversation_id:mode.endsWith("restore") || mode==="not applied"?id:null});
+      expected_pointer_revision:mode==="bulk"?5:["not applied","stalled restore","bulk timeout"].includes(mode)?3:4,
+      expected_active_conversation_id:mode.endsWith("restore") || mode==="not applied" || mode==="bulk timeout"?id:null});
     expect(commands[0]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id,
-      conversation_id:mode.endsWith("restore") || mode==="bulk"?nextId:id});
+      conversation_id:mode.endsWith("restore") || mode.startsWith("bulk")?nextId:id});
     if (mode==="bulk") expect(commands[1]).toMatchObject({expected_pointer_revision:4,conversation_id:id});
     if (mode==="delete") expect(commands[1]).toEqual(commands[0]);
-    expect(commands).toHaveLength(["bulk","delete"].includes(mode)?2:1);
+    expect(commands).toHaveLength(["bulk","bulk timeout","delete"].includes(mode)?2:1);
   });
 
 it("continues a saved thread through the mounted library even if its switch response is lost",async () => {

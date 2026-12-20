@@ -68,7 +68,19 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
 
   function change(...args:Parameters<typeof changeConversationLifecycle>){
     uncertain.current=args;
-    const submitted=changeConversationLifecycle(...args);
+    // A stalled bulk request must release the dialog. A timeout is an
+    // unknown result, never permission to advance to the next target.
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const submitted=Promise.race([
+      changeConversationLifecycle(args[0],args[1],controller.signal),
+      new Promise<never>((_,reject)=>{
+        timer=setTimeout(()=>{
+          reject(new Error("Conversation action unconfirmed"));
+          controller.abort();
+        },10_000);
+      }),
+    ]).finally(()=>clearTimeout(timer));
     const observing=submitted.then(result=>{
       const next={expected_pointer_revision:result.pointer_revision,
         expected_active_conversation_id:result.active_conversation_id};
