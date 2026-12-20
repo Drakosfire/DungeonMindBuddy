@@ -113,7 +113,7 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
     assert saved["previous_question"] == str(first.turn_id)
 
 
-@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked"])
+@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked", "lost_sheet", "intervening"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
     import json
@@ -124,7 +124,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    ambiguous = case in ("choice", "free", "cancel", "split")
+    ambiguous = case in ("choice", "free", "cancel", "split", "intervening")
     if case == "revoked":
         from apps.live_control_server.services import hosted_native_graph_access as access
         check = access.require_conversation_access
@@ -135,6 +135,16 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             return check(*args, **kwargs)
 
         monkeypatch.setattr(access, "require_conversation_access", until_grounded)
+
+    if case == "lost_sheet":
+        from apps.live_control_server.services import combat_mechanics
+        from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
+
+        def missing(**kwargs):
+            assert calls[-1] == ("grounding", "group_0")
+            raise StatblockIntegrationError("not_found", "Fixture sheet disappeared", 404)
+
+        monkeypatch.setattr(combat_mechanics, "prepare_saved_override", missing)
 
     class Choices(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
@@ -186,8 +196,21 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert response.status_code == 200, response.text[:420]
         return response.json()["saved_turn"]
 
-    def followup(saved, observed):
+    def followup(saved, observed, message="What might happen next?", reply="What if the gate opens by itself?"):
         from tests.test_plan_jev_harness import Finish, WriterWire
+
+        class DiscussionChoices(Finish):
+            async def handle_async_request(self, request):
+                if "answer" in json.loads(request.content)["questions"]:
+                    # First move to a new topic. A later ordinal would pick a sheet if misrouted.
+                    if message == "Use the first one.":
+                        return await Choices().handle_async_request(request)
+                    body = json.loads(request.content)
+                    return httpx2.Response(200, request=request, json={"model": body["model"],
+                        "usage": {"input_tokens": 40, "output_tokens": 10},
+                        "answers": {"answer": {"type": "choice", "choice": "new", "confidence": 1,
+                            "probabilities": {k: float(k == "new") for k in body["questions"]["answer"]["criteria"]}}}})
+                return await super().handle_async_request(request)
 
         class Discuss(WorldPiRuntime):
             def execute(self, adapter, **kwargs):
@@ -195,17 +218,19 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                 return super().execute(adapter, **kwargs)
 
         writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
-            answer_segments=[dict(kind="discussion", text="What if the gate opens by itself?")],
+            answer_segments=[dict(kind="discussion", text=reply)],
             limitations=[], requested_detail_gaps=[])))
-        world_chat.app.state.agent_turn_runtime = Discuss(decision_transport=Finish(), writer_transport=writer,
+        world_chat.app.state.agent_turn_runtime = Discuss(decision_transport=DiscussionChoices(), writer_transport=writer,
             decision_api_key="synthetic", writer_api_key="synthetic")
         next_id = str(uuid4())
-        payload.update(turn_id=next_id, client_thread_id=next_id, origin_work=None, message="What might happen next?",
+        payload.update(turn_id=next_id, client_thread_id=next_id, origin_work=None, message=message,
             conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=observed))
-        assert "gate opens" in send()["assistant_text"]
+        response = send()
+        assert reply in response["assistant_text"]
         assert read(selected).json() is None
+        return response
 
     if case == "revoked":
         denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
@@ -224,14 +249,19 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     if ambiguous:
         assert read(selected).json() is None
         question = saved["user_question"]
+        if case == "intervening":
+            ideas = followup(saved, saved["turn_id"], "Give me two storm ideas.", "1. Red rain. 2. Green lightning.")
+            saved = followup(ideas, ideas["turn_id"], "Use the first one.", "Red rain stains the road.")
+            assert len(calls) == previous
+            world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
         key = str(uuid4())
         payload.update(turn_id=key, client_thread_id=key, message="Brute · saved sheet", origin_work=None,
             surface={"surface_id": "workspace", "instance_id": "home"},
             conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
-                    question_turn=saved["turn_id"], key=question["choices"][0]["key"])))
-        if case != "choice":
+                    question_turn=question["question_turn"], key=question["choices"][0]["key"])))
+        if case not in ("choice", "intervening"):
             payload["message"] = "Cancel the preparation" if case == "cancel" else "Use the first sheet, please."
             if case == "split":
                 payload["conversation_baseline"]["question_answer"] = dict(action="text", question_turn=saved["turn_id"])
@@ -239,7 +269,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                 payload["conversation_baseline"].pop("question_answer")
             previous += 1
         saved = send()
-        if case != "choice":
+        if case not in ("choice", "intervening"):
             assert calls[-1] == ("answer",)
         assert saved["previous_question"] == question["question_turn"]
     if case == "split":
@@ -247,8 +277,10 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert read(selected).json() is None
     elif case == "cancel":
         assert "Cancelled" in saved["assistant_text"] and read(selected).json() is None
-    elif case in ("failed", "missing"):
+    elif case in ("failed", "missing", "lost_sheet"):
         assert "unchanged" in saved["assistant_text"] and "prepared_roster" not in saved
+        if case == "lost_sheet":
+            assert "creature sheets" in saved["assistant_text"]
         if case == "missing":
             assert "Two stronger keepers" in saved["assistant_text"] and "design" in saved["assistant_text"]
         assert read(selected).json() is None
@@ -260,7 +292,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     outcome = _outcome(world_chat.client, WORLD, key, expected_conversation_id=saved["conversation_id"])
     assert outcome.json()["saved_turn"].get("prepared_roster") == saved.get("prepared_roster")
     assert len(calls) == previous
-    if case == "failed":
+    if case in ("failed", "lost_sheet"):
         followup(saved, saved["turn_id"])
 
 

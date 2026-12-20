@@ -120,8 +120,14 @@ def verified_change(turn):
     return result.change if result else None
 
 
+class SheetsUnavailable(ApplicationStateConflictError):
+    """The exact saved sources failed before any turn or roster write."""
+
+
 def complete(service, turn, *, subject, admission, request, authorize):
-    """Hold accepted mechanics before opening APP and until the answer is committed."""
+    from contextlib import ExitStack
+    from application_state.errors import ApplicationStateError
+    from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
     from application_state.combat_encounters.scene_roster_store import guarded_roster
     from .conversation_objective import Dispatch, Transition, actor_key
     from .service import ConversationAdmission
@@ -143,6 +149,11 @@ def complete(service, turn, *, subject, admission, request, authorize):
                         turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text=ANSWER)
     transition = Transition(capability=KEY, actor_key=actor, previous_question=admission.question_turn,
                             outcome="committed")
-    with guarded_roster(world_id=turn.world_id, request=request, authorize=recheck) as checked:
+    with ExitStack() as stack:
+        try:
+            checked = stack.enter_context(guarded_roster(world_id=turn.world_id, request=request, authorize=recheck))
+        except (ApplicationStateError, StatblockIntegrationError, ValueError, OSError, KeyError) as exc:
+            raise SheetsUnavailable("Could not verify the saved roster sources") from exc
+        # Keep the guard through commit. Never turn an uncertain commit into a no-change answer.
         return service.complete_objective_turn(result, transition, subject=subject,
             command=Prepare(dispatch, checked, admission.pointer_revision))

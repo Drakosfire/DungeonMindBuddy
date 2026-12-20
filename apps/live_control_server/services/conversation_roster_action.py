@@ -68,6 +68,10 @@ async def _resolve(adapter, calls, transport, pending, instruction):
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
 
+    baseline = adapter.request.conversation_baseline
+    if not baseline.question_answer and adapter.request._admission.observed_reply_id != pending.question_turn:
+        # An unbound ordinal may refer to a newer exchange.
+        return None
     turn = adapter.fence.turn
     action = _action(adapter, calls, transport)
     choices = {"new": "A separate request, correction, discussion or question. Do not choose a sheet.",
@@ -181,6 +185,9 @@ def _prepare(adapter, turn, decision, state, calls, transport):
         try:
             return roster_commit.complete(adapter.service, current, subject=principal.subject,
                 admission=adapter.request._admission, request=request, authorize=authorize)
+        except roster_commit.SheetsUnavailable:
+            authorize()
+            answer = "I couldn’t verify the saved creature sheets. I left combat unchanged."
         except ApplicationStateConflictError:
             # A rejected transaction rolls back. Unknown commit outcomes must use exact recovery.
             authorize()
