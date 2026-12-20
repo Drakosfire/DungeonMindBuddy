@@ -623,25 +623,25 @@ function matchesActivePlan(snapshot: WorldOwnedPlanSnapshotV2, worldId: string, 
     && record.revision === snapshot.loaded_revision;
 }
 
+function verifiedCardBasis(
+  worldId:string, documentId:string, revision:number, contentSha256:string,
+  {work_revision_id:workRevisionId, revision_n:revisionN}:Pick<WorldOwnedPlanSnapshotV2,"work_revision_id"|"revision_n">,
+): WorldPlanCardBasis {
+  const basis = { status:"verified" as const, revision, contentSha256 };
+  if (typeof workRevisionId !== "string" || !isCanonicalUuid(workRevisionId)
+      || typeof revisionN !== "number" || !Number.isSafeInteger(revisionN) || revisionN <= 0
+      || typeof contentSha256 !== "string" || !CANONICAL_SHA256_RE.test(contentSha256)) return basis;
+  return {...basis, pin:{worldId, documentId, objectRevision:revision, workRevisionId, revisionN, contentSha256}};
+}
+
 function worldPlanCardBasisFromSnapshot(
   snapshot: WorldOwnedPlanSnapshotV2,
   hasPendingWrite = false,
 ): WorldPlanCardBasis {
   if (hasPendingWrite) return { status: "unavailable" };
   if (snapshot.record.content_status === "committed") {
-    return {
-      status: "verified",
-      revision: snapshot.loaded_revision,
-      contentSha256: snapshot.content_sha256,
-      ...(typeof snapshot.work_revision_id === "string" && isCanonicalUuid(snapshot.work_revision_id)
-        && typeof snapshot.revision_n === "number" && Number.isSafeInteger(snapshot.revision_n)
-        && snapshot.revision_n > 0 && typeof snapshot.content_sha256 === "string" && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
-        ? { pin: {
-            worldId: snapshot.record.world_id, documentId: snapshot.record.document_id,
-            objectRevision: snapshot.loaded_revision, workRevisionId: snapshot.work_revision_id,
-            revisionN: snapshot.revision_n, contentSha256: snapshot.content_sha256,
-          } } : {}),
-    };
+    return verifiedCardBasis(snapshot.record.world_id, snapshot.record.document_id, snapshot.loaded_revision,
+      snapshot.content_sha256, snapshot);
   }
   if (snapshot.record.content_status === "draft") return { status: "server-draft" };
   return { status: "unavailable" };
@@ -786,7 +786,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   const [choiceFormSceneId, setChoiceFormSceneId] = useState<string | null>(null);
   const [sceneNavigation, setSceneNavigation] = useState<{ identity: string; sceneId: string | null } | null>(null);
   const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; preparation?: "review" | "choice" | "source" } | null>(null);
-  const [sceneNavigationNotice, setSceneNavigationNotice] = useState<{ identity: string; message: string } | null>(null);
+  const [sceneNavigationNotice, setSceneNavigationNotice] = useState<{ identity: string; sceneId: string } | null>(null);
   const [selectedPlayableTarget, setSelectedPlayableTarget] = useState<SelectedWorldPlanPlayableTarget | null>(null);
   const selectedPlayableTargetRef=useRef(selectedPlayableTarget);selectedPlayableTargetRef.current=selectedPlayableTarget;
   const [selectedPlayableEditTarget, setSelectedPlayableEditTarget] = useState<SelectedWorldPlanPlayableEditTarget | null>(null);
@@ -946,7 +946,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     && documentIdRef.current === expectedDocumentId;
 
   const navigationIdentity = `${worldId}:${documentId ?? localDraftId}:${selectionEpochRef.current}`;
-  const editorDocument = editor?.state.doc;
+  // TipTap can still expose the previous editor while it mounts the loaded
+  // document. Never adopt that editor's starter card as the saved selection.
+  const editorMounts = useRef(new WeakMap<Editor, string>());
+  const editorDocument = editor && editorMounts.current.get(editor) === editorMount
+    ? editor.state.doc : undefined;
   const cardProjectionDocument = useMemo(() => {
     const visualDocument = editorDocument?.toJSON() ?? editorContent;
     return composing ? flattenPresentation(visualDocument) : visualDocument;
@@ -982,6 +986,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       && (allowDuringSave || !savingRef.current);
   }, [documentId, localDraftId, editorIdentity]);
   const setCurrentEditor = (next: Editor | null) => {
+    if (next && !editorMounts.current.has(next)) editorMounts.current.set(next, editorMount);
     editorRef.current = next;
     setEditor(next);
   };
@@ -2078,11 +2083,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       if (isCurrent()) {
         setLastSavedAt(committedAt);
         setTourPlanSave(committedAt?{dispatchScope:tourDispatch,worldId,documentId:exactId,revision:committed.registry_revision,digest:committed.normalized_content_sha256,observedAt:committedAt}:null);
-        setSavedBasis({
-          status: "verified",
-          revision: committed.registry_revision,
-          contentSha256: committed.normalized_content_sha256,
-        });
+        const pinMatches = committed.committed_record.revision === committed.registry_revision
+          && committed.committed_revision === committed.registry_revision
+          && committed.committed_record.content_status === "committed";
+        setSavedBasis(verifiedCardBasis(worldId, exactId, committed.registry_revision,
+          committed.normalized_content_sha256, pinMatches ? committed : {}));
       }
       pendingWriteRef.current = null;
       const latest = readDocumentDraft(worldId, draftScope, exactId);
@@ -3029,13 +3034,17 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
     { label: "Delete Parent Card", run: () => requestDeletion(menuItem.id) },
   ] : menuItem ? sceneActionsFor(menuItem.id) : [];
   useEffect(() => {
+    if (status !== "ready" || currentCardProjection.status !== "ready") return;
+    if (sceneNavigationNotice && (sceneNavigationNotice.identity !== navigationIdentity
+        || navigationScenes.some(scene => scene.id === sceneNavigationNotice.sceneId))) {
+      setSceneNavigationNotice(null);
+    }
     if (sceneNavigation?.identity !== navigationIdentity || !sceneNavigation.sceneId
-      || currentCardProjection.status !== "ready"
       || navigationScenes.some(scene => scene.id === sceneNavigation.sceneId)) return;
     setSceneNavigation({ identity: navigationIdentity, sceneId: null });
     if (documentId) writePlanScenePosition(worldId, documentId, null);
-    setSceneNavigationNotice({ identity: navigationIdentity, message: "The selected card is no longer in this draft. Choose another card." });
-  }, [currentCardProjection, navigationIdentity, sceneNavigation]);
+    setSceneNavigationNotice({ identity: navigationIdentity, sceneId: sceneNavigation.sceneId });
+  }, [status, currentCardProjection, navigationScenes, navigationIdentity, sceneNavigation, sceneNavigationNotice, worldId, documentId]);
   useLayoutEffect(() => {
     if (!documentSceneJump || sourceEditing || !editor
       || documentSceneJump.identity !== editorIdentity || !isCurrentEditTarget(true)) return;
@@ -3505,7 +3514,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         <h1 id="world-owned-plan-title" className="sr-only">
           {documentId ? title || "Untitled Adventure" : "New Adventure"}
         </h1>
-        {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
+        {sceneNavigationNotice?.identity === navigationIdentity && currentCardProjection.status === "ready"
+          && !navigationScenes.some(scene => scene.id === sceneNavigationNotice.sceneId)
+          ? <p role="status">The previous card is no longer in this draft.{cardsViewActive && navigationSceneId
+            ? ` Showing ${navigationSceneTitle}.` : ""}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
         {sceneCueTarget?.kind === "roll-table" && <PreparedRollTableForm onCancel={closeSceneCueInsert}
           onInsert={draft => completeSceneCueInsert((active, basis) => insertPreparedRollTable(active, basis, draft))} />}
@@ -3911,6 +3923,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         draftGeneration={editGenerationRef.current}
         selectionGeneration={selectionGeneration}
         snapshotPin={savedBasis.status === "verified" ? savedBasis.pin : undefined}
+        visibleScene={canDiscussCard && navigationSceneId ? navigationSceneId : undefined}
+        currentGeneration={() => editGenerationRef.current}
+        displayedSavedScene={cardsViewActive && focusedCardEditable && navigationSceneId && !savedPlanDirty
+          && selectableTargetKeys.has(worldPlanCardTargetKey({kind:"scene",id:navigationSceneId}))
+          ? navigationSceneId : undefined}
         savedDirty={savedPlanDirty}
         pageReady={status === "ready"}
         saveInFlight={saving || pendingWriteRef.current !== null}

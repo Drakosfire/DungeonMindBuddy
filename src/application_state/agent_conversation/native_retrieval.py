@@ -13,7 +13,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
@@ -73,10 +73,24 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     @field_validator("world_action")
     @classmethod
     def registered_world_action(cls, value):
-        from .surface_action_catalog import CANCEL_CONNECT, CAPABILITIES
-        if value is not None and value != CANCEL_CONNECT and value not in CAPABILITIES:
+        from .surface_action_catalog import ACCENT_PREVIEWS, WORLD_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
+        if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT) and value not in CAPABILITIES
+                and value not in WORLD_SUGGESTIONS and value not in ACCENT_PREVIEWS):
             raise ValueError("Unknown World action")
         return value
+
+    @model_validator(mode="after")
+    def separate_suggestion(self):
+        from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
+
+        if (self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
+                or self.world_action in ACCENT_PREVIEWS):
+            operation = "discover_more" if self.world_action in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
+            if (type(self) is not NativeRetrievalSelectedV1 or self.operation != operation
+                    or self.draft_origin or self.saved_origin or self.preview_capability or self.graph_guidance
+                    or self.revision_destination or self.revision_response and self.revision_response.relation != "new_topic"):
+                raise ValueError("Suggestions, previews and chat drafts require their own World opening choice")
+        return self
 
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
@@ -358,7 +372,9 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     from .native_context import NativePlayWorldPendingV1
     if execution.policy.action.surface_id == "world":
         from .world_session_selection import require_offer
+        from .world_statblock_selection import require_offer as require_sheet_offer
         require_offer(execution.events[:auth.sequence], parent)
+        require_sheet_offer(execution.events[:auth.sequence], parent)
     if saved_origin := getattr(parent, "saved_origin", None):
         action = execution.policy.action
         if (action.surface_id != "world" or saved_origin != turn.provenance.surface_id
@@ -388,6 +404,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         if (parent.candidates or parent.examined_candidates
                 or parent.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Pending World discussion requires a source decision before discovery")
+        if getattr(parent, "reference_kinds", ()) != execution.policy.action.intent.reference_kinds:
+            raise ValueError("World opening differs from the submitted reference selection")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
         from .build_related_pages import plan_handle
         from .build_source_free import shared_build_page_catalog
@@ -684,7 +702,13 @@ def validate_decision_phases(execution):
     from .authored_graph_references import (
         native_references, object_selections, AuthoredSourceReferenceV1, BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2)
     references = native_references(execution) if native_action is not None else None
-    pending_author_nodes = {ref.node_id for ref in object_selections(references)}
+    from .authored_graph_references import world_preparation, WorldSourceUnavailableV1
+    from .native_plan_statements import NativePlanQueryUnavailableV1
+    prepared = world_preparation(execution) if references else None
+    pending_author_nodes = {ref.node_id for ref in object_selections(
+        references, binding=prepared.authority if prepared else None)}
+    if prepared and type(prepared.query) is NativePlanQueryUnavailableV1:
+        pending_author_nodes.clear()
     pending_author_sources = {index for index, ref in enumerate(() if references is None else references.references)
                               if isinstance(ref, AuthoredSourceReferenceV1)}
     retrieval_started = False
@@ -807,7 +831,9 @@ def validate_decision_phases(execution):
                                 and event.play_intent_opening is True)
                 if play_opening and (native_action is None or native_action.surface_id != "play" or auth is not None):
                     raise ValueError("Play intent authorization requires the first Play decision")
-                if ((pending_author_nodes or pending_author_sources) and not play_opening
+                world_opening = (native_action is not None and native_action.surface_id == "world"
+                                 and type(event) is NativeRetrievalAuthorizedV1 and event.sequence == 0)
+                if ((pending_author_nodes or pending_author_sources) and not play_opening and not world_opening
                         and not isinstance(event, t.PlanRequestedWorkAuthorizedV1)):
                     raise ValueError('Native retrieval requires settled author-requested reads')
                 semantic_auth = isinstance(event, t.PlanRequestedWorkAuthorizedV1)
@@ -983,7 +1009,18 @@ def validate_decision_phases(execution):
             selected = event
             if event.operation == "finish_retrieval":
                 retrieval_finished = True
-        elif isinstance(event, t.NativeAuthoredSourceReadV1):
+        elif isinstance(event, WorldSourceUnavailableV1) and event.authorization_event_id is not None:
+            key = (BuildAuthoredReferenceAuthorizedV2, event.authorization_event_id)
+            if not prepared or key not in pending_sources or event.reference_index >= len(references.references):
+                raise ValueError("Unavailable World object lacks its pending read")
+            pending_sources.remove(key)
+            node = getattr(references.references[event.reference_index], "node_id", None)
+            if node not in pending_author_nodes:
+                raise ValueError("Unavailable World object differs from its pending selection")
+            pending_author_nodes.remove(node)
+        elif isinstance(event, (t.NativeAuthoredSourceReadV1, WorldSourceUnavailableV1)):
+            if prepared and event.reference_index not in pending_author_sources:
+                raise ValueError("World source selection was already resolved")
             if references is None or writer is not None or (
                 retrieval_finished and not (type(selected) is NativePlayIntentSelectedV1
                     and not selected.defers_source_reads)

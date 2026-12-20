@@ -25,6 +25,7 @@ from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
 from application_state.agent_conversation.types import BuildGraphContextReceiptV1, PlayWorldGraphContextReceiptV1, ConversationCommand, CommandResolutionRequestV1, PlayGraphBindingReceiptV1, PlayRunTurnContextReceiptV2, TurnProvenance, decode_play_run_turn_context_references, request_fingerprint
+from application_state.agent_conversation.plan_authoring import PlanAuthoredProposalV1
 from application_state.plan_action_dialogue.authoring_review import (
     PlanAuthoringReviewV1, PlanReviewSnapshotV1, PlanReviewCommand,
 )
@@ -798,9 +799,11 @@ def _plan_context_resolver(
             context, query = prepare_query(world_id, body.message, native_principal,
                 source_context=native_source_context,
                 **({'authored_only': True} if authored_only else {}),
+                **({'world_attachments': True} if body.world_question and body.authored_references else {}),
                 resolve_event_source_scope=(body.world_question or body.surface.surface_id == 'plan') and frozen_receipt is None,
                 measure_work=trace.measure_host_work if trace is not None else None,
-                authored_references=body.build_authored_references if body.surface.surface_id == 'build' else body.authored_references,
+                authored_references=(body.build_authored_references if body.surface.surface_id == 'build'
+                                     and not body.world_question else body.authored_references),
                 revision_id=frozen_query.authority.revision_id if isinstance(frozen_query, NativePlanQueryV1) else None)
         except ValueError as exc:
             raise AgentTurnServiceError('The selected native Graph scope or reference could not be verified.',
@@ -1394,6 +1397,24 @@ def _verified_world_id(world_id: str) -> str:
         ) from exc
 
 
+@router.get("/worlds/{world_id}/plan-proposals/{action_id}/suggestion", response_model=PlanAuthoredProposalV1)
+def get_world_suggestion(world_id: str, action_id: UUID, request: Request, response: Response, conversation_id: UUID,
+                         turn_id: UUID, revision: int = Query(gt=0), pointer_revision: int = Query(gt=0)):
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+    from application_state.plan_action_dialogue.authoring_review import read_world_suggestion
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        proposal = read_world_suggestion(verified, action_id, conversation_id=conversation_id, turn_id=turn_id,
+                                         revision=revision, pointer_revision=pointer_revision)
+        require_conversation_access(request, verified, authorize_local=enforce_native_graph_gm)
+        response.headers["Cache-Control"] = "no-store"
+        return proposal
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code":"suggestion_unavailable"}) from exc
+
+
 @router.get("/worlds/{world_id}/plan-proposals/{action_id}/review",
     response_model=PlanReviewSnapshotV1)
 def get_plan_authoring_review(world_id: str, action_id: UUID, request: Request):
@@ -1736,10 +1757,15 @@ def get_conversation_variant_approval(world_id: str, conversation_id: UUID, turn
 
 
 @router.get(_CONVERSATION_DRAFT_PATH)
-def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+def get_conversation_draft(
+    world_id: str, conversation_id: UUID, turn_id: UUID, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
+):
     verified = _conversation_draft_access(request, world_id)
     try:
-        return _conversation_service(request).open_conversation_draft(verified, conversation_id, turn_id)
+        return _conversation_service(request).open_conversation_draft(
+            verified, conversation_id, turn_id, draft_number=draft_number,
+        )
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -1747,11 +1773,12 @@ def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, 
 @router.put(_CONVERSATION_DRAFT_PATH)
 def put_conversation_draft(
     world_id: str, conversation_id: UUID, turn_id: UUID, body: ConversationDraftEdit, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
 ):
     verified = _conversation_draft_access(request, world_id)
     try:
         return _conversation_service(request).edit_conversation_draft(
-            verified, conversation_id, turn_id,
+            verified, conversation_id, turn_id, draft_number=draft_number,
             expected_revision=body.expected_revision, markdown=body.markdown,
         )
     except ApplicationStateError as exc:

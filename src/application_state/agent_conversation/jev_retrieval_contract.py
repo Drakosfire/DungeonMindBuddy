@@ -109,12 +109,28 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
-    world_opening_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
+        default=(), exclude_if=lambda values: not values)
+    # Stored separately from the menu version so registrations never determine how history is read.
+    history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    # Host-only offer. It changes the menu without including editor content.
+    suggestion_origin: Literal["plan", "build"] | None = Field(default=None, exclude_if=lambda value: value is None)
+
     @model_validator(mode="after")
     def world_opening(self):
+        if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
+            raise ValueError("Selected references require the current World opening")
+        if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
+            raise ValueError("Completed dialogue belongs to a World follow-up")
+        if self.suggestion_origin and (
+                self.world_opening_version not in ("v2", "v3", "v4")
+                or self.suggestion_origin == "build" and self.world_opening_version not in ("v3", "v4")
+                or self.saved_origin != self.suggestion_origin or self.draft_origin != self.suggestion_origin):
+            raise ValueError("Suggestions require the current World opening and a registered document")
         if self.saved_origin and (not self.world_opening_version or self.draft_origin not in (None, self.saved_origin)):
             raise ValueError("Saved and draft capabilities must share the original World opening")
         if (self.world_opening_version or self.draft_origin) and (type(self) is not NativeRetrievalDecisionInputV2 or self.recorded_menu
@@ -336,10 +352,19 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         bounded = request.world_opening_version or request.draft_origin
         history = (_recent_pairs(request.dialogue) if bounded
                    else [row.model_dump() for row in request.dialogue])
-        if history:
+        if history and request.history_format == "completed_pairs":
+            state = {"surface": "world", "completed_exchanges": [
+                {"earlier_request": user["content"], "earlier_reply": reply["content"]}
+                for user, reply in zip(history[::2], history[1::2], strict=True)
+            ], "user_utterance": request.question}
+        elif history:
             state["prior_dialogue"] = history
+        if request.reference_kinds:
+            state["attached_references"] = list(request.reference_kinds)
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
-                                          draft_origin=request.draft_origin, saved_origin=request.saved_origin)
+                                          draft_origin=request.draft_origin, saved_origin=request.saved_origin,
+                                          world_opening_version=request.world_opening_version,
+                                          suggestion_origin=request.suggestion_origin)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -582,14 +607,21 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
-        from .surface_action_catalog import DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, opening_action_menu
+        from .surface_action_catalog import (
+            SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, opening_action_menu,
+        )
 
         work = choices["requested_work"]
         if work not in opening_action_menu("world", capabilities=request.opening_menu,
-                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin):
+                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
+                                           suggestion_origin=request.suggestion_origin,
+                                           editable_chat=request.world_opening_version in ("v3", "v4"),
+                                           accent_previews=request.world_opening_version == "v4"):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
-            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE) else "finish_retrieval",
+            operation="discover_more" if work in (
+                "read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE, *SUGGESTIONS_WITH_SOURCE,
+            ) else "finish_retrieval",
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)
@@ -620,12 +652,24 @@ def selected_saved_origin(request, result):
 
 
 def selected_world_action(request, result):
-    from .surface_action_catalog import CANCEL_CONNECT, CAPABILITIES, conversation_work
-    if type(request) is NativeRetrievalDecisionInputV2 and request.opening_menu:
+    from .surface_action_catalog import (
+        ACCENT_PREVIEWS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT, SUGGESTIONS_BY_ORIGIN, WORLD_SUGGESTIONS, conversation_work,
+    )
+    if type(request) is NativeRetrievalDecisionInputV2 and (
+            request.opening_menu or request.suggestion_origin or request.world_opening_version in ("v3", "v4")):
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
-        if not recorded_cancel and choice not in CAPABILITIES:
+        if choice in ACCENT_PREVIEWS:
+            if request.world_opening_version != "v4":
+                return None
+        elif choice == EDITABLE_CHAT:
+            if request.world_opening_version not in ("v3", "v4"):
+                return None
+        elif choice in WORLD_SUGGESTIONS:
+            if choice not in SUGGESTIONS_BY_ORIGIN.get(request.suggestion_origin, ()):
+                return None
+        elif not recorded_cancel and (not request.opening_menu or choice not in CAPABILITIES):
             return None
         if request.revision_objective is not None:
             from .native_retrieval import revision_response

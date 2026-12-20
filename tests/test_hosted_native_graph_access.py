@@ -436,6 +436,7 @@ def hosted(monkeypatch, request):
                or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
                or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
+               or key[1].endswith("/build-proposals/{action_id}/suggestion")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
                or key[1] == "/api/live/native-source-inspection/published-recap"
@@ -4978,6 +4979,37 @@ def test_hosted_saved_trace_requires_exact_world(hosted, monkeypatch):
     service.list_context_trace_attempts.assert_called_once_with(world_id="managed", turn_id=turn_id)
 
 
+def test_hosted_build_suggestion_requires_exact_owner_and_selectors(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import agent, build_proposal_reviews
+
+    service, record = Mock(), Mock()
+    service.read_suggestion.return_value = record, None
+    record.model_dump.return_value = {"proposal": "Private page"}
+    monkeypatch.setattr(build_proposal_reviews, "BuildProposalReviewService", lambda: service)
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world_id: world_id)
+    conversation, turn, action = uuid4(), uuid4(), uuid4()
+    path = (f"/api/live/agent/worlds/managed/build-proposals/{action}/suggestion"
+            f"?conversation_id={conversation}&turn_id={turn}&document_id=gate&revision=3&pointer_revision=4")
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&revision=4").status_code == 422
+    assert hosted.client.request("GET", path + "&extra=5").status_code == 422
+    service.read_suggestion.assert_not_called()
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    service.read_suggestion.assert_called_once_with("managed", action, conversation_id=conversation, turn_id=turn,
+                                                    document_id="gate", revision=3, pointer_revision=4)
+
+    def transfer_during_read(*args, **kwargs):
+        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return record, None
+
+    service.read_suggestion.side_effect = transfer_during_read
+    denied = hosted.client.request("GET", path)
+    assert denied.status_code == 403 and "Private page" not in denied.text
+
+
 def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):
     from unittest.mock import Mock
 
@@ -5000,7 +5032,8 @@ def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):
     proposal_service.list.assert_called_once_with("managed", conversation_id)
 
 
-def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkeypatch):
+@pytest.mark.parametrize("purpose", ["draft", "plan_authoring", "saved_scene", "build_authoring"])
+def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkeypatch, purpose):
     from unittest.mock import Mock
     from apps.live_control_server.routes import agent
 
@@ -5009,6 +5042,8 @@ def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkey
     path = "/api/live/agent/worlds/managed/conversation/draft-reply"
     body = dict(request_id=str(uuid4()), client_turn_id="ask", turn_id=str(uuid4()),
                 attempt=1, surface_id="build", instance_id="page", draft=None)
+    if purpose != "draft":
+        body.update(surface_id="build" if purpose == "build_authoring" else "plan", purpose=purpose)
     assert hosted.client.request("POST", path, origin=None, json=body).status_code == 403
     assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
     deliver.assert_not_called()
@@ -5017,10 +5052,12 @@ def test_hosted_draft_reply_requires_world_owner_and_write_origin(hosted, monkey
     deliver.assert_called_once()
     subject, world, received = deliver.call_args.args
     assert subject.startswith("hosted_dms:") and world == "managed"
-    assert received.model_dump(mode="json") == body
+    assert received.model_dump(mode="json", exclude_unset=True) == body
+    assert received.purpose == purpose and received.authoring is None and received.saved_scene is None
 
 
-def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch):
+@pytest.mark.parametrize("number", [1, 2])
+def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(hosted, monkeypatch, number):
     from unittest.mock import Mock
     from apps.live_control_server.routes import agent
 
@@ -5031,6 +5068,8 @@ def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(h
     monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
     conversation_id, turn_id = uuid4(), uuid4()
     path = f"/api/live/agent/worlds/managed/conversations/{conversation_id}/drafts/{turn_id}"
+    if number != 1:
+        path += f"?draft_number={number}"
     body = {"expected_revision": 1, "markdown": "Edited"}
     assert hosted.client.request("GET", path, session="other-session").status_code == 403
     assert hosted.client.request("PUT", path, origin=None, json=body).status_code == 403
@@ -5041,9 +5080,9 @@ def test_hosted_conversation_draft_routes_require_world_owner_and_write_origin(h
     assert opened.headers["cache-control"] == "no-store"
     saved = hosted.client.request("PUT", path, json=body)
     assert saved.status_code == 200, saved.text
-    service.open_conversation_draft.assert_called_once_with("managed", conversation_id, turn_id)
+    service.open_conversation_draft.assert_called_once_with("managed", conversation_id, turn_id, draft_number=number)
     service.edit_conversation_draft.assert_called_once_with(
-        "managed", conversation_id, turn_id, expected_revision=1, markdown="Edited",
+        "managed", conversation_id, turn_id, draft_number=number, expected_revision=1, markdown="Edited",
     )
 
 

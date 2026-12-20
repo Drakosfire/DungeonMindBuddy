@@ -9,6 +9,7 @@ from .action_change import PreparedRoster
 
 if TYPE_CHECKING:
     from .conversation_objective import Dispatch
+    from .types import SavedSceneReply
     from application_state.combat_encounters.scene_roster import PrepareSceneRosterRequest
 
 KEY = "prepare_combat"
@@ -20,6 +21,7 @@ class Prepare:
     dispatch: "Dispatch"
     request: "PrepareSceneRosterRequest"
     pointer_revision: int
+    saved_scene: "SavedSceneReply | None" = None
 
 
 def _read(conn, world, conversation, answers):
@@ -29,8 +31,10 @@ def _read(conn, world, conversation, answers):
             """SELECT r.operation_id AS turn_id, s.document_id, s.scene_id, r.encounter_id,
                       r.revision, r.roster_count, r.outcome,
                       jsonb_array_length(v.payload #> '{draft,entities}') AS saved_count,
-                      origin.opening #>> '{execution,policy,action,intent,origin_work,work,object_id}' AS document,
-                      origin.opening #>> '{execution,policy,action,intent,origin_work,playable_target,id}' AS scene
+                      COALESCE(origin.opening #>> '{execution,policy,action,intent,origin_work,work,object_id}',
+                               origin.opening #>> '{execution,policy,action,intent,pending_scene,document_id}') AS document,
+                      COALESCE(origin.opening #>> '{execution,policy,action,intent,origin_work,playable_target,id}',
+                               origin.opening #>> '{execution,policy,action,intent,pending_scene,scene_id}') AS scene
                FROM agent.turn t
                JOIN agent.capability_claim c USING(turn_id)
                JOIN agent.objective_transition a ON a.turn_id=t.turn_id AND a.capability=c.capability
@@ -63,7 +67,7 @@ def _commit(conn, turn, command, subject, answer):
     from application_state.content.repository import get_work_object
     from .conversation_objective import actor_key
     from .repository import get_world_state
-    from .types import DiscussionOriginWorkV1
+    from .types import DiscussionOriginWorkV1, PendingSceneSave, SavedSceneReply
 
     request = command.request
     pin = request.pin
@@ -74,7 +78,7 @@ def _commit(conn, turn, command, subject, answer):
             or pointer.revision != command.pointer_revision):
         raise ApplicationStateConflictError("Combat preparation lost its original conversation")
     row = conn.execute(
-        """SELECT origin.opening #> '{execution,policy,action,intent,origin_work}',
+        """SELECT origin.opening #> '{execution,policy,action,intent}',
                   c.origin_turn, c.answer_to, c.opening->'continuation', q.pending
            FROM agent.capability_claim c
            JOIN agent.capability_claim origin ON origin.turn_id=c.origin_turn AND origin.capability=c.capability
@@ -88,15 +92,27 @@ def _commit(conn, turn, command, subject, answer):
     ).fetchone()
     if not row or not row[0]:
         raise ApplicationStateConflictError("Combat preparation has no original Adventure card")
+    saved_scene = command.saved_scene
     if row[1] != turn.turn_id:
         from .roster_question import PendingRoster, SheetReply
 
         pending = PendingRoster.model_validate(row[4])
         decision = SheetReply.model_validate(row[3])
         if (pending.origin_turn != row[1] or pending.question_turn != row[2]
-                or pending.advance(turn.turn_id, decision) != request):
+                or pending.saved_scene != saved_scene or pending.advance(turn.turn_id, decision) != request):
             raise ApplicationStateConflictError("Combat preparation differs from the selected sheets")
-    origin = DiscussionOriginWorkV1.model_validate(row[0])
+    if row[0].get("pending_scene") is not None:
+        target = PendingSceneSave.model_validate(row[0]["pending_scene"])
+        prior = row[0].get("origin_work")
+        if (not target.compatible(DiscussionOriginWorkV1.model_validate(prior) if prior else None)
+                or not isinstance(saved_scene, SavedSceneReply)
+                or saved_scene.target != target or not saved_scene.matches(pin)):
+            raise ApplicationStateConflictError("The card save differs from the original request")
+        origin = saved_scene.origin()
+    else:
+        if saved_scene or not row[0].get("origin_work"):
+            raise ApplicationStateConflictError("Unexpected card save")
+        origin = DiscussionOriginWorkV1.model_validate(row[0]["origin_work"])
     origin.validate_origin("plan")
     work, target = origin.work, origin.playable_target
     if (not origin.scene_saved or target is None or target.kind != "scene" or target.id != pin.scene_id
@@ -124,7 +140,7 @@ class SheetsUnavailable(ApplicationStateConflictError):
     """The exact saved sources failed before any turn or roster write."""
 
 
-def complete(service, turn, *, subject, admission, request, authorize):
+def complete(service, turn, *, subject, admission, request, authorize, saved_scene=None):
     from contextlib import ExitStack
     from application_state.errors import ApplicationStateError
     from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
@@ -156,4 +172,4 @@ def complete(service, turn, *, subject, admission, request, authorize):
             raise SheetsUnavailable("Could not verify the saved roster sources") from exc
         # Keep the guard through commit. Never turn an uncertain commit into a no-change answer.
         return service.complete_objective_turn(result, transition, subject=subject,
-            command=Prepare(dispatch, checked, admission.pointer_revision))
+            command=Prepare(dispatch, checked, admission.pointer_revision, saved_scene))

@@ -1,0 +1,101 @@
+import {useState} from 'react';
+import type {AnyCombatDraft} from './ManualCombatTypes';
+import {beginEffect,expiredIds} from './effectResolution';
+import {planEffectEnd,type EffectInstruction,type OngoingEffect} from './ongoingEffects';
+
+export type Change = (make:()=>AnyCombatDraft)=>boolean;
+
+export function actorLabel(draft:AnyCombatDraft,id:string) {
+  const index=draft.entities.findIndex(a=>a.id===id);
+  const name=draft.entities[index]?.name;
+  return draft.entities.some((a,i)=>i!==index&&a.name===name)?name+' · #'+(index+1):name;
+}
+
+export function consequence(draft:AnyCombatDraft,id:string) {
+  const plan=planEffectEnd(draft.effects!.active,id);
+  const names=(ids:string[])=>ids.map(key=>actorLabel(draft,key)).join(', ');
+  const targets=[...new Set(plan.ended.flatMap(row=>row.target_ids))];
+  return 'Ends '+plan.ended.map(row=>row.name).join(', ')+'. '+
+    (targets.length?'Releases '+names(targets)+'. ':'')+
+    (plan.reviewSummons.length?'Review summons · '+names(plan.reviewSummons):'');
+}
+
+const timings={target:'Each affected turn',source:'Source turn',each:'Every turn',round:'Once per round'};
+export function trigger(step:EffectInstruction) {
+  return step.timing==='round'?'Round close':timings[step.whose]+' · '+step.timing;
+}
+
+const blank:EffectInstruction={action:'damage',timing:'start',whose:'target',amount:'',
+  dc:null,ends_on_success:false,instruction:''};
+
+function Instruction({step,set,remove}:{step:EffectInstruction;set:(step:EffectInstruction)=>void;remove:()=>void}) {
+  const patch=(value:Partial<EffectInstruction>)=>set({...step,...value});
+  return <fieldset>
+    <select aria-label="Action" value={step.action} onChange={e=>patch({
+      action:e.target.value as EffectInstruction['action'],ends_on_success:false,dc:null,amount:''})}>
+      <option value="damage">Damage</option><option value="healing">Healing</option>
+      <option value="save">Check or save</option><option value="reminder">Reminder</option>
+    </select>
+    <select aria-label="Trigger" value={step.whose} onChange={e=>{
+      const whose=e.target.value as EffectInstruction['whose'];
+      patch({whose,timing:whose==='round'?'round':step.timing==='round'?'start':step.timing});
+    }}>{Object.entries(timings).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+    {step.whose!=='round'&&<select aria-label="When" value={step.timing}
+      onChange={e=>patch({timing:e.target.value as 'start'|'end'})}><option value="start">Start</option><option value="end">End</option></select>}
+    <input aria-label="Instruction" placeholder="Instruction" maxLength={160} value={step.instruction}
+      onChange={e=>patch({instruction:e.target.value})}/>
+    {step.action==='save'?<>
+      <input type="number" aria-label="DC" placeholder="DC" min={0} max={9999} value={step.dc??''}
+        onChange={e=>patch({dc:e.target.value?Number(e.target.value):null})}/>
+      <label><input type="checkbox" checked={step.ends_on_success}
+        onChange={e=>patch({ends_on_success:e.target.checked})}/>Success ends entire effect</label>
+    </>:step.action!=='reminder'&&<input aria-label="Amount or dice" placeholder="6 or 2d6" maxLength={40}
+      value={step.amount} onChange={e=>patch({amount:e.target.value})}/>}
+    <button type="button" onClick={remove}>Remove step</button>
+  </fieldset>;
+}
+
+export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
+  const [item,set]=useState<OngoingEffect>(()=>({id:crypto.randomUUID(),source_id:source,name:'',notes:'',
+    target_ids:[],summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
+  const patch=(partial:Partial<OngoingEffect>)=>set({...item,...partial});
+  const active=draft.effects?.active??[];
+  const prior=item.concentration&&active.find(row=>row.source_id===source&&row.concentration);
+  const blocked=expiredIds(active);
+  if(prior) planEffectEnd(active,prior.id).ended.forEach(row=>blocked.add(row.id));
+  const pick=(field:'target_ids'|'summon_ids')=>draft.entities.map(actor=>
+    <label key={actor.id}><input type="checkbox" checked={item[field].includes(actor.id)}
+      onChange={e=>patch({[field]:e.target.checked?[...item[field],actor.id]:item[field].filter(id=>id!==actor.id)})}/>
+      {actorLabel(draft,actor.id)}</label>);
+  return <form onSubmit={e=>{
+    e.preventDefault();
+    if(change(()=>{
+      if(item.instructions.length&&!item.target_ids.length) throw new Error('Choose at least one affected creature.');
+      if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
+      return beginEffect(draft,{...item,name:item.name.trim(),instructions:item.instructions.map(step=>({
+        ...step,instruction:step.instruction.trim()||step.action,
+      }))},prior?prior.id:undefined);
+    })) done();
+  }}>
+    <input aria-label="Effect name" placeholder="Effect name" maxLength={160} required pattern=".*\S.*"
+      value={item.name} onChange={e=>patch({name:e.target.value})}/>
+    <label><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
+    <label>Rounds <input type="number" min={1} max={9999} placeholder="∞" value={item.rounds_left??''}
+      onChange={e=>patch({rounds_left:e.target.value?Number(e.target.value):null})}/></label>
+    <fieldset><legend>Affected</legend>{pick('target_ids')}</fieldset>
+    <details><summary>Notes, owner & summons</summary>
+      <textarea aria-label="Notes" maxLength={1000} value={item.notes} onChange={e=>patch({notes:e.target.value})}/>
+      <select aria-label="Owner" value={item.owner_id??''} onChange={e=>patch({owner_id:e.target.value||null})}>
+        <option value="">Independent</option>{active.map(row=><option key={row.id} disabled={blocked.has(row.id)}
+          value={row.id}>Ends with {row.name} · {actorLabel(draft,row.source_id)}</option>)}</select>
+      <fieldset><legend>Linked summons</legend>{pick('summon_ids')}</fieldset>
+    </details>
+    {item.instructions.map((step,i)=><Instruction key={i} step={step}
+      set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
+      remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
+    {item.instructions.length<8&&<button type="button" onClick={()=>patch({instructions:[...item.instructions,blank]})}>+ Recurring step</button>}
+    {prior&&<p>{consequence(draft,prior.id)}</p>}
+    <button type="submit">{prior?'Replace '+prior.name:'Start effect'}</button>
+    <button type="button" onClick={done}>Cancel</button>
+  </form>;
+}

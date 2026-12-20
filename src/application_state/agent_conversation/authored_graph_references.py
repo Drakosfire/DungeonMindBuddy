@@ -123,9 +123,14 @@ AuthoredReferenceInput = Annotated[AuthoredGraphReferencesV1 | AuthoredReference
                                   Field(discriminator='schema_')]
 
 
-def object_selections(references):
+def matches_binding(ref, binding):
+    return (ref.managed_world_id, ref.native_world_id, ref.binding_version) == (
+        binding.managed_world_id, binding.native_world_id, binding.binding_version)
+
+
+def object_selections(references, *, binding=None):
     return tuple(ref for ref in (() if references is None else references.references)
-                 if isinstance(ref, AuthoredGraphReferenceV1))
+                 if isinstance(ref, AuthoredGraphReferenceV1) and (binding is None or matches_binding(ref, binding)))
 
 
 class BuildAuthoredReferenceAuthorizedV2(Closed):
@@ -173,6 +178,26 @@ class BuildAuthoredReferenceReadV3(BuildAuthoredReferenceReadV2):
     assertion_reads: tuple[NativePlanAssertionReadV2, ...]
 
 
+class WorldSourceUnavailableV1(Closed):
+    """An exact selection that could not be opened. Carries no evidence."""
+    kind: Literal["world_source_unavailable_v1"] = "world_source_unavailable_v1"
+    event_id: UUID
+    sequence: int = Field(strict=True, ge=0)
+    capture_event_id: UUID
+    reference_index: int = Field(strict=True, ge=0)
+    authorization_event_id: UUID | None = None
+
+
+def world_preparation(execution):
+    """The World intent owns the selection. Only settled discovery enables reads."""
+    from .native_execution import NativeWorldActionV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+    action = getattr(execution.policy, "action", None)
+    if type(action) is NativeWorldActionV1 and action.intent.authored_references is not None:
+        return next((row for row in execution.events if type(row) is NativePlaySourceSettledV1), None)
+    return None
+
+
 def native_references(execution):
     """Read actual native author intent; no classic policy is projected.
 
@@ -187,6 +212,9 @@ def native_references(execution):
     action = execution.policy.action
     if type(action) is NativePlayActionV1:
         return action.intent.authored_references
+    if (prepared := world_preparation(execution)) is not None:
+        from .native_corpus import NativeCorpusAuthorityV1
+        return action.intent.authored_references if type(prepared.authority) is NativeCorpusAuthorityV1 else None
     if type(action) is NativeBuildActionV1 and type(action.intent) is t.BuildGraphIntentV2:
         return action.intent.authored_references
     if type(action) in NATIVE_PLAN_ACTION_TYPES and type(action.intent) in (t.SubmittedTurnIntentV3, t.SubmittedTurnIntentV4):
@@ -200,30 +228,51 @@ def validate_native_execution(execution):
     references = native_references(execution)
     rows = [e for e in execution.events if isinstance(e, (
         t.BuildAuthoredReferencesCapturedV1, BuildAuthoredReferenceAuthorizedV2,
-        BuildAuthoredReferenceReadV2))]
+        BuildAuthoredReferenceReadV2, WorldSourceUnavailableV1))]
     if references is None:
         if rows:
             raise ValueError('Native authored events require the actual reference-aware intent')
         return
     captures = [e for e in rows if isinstance(e, t.BuildAuthoredReferencesCapturedV1)]
+    prepared = world_preparation(execution)
+    capture_sequence = prepared.sequence + 1 if prepared is not None else 0
     if not captures:
-        if rows or references.references and execution.events:
+        if rows or references.references and len(execution.events) > capture_sequence:
             raise ValueError('Native author input must be captured before provider or work activity')
         return
     if len(captures) != 1:
         raise ValueError('Native author input can be captured once')
     captured = captures[0]
-    if (captured.sequence != 0 or captured.references != references
+    if (captured.sequence != capture_sequence or captured.references != references
             or captured.submitted_intent_fingerprint != t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent)):
         raise ValueError('Native author input differs from its submitted intent')
     from .native_execution import NativeBuildQuerySettledV1
 
     settlement = next((event for event in execution.events if type(event) is NativeBuildQuerySettledV1), None)
+    if prepared is not None and captured.read_graph_revision != prepared.authority.revision_id:
+        raise ValueError("World selection requires the admitted source revision")
     query_sha256 = settlement.query.sha256 if settlement is not None else execution.policy.native_query_sha256
+    if prepared is not None:
+        query_sha256 = getattr(prepared.query, "sha256", None)
     grants, reads = {}, set()
-    nodes = {ref.node_id for ref in object_selections(references)}
+    nodes = {ref.node_id for ref in object_selections(references, binding=prepared.authority if prepared else None)}
     for event in rows:
         if event is captured:
+            continue
+        if type(event) is WorldSourceUnavailableV1:
+            if (prepared is None or event.sequence <= captured.sequence or event.capture_event_id != captured.event_id
+                    or event.reference_index >= len(references.references)):
+                raise ValueError("Unavailable reference requires its exact World selection")
+            item = references.references[event.reference_index]
+            if isinstance(item, AuthoredSourceReferenceV1):
+                if event.authorization_event_id is not None:
+                    raise ValueError("A selected source cannot borrow a Graph grant")
+            else:
+                grant = grants.get(item.node_id)
+                if (not matches_binding(item, prepared.authority) or grant is None
+                        or event.authorization_event_id != grant.event_id or item.node_id in reads):
+                    raise ValueError("Unavailable object requires its original unresolved grant")
+                reads.add(item.node_id)
             continue
         if event.capture_event_id != captured.event_id or event.node_id not in nodes:
             raise ValueError('Native authored read has no exact captured selection')
@@ -264,9 +313,13 @@ def validate_native_context(query, execution):
                and event.read_graph_revision != authority.revision_id for event in execution.events):
             raise ValueError('Pending author capture changed the current read revision')
         return
+    prepared = world_preparation(execution)
+    objects = object_selections(references, binding=prepared.authority if prepared else None)
     if not isinstance(query, NativeGraphQueryV3):
-        if object_selections(references):
-            raise ValueError('Native authored selections require their Core target catalog')
+        if objects:
+            from .native_plan_statements import NativePlanQueryUnavailableV1
+            if prepared is None or type(query) is not NativePlanQueryUnavailableV1:
+                raise ValueError('Native authored selections require their Core target catalog')
         return
     if references is None:
         if isinstance(query, NativeGraphQueryV4) and not query.authored_targets:
@@ -276,11 +329,9 @@ def validate_native_context(query, execution):
     if authority.scope_mode != 'world' or authority.campaign_id is not None:
         raise ValueError('Authored targets require their exact World scope')
     if [(target.node_id, target.selection_revision_id) for target in query.authored_targets] != [
-            (ref.node_id, ref.graph_revision) for ref in object_selections(references)]:
+            (ref.node_id, ref.graph_revision) for ref in objects]:
         raise ValueError('Native authored catalog changed its original selection snapshots')
-    if any((ref.managed_world_id, ref.native_world_id, ref.binding_version) !=
-            (authority.managed_world_id, authority.native_world_id, authority.binding_version)
-            for ref in object_selections(references)):
+    if any(not matches_binding(ref, authority) for ref in objects):
         raise ValueError('Native authored catalog differs from its selected World binding')
     targets = {target.node_id: target for target in query.authored_targets}
     for event in execution.events:
@@ -325,8 +376,10 @@ def capture_native_input(turn, *, event_id):
     from .native_plan_statements import NativePlanQueryV1
     # Object support belongs to the admitted Graph query even when corpus access
     # is unavailable. Source-only turns keep their admitted corpus revision.
+    prepared = world_preparation(execution)
     query = receipt.native_query
-    read_revision = (query.authority.revision_id if isinstance(query, NativePlanQueryV1)
+    read_revision = (prepared.authority.revision_id if prepared is not None
+                     else query.authority.revision_id if isinstance(query, NativePlanQueryV1)
                      else receipt.source_authority.revision_id)
     event = t.BuildAuthoredReferencesCapturedV1(kind='build_authored_references_captured_v1',
         event_id=event_id, sequence=len(execution.events), references=references,
@@ -364,6 +417,13 @@ def observe_native_reference(turn, *, event_id, authorization_event_id, material
         raise ValueError('Native human observation requires its retained grant')
     grant = grants[0]
     support = materialize(deepcopy(grant))
+    if support is None and world_preparation(execution) is not None:
+        refs = capture(execution).references.references
+        authority = world_preparation(execution).authority
+        index = next(i for i, ref in enumerate(refs)
+                     if getattr(ref, "node_id", None) == grant.node_id and matches_binding(ref, authority))
+        return WorldSourceUnavailableV1(event_id=event_id, sequence=len(execution.events),
+            capture_event_id=grant.capture_event_id, reference_index=index, authorization_event_id=grant.event_id)
     if support.query_sha256 != grant.query_sha256 or support.node_id != grant.node_id:
         raise ValueError('Native human materialization changed its query or target')
     event = BuildAuthoredReferenceReadV3(event_id=event_id, sequence=len(execution.events),
@@ -384,8 +444,10 @@ def validate_native_source_read(execution, event):
     ref = captured.references.references[event.reference_index]
     if not isinstance(ref, AuthoredSourceReferenceV1):
         raise ValueError('Human source read cannot borrow an object selection')
+    from .types import canonical_sha256
+    prepared = world_preparation(execution)
     validate_selected_source_read(ref, event.catalog, event.excerpt,
-        authority_sha256=execution.policy.source_authority_sha256)
+        authority_sha256=canonical_sha256(prepared.authority) if prepared else execution.policy.source_authority_sha256)
 
 
 def validate_selected_source_read(ref, catalog, excerpt, *, authority_sha256):
@@ -434,7 +496,11 @@ def observe_native_source_reference(turn, *, event_id, reference_index, material
     reference = captured.references.references[reference_index]
     if not isinstance(reference, AuthoredSourceReferenceV1):
         raise ValueError('Selected source read requires its actual source input')
-    catalog, excerpt = materialize(deepcopy(reference))
+    result = materialize(deepcopy(reference))
+    if result is None and world_preparation(execution) is not None:
+        return WorldSourceUnavailableV1(event_id=event_id, sequence=len(execution.events),
+            capture_event_id=captured.event_id, reference_index=reference_index)
+    catalog, excerpt = result
     event = NativeAuthoredSourceReadV1(event_id=event_id, sequence=len(execution.events),
         capture_event_id=captured.event_id, reference_index=reference_index,
         catalog=catalog, excerpt=excerpt)
@@ -456,9 +522,15 @@ def native_writer_context(execution):
 
 def reference_input(turn):
     """Read-only projection of the existing captured author input, never evidence."""
+    from .native_execution import NativeWorldActionV1
     from .rules_authority_reads import MixedCompletedTurnV1
     actual = getattr(turn.base_projection, 'turn', None) if isinstance(turn, MixedCompletedTurnV1) else turn
     execution = getattr(actual, 'graph_context_execution', None)
+    action = getattr(getattr(execution, 'policy', None), 'action', None)
+    if type(action) is NativeWorldActionV1:
+        return action.intent.authored_references
+    if execution is None:
+        return getattr(actual, '_transferred_references', None)
     rows = [event for event in getattr(execution, 'events', ())
             if getattr(event, 'kind', None) == 'build_authored_references_captured_v1']
     if len(rows) > 1:
@@ -858,7 +930,8 @@ def validate_stored_writer(conn, turn, writer, request_json=None):
 def model_reference_choices(execution):
     """Shared provider-only labels/status; identity stays with captured references."""
     from .native_corpus import NativeAuthoredSourceReadV1
-    references = native_references(execution)
+    prepared = world_preparation(execution)
+    references = execution.policy.action.intent.authored_references if prepared else native_references(execution)
     if references is not None and references.references:
         selected = []
         for i, reference in enumerate(references.references):
@@ -866,12 +939,17 @@ def model_reference_choices(execution):
             reads = [event for event in execution.events if (
                 isinstance(event, NativeAuthoredSourceReadV1) and source and event.reference_index == i
                 or isinstance(event, BuildAuthoredReferenceReadV2) and not source
-                    and event.node_id == reference.node_id)]
+                    and event.node_id == reference.node_id
+                    and (not prepared or matches_binding(reference, prepared.authority)))]
             if len(reads) > 1:
                 raise ValueError('Ambiguous selected Plan reference read')
+            status = ('complete' if source else reads[0].status) if reads else 'unread'
+            if prepared and (not reads or not source and any(
+                    target.node_id == reference.node_id and target.status == "unavailable"
+                    for target in getattr(prepared.query, 'authored_targets', ()))):
+                status = 'unavailable'
             selected.append(dict(reference=f'reference{i}', label=reference.label,
-                kind='source' if source else 'object', read_status=(
-                    'complete' if source else reads[0].status) if reads else 'unread',
+                kind='source' if source else 'object', read_status=status,
                 **({'extent': reference.selection_kind} if source else {})))
         return selected
     return None

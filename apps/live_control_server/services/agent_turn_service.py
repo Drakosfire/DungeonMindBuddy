@@ -6045,7 +6045,8 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work)
+        return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work,
+                                     authored_references=request.authored_references, pending_scene=request.pending_scene)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -6583,7 +6584,13 @@ def _completed_turn_replay(
         projection = turn.base_projection
         execution_owner = projection.turn if projection.kind == "approved" else projection
     execution = getattr(execution_owner, "graph_context_execution", None)
-    if request.surface.surface_id == "build" and execution is not None:
+    if request.world_question and execution is not None:
+        from application_state.agent_conversation.world_statblock_selection import references as sheet_references
+        from apps.live_control_server.models.agent_turn import SavedStatblockAnswerReference
+        response.answer.saved_statblocks = tuple(
+            SavedStatblockAnswerReference(**entry) for entry in sheet_references(execution)
+        )
+    elif request.surface.surface_id == "build" and execution is not None:
         from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
         from apps.live_control_server.models.agent_turn import SavedStatblockAnswerReference
         references = tuple(
@@ -7573,7 +7580,9 @@ def _accept_world_turn(
             if isinstance(exc, BuildClarificationChoiceUnavailable):
                 raise AgentTurnServiceError(str(exc), code="build_choice_unavailable", status_code=409, provider_dispatched=False) from exc
             if isinstance(exc, RetryUnavailableError):
-                raise AgentTurnServiceError(str(exc), code="build_retry_unavailable", status_code=409, provider_dispatched=False) from exc
+                code = ("discussion_retry_unavailable" if request.conversation_baseline and
+                        request.conversation_baseline.retry_discussion else "build_retry_unavailable")
+                raise AgentTurnServiceError(str(exc), code=code, status_code=409, provider_dispatched=False) from exc
             message = str(exc)
             if ("different submitted intent" in message or "legacy-receipt-unverifiable" in message
                     or "different conversation baseline" in message):
@@ -7781,6 +7790,29 @@ def execute_agent_turn(
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
+    discussion_retry = request.conversation_baseline and request.conversation_baseline.retry_discussion
+    if discussion_retry:
+        # Rehydrate only the pinned locator. The normal source owner still
+        # authorizes and checks revisions when Jev actually asks for it.
+        from application_state.agent_conversation.discussion_retry import intent as original_intent
+
+        try:
+            original = conversation_service.inspect_turn(world_id=canonical_world_id, turn_id=discussion_retry.turn_id)
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError("The saved question is unavailable.", code="discussion_retry_unavailable",
+                                        status_code=exc.status_code, provider_dispatched=False) from exc
+        prior = original_intent(original)
+        if (not isinstance(original, Turn) or not prior
+                or original.conversation_id != request.conversation_baseline.expected_active_conversation_id
+                or original.revision != discussion_retry.revision or prior.message != request.message
+                or prior.surface_id != request.surface.surface_id or prior.surface_instance_id != request.surface.instance_id
+                or request.origin_work is not None and request.origin_work != prior.origin_work
+                or request.authored_references is not None and request.authored_references != prior.authored_references):
+            raise AgentTurnServiceError("The saved question has changed.", code="discussion_retry_unavailable",
+                                        status_code=409, provider_dispatched=False)
+        request = request.model_copy(update={"origin_work": prior.origin_work,
+                                             "authored_references": prior.authored_references})
+        submitted_request = request
     # A question-only retry stays under ordinary Build retry validation,
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
@@ -7811,7 +7843,7 @@ def execute_agent_turn(
     # An admitted GM can discuss work without a Graph write grant. Keep the
     # optional effect out of the opening entirely, including legacy discovery.
     # Explicit continuations and retries still verify their original authority.
-    if (request.retry_of is None and not answer and retained is None
+    if (not discussion_retry and request.retry_of is None and not answer and retained is None
             and (not _governed_graph_turn(request)
                  or getattr(native_principal, "role", None) != "gm"
                  or conversation_graph_write.has_write_authority(request, native_principal))):
@@ -8575,7 +8607,7 @@ def execute_agent_turn(
             NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
         defer_discussion = ((request.surface.surface_id == 'play' or request.world_question) and (
-            durable_turn is None and request.retry_of is None and request.authored_references is None
+            durable_turn is None and request.retry_of is None and (request.world_question or request.authored_references is None)
             or type(retained_pending) is NativePlayWorldPendingV1
         ))
         resumes_plan = type(retained_pending) is NativePlanGraphQueryPendingV1
@@ -9211,6 +9243,7 @@ def execute_agent_turn(
                 'pending_build_access': pending_build_access,
                 'pending_build_source_preparation': pending_build_source_preparation} if pending_build else {}),
         )
+        adapter.authorize_conversation = authorize_build_world
         if isinstance(selected_runtime, BuildJevHarness):
             adapter.build_intent_access = pending_build_access
             if adapter.build_intent_access is None and callable(authorize_build_world):
@@ -9257,6 +9290,8 @@ def execute_agent_turn(
                             previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
                         previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
                         adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
+                if discussion_retry:
+                    adapter.revision_objective = None
                 if adapter.revision_objective is not None and callable(authorize_build_world):
                     adapter.revision_access = _pending_build_app_access(
                         canonical_world_id, authorize_build_world, native_principal)

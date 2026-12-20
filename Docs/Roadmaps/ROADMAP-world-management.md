@@ -7,6 +7,60 @@ all matches or individual rows, review the combined impact once and delete
 permanently. Keep unrelated Worlds usable. A failed item must be recoverable
 without repeating completed work. Never route World removal through Trash.
 
+## Release checkpoint · after Buddy #8038
+
+**Production supports search, selection and inventory review. Whole-World
+deletion is off.** The delivery record below is chronological. Earlier
+open items may have been resolved by later entries.
+
+* D1–D3 shipped through #7830 and #7848. D6 shared selection and conversation
+  recovery shipped through #7841. Check for remaining duplicate state at closeout.
+* D4–D5 passed isolated browser checks with dedicated test logins and simulated
+  sign-in. [#8038](https://github.com/Drakosfire/DungeonMindBuddy/pull/8038)
+  covers mixed active and unused Worlds, recovery of only the interrupted
+  item, exit to Home and preservation of another tab's surviving selection.
+* D7 needs release and signed-in production proof. Use only newly created
+  disposable Worlds. Check cancellation, partial results, retry, reload,
+  cross-surface state and unrelated World survival. Record timing and
+  requests separately from the local handler samples. Clean up by exact ID.
+
+### Provider merge decision
+
+Assign a merge owner under [OverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7881281122)
+and explicitly authorize Core #341. Resolve provider feedback on the two
+contracts. Follow the order below, rechecking the base and checks after
+each merge. Update the WorldKeeper Core pin to the approved revision and
+review changed heads before merging. These hashes identify the
+candidates used for testing.
+
+| Order | Candidate | Head |
+| --- | --- | --- |
+| 1 | [DungeonOverMind #158](https://github.com/Drakosfire/DungeonOverMind/pull/158) | `1d5dbdd68cfbadcef42cb184329b86dc31a90bef` |
+| 2 | [DungeonOverMind #159](https://github.com/Drakosfire/DungeonOverMind/pull/159) | `92f19e499f395063bdffb204a4777273ebb61394` |
+| 3 | [DungeonMind #341](https://github.com/Drakosfire/DungeonMind/pull/341) | `2c2a106f33cbdfdb7590bc3f53f0dfbc952a8d00` |
+| 4 | [DungeonMind #345](https://github.com/Drakosfire/DungeonMind/pull/345) | `d64c04a3ee873a56fbb6f7c54a8a4ac2e4844824` |
+| 5 | [DungeonMind #346](https://github.com/Drakosfire/DungeonMind/pull/346) | `ce5a9eb2e5f5aa1273e37214a8886500634c2fb9` |
+| 6 | [DungeonMind #347](https://github.com/Drakosfire/DungeonMind/pull/347) | `ae21af1c39ce5d6860591f9b65ca0c45d6cca501` |
+| 7 | [DungeonMind #348](https://github.com/Drakosfire/DungeonMind/pull/348) | `980eb67f12eaf13a1a3fa063b254d79923be110a` |
+| 8 | [WorldKeeper #25](https://github.com/Drakosfire/WorldKeeper/pull/25) | `082332bc566cd6c415c59e8a8427c42344eb4f5e` |
+| 9 | [WorldKeeper #26](https://github.com/Drakosfire/WorldKeeper/pull/26) | `7747dc00ca5eda33cecb7efcb09e25ab91bca993` |
+
+Contract and Core hosted checks passed. WorldKeeper reported no hosted
+checks. See the provider PRs for independent reviews and the
+handoff for integration results. The 47-table restore covered schema
+0025. It does not qualify the production upgrade through 0029.
+
+### Production decision
+
+Follow the [operator runbook](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md#hosted-registration-release-held)
+and [release decision](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7661390099).
+Obtain migration approval, verify backup, recovery and restricted grants,
+and verify the coordinated upgrade through 0029. Never install 0026 alone.
+Refresh [Buddy #6844](https://github.com/Drakosfire/DungeonMindBuddy/pull/6844)
+with final paired pins and repeat qualification. Obtain separate reader
+approval before releasing it. Keep deletion disabled until activation is
+approved. PDF recovery in #6845 is independent of World release.
+
 ## D1 · Audit
 
 * [WorldLibrary](../../apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.tsx)
@@ -983,3 +1037,21 @@ keeps both dedicated logins on their existing database targets. Two tests
 with isolated login configuration and eight startup, transport and recovery
 checks passed. A synthetic claim was cancelled and the same World deleted
 after fresh consent. Neither production credentials nor activation changed.
+
+D7 · A second Home tab on the removed World closed its Library when
+the active lookup changed to Unavailable. Scope the hosted Home drawer
+to account, route and requested World. Reorder locally on lookup changes.
+Only a catalog refresh should reconcile surviving selections.
+
+The regression failed before the fix. 73 focused navigation and Library
+tests and both TypeScript projects passed. In two disposable Chromium
+runs with #8034 registration and dedicated test logins, one mixed batch
+removed an active and an unused World. An interrupted receipt left one
+pending item. A new tab completed that item only. The original active
+World exited to Home, an unrelated active World stayed selected, and
+the peer Library retained its checked survivor. Its dark desktop drawer
+showed a gold check and count, distinct white actions and no stale pending
+action. Three peer catalog requests covered opening and two removals.
+Local handler samples were 37–42 ms for preview, 167–169 ms for confirmation
+and 54–56 ms for recovery. These exclude network and rendering. Hosted
+authentication was simulated. Production verification remains pending.

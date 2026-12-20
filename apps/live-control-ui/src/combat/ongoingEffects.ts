@@ -65,3 +65,77 @@ export function planEffectEnd<T extends EffectLinks>(effects: readonly T[], id: 
     reviewSummons: [...new Set(ended.flatMap(effect => effect.summon_ids))],
   };
 }
+
+export interface EffectInstruction {
+  action: 'damage' | 'healing' | 'save' | 'reminder';
+  timing: 'start' | 'end' | 'round';
+  whose: 'source' | 'target' | 'each' | 'round';
+  instruction: string;
+  amount: string;
+  dc: number | null;
+  ends_on_success: boolean;
+}
+
+export interface OngoingEffect extends EffectLinks {
+  notes: string;
+  rounds_left: number | null;
+  instructions: EffectInstruction[];
+}
+
+export interface EffectPrompt {
+  id: string;
+  effect_id: string;
+  actor_id: string;
+  instruction_index: number | null;
+  damage: number | null;
+  dc: number | null;
+  amount: string;
+  instruction: string;
+}
+
+export interface EffectReceipt {
+  id: string;
+  effect_name: string;
+  actor_name: string;
+  instruction: string;
+  result: 'applied' | 'skipped' | 'success' | 'failure' | 'ended';
+  value: number | null;
+}
+
+export interface EncounterEffects {
+  active: OngoingEffect[];
+  pending: EffectPrompt[];
+  recent: EffectReceipt[];
+  review_summons: string[];
+  cursor: number;
+  processed: number;
+}
+
+/** Check relationships only after checking the generated JSON shape. */
+export function validEffectState(draft: {effects?: EncounterEffects | null; entities: {id: string}[]}) {
+  const state = draft.effects;
+  if (state == null) return true;
+  const actors = new Set(draft.entities.map(actor => actor.id));
+  if (actors.size !== draft.entities.length) return false;
+  try {
+    validateEffectLinks(state.active, actors);
+  } catch { return false; }
+  if (state.cursor > state.processed || new Set(state.review_summons).size !== state.review_summons.length
+      || state.review_summons.some(id => !actors.has(id))) return false;
+  for (const effect of state.active) {
+    if (effect.instructions.length && !effect.target_ids.length) return false;
+    if (effect.instructions.some(step => (step.timing === 'round') !== (step.whose === 'round')
+        || (step.ends_on_success && step.action !== 'save'))) return false;
+  }
+  const ids = [...state.recent, ...state.pending].map(item => item.id);
+  if (ids.length !== new Set(ids).size) return false;
+  return state.pending.every(row => {
+    const parent = state.active.find(effect => effect.id === row.effect_id);
+    if (!parent) return false;
+    if (row.instruction_index === null) {
+      return parent.concentration && row.actor_id === parent.source_id && row.damage !== null;
+    }
+    return row.instruction_index < parent.instructions.length
+      && parent.target_ids.includes(row.actor_id) && row.damage === null;
+  });
+}

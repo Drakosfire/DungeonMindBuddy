@@ -241,6 +241,8 @@ class BuildProposalService:
             if row is None:
                 raise ApplicationStateNotFoundError("Build proposal unavailable in this World")
             previous = _load(row)
+            from .world_suggestion import verify_review_origin
+            verify_review_origin(conn, world_id, previous)
             if previous.inserted_in_draft:
                 return previous
             if type(previous) is BuildProseBoundaryProposalRecord:

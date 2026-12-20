@@ -55,7 +55,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
-    DiscussionOriginWorkV1,
+    DiscussionOriginWorkV1, PendingSceneSave,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -284,6 +284,7 @@ class AgentTurnRequest(BaseModel):
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None
+    pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
     play_target: SubmittedPlayTargetV1 | None = None
@@ -335,13 +336,21 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.conversation_baseline and self.conversation_baseline.retry_discussion and (
+            not self.world_question or self.client_work_state != "none" or self.working_text
+            or self.pending_scene or self.retry_of or self.continuation
+        ):
+            raise ValueError("Discussion retries cannot supply draft or action authority")
+        if self.pending_scene and (not self.world_question or self.surface.surface_id != "plan"
+                or self.client_work_state != "none" or not self.pending_scene.compatible(self.origin_work) or self.working_text):
+            raise ValueError("Pending card identity requires an independent Adventure turn")
         if self.origin_work is not None:
             if not self.world_question:
                 raise ValueError("A saved origin is optional context for World discussion only")
             self.origin_work.validate_origin(self.surface.surface_id)
         if self.surface.surface_id == "workspace" and (
             not self.world_question or self.selected_knowledge is not None
-            or self.authored_references is not None or self.build_authored_references is not None
+            or self.build_authored_references is not None
         ):
             raise ValueError("A workspace origin only identifies an independent World conversation")
         if self.working_text is not None:
@@ -383,7 +392,13 @@ class AgentTurnRequest(BaseModel):
                     or getattr(self.plan_context_policy, "schema_", None) != "dmb_plan_context_policy_v2"):
                 raise ValueError("Explicit Plan operation requires its actual saved Plan and current native policy")
         if self.authored_references is not None:
-            if self.surface.surface_id == 'play':
+            if self.world_question:
+                if (self.owner_scope is None or self.owner_scope.kind != "world"
+                        or self.selected_knowledge is not None or self.graph_selection is not None
+                        or self.native_statement_selection is not None or self.build_authored_references is not None
+                        or self.plan_context_policy is not None or not self.authored_references.references):
+                    raise ValueError("World references require the original independent World question")
+            elif self.surface.surface_id == 'play':
                 if (self.owner_scope is None or self.owner_scope.kind != 'world'
                         or self.primary_work is None or self.primary_work.kind != 'run'
                         or self.play_target is None or self.graph_request.mode != 'world'
@@ -1217,7 +1232,7 @@ class AgentConversationHistoryTurn(BaseModel):
             raise ValueError("Explicit Plan operation history requires actual Plan work")
         if self.authored_references is not None:
             self.authored_references.require_world(self.provenance.world_id)
-            if self.provenance.surface_id not in {'build','plan','play'}:
+            if self.provenance.surface_id not in {'build','plan','play','workspace'}:
                 raise ValueError('Captured references require their actual authoring surface')
         return self
 

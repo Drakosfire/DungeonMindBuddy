@@ -1,12 +1,15 @@
+import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
+import {authoredReferences,isAuthoredReferences} from "./authoredGraphReferences";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
-import {QuestionUnavailable} from "./conversationController";
+import {decodeRetryContext} from "../api/conversationRetryApi";
+import {QuestionUnavailable, RetryUnavailable} from "./conversationController";
 import type {Delivery, SavedReply, Submit} from "./conversationController";
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -20,7 +23,9 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     schema:"dmb_agent_turn_request_v1", turn_id:message.key, client_thread_id:message.key,
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
+    ...(message.references?.length && {authored_references:authoredReferences([...message.references])}),
     ...(message.origin.saved && {origin_work:message.origin.saved}),
+    ...(message.origin.pendingScene && {pending_scene:message.origin.pendingScene}),
     primary_work:null, client_work_state:"none", message:message.text,
     graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
       focus:{kind:"none", campaign_id:null, session_id:null}},
@@ -58,6 +63,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   const graph = saved.graph_write_receipt;
   const passage = saved.saved_passage;
   const roster = saved.prepared_roster;
+  const accent = accentPreview(saved);
   if (roster !== undefined && !isPreparedRoster(roster,saved))
     throw new Error("Invalid saved combat preparation.");
   if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
@@ -77,7 +83,71 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       || !uuid(previous) || previous === saved.turn_id
       || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
     throw new Error("Invalid question transition.");
+  let retryDetails:Pick<SavedReply,"retry_context"|"retry_lineage"> = {};
+  const retry=baseline.retry_discussion;
+  try {
+    const context=decodeRetryContext(saved.retry_context ?? null,world,saved.conversation_id,saved.turn_id);
+    if (context && context.revision!==saved.revision) throw new Error("Retry revision differs from this reply.");
+    if (retry && (!context || context.predecessor_id!==retry.turn_id || direct || capability))
+      throw new Error("Unexpected retry predecessor.");
+    const edge=saved.retry_lineage;
+    if (edge != null || context?.predecessor_id || context?.successor_id) {
+      if (!record(edge) || !context || (!context.predecessor_id && !context.successor_id)
+        || edge.root_id!==context.root_id || edge.ordinal!==context.ordinal
+        || edge.predecessor_id!==context.predecessor_id || edge.successor_id!==context.successor_id)
+        throw new Error("Inconsistent retry lineage.");
+      const {root_id,ordinal,predecessor_id,successor_id}=context;
+      retryDetails={retry_lineage:{root_id,ordinal,predecessor_id,successor_id}};
+    }
+    if (context && !direct && !capability) retryDetails={...retryDetails,retry_context:context};
+  } catch (error) {
+    // Optional history metadata cannot veto a separately verified ordinary answer.
+    if (retry) throw error;
+    retryDetails={};
+  }
+  let suggestion:SavedReply["suggestion"];
+  if (message.origin.surface==="plan" && saved.status==="completed" && typeof saved.assistant_text==="string"
+      && !direct && !capability && !retry) {
+    const base={turn_id:saved.turn_id, idempotency_key:saved.idempotency_key, sequence:saved.sequence,
+      revision:saved.revision,user_text:saved.user_text,assistant_text:saved.assistant_text};
+    const actions=saved.attachments.filter(row=>row.kind==="action" && row.family==="plan_authoring");
+    const [action]=actions;
+    if (actions.length===1 && action.turn_id===saved.turn_id && uuid(action.action_id)) {
+      if ((saved.plan_review_state==="applied" || saved.plan_review_state==="discarded")
+          && !("plan_suggestion_id" in saved) && !("plan_suggestion_basis" in saved)) {
+        suggestion={...base,plan_review_state:saved.plan_review_state};
+      } else if (!("plan_review_state" in saved) && saved.plan_suggestion_id===action.action_id
+          && suggestionBasis(saved.plan_suggestion_basis,world)) {
+        suggestion={...base,plan_suggestion_id:action.action_id,plan_suggestion_basis:saved.plan_suggestion_basis};
+      }
+    }
+  }
+  const selections=saved.attachments.filter(row=>row.kind==="authored_references");
+  const references=selections.length===1 ? selections[0].value : undefined;
+  const actions=saved.attachments.filter(row=>row.kind==="action");
+  const [drafts]=actions;
+  const basis=saved.build_suggestion_basis;
+  const original=message.origin.saved?.work;
+  const build:SavedReply["build"]=message.origin.surface==="build" && saved.status==="completed"
+    && !direct && !capability && !retry && actions.length===1 && drafts.family==="build_authoring"
+    && drafts.turn_id===saved.turn_id && drafts.action_id===saved.idempotency_key
+    && saved.build_suggestion_id===saved.idempotency_key && buildSuggestionBasis(basis)
+    && original?.kind==="build" && original.object_id===basis.object_id
+    && original.expected_revision===basis.expected_revision && original.expected_content_sha256===basis.expected_content_sha256
+    ? {action:saved.idempotency_key,turn:saved.turn_id,revision:saved.revision,documentId:basis.object_id,
+       pageRevision:String(basis.expected_revision),contentSha256:basis.expected_content_sha256} : undefined;
+  const count=saved.status==="completed" && !direct && !capability && !suggestion
+    && actions.length===1 && drafts.family==="chat_drafts" && drafts.turn_id===saved.turn_id
+    && positive(drafts.draft_count) && drafts.draft_count<=128 ? drafts.draft_count : undefined;
   return {
+    ...retryDetails,
+    ...(isAuthoredReferences(references,world) && {authored_references:references}),
+    ...(accent && {accent_preview:accent}),
+    ...(count && {conversation_draft_count:count}),
+    ...(suggestion && {suggestion}),
+    ...(build && {build}),
+    ...(saved.status === "completed" && validSavedStatblocks(saved.saved_statblocks,world)
+      && {saved_statblocks:saved.saved_statblocks}),
     ...(saved.status === "completed" && saved.citation_preview != null && {
       citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
     }),
@@ -122,6 +192,63 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
       || event.surface_id !== origin.surface || event.instance_id !== origin.instance
       || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
   verify();
+  if (event.purpose==="plan_authoring" || event.purpose==="build_authoring") {
+    const {target,idempotency_key,purpose}=event;
+    const build=purpose==="build_authoring";
+    const surface=build ? "build" : "plan";
+    const placement=build ? reader.build : reader.authoring;
+    const {expected_active_conversation_id:active,expected_pointer_revision:pointer}=delivery.baseline;
+    const work=origin.saved?.work;
+    let capture=null;
+    try {
+      if (origin.surface===surface && placement && work?.kind===surface && record(target)
+          && target.document_id===work.object_id && target.revision===work.expected_revision
+          && target.content_sha256===work.expected_content_sha256
+          && uuid(target.conversation_id) && (active===null || active===target.conversation_id)
+          && positive(target.pointer_revision) && target.pointer_revision===pointer+(active===null?1:0)
+          && uuid(idempotency_key) && idempotency_key===await worldTurnIdempotencyKey(world,key)) {
+        verify();
+        capture=await placement.read(origin,{conversationId:target.conversation_id,
+          pointerRevision:target.pointer_revision,idempotencyKey:idempotency_key},verify);
+        if (capture && !placement.current(origin)) capture=null;
+      }
+    } catch { capture=null; }
+    verify();
+    const body=JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+      attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,
+      purpose,draft:null,[build ? "build" : "authoring"]:capture});
+    await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+      {method:"POST",signal,body},async()=>undefined,()=>{
+        verify();
+        if (capture && !placement?.current(origin)) throw new Error("Editor selection retired.");
+      });
+    return;
+  }
+  if (event.purpose==="saved_scene") {
+    if (!origin.pendingScene || origin.surface!=="plan" || !reader.receipt) return;
+    // A bounded wait only for this selected action. Never open the draft reader.
+    const deadline=performance.now()+4000;
+    let receipt;
+    do {
+      verify();
+      receipt=reader.receipt(origin);
+      if (receipt!==undefined) break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    } while(performance.now()<deadline);
+    verify();
+    const saved_scene=receipt ?? null;
+    const body=JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+      attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,
+      purpose:"saved_scene",draft:null,saved_scene});
+    await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+      {method:"POST",signal,body},async()=>undefined,()=>{
+        verify();
+        if (saved_scene && JSON.stringify(reader.receipt?.(origin))!==JSON.stringify(saved_scene))
+          throw new Error("Card save retired.");
+      });
+    return;
+  }
+  if (event.purpose!==undefined && event.purpose!=="draft") return;
   let draft = null;
   try {
     const value = reader.current(origin) ? reader.read() : null;
@@ -175,6 +302,9 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     } catch (error) {
       verify();
       // Only an explicit admission refusal rules out dispatch. Lost replies still use exact recovery.
+      if (!text && delivery.baseline.retry_discussion && error instanceof LiveApiError
+          && [403,404,409].includes(error.status) && error.code==="discussion_retry_unavailable")
+        throw new RetryUnavailable();
       if (delivery.baseline.question_answer && error instanceof LiveApiError) {
         if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
         if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");

@@ -12,14 +12,15 @@ from application_state.agent_conversation.jev_retrieval_contract import (
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
-def test_saved_work_is_a_distinct_optional_world_read(surface):
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_saved_work_is_a_distinct_optional_world_read(surface, version):
     from application_state.agent_conversation.jev_retrieval_contract import (
         NativeRetrievalDecisionInputV2, selected_draft_origin, selected_saved_origin, selected_world_action,
     )
     values = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0"*64,
         question="What happens here?", candidates=(), source_authority_status="unavailable",
         source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
-        world_opening_version="v1")
+        world_opening_version=version)
     empty = NativeRetrievalDecisionInputV2(**values)
     offered = NativeRetrievalDecisionInputV2(**values, saved_origin=surface, draft_origin=surface)
     opening = prepare_decision(offered)
@@ -42,6 +43,142 @@ def test_saved_work_is_a_distinct_optional_world_read(surface):
     for update in ({"world_opening_version": None}, {"draft_origin": "workspace"}, {"saved_origin": "workspace"}):
         with pytest.raises(ValidationError):
             NativeRetrievalDecisionInputV2.model_validate({**offered.model_dump(by_alias=True), **update})
+
+
+@pytest.mark.parametrize("capabilities", [(), ("graph_connect",)])
+@pytest.mark.parametrize("origin,version", [("plan", "v2"), ("plan", "v3"), ("build", "v3")])
+def test_suggestions_require_an_explicit_world_offer(capabilities, origin, version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import (
+        CAPABILITIES, SUGGESTIONS_BY_ORIGIN, SUGGESTIONS_WITH_SOURCE,
+    )
+
+    menu = SUGGESTIONS_BY_ORIGIN[origin]
+    other_origin = "plan" if origin == "build" else "build"
+    prior = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Put that on this card.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin=origin, draft_origin=origin,
+        capabilities=capabilities, world_opening_version=version,
+        allowed_operations=("discover_more", "finish_retrieval"))
+    raw = prior.model_dump(mode="json", by_alias=True)
+    assert "suggestion_origin" not in raw
+    offered = dict(raw, suggestion_origin=origin)
+    current = c.parse_native_retrieval_input(offered, surface_id="world")
+    assert current.digest != prior.digest
+    assert current.model_dump(mode="json", by_alias=True) == offered
+    with pytest.raises(ValueError, match="World discussion"):
+        c.parse_native_retrieval_input(offered, surface_id="plan")
+    for patch in (dict(world_opening_version="v1"), dict(draft_origin=None), dict(saved_origin=None),
+                  dict(saved_origin="play", draft_origin="play"), dict(suggestion_origin=other_origin)):
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(offered | patch, surface_id="world")
+    old, new = map(prepare_decision, (prior, current))
+    assert old.state == new.state == {"surface":"world", "user_utterance":prior.question}
+    first, = old.questions
+    second, = new.questions
+    assert first.name == second.name == "requested_work"
+    assert second.option_descriptions == {**first.option_descriptions, **menu}
+    assert not menu.keys() & (set(first.options) | CAPABILITIES.keys())
+    for parent, question, other in ((prior, first, current), (current, second, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": new.state, "questions": {
+            question.name: {"type": "choice", "instructions": question.question,
+                            "criteria": dict(question.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
+    if origin == "build":
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(dict(offered, world_opening_version="v2"), surface_id="world")
+    for key in SUGGESTIONS_BY_ORIGIN[other_origin]:
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, probabilities={key:1.})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(current, vote)
+        assert c.selected_world_action(current, vote) is None
+    for key in menu:
+        operation = "discover_more" if key in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
+        for share in (None, 0.5, 0.9):
+            args = {} if share is None else {"probabilities": {key:share, "discuss":1-share}}
+            vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, **args)})
+            with pytest.raises(ValueError, match="did not offer"):
+                decode_selection(prior, vote)
+            assert c.selected_world_action(prior, vote) is None
+            assert decode_selection(current, vote).operation == operation
+            assert c.selected_world_action(current, vote) == (key if share == 0.9 else None)
+            assert c.selected_draft_origin(current, vote) is None
+            assert c.selected_saved_origin(current, vote) is None
+    for key in ("discuss", "read_source", "read_current_draft", "read_saved_work"):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, probabilities={key:1.})})
+        assert decode_selection(current, vote) == decode_selection(prior, vote)
+        assert c.selected_world_action(current, vote) is None
+
+
+def test_editable_chat_needs_a_current_offer_and_clear_vote():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import EDITABLE_CHAT
+
+    previous = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Keep both in chat.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin="plan", draft_origin="plan",
+        suggestion_origin="plan", world_opening_version="v2", allowed_operations=("discover_more", "finish_retrieval"))
+    current = previous.model_copy(update={"world_opening_version":"v3"})
+    before, after = map(prepare_decision, (previous, current))
+    assert before.state == after.state
+    assert set(after.questions[0].options) == set(before.questions[0].options) | {EDITABLE_CHAT}
+    for share in (0.5, 1.):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(
+            selected=EDITABLE_CHAT, probabilities={EDITABLE_CHAT:share, "discuss":1-share})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(previous, vote)
+        assert c.selected_world_action(previous, vote) is None
+        assert c.selected_world_action(current, vote) == (EDITABLE_CHAT if share > 0.5 else None)
+        assert decode_selection(current, vote).operation == "finish_retrieval"
+        assert c.selected_saved_origin(current, vote) is c.selected_draft_origin(current, vote) is None
+
+
+@pytest.mark.parametrize("key", ["preview_sky_accent", "preview_theme_accent"])
+def test_world_accent_requires_current_offer_and_clear_vote(key):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    previous = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Try the default accent.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), world_opening_version="v3",
+        allowed_operations=("discover_more", "finish_retrieval"))
+    current = previous.model_copy(update={"world_opening_version":"v4"})
+    before, after = map(prepare_decision, (previous, current))
+    assert before.state == after.state
+    assert set(after.questions[0].options) == set(before.questions[0].options) | {
+        "preview_sky_accent", "preview_theme_accent"}
+    for share in (0.5, 1.):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(
+            selected=key, probabilities={key:share, "discuss":1-share})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(previous, vote)
+        assert c.selected_world_action(previous, vote) is None
+        assert c.selected_world_action(current, vote) == (key if share > 0.5 else None)
+        assert decode_selection(current, vote).operation == "finish_retrieval"
+        assert c.selected_saved_origin(current, vote) is c.selected_draft_origin(current, vote) is None
+
+
+@pytest.mark.parametrize("key,grounded", [
+    ("preview_sky_accent", False), ("preview_theme_accent", False),
+    ("editable_chat_drafts", False), ("propose_adventure_edit", False), ("propose_adventure_edit_with_source", True),
+])
+def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(key, grounded):
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import opening_choice
+    from apps.live_control_server.services.conversation_opening import selected
+
+    raw = dict(world_action=key, event_id=uuid4(), sequence=2, decision_request_id=uuid4(),
+        controller_attempt_id=uuid4(), controller_envelope_sha256="a"*64, controller_response_sha256="b"*64,
+        context_receipt_sha256="c"*64, execution_policy_sha256="d"*64, parent_request_sha256="e"*64,
+        selected_handles=[], operation="discover_more" if grounded else "finish_retrieval")
+    event = NativeRetrievalSelectedV1.model_validate(raw)
+    assert opening_choice(event) == key
+    assert selected(event) is None
+    for patch in (dict(operation="finish_retrieval" if grounded else "discover_more"),
+                  dict(saved_origin="plan"), dict(draft_origin="plan"), dict(graph_guidance=True),
+                  dict(preview_capability="graph_connect"), dict(world_action="save_adventure")):
+        with pytest.raises(ValidationError):
+            NativeRetrievalSelectedV1.model_validate(raw | patch)
 
 
 def request():
@@ -655,6 +792,125 @@ def test_build_batch_distinguishes_whole_page_from_world_evidence():
     assert "Exclude for World facts" in choices["candidate_0"]
     assert "Exclude for World facts" not in choices["candidate_1"]
     assert "private" not in str(choices)
+
+
+@pytest.mark.parametrize("version", ["v2", "v4"])
+def test_reference_kinds_are_context_for_one_world_decision(version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What could this mean?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), world_opening_version=version,
+        allowed_operations=("discover_more", "finish_retrieval"))
+    plain = c.NativeRetrievalDecisionInputV2(**args)
+    kinds = ("section", "object", "full_document")
+    offered = c.NativeRetrievalDecisionInputV2(**args, reference_kinds=kinds)
+    assert "reference_kinds" not in plain.model_dump(by_alias=True)
+    assert plain.digest != offered.digest
+    payload = offered.model_dump(mode="json", by_alias=True)
+    assert c.parse_native_retrieval_input(payload, surface_id="world") == offered
+    with pytest.raises(ValueError):
+        c.parse_native_retrieval_input(payload, surface_id="plan")
+    for change in (dict(world_opening_version=None), dict(reference_kinds=["private-label"]),
+                   dict(allowed_operations=["finish_retrieval"])):
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(payload | change, surface_id="world")
+    decision = prepare_decision(offered)
+    assert decision.state == dict(prepare_decision(plain).state, attached_references=list(kinds))
+    question, = decision.questions
+    assert question.options == prepare_decision(plain).questions[0].options
+    assert "attached references" in question.option_descriptions["read_source"]
+    wire = json.dumps({"model": c.MODEL, "state": decision.state, "questions": {
+        question.name: {"type": "choice", "instructions": question.question,
+                        "criteria": dict(question.option_descriptions)}}}).encode()
+    c.validate_wire_body(offered, wire)
+    with pytest.raises(ValueError):
+        c.validate_wire_body(plain, wire)
+    for choice, operation in [("discuss", "finish_retrieval"), ("read_source", "discover_more")]:
+        answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=choice)})
+        assert decode_selection(offered, answer).operation == operation
+        assert c.selected_world_action(offered, answer) is None
+
+
+@pytest.mark.parametrize("surface", [None, "build", "plan", "play"])
+def test_world_source_demand_preserves_the_original_wire_and_offers(surface):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="How might the chase end?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin=surface,
+        draft_origin=surface, capabilities=(GRAPH_CONNECT,) if surface else (),
+        allowed_operations=("discover_more", "finish_retrieval"))
+    prior = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v1")
+    current = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v2")
+    assert c.parse_native_retrieval_input(current.model_dump(mode="json", by_alias=True),
+                                          surface_id="world") == current
+    assert current.digest != prior.digest
+    first, second = map(prepare_decision, (prior, current))
+    assert first.state == second.state == {"surface": "world", "user_utterance": args["question"]}
+    old, = first.questions
+    new, = second.questions
+    assert new.name == old.name == "requested_work" and old.options == new.options
+    assert old.option_descriptions["discuss"] == (
+        "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.")
+    assert old.option_descriptions["read_source"] == (
+        "The user needs World evidence about lore, people, events, sources, rules or their connections.")
+    assert "possible complications" in new.option_descriptions["discuss"]
+    assert "actually happened" in new.option_descriptions["read_source"]
+    for key in set(new.options) - {"discuss", "read_source"}:
+        assert old.option_descriptions[key] == new.option_descriptions[key]
+    for parent, choice, other in ((prior, old, current), (current, new, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": first.state, "questions": {
+            choice.name: {"type": "choice", "instructions": choice.question,
+                          "criteria": dict(choice.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
+
+
+@pytest.mark.parametrize("origin", [None, "build", "plan", "play"])
+@pytest.mark.parametrize("version", ["v2", "v3"])
+def test_world_followup_separates_current_work_from_prior_requests(origin, version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    history = [{"role": role, "content": f"{i} {role} " + "x"*1210}
+               for i in range(4) for role in ("user", "assistant")]
+    history[-2]["content"] = "Propose adding that line at the end of this page for review."
+    history[-1]["content"] = "The copper lamp burns at the end of the pier."
+    dialogue = [*history, {"role":"user", "content":"Unanswered request"}]
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What would a player notice next?", dialogue=dialogue, candidates=(),
+        source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version=version,
+        saved_origin=origin, draft_origin=origin, suggestion_origin=origin if
+        origin == "plan" or (origin == "build" and version == "v3") else None)
+    prior = c.NativeRetrievalDecisionInputV2(**args)
+    current = c.NativeRetrievalDecisionInputV2(**args, history_format="completed_pairs")
+    assert "history_format" not in prior.model_dump() and current.digest != prior.digest
+    for patch in (dict(dialogue=()), dict(world_opening_version=None), dict(history_format="unknown")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | dict(history_format="completed_pairs") | patch))
+    old, new = map(prepare_decision, (prior, current))
+    assert old.state["prior_dialogue"] == [dict(row, content=row["content"][:1200]) for row in history[-6:]]
+    assert new.state == {"surface":"world", "user_utterance":current.question, "completed_exchanges":[
+        {"earlier_request":history[i]["content"][:1200], "earlier_reply":history[i+1]["content"][:1200]}
+        for i in (2, 4, 6)]}
+    first, = old.questions
+    second, = new.questions
+    assert first.name == second.name == "requested_work" and first.options == second.options
+    assert first.option_descriptions == second.option_descriptions
+    assert first.question != second.question and "user_utterance" in second.question
+    for parent, request, other in ((prior, old, current), (current, new, prior)):
+        assert c.parse_native_retrieval_input(parent.model_dump(mode="json", by_alias=True),
+                                              surface_id="world") == parent
+        choice, = request.questions
+        wire = json.dumps({"model": c.MODEL, "state": request.state, "questions": {
+            choice.name: {"type": "choice", "instructions": choice.question,
+                          "criteria": dict(choice.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
 
 
 @pytest.mark.parametrize("action", [False, True])

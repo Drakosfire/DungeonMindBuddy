@@ -28,6 +28,14 @@
 .conversation-library .conversation-library__close { width: 2.75rem; height: 2.75rem; border-color: transparent; font-size: 1.5rem; color: var(--ui-text-secondary); }
 .conversation-library__panes { display: grid; grid-template-columns: minmax(16rem, 29%) minmax(0, 1fr); height: calc(100% - 4.5rem); min-height: 0; }
 .conversation-library nav { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--ui-border-subtle); background: var(--ui-background-app); }
+.conversation-library nav > [role="alert"] {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+  margin: var(--ui-space-3);
+  font-size: .875rem;
+  line-height: 1.4;
+}
 .conversation-library__list-tools {
   display: flex;
   align-items: center;

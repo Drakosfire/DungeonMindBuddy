@@ -16,7 +16,7 @@ _CITATION_FAMILIES = {
 }
 
 
-def _attachments(turn, meta, base, plan_action_id, draft_available):
+def _attachments(turn, meta, base, plan_action_id, draft_count):
     from .library import _reply_object
 
     context = {"turn_id": str(meta.turn_id)}
@@ -164,8 +164,12 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
     references = reference_input(turn)
     if references is not None:
         yield {"kind": "authored_references", "value": references.model_dump(mode="json", by_alias=True)}
-    if draft_available:
-        yield {"kind": "action", "family": "conversation_draft", **context}
+    if draft_count:
+        from .conversation_drafts import editable_chat_requested
+        if editable_chat_requested(getattr(base, "graph_context_execution", None)):
+            yield {"kind": "action", "family": "chat_drafts", "draft_count": draft_count, **context}
+        else:
+            yield {"kind": "action", "family": "conversation_draft", **context}
     if meta.status == "completed" and meta.provenance.surface_id == "build":
         from .conversation_variant_save import requested_approval
 
@@ -201,7 +205,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, draft_available=False, delivery_status=None, client_thread_id=None,
+    plan_action_id=None, suggestion=None, build_link=None, draft_count=0, delivery_status=None, client_thread_id=None,
     user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
@@ -214,11 +218,21 @@ def project_saved_turn(
     from .revision_commit import saved_passage_link
     from .saved_citation_preview import delivery_preview
     completed = (delivery_status or meta.status) == "completed"
+    from .world_statblock_selection import references as sheet_references
+    sheets = sheet_references(execution) if completed and isinstance(intent, types.WorldQuestionIntentV1) else ()
+    from .surface_action_catalog import requested_accent
+    accent = requested_accent(execution) if completed else None
     roster = getattr(meta, "prepared_roster", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
+    attachments = list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0))
+    if completed and build_link:
+        attachments.append(dict(kind="action", family="build_authoring",
+                                action_id=build_link["build_suggestion_id"], turn_id=str(meta.turn_id)))
     return {
         "schema": "dmb_saved_turn_v1",
+        **(build_link if completed and build_link else {}),
+        **(suggestion or {}),
         "world_id": meta.world_id,
         "conversation_id": str(meta.conversation_id),
         "turn_id": str(meta.turn_id),
@@ -227,6 +241,8 @@ def project_saved_turn(
         **({"graph_write_receipt": meta.graph_write_receipt.model_dump(mode="json")}
            if getattr(meta, "graph_write_receipt", None) else {}),
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
+        **({"saved_statblocks": sheets} if sheets else {}),
+        **({"accent_preview": accent} if accent else {}),
         **({"prepared_roster": roster.model_dump(mode="json")} if roster else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         **({"user_question": user_question} if user_question else {}),
@@ -239,14 +255,20 @@ def project_saved_turn(
         "failure_code": meta.failure_code,
         "provenance": meta.provenance.model_dump(mode="json"),
         **({"citation_preview": preview} if preview else {}),
-        "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_available)),
+        "attachments": attachments,
         "trace_ref": {"turn_id": str(meta.turn_id)},
         "retry_context": retry_context,
         "retry_lineage": retry_lineage,
     }
 
 
-def plan_authoring_action_id(conn, turn):
+def plan_reference(action_id, basis, state):
+    if state in ("applied", "discarded"):
+        return {"plan_review_state":state}
+    return {"plan_suggestion_id":str(action_id), "plan_suggestion_basis":basis}
+
+
+def plan_receipt(conn, turn, *, active):
     from application_state.errors import ApplicationStateIntegrityError
     from application_state.plan_action_dialogue import repository as actions
     from .plan_authoring import validate_stored_authoring_result
@@ -257,12 +279,17 @@ def plan_authoring_action_id(conn, turn):
         event for event in reversed(execution.events)
         if isinstance(event, types.PlanRequestedWorkSelectedV1)
     ), None) if execution else None
-    if meta.status != "completed" or selected is None or selected.requested_work != "write_current_page":
-        return None
+    world = execution and any(getattr(row, "adventure", None) for row in execution.events)
+    if meta.status != "completed" or not world and (selected is None or selected.requested_work != "write_current_page"):
+        return {}
     action = actions.get_authoring_for_turn(
         conn, world_id=meta.world_id, turn_id=meta.turn_id, attempt=meta.attempt,
     )
     if action is None:
         raise ApplicationStateIntegrityError("Completed Plan writing has no paired Plan proposal")
-    validate_stored_authoring_result(action, turn)
-    return action.action_id
+    proposal = validate_stored_authoring_result(action, turn)
+    fields = {"plan_action_id":action.action_id}
+    if world and active:
+        fields["suggestion"] = plan_reference(action.action_id, proposal.origin.basis.model_dump(mode="json"),
+                                              getattr(action.authoring_review, "state", None))
+    return fields

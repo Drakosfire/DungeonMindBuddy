@@ -1,6 +1,6 @@
 import {StrictMode} from "react";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
-import {afterEach, beforeEach, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, expect, it, onTestFinished, vi} from "vitest";
 import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
 import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
@@ -665,6 +665,128 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(create).toHaveBeenCalledOnce();
   });
 
+it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer","stalled restore","bulk timeout"])(
+  "binds the next send after library actions through the World session (%s)",async mode=>{
+    const prototype=HTMLDialogElement.prototype;
+    const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
+    Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+    onTestFinished(()=>{
+      if (previous) Object.defineProperty(prototype,"showModal",previous);
+      else Reflect.deleteProperty(prototype,"showModal");
+    });
+    const at="2026-12-01T00:00:00Z";
+    const item=(key:string,status:string)=>({conversation_id:key,world_id:world,title:key===id?"Harbour":"Pier",
+      status,name_revision:0,turn_count:0,created_at:at,updated_at:at});
+    let revision=3,active:string|null=id;
+    const commands:{command_id:string;conversation_id:string;expected_pointer_revision:number;expected_active_conversation_id:string|null}[]=[];
+    let finish!:()=>void;
+    const delayed=new Promise<void>(resolve=>{finish=resolve;});
+    history.mockImplementation(async(url,init)=>{
+      const path=String(url);
+      if (path.includes("/active/messages")) {
+        const current=mode.endsWith("peer") && revision>3 ? nextId : active;
+        return payload(path.includes("view=selection")
+          ? {...vacantSelection,active_conversation_id:current,pointer_revision:revision}
+          : {...(current ? page : vacant),conversation_id:current,active_conversation_id:current,pointer_revision:revision});
+      }
+      if (init?.method==="POST") {
+        const command=JSON.parse(String(init.body));
+        commands.push(command);
+        const operation=path.split("/").pop();
+        if (mode==="delete" && commands.length===1) throw new TypeError("receipt lost");
+        if (mode==="not applied") throw new TypeError("Request interrupted");
+        if (mode==="stalled restore" || mode==="bulk timeout") await new Promise<never>(()=>{});
+        if (mode.startsWith("late")) await delayed;
+        if (command.conversation_id===active) active=null;
+        if (mode.startsWith("stalled")) {
+          revision++;
+          await new Promise<never>(()=>{});
+        }
+        if (mode.includes("lost")) {
+          revision++;
+          throw new TypeError("Archive response lost");
+        }
+        return payload({world_id:world,command_id:command.command_id,command_kind:operation,
+          conversation_id:command.conversation_id,active_conversation_id:active,pointer_revision:++revision,recorded_at:at});
+      }
+      if (path.includes("/messages?")) return payload({schema:"dmb_conversation_messages_v1",
+        world_id:world,conversation_id:path.includes(nextId)?nextId:id,next_before_sequence:null,messages:[]});
+      const trash=path.includes("status=trashed");
+      return payload({schema:"dmb_conversation_library_v1",world_id:world,status:trash?"trashed":"recent",next_before:null,
+        items:revision>3 ? [] : trash ? [item(nextId,"trashed")] : [item(id,"active"),item(nextId,"archived")]});
+    });
+    render(host(registerWorkspace("local",world,"atlas")));
+    await ready();
+    if (mode==="busy") {
+      post.mockImplementationOnce(async r=>{await delayed;return response(r,1);});
+      send("Still answering");
+      await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+    }
+    const button=(name:string)=>screen.getByRole("button",{name,exact:true});
+    const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+    fireEvent.change(composer(),{target:{value:"A thought to keep"}});
+    fireEvent.click(button("Saved conversations"));
+    await screen.findByText("No messages in this conversation yet.");
+    if (mode.startsWith("bulk")) {
+      for (const name of ["Select Pier","Select Harbour"]) fireEvent.click(screen.getByRole("checkbox",{name}));
+      if (mode==="bulk timeout") {
+        vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+        try {
+          fireEvent.click(button("Delete selected permanently"));
+          await act(async()=>vi.advanceTimersByTimeAsync(10_001).then(()=>{}));
+          expect(commands).toHaveLength(1);
+          fireEvent.click(button("Retry unconfirmed action"));
+          await act(async()=>vi.advanceTimersByTimeAsync(10_001).then(()=>{}));
+          expect(commands).toEqual([commands[0],commands[0]]);
+          fireEvent.click(button("Clear selection and refresh"));
+        } finally { vi.useRealTimers(); }
+      } else fireEvent.click(button("Delete selected permanently"));
+    } else if (mode.endsWith("restore")) {
+      fireEvent.click(button("Trash"));
+      fireEvent.click(await screen.findByRole("button",{name:"Restore conversation"}));
+    } else {
+      fireEvent.click(screen.getByLabelText("Conversation actions"));
+      if (mode==="busy") {
+        expect(button("Archive conversation")).toBeDisabled();
+        expect(button("Delete permanently")).toBeDisabled();
+        fireEvent.click(button("Close conversations"));
+        await act(async()=>finish());
+        await screen.findByText("Answer 1");
+        expect(commands).toHaveLength(0);
+        expect(composer()).toHaveValue("A thought to keep");
+        return;
+      }
+      fireEvent.click(button(mode==="delete"?"Delete permanently":"Archive conversation"));
+    }
+    if (!mode.startsWith("late") && !mode.startsWith("stalled") && mode!=="bulk timeout") {
+      if (mode.includes("lost") || mode==="not applied") await screen.findByText(/couldn’t confirm this change/);
+      else await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
+    }
+    fireEvent.click(button("Close conversations"));
+    expect(composer()).toHaveValue("A thought to keep");
+    send("What would the pilot notice?",true);
+    if (mode.startsWith("late")) {
+      expect(post).not.toHaveBeenCalled();
+      await act(async()=>finish());
+    }
+    if (mode.endsWith("peer")) {
+      await screen.findByText(/couldn’t confirm the switch/);
+      expect(post).not.toHaveBeenCalled();
+      expect(composer()).toBeEnabled();
+      return;
+    }
+    await screen.findByText("Answer 1");
+    expect(post).toHaveBeenCalledOnce();
+    expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
+      expected_pointer_revision:mode==="bulk"?5:["not applied","stalled restore","bulk timeout"].includes(mode)?3:4,
+      expected_active_conversation_id:mode.endsWith("restore") || mode==="not applied" || mode==="bulk timeout"?id:null});
+    expect(commands[0]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id,
+      conversation_id:mode.endsWith("restore") || mode.startsWith("bulk")?nextId:id});
+    if (mode==="bulk") expect(commands[1]).toMatchObject({expected_pointer_revision:4,conversation_id:id});
+    if (mode==="delete") expect(commands[1]).toEqual(commands[0]);
+    expect(commands).toHaveLength(["bulk","bulk timeout","delete"].includes(mode)?2:1);
+  });
+
 it("continues a saved thread through the mounted library even if its switch response is lost",async () => {
   const prototype = HTMLDialogElement.prototype;
   const previous = Object.getOwnPropertyDescriptor(prototype,"showModal");
@@ -933,6 +1055,206 @@ it("keeps the previous first message in place when older rows arrive",async () =
   expect(viewport.scrollTop).toBe(200);
 });
 
+function failedDiscussion(status="interrupted",surface="plan") {
+  const row=saved(status);
+  row.provenance.surface_id=surface;
+  const context={world_id:world,conversation_id:id,turn_id:row.turn_id,revision:row.revision,
+    root_id:row.turn_id,ordinal:0,predecessor_id:null,successor_id:null,eligible:true,reason:"ready"};
+  const reads:string[]=[];
+  history.mockImplementation(async path=>{
+    if (!String(path).includes("/retry-context?")) return payload({...page,messages:[row]});
+    reads.push(String(path));
+    return payload({schema:"dmb_turn_retry_context_v1",world_id:world,conversation_id:id,
+      turns:[{turn_id:row.turn_id,context}]});
+  });
+  return {row,context,reads};
+}
+
+it.each(["plan","build","play","workspace"])("retries a saved %s discussion once at its original instance",async surface=>{
+  const {row,context,reads}=failedDiscussion("failed",surface);
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  post.mockImplementationOnce(async request=>{
+    await gate;
+    const result=response(request,2);
+    const edge={root_id:row.turn_id,ordinal:1,predecessor_id:row.turn_id,successor_id:null};
+    const child={...context,...edge,turn_id:result.saved_turn.turn_id,revision:2,eligible:false,reason:"existing_result"};
+    return {...result,saved_turn:{...result.saved_turn,retry_context:child,retry_lineage:edge}};
+  });
+  post.mockImplementationOnce(async request=>response(request,3));
+  render(host("build"));
+  const button=await screen.findByRole("button",{name:"Retry answer"});
+  const input=screen.getByRole("textbox");
+  fireEvent.change(input,{target:{value:"Next idea"}});
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const [request,,,,draft]=post.mock.calls[0];
+  expect(request.surface).toEqual({surface_id:surface,instance_id:"prep"});
+  expect(request.message).toBe(row.user_text);
+  expect(request.conversation_baseline).toEqual({expected_active_conversation_id:id,expected_pointer_revision:3,
+    observed_reply_id:null,retry_discussion:{turn_id:row.turn_id,revision:1}});
+  expect(request.origin_work).toBeUndefined();
+  expect(draft).toBeUndefined();
+  expect(input).toHaveValue("Next idea");
+  expect(input).toHaveFocus();
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  send("What about rain?",true);
+  await act(async()=>release());
+  await screen.findByText("Answer 3");
+  expect(screen.getByText("Previous attempts · 1")).toBeVisible();
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][0].conversation_baseline.retry_discussion).toBeUndefined();
+  expect(post.mock.calls[1][0].surface.surface_id).toBe("build");
+  expect(reads).toHaveLength(1);
+});
+
+it.each(["unknown","revision","action","authoring"])("withholds %s retry without blocking a follow-up",async mode=>{
+  const {row,context,reads}=failedDiscussion();
+  if (mode==="unknown") Object.assign(context,{eligible:false,reason:"unknown_outcome"});
+  if (mode==="revision") context.revision++;
+  if (mode==="action") Object.assign(row.provenance,{capability_reply:true});
+  if (mode==="authoring") Object.assign(row.provenance,{surface_id:"build",primary_work:{kind:"build"}});
+  post.mockImplementationOnce(async request=>response(request,2));
+  render(host("play"));
+  await screen.findByText("Buddy’s reply was interrupted.");
+  send("Could a dragon swim?");
+  await screen.findByText("Answer 2");
+  expect(reads).toHaveLength(["unknown","revision"].includes(mode)?1:0);
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("retires a stale retry without pausing the next message or polling a refused key",async()=>{
+  const {row}=failedDiscussion();
+  post.mockRejectedValueOnce(new LiveApiError("Unavailable",409,{code:"discussion_retry_unavailable"}));
+  render(host("plan"));
+  fireEvent.click(await screen.findByRole("button",{name:"Retry answer"}));
+  await screen.findByText("That reply is no longer available to retry.");
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  send("Another question");
+  await screen.findByText("Answer 2");
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
+it("restores an unresolved retry for exact inspection only, including its original parent",async()=>{
+  const {row,context}=failedDiscussion();
+  post.mockImplementationOnce(()=>new Promise(()=>{}));
+  const view=render(host("build"));
+  fireEvent.click(await screen.findByRole("button",{name:"Retry answer"}));
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const request=post.mock.calls[0][0];
+  const slot=Object.keys(localStorage).find(k=>k.endsWith(request.turn_id))!;
+  const stored=localStorage.getItem(slot)!;
+  expect(JSON.parse(stored).retry).toEqual({turn_id:row.turn_id,revision:row.revision});
+  expect(stored).not.toContain(row.user_text);
+  view.unmount();
+  const receipt=response(request,2).saved_turn;
+  const outcome=(parent:string)=>{
+    const edge={root_id:parent,ordinal:1,predecessor_id:parent,successor_id:null};
+    return {status:"found",saved_turn:{...receipt,retry_lineage:edge,
+      retry_context:{...context,...edge,revision:2,turn_id:receipt.turn_id,eligible:false,reason:"existing_result"}}};
+  };
+  const lookup=vi.mocked(getWorldTurnOutcome);
+  lookup.mockResolvedValue(outcome(crypto.randomUUID()));
+  render(host("play"));
+  fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+  await screen.findByText(/couldn’t check the saved reply/);
+  expect(screen.queryByText("Answer 2")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  expect(localStorage.getItem(slot)).toBe(stored);
+  lookup.mockResolvedValue(outcome(row.turn_id));
+  fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+  await screen.findByText("Answer 2");
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(localStorage.getItem(slot)).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("switches after a refused retry without claiming to have kept unsent text",async()=>{
+  const {row}=failedDiscussion();
+  render(host("plan"));
+  const retry=await screen.findByRole("button",{name:"Retry answer"});
+  serveHistory(nextPage);
+  post.mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  fireEvent.click(retry);
+  await waitFor(()=>expect(screen.queryByText(row.user_text)).toBeNull());
+  expect(screen.queryByText(/kept your unsent text|Unsent text from earlier/)).toBeNull();
+  send("A fresh idea");
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
+});
+
+function retryHistory() {
+  const seed=saved("failed");
+  const provenance={...seed.provenance,surface_id:"build",primary_work:{kind:"build"}};
+  const last={...saved("completed","It lands on the moon."),sequence:3,provenance};
+  const root={...seed,provenance,retry_lineage:{root_id:seed.turn_id,ordinal:0,predecessor_id:null,successor_id:last.turn_id}};
+  const latest={...last,retry_lineage:{root_id:seed.turn_id,ordinal:1,predecessor_id:seed.turn_id,successor_id:null}};
+  const separate={...saved("completed","A second question."),sequence:2,provenance};
+  const attempts={schema:"dmb_conversation_library_turns_v3",world_id:world,conversation_id:id,next_before_sequence:null,
+    turns:[{turn_id:root.turn_id,sequence:1,status:root.status,user_text:root.user_text,assistant_text:null,reply_object:null,
+      retry_context:{...root.retry_lineage,world_id:world,conversation_id:id,turn_id:root.turn_id,revision:1,
+        eligible:false,reason:"retried"}}]};
+  return {root,latest,separate,attempts};
+}
+
+it.each([false,true])("groups saved retries by explicit links in the shared transcript (split pages %s)",async split=>{
+  const {root,latest,separate,attempts}=retryHistory();
+  const reads:string[]=[];
+  history.mockImplementation(async path=>{
+    const url=String(path);
+    if(url.includes("/retry-attempts?")) { reads.push(url); return payload(attempts); }
+    if(url.includes("before_sequence=2")) return payload({...page,messages:[root]});
+    return payload({...page,messages:split?[separate,latest]:[root,separate,latest],next_before_sequence:split?2:null});
+  });
+  render(host("play"));
+  await screen.findByText("It lands on the moon.");
+  if(split){
+    await loadPrevious();
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Load earlier messages"})).toBeNull());
+  }
+  expect(screen.getAllByText(root.user_text)).toHaveLength(2);
+  expect(screen.getAllByRole("listitem").map(item=>item.dataset.conversationSequence)).toEqual(["2","3"]);
+  expect(reads).toEqual([]);
+  const summary=screen.getByText("Previous attempts · 1");
+  expect(summary.closest("[data-conversation-reply]")).toBeNull();
+  fireEvent.click(summary);
+  await screen.findByText("Attempt 1 · failed");
+  expect(reads).toEqual([`/api/live/agent/worlds/world/conversations/${id}/turns/${latest.turn_id}/retry-attempts?limit=50`]);
+  expect(post).not.toHaveBeenCalled();
+  post.mockImplementationOnce(async request=>response(request,4));
+  send("What happens there?",true);
+  await screen.findByText("Answer 4");
+  expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBe(latest.turn_id);
+});
+
+it("retains an earlier request when its successor is outside the observed history",async()=>{
+  const {root}=retryHistory();
+  serveHistory({...page,messages:[root]});
+  render(host("build"));
+  expect(await screen.findByText(root.user_text)).toBeVisible();
+  expect(screen.getByText("Buddy couldn’t finish this reply.")).toBeVisible();
+  expect(screen.queryByText(/Previous attempts/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps the saved reply usable when earlier attempts belong to another conversation",async()=>{
+  const {latest,attempts}=retryHistory();
+  history.mockImplementation(async path=>payload(String(path).includes("/retry-attempts?")
+    ? {...attempts,conversation_id:crypto.randomUUID()} : {...page,messages:[latest]}));
+  render(host("plan"));
+  fireEvent.click(await screen.findByText("Previous attempts · 1"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t load previous attempts");
+  expect(screen.queryByText("Attempt 1 · failed")).toBeNull();
+  expect(screen.getByText("It lands on the moon.")).toBeVisible();
+  expect(screen.getByRole("textbox")).toBeEnabled();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("rejects contradictory retry links across page boundaries",async () => {
   const {earlier,first,current,resolve} = paginated();
   await loadPrevious();
@@ -941,6 +1263,50 @@ it("rejects contradictory retry links across page boundaries",async () => {
   resolve({...earlier,messages:[invalid]});
   await screen.findByText(/couldn’t load earlier messages/);
   expect(screen.queryByText("The clock broke.")).toBeNull();
+});
+
+it("keeps the latest answer readable on resize without moving a reader in scrollback", async () => {
+  let resize: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private notify: () => void) {}
+    observe(node: Element) {
+      if (node.getAttribute("aria-label") === "Message history") resize = this.notify;
+    }
+    disconnect() { if (resize === this.notify) resize = undefined; }
+  });
+  try {
+    const view = render(host("build"));
+    await ready();
+    const viewport = screen.getByRole("region",{name:"Message history"});
+    let height = 500;
+    let top = 420;
+    Object.defineProperties(viewport,{scrollHeight:{get:()=>height},clientHeight:{value:100}});
+    send("Show the moon.");
+    const reply = await screen.findByText("Answer 1");
+    vi.spyOn(reply,"getBoundingClientRect").mockImplementation(() =>
+      new DOMRect(0,top - viewport.scrollTop,200,height - top));
+    expect(viewport.scrollTop).toBe(400);
+    expect(resize).toBeDefined();
+    height = 900;
+    top = 620;
+    resize!();
+    expect(viewport.scrollTop).toBe(620);
+    // Programmatic scrolling to the first line of a tall reply still follows.
+    fireEvent.scroll(viewport);
+    top = 700;
+    resize!();
+    expect(viewport.scrollTop).toBe(700);
+    fireEvent.scroll(viewport,{target:{scrollTop:50}});
+    resize!();
+    expect(viewport.scrollTop).toBe(50);
+    fireEvent.scroll(viewport,{target:{scrollTop:800}});
+    height = 1000;
+    top = 940;
+    resize!();
+    expect(viewport.scrollTop).toBe(900);
+    view.unmount();
+    expect(resize).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it("follows new replies until the reader scrolls back and resumes at the bottom",async () => {

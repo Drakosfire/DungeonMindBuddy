@@ -33,7 +33,8 @@ def _allows(request, principal):
 def _can_start(adapter):
     request = adapter.request
     origin = request.origin_work
-    return (request.surface.surface_id == "plan" and origin is not None and origin.scene_saved is True
+    return (request.surface.surface_id == "plan"
+            and ((origin is not None and origin.scene_saved is True) or getattr(request, "pending_scene", None) is not None)
             and request.client_work_state == "none" and callable(getattr(adapter, "authorize_saved_context", None)))
 
 
@@ -108,18 +109,24 @@ async def _resolve(adapter, calls, transport, pending, instruction):
     return SheetReply(turn_id=turn.turn_id, question_turn=pending.question_turn, change=selection)
 
 
-def _review(result):
+def _review(result, saved_scene):
     matches = ", ".join(f"{match.row.count} × {match.name}" for match in result.matches)
     prefix = f"I matched {matches}. " if matches else ""
-    if not result.composition_supported:
-        return "I couldn’t verify the starting opponents and counts. I left combat unchanged.", None
     missing = [gap.quote for gap in result.gaps if gap.reason == "missing"]
+    if not result.composition_supported:
+        # Exact card passages are known. The proposed counts and roles are not.
+        offer = ""
+        if missing:
+            passages = ", ".join(f"“{quote}”" for quote in missing)
+            offer = f"I couldn’t match {passages} to a saved sheet. I can help design the missing creatures. "
+        return (offer + "I left combat unchanged because I couldn’t verify the starting lineup. "
+                "Who joins the fight at the start, and how many of each?"), None
     if missing:
         return (prefix + "I couldn’t find a saved sheet for " + ", ".join(missing)
                 + ". I can help design what’s missing. I left combat unchanged."), None
     try:
         question = PendingRoster(origin_turn=result.operation_id, question_turn=result.operation_id,
-                                 revision_id=result.body_sha256, review=result)
+                                 revision_id=result.body_sha256, review=result, saved_scene=saved_scene)
     except ValueError:
         return prefix + "I couldn’t distinguish the remaining saved sheets. I left combat unchanged.", None
     return prefix + "I found more than one possible sheet.", question
@@ -140,6 +147,26 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
             code="conversation_access_unavailable", status_code=exc.args[0], provider_dispatched=bool(calls)) from exc
 
 
+def _saved_scene(adapter, turn, target):
+    """Ask only after the opening transfers. No document lock or draft text during the wait."""
+    from concurrent.futures import Future
+    from application_state.agent_conversation.types import SavedSceneReply
+
+    channel = getattr(adapter, "draft_reader", None)
+    instance = turn.provenance.surface_instance_id
+    if (channel is None or not instance or instance != adapter.request.surface.instance_id
+            or turn.provenance.surface_id != "plan"):
+        return None
+    reply = Future()
+    try:
+        channel.call_soon_threadsafe(reply, turn.world_id, turn.turn_id, turn.attempt, "plan", instance,
+                                     purpose="saved_scene")
+        receipt = reply.result(timeout=5)
+    finally:
+        reply.cancel()
+    return receipt if isinstance(receipt, SavedSceneReply) and receipt.target == target else None
+
+
 def _prepare(adapter, turn, decision, state, calls, transport):
     fence = adapter.fence
     pending, previous, preview = state
@@ -149,22 +176,30 @@ def _prepare(adapter, turn, decision, state, calls, transport):
 
     answer = "I couldn’t verify the roster for the original Adventure card. I left combat unchanged."
     question = request = None
+    saved_scene = pending.saved_scene if pending else None
     try:
         authorize()
         if preview:
             raise ApplicationStateConflictError("A preview cannot authorize preparation")
         try:
             if decision is None:
-                result = asyncio.run(select_card_roster(_action(adapter, calls, transport), world_id=turn.world_id,
-                    origin=adapter.request.origin_work, operation_id=turn.turn_id,
-                    authorize=lambda world: _authorize(adapter, world)))
+                origin = adapter.request.origin_work
+                if target := adapter.request.pending_scene:
+                    answer = "I couldn’t verify the save for the Adventure card you asked about. I left combat unchanged."
+                    saved_scene = _saved_scene(adapter, turn, target)
+                    origin = saved_scene.origin() if saved_scene else None
+                result = None
+                if origin:
+                    result = asyncio.run(select_card_roster(_action(adapter, calls, transport), world_id=turn.world_id,
+                        origin=origin, operation_id=turn.turn_id, authorize=lambda world: _authorize(adapter, world),
+                        saved_scene=saved_scene))
             elif decision.change == "reject":
                 result = None
                 answer = "I left combat unchanged. I can help design a different opponent."
             else:
                 result = pending.advance(turn.turn_id, decision)
             if isinstance(result, RosterReview):
-                answer, question = _review(result)
+                answer, question = _review(result, saved_scene)
             elif isinstance(result, PendingRoster):
                 question = result
                 answer = "I still need a sheet for this group." if decision.change == "unresolved" else "I kept that choice."
@@ -184,7 +219,7 @@ def _prepare(adapter, turn, decision, state, calls, transport):
     if request is not None:
         try:
             return roster_commit.complete(adapter.service, current, subject=principal.subject,
-                admission=adapter.request._admission, request=request, authorize=authorize)
+                admission=adapter.request._admission, request=request, authorize=authorize, saved_scene=saved_scene)
         except roster_commit.SheetsUnavailable:
             authorize()
             answer = "I couldn’t verify the saved creature sheets. I left combat unchanged."

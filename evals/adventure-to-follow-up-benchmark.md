@@ -109,12 +109,12 @@ agent behavior, absence of transient writes or unchanged unrelated records.
 Those still require independent observation. No live capture is wired here.
 
 **Boundary cases.** With two plausible Golem sheets, ask which one to use.
-With a missing sheet, name the gap and offer to design it. Retain the other
+With a missing sheet, name the gap and offer to design it. If the starting lineup is also uncertain, cite the exact unmatched card wording and ask about the initial opponents. Keep proposed counts and roles unconfirmed. Retain the other
 matches through clarification. Never silently invent mechanics or claim a
 partial roster is ready. A question about how the fight might feel stays
 in discussion and creates neither encounter nor link.
 
-[Endpoint controls](../tests/application_state/test_conversation_roster_commit.py) use simulated providers. Exercise both a button and a free reply from Home against the original card. A split vote on a bound answer must keep the question open. Check that neither cancellation nor revocation writes a roster. Verify ordinary conversation after failed extraction and after restored access. These checks leave live model selection, autosave timing and the Tracker workflow open.
+[Endpoint controls](../tests/application_state/test_conversation_roster_commit.py) use simulated providers. Exercise both a button and a free reply from Home against the original card. A split vote on a bound answer must keep the question open. Check that neither cancellation nor revocation writes a roster. Verify ordinary conversation after failed extraction and after restored access. The streamed controls also return the original edit’s save receipt, substitute a different generation, card or revision and withhold the receipt. Require no draft transfer on a receipt request and no preparation from an older copy. These controls leave live model selection, the actual eight-to-nine workflow and Tracker verification open.
 
 ### Living house monster design
 
@@ -209,6 +209,19 @@ explicitly attached through its mention selector.
   reads add relevant evidence, when the controller hands off to the writer,
   and whether a write capability or proposal is issued. Use the same source
   fixture for the discussion and explicit-write cases.
+
+For development, also exercise a question by creature name without an
+attachment. Check that the source decision can offer saved names without
+a particular phrase. Verify the selected revision and stored passage,
+then change the source revision before a follow-up. A same-name sheet
+cannot replace a verified association. Keep these checks separate from
+the attached brainstorming control and its scoring.
+
+Repeat the by-name question from Home with no document, Build, and Adventure
+with and without a session. Check that the same World revision is available,
+that unselected sheets stay out of the answer context, and that a sheet
+alone supplies no evidence of participation. A changed or unavailable sheet
+must leave the rest of the discussion usable.
 
 #### Writer check for opening a brainstorm
 

@@ -142,6 +142,37 @@ def titled_page_leads(conn, world_id, proposal, title, *, clarification=False):
     return _leads([(document, saved, [(0, len(saved.markdown.encode()), words)])])
 
 
+def direct_page_leads(conn, world_id, search):
+    """Titles and prose can each nominate passages. Neither can authorize a change."""
+    words = set(terms(" ".join(search)))
+    if not words:
+        return "discovery_required"
+    if len(words) > 1024:
+        return "discovery_limit"
+    titles = pages.saved_prose_titles(conn, world_id)
+    named = {key for key, title in titles.items() if not words.isdisjoint(terms(title or ""))}
+    if len(named) > MAX_REVISION_LEADS:
+        return "discovery_limit"
+    matches = pages.search_saved_prose(conn, world_id, words, tokenize=terms, limit=MAX_REVISION_LEADS)
+    if matches is None:
+        return "discovery_limit"
+    candidates = dict(matches)
+    if len(named | candidates.keys()) > MAX_REVISION_LEADS:
+        return "discovery_limit"
+    for key in sorted(named - candidates.keys()):
+        saved = pages.saved_prose_snapshot(conn, key, world_id=world_id)
+        if not saved or saved.title != titles[key] or saved.recap_session is not None:
+            return "stale"
+        candidates[key] = saved
+    # A title match supplies no evidence about which paragraph to edit.
+    leads = _leads((key, saved, [(0, len(saved.markdown.encode()),
+                     set(terms(saved.markdown)) if key in named else words)])
+                   for key, saved in candidates.items())
+    if isinstance(leads, RevisionLeads):
+        return leads.model_copy(update={"page_catalog_sha256": pages.prose_catalog_digest(conn, world_id)})
+    return leads
+
+
 def saved_page_leads(conn, world_id, proposal, *, retained=None):
     """Use both accounts, never the acceptance text, cursor, or current tab."""
     words = set(terms(proposal.basis_quote + " " + proposal.author_quote))

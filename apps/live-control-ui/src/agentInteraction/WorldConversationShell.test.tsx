@@ -1,15 +1,29 @@
+import {webcrypto} from "node:crypto";
+import {Editor} from "@tiptap/core";
+import {createBuildComposeBridge,type BuildComposeBridge} from "../buildSurface/buildComposeBridge";
+import {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS} from "../tiptap/MarkdownEditorCore";
+import {markdownToTiptapDoc} from "../tiptap/markdown/markdownToTiptap";
+import {PAGE_COMPOSER_EXTENSIONS} from "../tiptap/pageComposer/PageRow";
+import {hydratePresentation,projectPresentation} from "../tiptap/pageComposer/presentation";
+import {capturePlanPlacementCatalog} from "../planSurface/agentEdit/planPlacementCatalog";
+import {captureWorldPlanAuthoringTarget,freezeComposedPlanAuthoring,type WorldPlanEditBridge} from "../planSurface/agentEdit/planAgentEditProposal";
+import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
+import {authoredFixture} from "../test/adventureSuggestionFixture";
 import {CardCombatLink} from "../combat/CardCombatLink";
 import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
-import {composerDraftStorageKey} from "./conversationComposerDrafts";
+import {composerDraftStorageKey,ConversationComposerDraftProvider,useBindComposerDraft} from "./conversationComposerDrafts";
+import {PlanConnectedPageContinuation} from "../shared/PlanConnectedPageContinuation";
+import type {ConnectedPageOperation} from "../api/connectedPageApi";
+import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../../tests/ConversationHostEntry";
-import {WorldWorkspaceLayout} from "../LocalWorkspace";
+import {WorldConversationHost,WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
@@ -17,7 +31,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {listWorkspaceDocuments,getWorldAgentConversationHistory,inspectNativeGraph,getNativeGraphObjects,getNativeSourceCatalog,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -34,7 +48,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  listWorkspaceDocuments:vi.fn(),getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -75,14 +89,20 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
+let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
+let nextBuild:{turn:string;action:string}|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
+let requestAuthoring:Record<string,unknown>|undefined;
+let requestReceipt: (()=>Promise<void>)|undefined;
+const receipts:unknown[]=[];
 const drafts:unknown[] = [];
 beforeEach(()=>{
   cited=undefined;
+  nextSuggestion=nextBuild=undefined;
   loseTerminal=false;
   effect=undefined;
   scope.routing=false;
@@ -91,6 +111,8 @@ beforeEach(()=>{
   scope.subject="gm";
   barrier=requestDraft=undefined;
   drafts.length=0;
+  receipts.length=0;
+  requestAuthoring=requestReceipt=undefined;
   let active=thread, revision=3;
   vi.mocked(postWorldAgentNewConversation).mockImplementation(async ()=>{
     active=crypto.randomUUID();
@@ -108,7 +130,9 @@ beforeEach(()=>{
   vi.mocked(apiFetch).mockImplementation(async (url,init,decode,dispatch)=>{
     if (String(url).endsWith("/conversation/draft-reply")) {
       dispatch!();
-      drafts.push(JSON.parse(String(init?.body)).draft);
+      const body=JSON.parse(String(init?.body));
+      if(body.purpose==="saved_scene" || body.purpose==="plan_authoring" || body.purpose==="build_authoring") receipts.push(body);
+      drafts.push(body.draft);
       return;
     }
     if (url !== "/api/live/agent/turn") throw new Error(String(url));
@@ -117,13 +141,24 @@ beforeEach(()=>{
     dispatch!();
     const {turn_id:key,surface,message} = request;
     const thread = active;
-    const turn_id = crypto.randomUUID();
-    const answer = cited?.answer ?? "Reply " + requests.length;
+    const offer=nextSuggestion;
+    nextSuggestion=undefined;
+    const build=nextBuild;
+    nextBuild=undefined;
+    const turn_id = build?.turn ?? offer?.origin.turn_id ?? crypto.randomUUID();
+    const answer = build ? "The suggestion is ready." : offer?.replacement_markdown ?? cited?.answer ?? "Reply " + requests.length;
     const row = {turn_id,citation_preview:cited?.preview ?? null,user_text:message,assistant_text:answer,sequence:requests.length,
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
-    if (effect==="graph") {
+    if (build) Object.assign(row,{idempotency_key:build.action,revision:4,
+      build_suggestion_id:build.action,build_suggestion_basis:request.origin_work?.work});
+    if (offer) Object.assign(row,{idempotency_key:offer.origin.idempotency_key,revision:3,
+      plan_suggestion_id:offer.origin.action_id,plan_suggestion_basis:offer.origin.basis});
+    if (effect==="sheet" || effect==="foreign-sheet") {
+      Object.assign(row,{saved_statblocks:[{name:"Ironhide Brute",draft_id:choiceKey,revision_id:"rev_317",
+        world_id:effect==="sheet"?scope.world:"other"}]});
+    } else if (effect==="graph") {
       Object.assign(row.provenance,{direct_graph_write:true,graph_write_root_turn_id:turn_id});
       Object.assign(row,{graph_write_receipt:{node_id:"person",assertion_id:"fact",
         change:{before:null,after:"Elira watches the tower."}}});
@@ -149,22 +184,31 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
+    if (effect==="accent" || effect==="bad-accent")
+      Object.assign(row,{accent_preview:effect==="accent"?"sky":"invalid"});
+    const chatDrafts=effect==="drafts";
+    if (chatDrafts) Object.assign(row,{conversation_draft_count:2});
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
       conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
-        conversation_id:thread,trace_ref:{turn_id},attachments:[]}};
+        conversation_id:thread,trace_ref:{turn_id},attachments:offer?[{turn_id,kind:"action",family:"plan_authoring",
+          action_id:offer.origin.action_id}]:build?[{turn_id,kind:"action",family:"build_authoring",action_id:build.action}]:chatDrafts?[{turn_id,kind:"action",family:"chat_drafts",draft_count:2}]:[]}};
+    if (request.authored_references) Object.assign(response.saved_turn,{attachments:[
+      ...response.saved_turn.attachments,{kind:"authored_references",value:request.authored_references}]});
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
       const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
         schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
       if (requestDraft) {
         await requestDraft;
         emit({kind:"draft_requested",world_id:request.owner_scope.world_id,turn_id,attempt:1,
-          request_id:crypto.randomUUID(),...surface});
+          request_id:crypto.randomUUID(),...surface,...(requestAuthoring ? {
+            idempotency_key:await worldTurnIdempotencyKey(scope.world,key),...requestAuthoring}:requestReceipt && {purpose:"saved_scene"})});
+        if (requestReceipt) await requestReceipt();
       }
       emit({kind:"reply_context_ready"});
-      emit({kind:"reply_text",sequence:1,text:answer});
+      if(!offer) emit({kind:"reply_text",sequence:1,text:answer});
       if (barrier) await barrier;
-      saved.push({...row,reply_object:null,authored_references:null});
+      saved.push({...row,reply_object:null,authored_references:request.authored_references??null});
       if (loseTerminal) {
         loseTerminal=false;
         vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:response.saved_turn});
@@ -200,10 +244,718 @@ function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat")
   </WorldWorkspaceLayout></StrictMode>;
 }
 
+function adventureSuggestion(state?:"applied"|"discarded"){
+  const documentId="aca8422b-644b-439a-b2b8-56e263a6f11d";
+  const proposal=authoredFixture(scope.world,documentId,thread,3);
+  const message={turn_id:proposal.origin.turn_id,idempotency_key:proposal.origin.idempotency_key,
+    user_text:"Put a visitor in the tavern.",assistant_text:"A possible visitor.",
+    revision:3,sequence:1,status:"completed",citation_preview:null,authored_references:null,reply_object:null,
+    provenance:{world_id:scope.world,surface_id:"plan",surface_resolution:"resolved",surface_instance_id:"original",
+      primary_work:{kind:"plan",resolution:"resolved",object_id:documentId,object_revision:7,
+        content_sha256:proposal.origin.basis.content_sha256,work_revision_id:proposal.origin.basis.work_revision_id,revision_n:4}}};
+  saved.push({...message,...state ? {plan_review_state:state} : {plan_suggestion_id:proposal.origin.action_id}});
+  const exact=vi.mocked(getWorldAgentConversationHistory);
+  const page={schema:"dmb_agent_conversation_history_v3",conversation_state:"active",world_id:scope.world,
+    active_conversation_id:thread,conversation_id:thread,pointer_revision:3,next_before_sequence:null,
+    turns:[{...message,lifecycle_status:"completed",plan_proposal:proposal}]};
+  exact.mockResolvedValue(page as unknown as Awaited<ReturnType<typeof getWorldAgentConversationHistory>>);
+  const bridge={canCaptureAuthoring:vi.fn(()=>true),captureAuthoring:vi.fn(),saveAuthoring:vi.fn()};
+  const current=(id=documentId)=><StrictMode>
+    <WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+      <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+        documentId={id} revision={7} surfaceInstanceId={"plan-"+id} editBridge={bridge}
+        draftGeneration={1} selectionGeneration={0} savedDirty={false} pageReady saveInFlight={false}/>
+    </WorldWorkspaceLayout>
+  </StrictMode>;
+  return {current,bridge,exact,page,proposal};
+}
+
+it.each(["delivered","lost","history","wrong action","wrong revision","stale"])(
+  "opens only the verified World suggestion on its original Adventure after %s",async mode=>{
+    vi.stubGlobal("crypto",webcrypto);
+    const {current,bridge,exact,proposal}=adventureSuggestion();
+    const origin=proposal.origin;
+    const ref={plan_suggestion_id:origin.action_id,plan_suggestion_basis:{...origin.basis}};
+    const live=mode==="delivered" || mode==="lost";
+    if(live) {
+      saved.length=0;
+      nextSuggestion=proposal;
+      loseTerminal=mode==="lost";
+    } else {
+      Object.assign(saved[0],ref,{provenance:{world_id:"world",surface_id:"plan",surface_resolution:"resolved",
+        surface_instance_id:"original",primary_work:{kind:null,resolution:"absent"}}});
+    }
+    const ordinary=history.getMockImplementation()!;
+    const reads:string[]=[];
+    history.mockImplementation(async(url,init,...rest)=>{
+      if(!String(url).includes("/plan-proposals/")) return ordinary(url,init,...rest);
+      reads.push(String(url));
+      expect(init?.method??"GET").toBe("GET");
+      if(String(url).includes("/suggestion?")) {
+        expect(init?.cache).toBe("no-store");
+        return respond(proposal,mode==="stale"?409:200);
+      }
+      return respond({schema:"dmb_plan_authoring_review_snapshot_v1",world_id:"world",action_id:origin.action_id,
+        origin_sha256:"b".repeat(64),review:{schema:"dmb_plan_authoring_review_v1",world_id:"world",action_id:origin.action_id,
+          revision:2,state:"discarded",markdown:"Retained.",origin_sha256:"b".repeat(64),capture:proposal.capture,applications:[]}});
+    });
+    const view=render(current());
+    if(live) {
+      await screen.findByRole("textbox");
+      send("Put a visitor in the tavern.");
+    }
+    const review={name:"Review Adventure suggestion"};
+    await screen.findByRole("button",review);
+    view.rerender(current(choiceKey));
+    expect(screen.queryByRole("button",review)).toBeNull();
+    view.rerender(current());
+    expect(reads).toEqual([]);
+    if(mode==="wrong action") origin.action_id=choiceKey;
+    if(mode==="wrong revision") origin.basis.revision_n++;
+    fireEvent.click(await screen.findByRole("button",review));
+    if(live || mode==="history") {
+      await screen.findByText("Suggestion discarded.");
+      // StrictMode remounts the existing review's read effect. Only the click reads the private proposal.
+      expect(reads.length).toBeGreaterThan(1);
+      expect(reads.slice(1).every(path=>path.endsWith("/review"))).toBe(true);
+    } else {
+      await screen.findByText(/couldn’t verify this saved suggestion/);
+      expect(reads).toHaveLength(1);
+    }
+    expect(reads[0]).toBe(`/api/live/agent/worlds/world/plan-proposals/${ref.plan_suggestion_id}/suggestion?conversation_id=${thread}&turn_id=${origin.turn_id}&revision=3&pointer_revision=3`);
+    expect(exact).not.toHaveBeenCalled();
+    expect(bridge.saveAuthoring).not.toHaveBeenCalled();
+    send("Does the visitor know us?",true);
+    await screen.findByText(live?"Reply 2":"Reply 1");
+  });
+
+it.each(["applied","discarded"] as const)("shows only the final %s Adventure outcome across pages without reopening the suggestion",async state=>{
+  const {current,bridge,exact}=adventureSuggestion(state);
+  const view=render(fourth());
+  const label=state==="applied" ? "Suggestion saved in the Adventure." : "Suggestion discarded.";
+  await screen.findByText(label);
+  view.rerender(current());
+  expect(screen.getByText(label)).toBeVisible();
+  expect(screen.getByText("A possible visitor.")).not.toBeVisible();
+  fireEvent.click(screen.getByText("Original suggestion"));
+  expect(screen.getByText("A possible visitor.")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+  expect(exact).not.toHaveBeenCalled();
+  expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+});
+
+it.each(["unavailable","identity","pointer","revision","work","number","content","digest","retired","applying","applied","valid"])("isolates %s Adventure suggestion review from conversation",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const {current,bridge,exact,page,proposal}=adventureSuggestion();
+  const view=render(current(choiceKey));
+  await screen.findByText("A possible visitor.");
+  expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+  view.rerender(current());
+  const button=await screen.findByRole("button",{name:"Review Adventure suggestion"});
+  expect(exact).not.toHaveBeenCalled();
+  expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+  if(mode==="unavailable" || mode==="applying") bridge.canCaptureAuthoring.mockReturnValue(false);
+  if(mode==="identity") proposal.origin.action_id=crypto.randomUUID();
+  if(mode==="pointer") page.pointer_revision++;
+  if(mode==="revision") proposal.origin.expected_turn_revision++;
+  if(mode==="work") proposal.origin.basis.work_revision_id=crypto.randomUUID();
+  if(mode==="number") proposal.origin.basis.revision_n++;
+  if(mode==="content") page.turns[0].provenance.primary_work.content_sha256="a".repeat(64);
+  if(mode==="digest") proposal.replacement_markdown="Changed.";
+  let finish!:()=>void;
+  if(mode==="retired") exact.mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(page as never);}));
+  const ordinary=history.getMockImplementation()!;
+  const reviewReads:string[]=[];
+  history.mockImplementation(async(url,init,...rest)=>{
+    if(!String(url).includes("/plan-proposals/")) return ordinary(url,init,...rest);
+    reviewReads.push(init?.method??"GET");
+    return respond({schema:"dmb_plan_authoring_review_snapshot_v1",world_id:"world",action_id:proposal.origin.action_id,
+      origin_sha256:"b".repeat(64),review:{schema:"dmb_plan_authoring_review_v1",world_id:"world",
+        action_id:proposal.origin.action_id,revision:2,
+        state:mode==="unavailable"?"editing":mode==="applying"?"applying":mode==="applied"?"applied":"discarded",
+        markdown:"Retained.",origin_sha256:"b".repeat(64),
+        capture:proposal.capture,applications:[]}});
+  });
+  fireEvent.click(button);
+  if(mode==="retired"){
+    view.rerender(shell("build"));
+    await act(async()=>finish());
+    expect(exact.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  }else if(mode==="valid" || mode==="applied" || mode==="applying" || mode==="unavailable"){
+    if(mode==="applying") await screen.findByRole("button",{name:"Finish pending Save"});
+    else if(mode==="unavailable") await screen.findByText(/editor is unavailable/);
+    else {
+      const label=mode==="applied" ? "Suggestion saved in the Adventure." : "Suggestion discarded.";
+      expect((await screen.findByText(label)).hasAttribute("data-conversation-reply")).toBe(true);
+      view.rerender(shell("build"));
+      expect(screen.getByText(label)).toBeVisible();
+      view.rerender(current());
+      expect(screen.getByText(label)).toBeVisible();
+      expect(screen.queryByRole("button",{name:"Review Adventure suggestion"})).toBeNull();
+      expect(exact).toHaveBeenCalledOnce();
+    }
+    expect(exact).toHaveBeenCalledWith("world",expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true}));
+    expect(reviewReads.length).toBeGreaterThan(0);
+    expect(reviewReads.every(method=>method==="GET")).toBe(true);
+  }else await screen.findByText(/couldn’t verify this saved suggestion/);
+  if(!["valid","applied","applying","unavailable"].includes(mode)) expect(reviewReads).toEqual([]);
+  expect(bridge.captureAuthoring).not.toHaveBeenCalled();
+  expect(bridge.saveAuthoring).not.toHaveBeenCalled();
+  send("Could the visitor be a spy?",true);
+  await screen.findByText("Reply 1");
+  expect(requests).toHaveLength(1);
+});
+
 const placements = ["build","plan","play","empty","fourth"] as const;
 function placed(place:typeof placements[number]) {
   return place==="fourth" ? fourth() : place==="empty" ? shell("play",false) : shell(place,true,false);
 }
+
+it.each(placements)("keeps the saved conversation draft bound to its turn through %s and back",async place=>{
+  const start=render(shell("build"));
+  send("Draft the Meat Mind variant.");
+  await screen.findByText("Reply saved.");
+  start.unmount();
+  const turn=saved[0].turn_id;
+  Object.assign(saved[0],{conversation_draft_available:true,variant_draft_reviewed:true});
+  const url="/api/live/agent/worlds/world/conversations/"+thread+"/drafts/"+turn;
+  const normal=history.getMockImplementation()!;
+  const reads:RequestInit[]=[];
+  history.mockImplementation(async (path,init,...rest)=>{
+    if (String(path)!==url) return normal(path,init,...rest);
+    reads.push(init!);
+    return respond(init?.method==="PUT" ? {revision:3,markdown:"It wants freedom."}
+      : {revision:2,markdown:"Trapped under the city.",variant_review_ids:[choiceKey]});
+  });
+  const peer=peerChannel();
+  const view=render(placed(place));
+  const open=await screen.findByRole("button",{name:"Open draft"});
+  expect(open.closest("[data-conversation-reply]")).toBeNull();
+  expect(reads).toHaveLength(0);
+  fireEvent.click(open);
+  const draft=await screen.findByRole("textbox",{name:"Draft Markdown"});
+  expect(await screen.findByRole("button",{name:"Review statblock variant"})).toBeVisible();
+  fireEvent.change(draft,{target:{value:"It wants freedom."}});
+  view.rerender(shell("plan"));
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox",{name:"Draft Markdown"})).toHaveValue("It wants freedom.");
+  expect(screen.queryByRole("button",{name:"Review statblock variant"})).toBeNull();
+  send("Could the party negotiate?",true);
+  await screen.findByText("Reply 2");
+  expect(reads).toHaveLength(1);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
+  expect(JSON.stringify(requests[1])).not.toContain("It wants freedom.");
+  fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Save draft"})).toBeDisabled());
+  expect(reads).toHaveLength(2);
+  await waitFor(()=>expect(history.mock.calls.some(([path])=>String(path).includes("/active/messages"))).toBe(true));
+  expect(reads[1].method).toBe("PUT");
+  expect(JSON.parse(String(reads[1].body))).toEqual({expected_revision:2,markdown:"It wants freedom."});
+  expect(requests).toHaveLength(2);
+});
+
+it.each(["foreign","malformed"])("keeps the saved reply and the next Send after %s selections",async kind=>{
+  const view=render(shell("build"));
+  send("Describe the watchtower.");
+  await screen.findByText("Reply 1");
+  view.unmount();
+  saved[0].authored_references={schema:"dmb_authored_references_v2",references:[
+    {schema:"dmb_authored_graph_reference_v1",managed_world_id:kind==="foreign"?"other":"world",
+      native_world_id:"native",binding_version:1,graph_revision:"revision",node_id:"gate",label:"Hidden gate",
+      ...(kind==="malformed"?{authority:true}:{})},
+  ]};
+  render(shell("plan"));
+  await screen.findByText("Reply 1");
+  expect(screen.getByText("Describe the watchtower.")).toBeVisible();
+  expect(screen.queryByRole("region",{name:"Message references"})).toBeNull();
+  expect(screen.queryByText(/Hidden gate/)).toBeNull();
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+  send("How high is it?",true);
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("Hidden gate");
+});
+
+const selectionScope={managed_world_id:"world",native_world_id:"native",binding_version:1};
+async function chooseGate(){
+  vi.mocked(getNativeGraphObjects).mockResolvedValue({schema:"dmb_native_graph_objects_v1",
+    scope:{...selectionScope,revision_id:"r1",scope_mode:"world",campaign_id:null},
+    identity:{space_id:"native",revision_id:"r1"},completeness:{status:"complete",reason:null},
+    connections:0,objects:[{id:"gate",names:["Gate"]}]});
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  const search=await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(search.closest("form")).toBeNull();
+  fireEvent.click(await screen.findByRole("button",{name:"Add Gate"}));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+}
+
+it.each(placements)("attaches only on the original %s message through reload and navigation",async place=>{
+  const view=render(placed(place));
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  expect(getNativeGraphObjects).not.toHaveBeenCalled();
+  await chooseGate();
+  expect(requests).toHaveLength(0);
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Who was here?"}});
+  view.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  view.unmount();
+  const reload=render(placed(place));
+  expect(input()).toHaveValue("Who was here?");
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  vi.mocked(getNativeGraphObjects).mockClear();
+  loseTerminal=true;
+  if (place==="plan" || place==="empty") fireEvent.keyDown(input(),{key:"Enter"});
+  else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  reload.rerender(fourth(atlas,true,"players"));
+  await screen.findByText("Reply saved.");
+  expect(await screen.findByRole("region",{name:"Message references"})).toHaveTextContent("@Gate");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].authored_references).toEqual({schema:"dmb_authored_references_v2",references:[
+    {...selectionScope,schema:"dmb_authored_graph_reference_v1",graph_revision:"r1",node_id:"gate",label:"Gate"}]});
+  send("What happens next?");
+  await screen.findByText("Reply 2");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+  expect(getNativeGraphObjects).not.toHaveBeenCalled();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+});
+
+it("keeps a selection-only draft on the Adventure through active play and reload",async()=>{
+  function ActiveSession(){
+    usePublishWorldPlayConversation({worldId:scope.world,runId:"run",parentPlanId:thread,
+      runRevision:2,beatId:"beat",sceneId:"scene",surfaceInstanceId:"active"});
+    return null;
+  }
+  const view=render(<WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+      documentId={thread} revision={2} surfaceInstanceId="plan-1" editBridge={null}
+      draftGeneration={1} selectionGeneration={0} savedDirty={false} pageReady saveInFlight={false}/>
+  </WorldWorkspaceLayout>);
+  await chooseGate();
+  view.unmount();
+  const current=render(<WorldWorkspaceLayout route="play" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <ActiveSession/>
+  </WorldWorkspaceLayout>);
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(screen.getByRole("button",{name:"Send message"})).toBeDisabled();
+  current.rerender(shell("play"));
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  send("What next?");
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+});
+
+function SessionRegistration({id,world,unavailable,parent}:{id:string;world:string;unavailable:boolean;parent:boolean}){
+  usePublishWorldPlayConversation({worldId:world,runId:id,parentPlanId:parent?thread:undefined,runRevision:2,
+    beatId:"beat",sceneId:"scene",surfaceInstanceId:"session-"+id},unavailable?"unavailable":null);
+  return null;
+}
+function admittedSession(id="run",world="world",unavailable=false,parent=true){
+  return <WorldWorkspaceLayout route="play" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <SessionRegistration id={id} world={world} unavailable={unavailable} parent={parent}/>
+  </WorldWorkspaceLayout>;
+}
+
+it("preserves the active session draft when its parent arrives between typing and Enter",async()=>{
+  const view=render(admittedSession());
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"Keep this Adventure draft"}});
+  view.rerender(admittedSession("run","world",false,false));
+  expect(input).toHaveValue("");
+  await chooseGate();
+  fireEvent.change(input,{target:{value:"Send only this session draft"}});
+  view.rerender(admittedSession());
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("Send only this session draft");
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply 1");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].message).toBe("Send only this session draft");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input).toHaveValue("Keep this Adventure draft");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+});
+
+it.each([true,false])("keeps both Adventure and session drafts and sends only the chosen one (text %s)",async hasText=>{
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const open=()=>screen.getByRole("button",{name:"Open session draft"});
+  const session=render(shell("play"));
+  await chooseGate();
+  if (hasText) fireEvent.change(input(),{target:{value:"Question from play"}});
+  session.unmount();
+  const first=render(admittedSession());
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Question about the Adventure"}});
+  fireEvent.click(open());
+  expect(input()).toHaveFocus();
+  expect(input()).toHaveValue(hasText?"Question from play":"");
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  first.unmount();
+  const view=render(admittedSession());
+  expect(input()).toHaveValue("Question about the Adventure");
+  fireEvent.click(open());
+  expect(input()).toHaveValue(hasText?"Question from play":"");
+  view.rerender(admittedSession("other"));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  view.rerender(admittedSession());
+  expect(input()).toHaveValue("Question about the Adventure");
+  fireEvent.click(open());
+  expect(requests).toHaveLength(0);
+  send("What did they notice?",true);
+  await screen.findByText("Reply 1");
+  expect(requests[0].surface.surface_id).toBe("play");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  await screen.findByText("Reply 2");
+  expect(requests[1].message).toBe("Question about the Adventure");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+});
+
+it.each(["unavailable","foreign"])("keeps Send independent of a %s session registration",async mode=>{
+  const view=render(admittedSession());
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Private Adventure draft"}});
+  view.rerender(shell("play"));
+  await chooseGate();
+  view.rerender(admittedSession("run",mode==="foreign"?"elsewhere":"world",mode==="unavailable"));
+  expect(input()).toHaveValue("");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  send("Imagine an island.");
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  expect(requests[0]).not.toHaveProperty("origin_work");
+  view.rerender(admittedSession());
+  expect(input()).toHaveValue("Private Adventure draft");
+  expect(screen.getByRole("button",{name:"Open session draft"})).toBeEnabled();
+});
+
+it("keeps typing and Send available through object and source outages",async()=>{
+  vi.mocked(getNativeGraphObjects).mockRejectedValue(new Error("internal graph diagnostic"));
+  vi.mocked(getNativeSourceCatalog).mockRejectedValue(new Error("internal source diagnostic"));
+  render(fourth());
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  await screen.findByText("World objects are unavailable right now.");
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Sources"}));
+  await screen.findByText("This source is unavailable right now.");
+  expect(screen.queryByText(/internal .* diagnostic/)).toBeNull();
+  send("Imagine a visitor.",true);
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+});
+
+it("shows the original message selections across workspaces without reading or forwarding them",async()=>{
+  const view=render(shell("plan"));
+  send("Which route is safer?");
+  await screen.findByText("Reply 1");
+  view.unmount();
+  const scope={managed_world_id:"world",native_world_id:"native",binding_version:1};
+  saved[0].authored_references={schema:"dmb_authored_references_v2",references:[
+    {...scope,schema:"dmb_authored_graph_reference_v1",graph_revision:"revision",node_id:"gate",label:"Gate"},
+    {...scope,schema:"dmb_authored_source_reference_v1",knowledge_revision:"k",source_artifact_id:"book",
+      source_revision_id:"v1",evidence_ref_id:"ref",content_sha256:"b".repeat(64),selection_kind:"section",
+      section_id:"a".repeat(64),label:"Map notes"},
+  ]};
+  const loaded=render(shell("play"));
+  const references=await screen.findByRole("region",{name:"Message references"});
+  expect(references.previousElementSibling).toHaveTextContent("Which route is safer?");
+  expect(references).toHaveTextContent("@Map notes");
+  expect(references.closest("[data-conversation-reply]")).toBeNull();
+  expect(references.querySelector('[aria-label^="Remove reference"],[aria-label="@ Reference"]')).toBeNull();
+  expect(screen.getByRole("button",{name:"@ Reference"})).toBeVisible();
+  loaded.rerender(fourth());
+  await screen.findByRole("button",{name:"Inspect Gate"});
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+  send("Give me a twist.",true);
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("Map notes");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+  expect(screen.getAllByRole("region",{name:"Message references"})).toHaveLength(1);
+});
+
+it.each(["delivered","lost","unavailable"] as const)("offers only a confirmed browser preview (%s)",async mode=>{
+  const view=render(shell("build"));
+  effect=mode==="unavailable"?"bad-accent":"accent";
+  loseTerminal=mode==="lost";
+  send("Set Buddy’s accent to Sky blue.",true);
+  const preview=()=>screen.queryByRole("button",{name:"Preview accent"});
+  await screen.findByText("Reply 1");
+  if(mode!=="unavailable") {
+    await waitFor(()=>expect(preview()).toBeVisible());
+    const panel=preview()!.nextElementSibling as HTMLDialogElement;
+    panel.showModal=()=>{panel.open=true;};
+    panel.close=()=>{panel.open=false;fireEvent(panel,new Event("close"));};
+    expect(document.documentElement.dataset.buddyAccent).toBeUndefined();
+    fireEvent.click(preview()!);
+    expect(document.documentElement.dataset.buddyAccent).toBe("sky");
+    view.rerender(shell("plan"));
+    expect(document.documentElement.dataset.buddyAccent).toBeUndefined();
+  }
+  expect(localStorage.getItem("buddy.appearance.settings")).toBeNull();
+  view.unmount();
+  render(shell("play"));
+  await screen.findByText("Reply 1");
+  expect(Boolean(preview())).toBe(mode!=="unavailable");
+  effect=undefined;
+  send("Is the sky blue here?");
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(screen.queryAllByRole("button",{name:"Preview accent"})).toHaveLength(mode==="unavailable"?0:1);
+  expect(drafts).toHaveLength(0);
+});
+
+it.each([false,true])("keeps alternatives independent across navigation, stale saves and reload (lost terminal %s)",async lost=>{
+  const peer=peerChannel();
+  const view=render(shell("plan"));
+  effect="drafts";
+  loseTerminal=lost;
+  send("Give me two versions to edit in chat.",true);
+  const open=(number:number)=>screen.findByRole("button",{name:"Open draft "+number});
+  const editor=(number:number)=>screen.findByRole("textbox",{name:"Draft "+number+" Markdown"});
+  const save=(number:number)=>screen.getByRole("button",{name:"Save draft "+number});
+  const first=await open(1);
+  expect(first.closest("[data-conversation-reply]")).toBeNull();
+  const url="/api/live/agent/worlds/world/conversations/"+thread+"/drafts/"+saved[0].turn_id+"?draft_number=";
+  expect(history.mock.calls.some(([path])=>String(path).includes("/drafts/"))).toBe(false);
+  const normal=history.getMockImplementation()!;
+  const bodies=["","The singing gate.","The rusted latch."];
+  const writes:unknown[]=[];
+  let returning=false;
+  history.mockImplementation(async (path,init,...rest)=>{
+    if (returning && String(path).includes("/active/messages")) {
+      return respond({schema:"dmb_active_conversation_messages_v5",world_id:"world",conversation_state:"active",
+        active_conversation_id:thread,conversation_id:thread,pointer_revision:5,messages:saved,next_before_sequence:null});
+    }
+    if (!String(path).includes("/drafts/")) return normal(path,init,...rest);
+    const n=path===url+"1"?1:path===url+"2"?2:0;
+    if(!n) return respond({},404);
+    if(init?.method==="PUT") {
+      const data=JSON.parse(String(init.body));
+      writes.push([n,data]);
+      if(n===1) return respond({detail:"internal stale marker"},409);
+      bodies[n]=data.markdown;
+    }
+    return respond({revision:returning&&n===1?4:n===2 && writes.length?3:n,markdown:bodies[n],variant_review_ids:[choiceKey]});
+  });
+  fireEvent.click(first);
+  fireEvent.click(await open(2));
+  expect(await editor(1)).toHaveValue(bodies[1]);
+  expect(await editor(2)).toHaveValue(bodies[2]);
+  expect(screen.queryByText("Review statblock variant")).toBeNull();
+  fireEvent.change(await editor(1),{target:{value:"A private bell."}});
+  fireEvent.change(await editor(2),{target:{value:"A listening arch."}});
+  view.rerender(shell("build"));
+  fireEvent.click(save(2));
+  await screen.findByText("Draft 2 saved in chat.");
+  fireEvent.click(save(1));
+  await screen.findByText("Draft 1 changed elsewhere. Your edits are still here.");
+  expect(screen.queryByText("internal stale marker")).toBeNull();
+  expect(writes).toEqual([[2,{expected_revision:2,markdown:"A listening arch."}],[1,{expected_revision:1,markdown:"A private bell."}]]);
+  effect=undefined;
+  send("How would they get inside?");
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("A private bell.");
+  expect(await editor(1)).toHaveValue("A private bell.");
+  expect(save(2)).toBeDisabled();
+  const original=saved.slice();
+  fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+  await waitFor(()=>expect(screen.queryByText("Reply 1")).toBeNull());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  expect(screen.queryByDisplayValue("A private bell.")).toBeNull();
+  saved.push(...original);
+  returning=true;
+  await peer.hint();
+  const held=await screen.findByRole("button",{name:"Open draft 1 (unsaved edits)"});
+  history.mockImplementationOnce(async()=>respond({},403));
+  fireEvent.click(held);
+  await screen.findByText("Couldn’t open draft 1. Try again.");
+  expect(screen.queryByDisplayValue("A private bell.")).toBeNull();
+  fireEvent.click(held);
+  expect(await editor(1)).toHaveValue("A private bell.");
+  expect(screen.getByText("Draft 1 changed elsewhere. Your edits are still here.")).toBeVisible();
+  fireEvent.click(save(1));
+  await waitFor(()=>expect(writes).toHaveLength(3));
+  expect(writes[2]).toEqual([1,{expected_revision:1,markdown:"A private bell."}]);
+  view.unmount();
+  render(shell("play"));
+  fireEvent.click(await open(2));
+  expect(await editor(2)).toHaveValue("A listening arch.");
+  fireEvent.click(await open(1));
+  expect(await editor(1)).toHaveValue("The singing gate.");
+  expect(screen.getAllByText("Reply 1")).toHaveLength(1);
+  expect(requests).toHaveLength(2);
+});
+
+it("keeps the composer available when the reviewed variant is ambiguous",async()=>{
+  const start=render(shell("build"));
+  send("Save the reviewed variant.");
+  await screen.findByText("Reply saved.");
+  start.unmount();
+  saved[0].variant_approval_requested=true;
+  const view=render(fourth());
+  const find=await screen.findByRole("button",{name:"Find reviewed statblock"});
+  history.mockImplementationOnce(async()=>respond({status:"ambiguous"}));
+  fireEvent.click(find);
+  await screen.findByText(/More than one reviewed variant/);
+  expect(history.mock.calls.at(-1)?.[0]).toBe("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+saved[0].turn_id+"/variant-approval");
+  view.rerender(shell("play"));
+  send("What might it want?");
+  await screen.findByText("Reply 2");
+});
+
+it.each([false,true])("shows the selected sheet before history refresh (lost terminal %s)",async lost=>{
+  effect="sheet";
+  loseTerminal=lost;
+  const view=render(placed("fourth"));
+  send("How strong is the Ironhide Brute?");
+  await screen.findByText("Reply saved.");
+  const link=await screen.findByRole("link",{name:"Open Ironhide Brute statblock"});
+  expect(link).toHaveAttribute("href","/statblock?world=world&draft="+choiceKey+"&revision=rev_317");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+  view.rerender(shell("plan"));
+  expect(screen.getAllByRole("link",{name:"Open Ironhide Brute statblock"})).toHaveLength(1);
+});
+
+it("keeps the verified answer without a foreign sheet link",async()=>{
+  effect="foreign-sheet";
+  render(shell("play"));
+  send("What is it?");
+  await screen.findByText("Reply saved.");
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  expect(screen.queryByRole("link",{name:"Open Ironhide Brute statblock"})).toBeNull();
+});
+
+it.each(placements)("reopens only the saved statblock revision and requested passage from %s",async place=>{
+  const view=render(shell("build"));
+  send("What can the Meat Mind do?");
+  await screen.findByText("Reply saved.");
+  view.unmount();
+  const graph={managed_world_id:"world",native_world_id:"native",scope_mode:"world" as const,
+    campaign_id:null,binding_version:1,revision_id:"rev:reviewed"};
+  const source={assertion_id:"assertion:reviewed",evidence_ref_id:"ev:"+"a".repeat(64)};
+  const reference={world_id:"world",name:"Meat Mind",draft_id:choiceKey,revision_id:"rev_2718",
+    pdf_sources:{scope:graph,support:[source]}};
+  saved[0].saved_statblocks=[reference];
+  const read=vi.mocked(inspectNativeGraph);
+  read.mockResolvedValueOnce({schema:"dmb_native_graph_source_v1",scope:graph,source:{
+    evidence_ref_id:source.evidence_ref_id,status:"available",text:"It hears through walls.",
+    source_artifact_id:"src:draft",source_revision_id:"srev:draft",body_sha256:"a".repeat(64),
+    span_sha256:"a".repeat(64),span_start_byte:0,span_end_byte:23,source_authority_epoch:1,
+  }});
+  const host=render(placed(place));
+  const link=await screen.findByRole("link",{name:"Open Meat Mind statblock"});
+  expect(link.closest("[data-conversation-reply]")).toBeNull();
+  expect(link).toHaveAttribute("href","/statblock?world=world&draft="+choiceKey+"&revision=rev_2718");
+  fireEvent.click(await screen.findByText("Reviewed statblock sources"));
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Open stored passage 1"}));
+  await screen.findByText("It hears through walls.");
+  expect(read).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledWith(graph,{kind:"source",...source});
+  host.rerender(shell("plan"));
+  send("Give me a surprise.",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it.each(placements)("opens the shared trace only for the saved turn after navigation and reload from %s",async place=>{
+  const view=render(placed(place));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Where did the water go?");
+  await screen.findByText("Reply 1");
+  expect(screen.queryByText("Trace")).toBeNull();
+  release();
+  await screen.findByText("Reply saved.");
+  const summary=screen.getByText("Trace");
+  expect(summary.closest("[data-conversation-reply]")).toBeNull();
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  view.unmount();
+  render(shell("plan"));
+  const trigger=await screen.findByText("Trace");
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  expect(read).not.toHaveBeenCalled();
+  const turn=String(saved[0].turn_id);
+  read.mockResolvedValueOnce({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:turn,attempts:[]});
+  fireEvent.click(trigger);
+  await screen.findByText("No retrieval trail was captured for this reply.");
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledWith("world",turn,expect.any(AbortSignal));
+  const evidence=screen.getByRole("tab",{name:"Evidence"});
+  fireEvent.keyDown(evidence,{key:"ArrowRight"});
+  expect(screen.getByRole("tab",{name:"Execution timeline"})).toHaveFocus();
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(trigger.closest("details")).not.toHaveAttribute("open"));
+  expect(requests).toHaveLength(1);
+});
+
+it.each([false,true])("resolves the shared trace default on first open and retains the reader's choice (opened while running %s)",async early=>{
+  const binding={worldId:"world",conversationId:thread,turnId:crypto.randomUUID()};
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  read.mockResolvedValue({schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:binding.turnId,attempts:[]});
+  const view=render(<WorldReplyTrace {...binding} lifecycle="running"/>);
+  const trigger=screen.getByText("Trace");
+  if(early){
+    fireEvent.click(trigger);
+    await screen.findByRole("tab",{name:"Execution timeline",selected:true});
+    fireEvent.click(screen.getByRole("tab",{name:"Diagnostics"}));
+  }
+  view.rerender(<WorldReplyTrace {...binding} lifecycle="completed"/>);
+  if(!early) fireEvent.click(trigger);
+  expect(await screen.findByRole("tab",{name:early?"Diagnostics":"Evidence",selected:true})).toBeVisible();
+});
+
+it("cancels the shared trace read when the GM closes it",async()=>{
+  render(fourth());
+  send("What did the scout find?");
+  const trigger=await screen.findByText("Trace");
+  const read=vi.mocked(getWorldAgentTurnContextTrace);
+  read.mockImplementationOnce(()=>new Promise(()=>{}));
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  const signal=read.mock.calls[0][2]!;
+  expect(signal.aborted).toBe(false);
+  fireEvent.click(trigger);
+  await waitFor(()=>expect(signal.aborted).toBe(true));
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  expect(requests).toHaveLength(1);
+});
+
+it("rejects another turn’s shared trace and still accepts the next question",async()=>{
+  render(fourth());
+  send("How high is the wall?");
+  await screen.findByText("Reply saved.");
+  vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce({
+    schema:"dmb_agent_turn_context_trace_response_v1",world_id:"world",turn_id:crypto.randomUUID(),attempts:[],
+  });
+  fireEvent.click(screen.getByText("Trace"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Execution trace is unavailable");
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  send("Can we climb it?",true);
+  await screen.findByText("Reply 2");
+  expect(requests.map(r=>r.message)).toEqual(["How high is the wall?","Can we climb it?"]);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+});
 
 for (const place of placements) {
   it.each([true,false])(`answers independent discussion without a workspace notice in ${place} (Enter %s)`,async enter=>{
@@ -403,6 +1155,44 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
     expected_pointer_revision:4,observed_reply_id:null});
   expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("retires an open picker before navigation can start another catalog read",async()=>{
+  const objects=vi.mocked(getNativeGraphObjects);
+  objects.mockImplementation(()=>new Promise(()=>{}));
+  const view=render(fourth());
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(objects).toHaveBeenCalled();
+  objects.mockClear();
+  view.rerender(fourth(atlas,true,"players"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  view.rerender(fourth());
+  expect(screen.getByRole("button",{name:"@ Reference"})).toHaveAttribute("aria-expanded","false");
+  expect(objects).not.toHaveBeenCalled();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+});
+
+it("defers a peer refresh until the reference search closes",async()=>{
+  const peer=peerChannel();
+  render(fourth());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  vi.mocked(getNativeGraphObjects).mockImplementation(()=>new Promise(()=>{}));
+  const trigger=screen.getByRole("button",{name:"@ Reference"});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const search=await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(search).toHaveFocus();
+  fireEvent.change(search,{target:{value:"Gate"}});
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(search).toHaveValue("Gate");
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search,{key:"Escape"});
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(requests).toHaveLength(0);
 });
 
 it("keeps a draft and its submission on the original selection when a peer read arrives late",async()=>{
@@ -736,6 +1526,29 @@ it("keeps conversation when the workspace registration is pending, foreign or mi
 });
 
 
+it("restores two choices in one document and submits only the chosen key from another workspace",async()=>{
+  effect="choice";
+  const view=render(shell("build"));
+  send("Compare the accounts.");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  view.unmount();
+  const question_turn=saved[0].turn_id;
+  saved[0].user_question={question_turn,mode:"choose",surfaces:["build","workspace"],
+    prompt:"Which account?",preview:"City chronicle",consequence:"Choosing updates that account.",
+    choices:[crypto.randomUUID(),choiceKey].map((key,i)=>({key,name:"Chronicle",kind:"excerpt",
+      detail:i?"The crossing":"The founding",view:{path:"/build",parameter:"documentId",id:"city"}}))};
+  effect=undefined;
+  render(fourth());
+  const pick=await screen.findByRole("button",{name:/Chronicle excerpt · The crossing/});
+  const links=screen.getAllByRole("link",{name:/View Chronicle/});
+  expect(links).toHaveLength(2);
+  expect(links[0].getAttribute("href")).toBe(links[1].getAttribute("href"));
+  fireEvent.click(pick);
+  await waitFor(()=>expect(requests).toHaveLength(2));
+  expect(requests[1].message).toBe("Chronicle · excerpt · The crossing");
+  expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
+});
+
 it("answers a retained Adventure sheet choice from a fourth workspace without a false View link",async()=>{
   effect="choice";
   const view=render(shell("plan"));
@@ -852,6 +1665,7 @@ it.each(["stream","json","outage","empty"])("recovers future sends after a confi
     const data={schema:"dmb_build_turn_stream_v1",client_turn_id:rejected.turn_id,kind:"error",status:409,detail};
     return decode!(new Response("data: "+JSON.stringify(data)+"\n\n",{headers:{"Content-Type":"text/event-stream"}}),()=>{});
   });
+  if(mode==="json") await chooseGate();
   send("Keep this on the first thread.",true);
   if (mode==="outage") {
     await screen.findByText("Buddy couldn’t check the saved reply.");
@@ -864,6 +1678,7 @@ it.each(["stream","json","outage","empty"])("recovers future sends after a confi
   expect(apiFetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
   expect(screen.getAllByText("Keep this on the first thread.")).toHaveLength(1);
+  if(mode==="json") expect(await screen.findByRole("region",{name:"Unsent references"})).toHaveTextContent("@Gate");
   view.rerender(shell("play"));
   send("Imagine a moonlit garden.");
   await screen.findByText("Reply saved.");
@@ -1115,13 +1930,198 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   expect(requests).toHaveLength(2);
 });
 
-function SavedBuild({revision,documentId="bridge"}:{revision:number;documentId?:string}) {
+it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discarded","delivered","lost","reloaded"])(
+  "opens a saved Build proposal only on its exact page (%s)",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Before</p><p>After</p>"});
+  document.body.append(page.view.dom);
+  page.commands.setTextSelection(7);
+  const change=vi.fn();
+  const state={editor:page,worldId:"world",documentId:"bridge",revision:3,contentSha256:"a".repeat(64),
+    visibility:"internal" as const,draftGeneration:0,selectionGeneration:0,canEdit:true};
+  const bridge=createBuildComposeBridge(()=>state,change);
+  const captured=await bridge.capture();
+  const restore=vi.spyOn(bridge,"restore");
+  const turn=crypto.randomUUID();
+  const action=crypto.randomUUID();
+  const fingerprint="f".repeat(64);
+  const text="Raise a copper lamp.";
+  const basis=captured.basis;
+  saved.push({sequence:1,status:"completed",turn_id:turn,revision:4,idempotency_key:choiceKey,
+    user_text:"Add a lamp.",assistant_text:"The suggestion is ready.",build_suggestion_id:action,
+    citation_preview:null,authored_references:null,reply_object:null,provenance:{
+      world_id:"world",surface_id:"build",surface_resolution:"resolved",surface_instance_id:"book",
+      primary_work:{kind:"build",resolution:"resolved",object_id:"bridge",revision:"3",content_sha256:basis.content_sha256}}});
+  const url="/api/live/agent/worlds/world/build-proposals/"+action;
+  const normal=history.getMockImplementation()!;
+  const opens:RequestInit[]=[];
+  const operations:string[]=[];
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async(path,init,...rest)=>{
+    if(path===url+"/review"){
+      const operation=JSON.parse(String(init?.body)).operation;
+      operations.push(operation);
+      return respond({schema:"dmb_build_proposal_review_v2",world_id:"world",action_id:action,
+        reservation_sha256:fingerprint,placement_caret:basis.caret,revision:1,state:"editing",markdown:text});
+    }
+    if(!String(path).startsWith(url+"/suggestion?"))return normal(path,init,...rest);
+    opens.push(init!);
+    if (mode==="navigated") await wait;
+    if (mode==="stale") return respond({},409);
+    return respond({review_state:mode==="applied"||mode==="discarded"?mode:null,
+      record:{schema_version:"dmb_build_document_proposal_v1",action_id:action,state:"proposed",request_fingerprint:fingerprint,
+        inserted_in_draft:false,proposal:{replacement_markdown:text,assumptions:[]},reservation:{
+          expected_pointer_revision:3,conversation_id:thread,idempotency_key:action,
+          origin:{durable_turn_id:mode==="wrong turn"?choiceKey:turn},
+          basis:mode==="wrong page"?{...basis,document_id:"another"}:basis}}});
+  });
+  const current=(id="bridge")=><StrictMode><WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <SavedBuild revision={3} documentId={id} bridge={bridge}/>
+  </WorldWorkspaceLayout></StrictMode>;
+  const live=["delivered","lost","reloaded"].includes(mode);
+  const editable=mode==="edit"||live;
+  if (live) {
+    saved.length=0;
+    nextBuild={turn,action};
+    loseTerminal=mode==="lost";
+  }
+  let view=render(current(live?"bridge":"another"));
+  const control={name:"Review Build suggestion"};
+  try{
+    if (live) {
+      await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+      send("Add a lamp.");
+      await screen.findByRole("button",control);
+      if (mode==="reloaded") {
+        view.unmount();
+        view=render(current("another"));
+      } else view.rerender(current("another"));
+    }
+    await screen.findByText("The suggestion is ready.");
+    expect(screen.queryByRole("button",control)).toBeNull();
+    view.rerender(current());
+    const button=await screen.findByRole("button",control);
+    expect(opens).toHaveLength(0);
+    expect(restore).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(()=>expect(opens).toHaveLength(1));
+    expect(history.mock.calls.map(([path])=>path)).toContain(url+"/suggestion?conversation_id="+thread+
+      "&turn_id="+turn+"&revision=4&document_id=bridge&pointer_revision=3");
+    if(mode==="navigated"){
+      view.rerender(current("another"));
+      expect(opens[0].signal?.aborted).toBe(true);
+      await act(async()=>release());
+      view.rerender(current());
+      await screen.findByRole("button",control);
+    }else if(editable){
+      await screen.findByRole("textbox",{name:"Suggestion text"});
+      expect(restore).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button",{name:"Close suggestion review"}));
+      await waitFor(()=>expect(screen.queryByRole("textbox",{name:"Suggestion text"})).toBeNull());
+    }else if(mode==="applied"||mode==="discarded"){
+      await screen.findByText(mode==="applied"?"Suggestion applied to the page.":"Suggestion discarded.");
+    }else await screen.findByText("Buddy couldn’t verify this saved suggestion.");
+    expect(operations).toEqual(editable?["open"]:[]);
+    if (!editable) expect(restore).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    expect(JSON.stringify(page.getJSON())).toEqual(captured.editorJson);
+    send("Why a copper lamp?");
+    await screen.findByText("Reply saved.");
+    expect(opens).toHaveLength(1);
+    expect(requests).toHaveLength(live?2:1);
+  }finally{
+    release();
+    view.unmount();
+    page.destroy();
+    page.view.dom.remove();
+  }
+});
+
+function SavedBuild({revision,documentId="bridge",bridge}:{revision:number;documentId?:string;bridge?:BuildComposeBridge}) {
   const worldId=scope.world;
   const source=useMemo(()=>({worldId,documentId,revision,contentSha256:"a".repeat(64),
     surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,documentId,revision]);
-  usePublishWorldBuildConversation(source);
+  usePublishWorldBuildConversation(source,undefined,bridge);
   return null;
 }
+
+it.each(["ordinary","caret","selection","different document","different thread","wrong key","detached",
+  "remounted","changed editor","changed selection","changed during capture","locked","wrong basis","throws"])(
+  "keeps Build placement private until an exact request (%s)",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Private copper lamp.</p>"});
+  page.commands.setTextSelection(mode==="selection"?{from:1,to:8}:1);
+  const worldId=scope.world;
+  const documentId="gate";
+  const source={worldId,documentId,revision:3,contentSha256:"a".repeat(64),
+    surfaceInstanceId:"book",title:"Gate",dirty:true};
+  const state={...source,editor:page,visibility:"internal" as const,
+    draftGeneration:2,selectionGeneration:4,canEdit:mode!=="locked"};
+  const bridge=createBuildComposeBridge(()=>state,()=>{});
+  const original=bridge.capture;
+  const capture=vi.spyOn(bridge,"capture").mockImplementation(async()=>{
+    if(mode==="throws")throw new Error("private capture error");
+    const current=await original();
+    if(mode==="changed during capture")page.commands.setTextSelection(2);
+    if(mode==="wrong basis")current.basis.registry_revision++;
+    return current;
+  });
+  function Page(){
+    const target=useWorkingTarget({surface:"build",worldId,localId:"book",generation:2,editable:state.canEdit,
+      editor:page,title:"Gate",populated:true,documentId,revision:3,dirty:true});
+    usePublishWorldBuildConversation(source,undefined,bridge,target);
+    return null;
+  }
+  const host=(key=1)=><StrictMode><WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <Page key={key}/>
+  </WorldWorkspaceLayout></StrictMode>;
+  let ask!:()=>void,finish!:()=>void;
+  if(mode!=="ordinary"){
+    requestDraft=new Promise(resolve=>{ask=resolve;});
+    const hold=new Promise<void>(resolve=>{finish=resolve;});
+    requestReceipt=()=>hold;
+    requestAuthoring={purpose:"build_authoring",target:{document_id:mode==="different document"?"other":documentId,
+      content_sha256:source.contentSha256,revision:3,conversation_id:mode==="different thread"?choiceKey:thread,
+      pointer_revision:3},...(mode==="wrong key" && {idempotency_key:crypto.randomUUID()})};
+  }
+  const view=render(host());
+  try{
+    send("Could the gate be alive?",true);
+    await waitFor(()=>expect(requests).toHaveLength(1));
+    expect(capture).not.toHaveBeenCalled();
+    expect(JSON.stringify(requests[0])).not.toContain("Private copper lamp");
+    expect(requests[0].primary_work).toBeNull();
+    if(mode!=="ordinary"){
+      if(mode==="detached")view.rerender(shell("plan"));
+      if(mode==="remounted")view.rerender(host(2));
+      if(mode==="changed editor")act(()=>{page.commands.insertContent("Later ");});
+      if(mode==="changed selection")act(()=>{page.commands.setTextSelection(3);});
+      await act(async()=>ask());
+      await waitFor(()=>expect(receipts).toHaveLength(1));
+      expect(receipts[0]).toMatchObject({purpose:"build_authoring",draft:null,
+        build:mode==="selection"||mode==="caret"?{
+          idempotency_key:await worldTurnIdempotencyKey(worldId,requests[0].turn_id),
+          expected_pointer_revision:3,conversation_id:thread,draft_markdown:expect.stringContaining("Private copper lamp."),
+          basis:{world_id:worldId,document_id:documentId,registry_revision:3,caret:1,
+            ...(mode==="selection" && {selection:{end:8,text:"Private"}})},
+        }:null});
+      if(mode==="selection")expect(receipts[0]).not.toHaveProperty("build.boundary_editor_json");
+      if(mode==="caret")expect(receipts[0]).toHaveProperty("build.boundary_editor_json",JSON.stringify(page.getJSON()));
+      await act(async()=>finish());
+    }
+    await screen.findByText("Reply 1");
+    requestReceipt=requestDraft=requestAuthoring=undefined;
+    send("Could it bargain?");
+    await screen.findByText("Reply 2");
+    expect(capture).toHaveBeenCalledTimes(["caret","selection","changed during capture","wrong basis","throws"].includes(mode)?1:0);
+    expect(JSON.stringify(requests[1])).not.toContain("Private copper lamp");
+  }finally{
+    finish?.();
+    view.unmount();
+    page.destroy();
+  }
+});
 
 function SavedRun() {
   usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",
@@ -1142,14 +2142,173 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false) {
+it.each(["text","composed","visible scene","wrong scene","selected words","retired scene","lost selection","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
+  "different revision","different thread","different pointer","different key","unavailable"])(
+  "requests Adventure placement only for this original editor and turn (%s)",async mode=>{
+    vi.stubGlobal("crypto",webcrypto);
+    let ask!:()=>void, finish!:()=>void;
+    const documentId=crypto.randomUUID();
+    const world=scope.world;
+    const digest="f".repeat(64);
+    if (mode!=="ordinary") {
+      requestDraft=new Promise(resolve=>{ask=resolve;});
+      const held=new Promise<void>(resolve=>{finish=resolve;});
+      requestReceipt=()=>held;
+      requestAuthoring={purpose:"plan_authoring",target:{document_id:documentId,content_sha256:digest,
+        revision:mode==="different revision"?8:7,conversation_id:mode==="different thread"?choiceKey:thread,
+        pointer_revision:mode==="different pointer"?4:3},
+        ...(mode==="different key" && {idempotency_key:crypto.randomUUID()})};
+    }
+    const retired=mode==="retired scene";
+    const selected=retired || mode==="selected words" || mode==="lost selection";
+    const card=selected || mode==="visible scene" || mode==="wrong scene";
+    const sourceMarkdown=card ? "<!-- dmb-playable-element:v1 kind=scene id=scene:arrival -->\n## Arrival\n\nOriginal.\n"
+      : "Original.\n\nSecond.\n";
+    const doc=markdownToTiptapDoc(sourceMarkdown).doc;
+    const layout=mode==="composed" ? projectPresentation({type:"doc",content:[
+      {type:"pageRow",attrs:{id:"row-a",min_height:0,line_mode:"guide"},content:[
+        {type:"pageSlot",attrs:{id:"left",width:6},content:doc.content?.slice(0,1)},
+        {type:"pageSlot",attrs:{id:"right",width:6},content:doc.content?.slice(1)}]}]},sourceMarkdown,doc).presentation! : null;
+    const editor=new Editor({extensions:layout?[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS]
+      :DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:layout?hydratePresentation(sourceMarkdown,layout):doc});
+    if(selected && mode!=="lost selection") {
+      editor.state.doc.descendants((node,pos)=>{
+        if (node.isText && node.text==="Original.") editor.commands.setTextSelection({from:pos,to:pos+8});
+      });
+    }
+    const state={editor,worldId:world,documentId,baseRevision:7,baseContentSha256:digest,sourceMarkdown,
+      draftGeneration:2,selectionGeneration:3,canEdit:true,
+      ...(card && {currentSceneTarget:{kind:"scene" as const,id:"scene:arrival"}}),
+      ...(layout && {composedAuthoring:{saved:layout,draft:layout}})};
+    let generation=2;
+    const bridge:WorldPlanEditBridge={
+      canCaptureAuthoring:vi.fn(()=>mode!=="locked"),
+      freezeComposedAuthoring:vi.fn(async()=>layout ? freezeComposedPlanAuthoring(state,()=>state) : null),
+      captureAuthoring:vi.fn(async identity=>{
+        if (mode==="unavailable") throw new Error("unavailable");
+        return captureWorldPlanAuthoringTarget(state,()=>state,identity);
+      }),
+      capturePlacementCatalog:vi.fn(async(target,capture)=>{
+        const catalog=await capturePlanPlacementCatalog(target.editor,capture,true);
+        if(mode==="changed during capture") generation++;
+        return catalog;
+      }),
+      capture:vi.fn(),apply:vi.fn(),restoreSelection:vi.fn(),
+    };
+    const page=(changed=false)=><StrictMode>
+      <WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+        <WorldPlanConversationRegistration key={changed && mode==="remounted"?"new":"original"}
+          worldId={world} worldName="Test World" documentId={documentId} revision={7} surfaceInstanceId="private"
+          snapshotPin={{worldId:world,documentId,objectRevision:7,workRevisionId:choiceKey,revisionN:4,contentSha256:digest}}
+          currentGeneration={()=>generation} editBridge={bridge} selectionGeneration={changed && mode==="moved"?4:3}
+          draftGeneration={2} pageReady savedDirty={!card} editorSelectionActive={selected} saveInFlight={changed && mode==="saving"}
+          {...(retired && {playableTarget:{kind:"scene" as const,id:"scene:old"},playableTargetStale:true,
+            playableTargetBasis:{revision:6,contentSha256:"c".repeat(64)}})}
+          displayedSavedScene={card && !retired ? mode==="wrong scene"?"scene:next":"scene:arrival" : undefined}/>
+      </WorldWorkspaceLayout></StrictMode>;
+    try {
+      const view=render(page());
+      send(mode==="ordinary"?"What could happen?":"Suggest an addition.",true);
+      await waitFor(()=>expect(requests).toHaveLength(1));
+      expect(JSON.stringify(requests)).not.toContain("Original.");
+      expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+      if (retired) {
+        expect(requests[0].origin_work).toMatchObject({text_selection:true,work:{expected_revision:7}});
+        expect(requests[0].origin_work).not.toHaveProperty("playable_target");
+        expect(requests[0].origin_work).not.toHaveProperty("scene_saved");
+      } else if (selected) expect(requests[0].origin_work).toMatchObject({text_selection:true,scene_saved:true,
+        playable_target:{id:"scene:arrival"}});
+      if(mode!=="ordinary") {
+        if (mode==="edited") generation++;
+        if (mode==="unmounted") view.rerender(shell("build"));
+        if (mode==="moved" || mode==="remounted" || mode==="saving") view.rerender(page(true));
+        await act(async()=>ask());
+        await waitFor(()=>expect(receipts).toHaveLength(1));
+        expect(receipts[0]).toMatchObject({purpose:"plan_authoring",draft:null,
+          authoring:mode==="text"||mode==="composed"||mode==="visible scene"||mode==="selected words"||retired?{
+            capture:{world_id:world,document_id:documentId,conversation_id:thread,expected_pointer_revision:3,
+              draft_generation:2,selection_generation:3,draft_markdown:sourceMarkdown,
+              ...(selected ? {target_kind:"replace_selection",selected_text:"Original"} :
+                card && {target_kind:"replace_playable_body",playable_target:{id:"scene:arrival"}}),
+              idempotency_key:await worldTurnIdempotencyKey(world,requests[0].turn_id)},
+            catalog:layout?null:{schema:"dmb_plan_placement_catalog_v2"}}:null});
+        await act(async()=>finish());
+      }
+      await screen.findByText("Reply 1");
+      requestReceipt=requestDraft=requestAuthoring=undefined;
+      send("One more idea?");
+      await screen.findByText("Reply 2");
+      expect(bridge.captureAuthoring).toHaveBeenCalledTimes(
+        ["text","visible scene","wrong scene","selected words","retired scene","lost selection","unavailable","changed during capture"].includes(mode)?1:0);
+      expect(bridge.freezeComposedAuthoring).toHaveBeenCalledTimes(
+        ["text","visible scene","wrong scene","selected words","retired scene","lost selection","composed","unavailable","changed during capture"].includes(mode)?1:0);
+      expect(bridge.apply).not.toHaveBeenCalled();
+      expect(JSON.stringify([requests,sessionStorage,localStorage])).not.toContain("Original.");
+    } finally {editor.destroy();}
+  });
+
+it.each(["saved","editing","navigated","away and back","remounted","ordinary"])("binds a pending save only on demand (%s)",async mode=>{
+  let ask!:()=>void, finish!:()=>void;
+  if(mode!=="ordinary") {
+    requestDraft=new Promise(resolve=>{ask=resolve;});
+    const held=new Promise<void>(resolve=>{finish=resolve;});
+    requestReceipt=()=>held;
+  }
+  const card=(ready=false,edit=5,scene="scene:gate")=>
+    <StrictMode><WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+      <WorldPlanConversationRegistration key={ready && mode==="remounted"?"replacement":"original"}
+        worldId={scope.world} worldName="Test World" visibleScene={scene}
+        currentGeneration={()=>edit} documentId={thread} revision={ready?4:3} surfaceInstanceId="private"
+        snapshotPin={ready||mode==="ordinary"?{worldId:scope.world,documentId:thread,objectRevision:ready?4:3,
+          workRevisionId:"811dca41-e054-4265-af4d-a95842d24f16",revisionN:2,contentSha256:"b".repeat(64)}:undefined}
+        displayedSavedScene={ready?scene:undefined} editBridge={null} selectionGeneration={0}
+        draftGeneration={edit} pageReady savedDirty={!ready} saveInFlight={!ready}/>
+    </WorldWorkspaceLayout></StrictMode>;
+  const view=render(card());
+  send(mode==="ordinary"?"Give me two ideas.":"Prepare the combat.",true);
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  const target={document_id:thread,scene_id:"scene:gate",generation:5};
+  expect(requests[0].pending_scene).toEqual(target);
+  if(mode==="ordinary")expect(requests[0].origin_work?.work.object_id).toBe(thread);
+  else expect(requests[0].origin_work).toBeUndefined();
+  expect(receipts).toHaveLength(0);
+  if(mode!=="ordinary"){
+    await act(async()=>ask());
+    if(mode==="away and back")view.rerender(shell("build"));
+    view.rerender(card(true,mode==="editing"?6:5,mode==="navigated"?"scene:elsewhere":"scene:gate"));
+    await waitFor(()=>expect(receipts).toHaveLength(1));
+    expect(receipts[0]).toMatchObject({draft:null,saved_scene:mode==="saved"?{
+      target,revision:4,revision_n:2,content_sha256:"b".repeat(64),work_revision_id:"811dca41-e054-4265-af4d-a95842d24f16"}:null});
+    await act(async()=>finish());
+  }
+  await screen.findByText("Reply 1");
+  expect(textBetween).not.toHaveBeenCalled();
+  requestReceipt=requestDraft=undefined;
+  send("Another idea?");
+  await screen.findByText("Reply 2");
+});
+
+it("uses the visible saved card after autosave retires a selection without changing earlier sends", async()=>{
+  const view=render(savedView("plan",3,false,true));
+  send("Tell me about the bell.");
+  await screen.findByText("Reply 1");
+  view.rerender(savedView("plan",5,true,true,"scene:arrival"));
+  send("What is on the current card?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[0].origin_work).toMatchObject({work:{expected_revision:3},playable_target:{id:"scene:bell"}});
+  expect(requests[1].origin_work).toMatchObject({scene_saved:true,work:{expected_revision:5},
+    playable_target:{id:"scene:arrival"}});
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false,displayedSavedScene?:string) {
   const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
     revisionN:4,contentSha256:"b".repeat(64)};
   return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
     {route==="build" ? <SavedBuild revision={revision}/> : route==="play" ? <SavedRun/> :
       <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
         documentId="crossing" revision={revision} snapshotPin={pin} surfaceInstanceId="private-plan"
-        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale}
+        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale} displayedSavedScene={displayedSavedScene}
         playableTargetBasis={{revision,contentSha256:pin.contentSha256}}
         editBridge={null} draftGeneration={1} selectionGeneration={0}
         savedDirty={!clean} pageReady={clean} saveInFlight={!clean}/>}
@@ -1435,6 +2594,223 @@ it("dismisses a pending library on collapse and leaves Escape to the fullscreen 
   await screen.findByText("Reply saved.");
 });
 
+function FirstSavePage({surface,savedPage,bind}:{surface:"build"|"plan";savedPage:boolean;bind:(move:(a:string,b:string)=>void)=>void}){
+  const move=useBindComposerDraft(scope.world);
+  return <>
+    <button onClick={()=>bind(move)}>Store the handoff</button>
+    <button onClick={()=>move(surface+":starter",surface+":bridge")}>Confirm first save</button>
+    {surface==="build" ? savedPage ? <SavedBuild revision={1}/> : <NewBuildPage/>
+      : <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+          documentId={savedPage?"bridge":null} revision={savedPage?1:null} surfaceInstanceId="plan-1"
+          localPlanDraftKey="starter" editBridge={null} draftGeneration={1} selectionGeneration={0}
+          savedDirty={!savedPage} pageReady saveInFlight={false}/>}
+  </>;
+}
+
+function NewBuildPage(){
+  usePublishWorldBuildConversation(null,undefined,null,undefined,"starter");
+  return null;
+}
+
+it.each(["plan","build"] as const)("keeps the selected question and the destination draft on first save in %s",async surface=>{
+  worldAccess(false);
+  scope.routing=true;
+  let retained!:(a:string,b:string)=>void;
+  const host=(savedPage:boolean)=><SelectedWorldProvider locationSnapshot="/build?world=world">
+    <WorldConversationHost route={surface} pageAdmitted>
+      <ConversationComposerDraftProvider>
+        <FirstSavePage surface={surface} savedPage={savedPage} bind={move=>retained=move}/>
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const view=render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Existing thought"}});
+  view.rerender(host(false));
+  expect(input()).toHaveValue("");
+  await chooseGate();
+  fireEvent.change(input(),{target:{value:"New question"}});
+  fireEvent.click(screen.getByText("Store the handoff"));
+  act(()=>{
+    retained(surface+":starter",surface+":between");
+    retained(surface+":between",surface+":bridge");
+  });
+  view.rerender(host(true));
+  expect(input()).toHaveValue("New question");
+  expect(requests).toHaveLength(0);
+  view.unmount();
+  const restored=render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(input()).toHaveValue("New question");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply 1");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  expect(input()).toHaveValue("Existing thought");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  restored.rerender(host(false));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Another question"}});
+  act(()=>retained(surface+":starter",surface+":bridge"));
+  expect(input()).toHaveValue("Another question");
+  scope.subject="other";
+  restored.rerender(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  expect(await screen.findByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
+});
+
+it.each(["saved","staged","cleared destination"])("moves a draft during a pending selection on first save (%s)",async scenario=>{
+  const stagedOnly=scenario==="staged";
+  const delayed=scenario==="cleared destination";
+  let retained!:(a:string,b:string)=>void;
+  worldAccess(false);
+  scope.routing=true;
+  const create=vi.mocked(postWorldAgentNewConversation);
+  const confirm=create.getMockImplementation()!;
+  let accept!:()=>void;
+  const pause=new Promise<void>(resolve=>{accept=resolve;});
+  create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+  const host=(savedPage:boolean)=><SelectedWorldProvider locationSnapshot="/build?world=world">
+    <WorldConversationHost route="build" pageAdmitted>
+      <ConversationComposerDraftProvider>
+        <FirstSavePage surface="build" savedPage={savedPage} bind={move=>retained=move}/>
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const view=render(host(false));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const button=await screen.findByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  if (delayed) {
+    await chooseGate();
+    fireEvent.change(input(),{target:{value:"Keep for later"}});
+    view.rerender(host(true));
+  }
+  if (!stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
+  fireEvent.click(button);
+  if (stagedOnly) fireEvent.change(input(),{target:{value:"Ask once"}});
+  fireEvent.keyDown(input(),{key:"Enter"});
+  if (!delayed) {
+    await chooseGate();
+    fireEvent.change(input(),{target:{value:"Keep for later"}});
+  }
+  if (stagedOnly) {
+    fireEvent.click(screen.getByText("Store the handoff"));
+    act(()=>{
+      retained("build:starter","build:between");
+      retained("build:between","build:bridge");
+    });
+  } else fireEvent.click(screen.getByText("Confirm first save"));
+  view.rerender(host(true));
+  expect(input()).toHaveValue("Keep for later");
+  expect(requests).toHaveLength(0);
+  await act(async()=>accept());
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["Ask once"]);
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  if (delayed) expect(requests[0].origin_work).toMatchObject({work:{object_id:"bridge"}});
+  else expect(requests[0]).not.toHaveProperty("origin_work");
+  view.unmount();
+  render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(input()).toHaveValue("Keep for later");
+  expect(requests).toHaveLength(1);
+});
+
+it.each(["occupied","damaged storage","closed dock","cleared while switching","reload while switching"])("offers Continue in Build once for review (%s)",async mode=>{
+  worldAccess(false);
+  scope.routing=true;
+  const before=window.location.href;
+  const adventure="/adventure?world=world&documentId=crossing";
+  const build="/build?world=world&documentId=bridge";
+  const storage=composerDraftStorageKey(JSON.stringify(["user:gm","world"]));
+  if (mode==="damaged storage") sessionStorage.setItem(storage,"{damaged");
+  const operation={phase:"complete",operation_id:"op",intent:{world_id:"world",title:"Pier",
+    origin:{kind:"saved_page_excerpt",document_id:"bridge"}},page:{world_id:"world",document_id:"pier"}} as ConnectedPageOperation;
+  const original="Create Pier and update the bridge.";
+  vi.mocked(listWorkspaceDocuments).mockResolvedValue({records:[
+    {world_id:"world",kind:"worldbuilding_source",status:"active",title:"Bridge",document_id:"bridge"},
+  ]} as Awaited<ReturnType<typeof listWorkspaceDocuments>>);
+  const host=(route:"build"|"plan")=><SelectedWorldProvider locationSnapshot={route==="plan"?adventure:build}>
+    <WorldConversationHost route={route} pageAdmitted>
+      <ConversationComposerDraftProvider>
+        {route==="build" ? <SavedBuild revision={2}/> : <>
+          <Document surface="plan" editable={false}/>
+          <PlanConnectedPageContinuation operation={operation} worldId="world" ownerDocumentId="crossing" originalRequest={original}/>
+        </>}
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  try {
+    window.history.replaceState({},"",build);
+    const view=render(host("build"));
+    const open=await screen.findByRole("button",{name:"Open conversation"});
+    if (mode!=="closed dock") fireEvent.click(open);
+    if (mode==="occupied" || mode==="damaged storage" || mode==="cleared while switching") {
+      await chooseGate();
+      fireEvent.change(input(),{target:{value:"An earlier thought"}});
+    }
+    let resume:(()=>void)|undefined;
+    if (mode==="cleared while switching" || mode==="reload while switching") {
+      const create=vi.mocked(postWorldAgentNewConversation);
+      const confirm=create.getMockImplementation()!;
+      const pause=new Promise<void>(resolve=>{resume=resolve;});
+      create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+      const start=screen.getByRole("button",{name:"New conversation"});
+      await waitFor(()=>expect(start).toBeEnabled());
+      fireEvent.click(start);
+      if (mode==="reload while switching") {
+        fireEvent.change(input(),{target:{value:"Still choosing"}});
+      } else {
+        fireEvent.change(input(),{target:{value:""}});
+        fireEvent.click(screen.getByRole("button",{name:"Remove reference Gate"}));
+      }
+    }
+    for (let i=0;i<2;i++) {
+      window.history.replaceState({},"",adventure);
+      view.rerender(host("plan"));
+      await screen.findByRole("option",{name:"Bridge"});
+      fireEvent.change(screen.getByLabelText("Continue work on"),{target:{value:"bridge"}});
+      fireEvent.click(screen.getByRole("button",{name:"Continue in Build"}));
+      expect(window.location.pathname).toBe("/build");
+      expect(new URLSearchParams(window.location.search).get("documentId")).toBe("bridge");
+      view.rerender(host("build"));
+      expect((await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Message DungeonBuddy"})).value).toContain(original);
+      expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+      expect(requests).toHaveLength(0);
+    }
+    if (mode==="reload while switching") expect(sessionStorage.getItem(storage)).not.toContain("Still choosing");
+    if (resume && mode!=="reload while switching") await act(async()=>resume?.());
+    expect(sessionStorage.getItem(composerDraftStorageKey("world"))).toBeNull();
+    if (mode==="damaged storage") {
+      expect(sessionStorage.getItem(storage)).toBe("{damaged");
+      expect(screen.getByText(/Saved unsent text couldn’t be read/)).toBeVisible();
+    } else {
+      view.unmount();
+      if (mode==="reload while switching") await act(async()=>resume?.());
+      render(host("build"));
+      fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+      expect((await screen.findByRole<HTMLTextAreaElement>("textbox",{name:"Message DungeonBuddy"})).value).toContain(original);
+    }
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await screen.findByText("Reply 1");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].message).toContain(original);
+    expect(requests[0].origin_work).toMatchObject({work:{kind:"build",object_id:"bridge",expected_revision:2}});
+    expect(requests[0]).not.toHaveProperty("authored_references");
+    const retained=mode==="occupied" || mode==="damaged storage";
+    expect(input()).toHaveValue(retained?"An earlier thought":"");
+    if (retained) await screen.findByRole("button",{name:"Remove reference Gate"});
+  } finally {
+    window.history.replaceState({},"",before);
+  }
+});
+
 function openDock() {
   fireEvent.click(screen.getByRole("button",{name:"Open conversation"}));
 }
@@ -1473,8 +2849,8 @@ it("keeps one dock, the same form and keyboard focus through page controls, plac
 
 const sibling={...managedWorld,world_id:"elsewhere",name:"Elsewhere"};
 
-it("keeps the active World on bare Home and back without consulting a remembered link",async()=>{
-  worldAccess(false);
+it.each([false,true])("keeps the active World on bare Home and back without consulting a remembered link (local %s)",async operator=>{
+  worldAccess(operator);
   const view=render(app("/build?world=world"));
   fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   await screen.findByText("App Build page");
@@ -1484,19 +2860,20 @@ it("keeps the active World on bare Home and back without consulting a remembered
   send("Who was there?");
   await screen.findByText("Reply 1");
   localStorage.setItem("buddy:home-continuation:gm",JSON.stringify({worldName:sibling.name,href:"/build?world=elsewhere",worldId:"elsewhere"}));
+  vi.mocked(listWorldContainers).mockClear();
   view.rerender(app("/"));
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
   send("And who stayed behind?",true);
+  expect(listWorldContainers).not.toHaveBeenCalled();
   view.rerender(app("/build?world=world"));
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
   await act(async()=>release());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.surface_id])).toEqual([["world","build"],["world","workspace"]]);
-  expect(listWorldContainers).not.toHaveBeenCalled();
 });
 
-it("accepts messages and typing during bare Home discovery and delivers once to the only verified World",async()=>{
-  worldAccess(false);
+it.each([false,true])("accepts messages and typing during bare Home discovery and delivers once to the only verified World (local %s)",async operator=>{
+  worldAccess(operator);
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   render(app("/"));
@@ -1506,12 +2883,17 @@ it("accepts messages and typing during bare Home discovery and delivers once to 
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
+  // StrictMode cancels the first discovery on mount. Only the live request can deliver.
+  expect(vi.mocked(listWorldContainers).mock.calls.filter(([signal])=>!signal?.aborted)).toHaveLength(1);
+  vi.mocked(listWorldContainers).mockClear();
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>r.message)).toEqual(["Who did we face last session?","Was the lookout there?"]);
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("Another thought");
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
   expect(screen.getAllByText("Who did we face last session?")).toHaveLength(1);
+  expect(listWorldContainers).not.toHaveBeenCalled();
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
 });
 
 it("delivers a queued question even when the dock closes before World verification",async()=>{
@@ -1594,23 +2976,26 @@ it("keeps pending requests through a failed list, an empty list and a mismatched
   expect(requests.map(r=>r.message)).toEqual(["Which threats remain?","Include the one from the docks."]);
 });
 
-it("requires a new choice if verification failed and only a different World remains",async()=>{
-  worldAccess(false);
+it.each([false,true])("requires a new choice if verification failed and only a different World remains (local %s)",async operator=>{
+  worldAccess(operator);
   vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[managedWorld,sibling]});
   vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
   render(app("/"));
   openDock();
   send("A private question for Elsewhere.");
-  fireEvent.click(await screen.findByRole("button",{name:"Elsewhere"}));
-  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+  const elsewhere=await screen.findByRole("button",{name:"Elsewhere"});
+  vi.mocked(listWorldContainers).mockClear().mockResolvedValue(catalog);
+  fireEvent.click(elsewhere);
   fireEvent.click(await screen.findByRole("button",{name:"Check Worlds again"}));
   await act(async()=>{});
   expect(requests).toHaveLength(0);
   expect(history).not.toHaveBeenCalled();
-  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
   fireEvent.click(screen.getByRole("button",{name:"Test World"}));
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.owner_scope.world_id)).toEqual(["world"]);
+  expect(listWorldContainers).toHaveBeenCalledTimes(operator ? 3 : 1);
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 2);
 });
 
 it.each(["list","verification"])("offers recovery after a stalled %s and ignores the late result",async stage=>{

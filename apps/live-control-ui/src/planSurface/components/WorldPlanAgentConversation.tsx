@@ -1,3 +1,4 @@
+import {worldTurnIdempotencyKey} from "../../shared/worldTurnIdempotencyKey";
 import {canonicalJson, commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
 export {commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
 import { SavedAction } from "../../agentInteraction/SavedAction";
@@ -39,7 +40,7 @@ import {isNativeStatementContext,nativeStatementDigestsBound,nativeAnswerText} f
 import {NativeStatementAnswer} from "./NativeStatementAnswer";
 import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour';
 import {PlanPageProposal} from '../agentEdit/PlanPageProposal';
-import {isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
+import {planThreadNamespace,isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
 import {SurfaceGraphReferenceInput} from '../../surface/SurfaceGraphReferenceInput';
 import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences,readComposerReferenceRecoveries,type ComposerReferenceDraft} from '../../agentInteraction/authoredGraphReferences';
 import type {AuthoredReference} from '../../api/types';
@@ -1199,10 +1200,6 @@ function isDurableReceiptReplayTrace(value: unknown, turnId: string): boolean {
     && value.warnings.includes("durable_turn_replay_no_provider_dispatch");
 }
 
-function planThreadNamespace(worldId: string, documentId: string): string {
-  return `world-plan-agent:world:${encodeURIComponent(worldId)}:document:${encodeURIComponent(documentId)}`;
-}
-
 function isWorldPlanContextPolicy(value: unknown): value is NonNullable<WorldPlanAgentTurnRequestV1['plan_context_policy']> {
   return (hasExactKeys(value,["schema","policy"]) && value.schema==='dmb_plan_context_policy_v1' && value.policy==='auto_plan_world')
     || (hasExactKeys(value,["schema","policy","graph_source"]) && value.schema==='dmb_plan_context_policy_v2'
@@ -2100,7 +2097,7 @@ function messagePresentation(page: ActiveConversationMessages): WorldAgentConver
     schema: 'dmb_agent_conversation_history_v3', world_id: page.world_id, conversation_state: page.conversation_state,
     conversation_id: page.conversation_id, active_conversation_id: page.active_conversation_id, pointer_revision: page.pointer_revision,
     next_before_sequence: page.next_before_sequence, turns: page.messages.map(message => {
-      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
+      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, plan_suggestion_id: _planSuggestion, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
       // Keep question choices and statblock links on the saved message for display.
       return { ...row, ...(authored_references ? {authored_references} : {}), lifecycle_status: status as import('../../api/types').AgentConversationTurnLifecycleV1 };
     })
@@ -2306,12 +2303,6 @@ function historyPageMatchesPendingAskConversation(
     && page.pointer_revision === origin.pointerRevision + 1;
 }
 
-const URL_NAMESPACE_UUID = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
-
-function uuidBytes(value: string): Uint8Array {
-  return Uint8Array.from(value.replaceAll("-", "").match(/.{2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
-}
-
 async function pendingPlanAskIdempotencyKey(stored: StoredPendingAsk): Promise<string | null> {
   const envelope = stored.envelope;
   if (!envelope) return null;
@@ -2319,24 +2310,6 @@ async function pendingPlanAskIdempotencyKey(stored: StoredPendingAsk): Promise<s
   const turnId = envelope.request.turn_id;
   if (!worldId || !turnId) return null;
   return worldTurnIdempotencyKey(worldId, turnId);
-}
-
-async function worldTurnIdempotencyKey(worldId: string, turnId: string, kind: "turn" | "new" = "turn"): Promise<string | null> {
-  try {
-    const namespace = uuidBytes(URL_NAMESPACE_UUID);
-    if (namespace.length !== 16) return null;
-    const name = new TextEncoder().encode(`dmb-agent-${kind}:${worldId}:${turnId}`);
-    const input = new Uint8Array(namespace.length + name.length);
-    input.set(namespace);
-    input.set(name, namespace.length);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
-    digest[6] = (digest[6]! & 0x0f) | 0x50;
-    digest[8] = (digest[8]! & 0x3f) | 0x80;
-    const hex = Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  } catch {
-    return null;
-  }
 }
 
 // A claimed action releases retrieval, retaining the exact immutable Run basis.

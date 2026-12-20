@@ -64,6 +64,10 @@ export interface PlanPlacementCatalogV2 {
 }
 export type PlanPlacementCatalog = PlanPlacementCatalogV1 | PlanPlacementCatalogV2;
 
+export function planThreadNamespace(worldId: string, documentId: string): string {
+  return `world-plan-agent:world:${encodeURIComponent(worldId)}:document:${encodeURIComponent(documentId)}`;
+}
+
 export interface PlanAuthoredProposal {
   schema:'dmb_plan_authored_proposal_v1';capture:PlanAuthoringCapture;replacement_markdown:string;
   origin:{schema:'dmb_plan_jev_proposal_origin_v1';continuation_of_action_id?:string;action_id:string;idempotency_key:string;conversation_id:string;turn_id:string;
@@ -125,6 +129,16 @@ async function responseJson(world:string,action:string,command?:PlanReviewComman
     :'The Plan suggestion could not be checked. Your local copy and operation identity are retained.');
   return response.json();
 }
+export async function readWorldSuggestion(world:string,action:string,conversation:string,turn:string,
+    revision:number,pointer:number,signal:AbortSignal):Promise<unknown>{
+  const query=new URLSearchParams({conversation_id:conversation,turn_id:turn,
+    revision:String(revision),pointer_revision:String(pointer)});
+  const url=`/api/live/agent/worlds/${encodeURIComponent(world)}/plan-proposals/${encodeURIComponent(action)}/suggestion?${query}`;
+  const {response}=await authenticatedApiFetch(url,{cache:"no-store",signal});
+  if(!response.ok) throw new Error("Adventure suggestion unavailable.");
+  return response.json();
+}
+
 export async function readPlanAuthoringReview(world:string,action:string):Promise<PlanReviewSnapshot>{
   const snapshot=await responseJson(world,action) as PlanReviewSnapshot;
   if(snapshot?.schema!=='dmb_plan_authoring_review_snapshot_v1'||snapshot.world_id!==world||snapshot.action_id!==action

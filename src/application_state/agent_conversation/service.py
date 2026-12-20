@@ -988,12 +988,12 @@ class AgentConversationService:
             )
             return {row[0] for row in rows}
 
-    def open_conversation_draft(self, world_id: str, conversation_id: UUID, turn_id: UUID):
+    def open_conversation_draft(self, world_id: str, conversation_id: UUID, turn_id: UUID, *, draft_number: int = 1):
         from .conversation_drafts import open_draft
 
         with self._transaction(_ready_dsn()) as conn:
-            return open_draft(conn, world_id=_world_id(world_id),
-                              conversation_id=conversation_id, turn_id=turn_id)
+            return open_draft(conn, world_id=_world_id(world_id), conversation_id=conversation_id,
+                              turn_id=turn_id, draft_number=draft_number)
 
     def conversation_variant_approval(self, world_id: str, conversation_id: UUID, turn_id: UUID):
         from .conversation_variant_save import approval_handoff, requested_approval
@@ -1014,14 +1014,14 @@ class AgentConversationService:
 
     def edit_conversation_draft(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, markdown: str,
+        expected_revision: int, markdown: str, draft_number: int = 1,
     ):
         from .conversation_drafts import edit_draft
 
         with self._transaction(_ready_dsn()) as conn:
             return edit_draft(
                 conn, world_id=_world_id(world_id), conversation_id=conversation_id,
-                turn_id=turn_id, expected_revision=expected_revision, markdown=markdown,
+                turn_id=turn_id, expected_revision=expected_revision, markdown=markdown, draft_number=draft_number,
             )
 
     def store_conversation_variant_review(
@@ -2606,7 +2606,8 @@ class AgentConversationService:
                                    atomic_command=command, subject=subject)
 
     def claim_capability(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None):
+                              expected_revision, expected_attempt, observation_id, actor, admission, capability_key, continuation=None,
+                              unavailable=False):
         """Transfer an unopened request to the admitted owner under the same live claim."""
         from .retry import require_leaf
         from .surface_action_catalog import CAPABILITIES, require_selection
@@ -2643,17 +2644,19 @@ class AgentConversationService:
                     raise ApplicationStateConflictError("Invalid objective continuation") from exc
             claimed, preview = repo.claim_capability(conn, turn, capability, actor, pending, seen,
                                                       continuation=continuation, preview=selection == capability.preview_key)
-            if continuation is not None and continuation.change == "cancel":
-                # A no-write decision must never expose a resumable Graph command.
+            if unavailable or (continuation is not None and continuation.change == "cancel"):
+                # Retain the verified decision for replay and trace, but never expose a
+                # running capability claim or a resumable command outside this transaction.
                 from .rules_authority_store import close_unused_locked
                 close_unused_locked(conn, claimed)
                 append_transition(conn, claimed, Transition(
-                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="cancelled"))
+                    capability=capability.key, actor_key=actor, previous_question=seen, outcome="rejected" if unavailable else "cancelled"))
                 completed = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                     expected_revision=claimed.revision, expected_attempt=claimed.attempt,
-                    assistant_text="Cancelled. Nothing changed.", completion=None)
+                    assistant_text=("I couldn’t complete that action. I left your World unchanged." if unavailable
+                                    else "Cancelled. Nothing changed."), completion=None)
                 if completed is None:
-                    raise ApplicationStateConflictError("Cancellation lost its claim")
+                    raise ApplicationStateConflictError("No-change reply lost its claim")
                 return completed, True, None
             # Supersession closes the old question but does not import its facts.
             return claimed, True, (pending if continuation is not None else None, seen, preview)
@@ -2747,12 +2750,14 @@ class AgentConversationService:
         related_page_materializer=None,
         saved_statblock_materializer=None,
         session_authorize=None,
+        sheet_authorize=None,
         authored_object_result_proof=None,
         authored_prepared_request_json=None,
         plan_authoring_reservation=None,
         prepared_decision_json=None,
         graph_reference_decision=None,
         native_writer_proof=None,
+        build_suggestion_access=None,
         anchored_reference_access=None,
         opening_authorization=None,
         _connection=None,
@@ -2925,6 +2930,8 @@ class AgentConversationService:
                         not callable(anchored_reference_access)
                         or anchored_reference_access(conn, turn, None) is not True):
                     raise ApplicationStateConflictError('Current World access does not authorize this anchored reply')
+                if event.build_suggestion is not None:
+                    event.build_suggestion.placement.require_turn(conn, turn, build_suggestion_access)
                 if (not isinstance(native_writer_proof,dict) or set(native_writer_proof) !=
                         {'prepared_request_json','work_proof','expected_rules_revision'}):
                     raise ApplicationStateValidationError("Native writer requires its exact producing-input proof")
@@ -2958,6 +2965,11 @@ class AgentConversationService:
                 return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
+                from .world_statblock_selection import WorldSheetRead, require_selection as require_sheet_selection
+                if type(event) is WorldSheetRead:
+                    require_sheet_selection(execution, event)
+                    if not callable(sheet_authorize) or sheet_authorize(turn.world_id) is not None:
+                        raise ApplicationStateConflictError("World access changed before saving sheet evidence")
                 from .world_session_selection import WorldSessionRead, materialize
                 if type(event) is WorldSessionRead:
                     event = materialize(execution, event, session_authorize)
@@ -2979,8 +2991,11 @@ class AgentConversationService:
                         raise ValueError("Related page read lacks its exact source-owner materialization")
             except (ValueError,KeyError,TypeError,AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            from .authored_graph_references import BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2
-            if native_source_materializer is None and isinstance(event, (BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2)):
+            from .authored_graph_references import (
+                BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, WorldSourceUnavailableV1,
+            )
+            if native_source_materializer is None and isinstance(event, (
+                    BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2, WorldSourceUnavailableV1)):
                 raise ApplicationStateValidationError('Native authored event requires its immutable read transaction owner')
             from .native_corpus import NATIVE_BODY_EVENTS
             from .types import BuildPriorBodyEvidenceAdmittedV1
@@ -3557,7 +3572,7 @@ class AgentConversationService:
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
             prepared_request_json, work_proof, authoring_reservation=None,
-            anchored_reference_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
+            anchored_reference_access=None, build_suggestion_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
         """Return the shared writer and its Rules input after atomic admission commits."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
@@ -3565,6 +3580,7 @@ class AgentConversationService:
         arguments = dict(expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=authorization, duplicate_key='provider_attempt_id',
             plan_authoring_reservation=authoring_reservation, anchored_reference_access=anchored_reference_access,
+            build_suggestion_access=build_suggestion_access,
             native_writer_proof=dict(prepared_request_json=prepared_request_json,work_proof=work_proof,
                 expected_rules_revision=expected_rules_revision))
         from .native_execution import NativeBuildWriterAuthorizedV2
@@ -3688,6 +3704,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_world_sheet_read(self, world_id, conversation_id, turn_id, *,
+                                expected_revision, expected_attempt, event, authorize):
+        from .world_statblock_selection import WorldSheetRead
+
+        if type(event) is not WorldSheetRead:
+            raise ApplicationStateValidationError("Expected a World sheet read")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id", sheet_authorize=authorize)
 
     def record_world_session_read(self, world_id, conversation_id, turn_id, *,
                                   expected_revision, expected_attempt, event, authorize):
@@ -6224,13 +6250,15 @@ class AgentConversationService:
                 )
         return renewed
 
-    def reserve_plan_authoring_action(self, *, capture, turn_id: UUID, expected_revision: int):
+    def reserve_plan_authoring_action(self, *, capture, turn_id: UUID, expected_revision: int,
+                                      adventure=None, authorize_current_access=None):
         """Reserve an Agent-owned current-Plan proposal under both owners' locks."""
         from .plan_authoring import PlanAuthoringCaptureV1, parse_authoring_capture, reserve_authoring_locked
         if not isinstance(capture,PlanAuthoringCaptureV1):
             raise ApplicationStateValidationError('Exact live Plan authoring capture required')
         with self._transaction(_ready_dsn()) as conn:
-            return reserve_authoring_locked(conn,capture=parse_authoring_capture(
+            return reserve_authoring_locked(conn, adventure=adventure, authorize_current_access=authorize_current_access,
+                capture=parse_authoring_capture(
                 capture.model_dump(mode='json',by_alias=True)),turn_id=turn_id,expected_revision=expected_revision)
 
     def complete_turn(self, result: TurnResult) -> Turn:
@@ -6850,6 +6878,15 @@ class AgentConversationService:
                 if not variant_review_is_valid(conversation_variant.definition, native_output_proof.variant_validation):
                     conversation_variant = None
             selected_draft = False
+            if isinstance(result.completion, SurfaceNativeCompletionV1):
+                from .conversation_drafts import create_drafts, verified_passages
+                from application_state.build_proposal.world_suggestion import store as store_build_suggestion
+
+                if result.completion.surface_id == "build":
+                    store_build_suggestion(conn, updated)
+                if passages := verified_passages(execution, result.completion):
+                    create_drafts(conn, world_id=world_id, conversation_id=turn.conversation_id,
+                                  turn_id=turn.turn_id, passages=passages)
             if isinstance(result.completion, (BuildIntentionalResponseCompletionV1, SurfaceNativeCompletionV1)) and execution is not None:
                 selected_draft = any(
                     isinstance(event, BuildRequestedWorkResolutionV1)

@@ -6,6 +6,7 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
+import { WorldDraftHandoffProvider } from "./agentInteraction/conversationComposerDrafts";
 import { WorldConversationDock } from "./agentInteraction/WorldConversationDock";
 import { ConversationWorldAccess } from "./agentInteraction/ConversationWorldAccess";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
@@ -40,14 +41,17 @@ function placement(route:AppRouteKey,pageAdmitted:boolean,workspace?:WorkspaceBi
 // Mounted above page selection. Changing pages only changes the optional binding.
 export function WorldConversationHost({route,pageAdmitted,children,workspace}:WorkspaceProps) {
   const auth=useHostedAuthStatus();
-  const scope=JSON.stringify([auth.status,auth.subject]);
-  const signedIn=auth.status==="authenticated" && !!auth.subject && !guestBuildActive();
-  return <ConversationWorldAccess key={scope} route={route} signedIn={signedIn}>
+  const mode=guestBuildActive() ? null : auth.status==="local_operator" ? "local_operator"
+    : auth.status==="authenticated" && auth.subject ? "hosted" : null;
+  const scope=JSON.stringify([auth.status,auth.subject,mode]);
+  return <ConversationWorldAccess key={scope} route={route} mode={mode}>
     {(worldId,access,discovering)=><WorldAgentConversationProvider worldId={worldId}>
-      <WorldConversationDock reader={children} available={discovering || (!!worldId && (signedIn || auth.status==="local_operator"))}>
-        {access}
-        <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
-      </WorldConversationDock>
+      <WorldDraftHandoffProvider world={worldId}>
+        <WorldConversationDock reader={children} available={discovering || (!!worldId && mode!==null)}>
+          {access}
+          <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+        </WorldConversationDock>
+      </WorldDraftHandoffProvider>
     </WorldAgentConversationProvider>}
   </ConversationWorldAccess>;
 }

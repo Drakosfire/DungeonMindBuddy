@@ -238,3 +238,30 @@ it('autosaves manual combat changes and clears acknowledged recovery',async()=>{
   expect(screen.queryByText(/Encounter saved/)).toBeNull();
   expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
 });
+
+it('resolves a turn prompt and undoes the resource and pending decision together',async()=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  await open();
+  const click=(label:string)=>fireEvent.click(screen.getByRole('button',{name:label}));
+  click('Effects for Crew');
+  fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Drain'}});
+  fireEvent.click(within(screen.getByRole('dialog')).getAllByLabelText('Crew')[0]);
+  click('+ Recurring step');
+  fireEvent.change(screen.getByLabelText('Amount or dice'),{target:{value:'1'}});
+  click('Start effect');
+  expect(screen.queryByRole('alert')?.textContent).toBeUndefined();expect(screen.getByText('End Drain')).toBeTruthy();
+  click('Close effects');
+  click('Start turns');
+  click('1 due');
+  fireEvent.change(screen.getByLabelText('Resource'),{target:{value:'stress'}});
+  click('Apply');
+  click('Close effects');
+  const current=()=>screen.getByLabelText<HTMLInputElement>('Stress current for Crew').value;
+  expect(current()).toBe('1');
+  click('Undo effect');
+  expect(current()).toBe('2');
+  click('1 due');
+  click('Skip');
+  expect(current()).toBe('2');
+});

@@ -515,3 +515,9 @@ Use LibrarySelectionActions inside the host toolbar. Lock selection during
 submission. Pass complete only when all matching rows are present.
 Authorization, exact versions, confirmation, operation IDs, retry order
 and results belong to the domain adapter. Never use labels as authority.
+
+Pass only confirmed applied IDs to `settle`. It removes those IDs from
+the current selection, including hidden rows. Cancellation, failures and
+unconfirmed replies preserve selection. Conversations settle on lifecycle
+acknowledgement. Worlds settle when leaving review after catalog removal,
+even if file cleanup still needs recovery.

@@ -113,7 +113,62 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
     assert saved["previous_question"] == str(first.turn_id)
 
 
-@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked", "lost_sheet", "intervening"])
+async def _send_saving_card(chat, payload, selected, case, calls):
+    """Answer the real channel only after the opening transfers to preparation."""
+    import json
+    import httpx
+    from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED
+
+    options = dict(base_url="http://testserver", headers={"Authorization": chat.client.headers["Authorization"]})
+    seen = []
+
+    async def respond(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] != "draft_requested":
+                return
+            assert calls == [("requested_work",)] and not seen
+            assert row.pop("world_id") == WORLD and row["purpose"] == "saved_scene"
+            row.pop("kind")
+            row.pop("schema")
+            seen.append(row)
+            receipt = dict(target=payload["pending_scene"], revision=selected.obj.object_revision,
+                           revision_n=selected.rev.revision_n, content_sha256=selected.rev.content_sha256,
+                           work_revision_id=str(selected.rev.work_revision_id))
+            if case == "edited":
+                receipt["target"] = {**receipt["target"], "generation": 6}
+            if case == "other_card":
+                receipt["target"] = {**receipt["target"], "scene_id": "scene:bridge"}
+            if case == "other_save":
+                receipt["work_revision_id"] = str(uuid4())
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=chat.app), **options) as client:
+                reply = dict(row, draft=None)
+                assert (await client.post(path, json=dict(reply, purpose="draft"))).status_code == 404
+                private = dict(title="Private", text="Private", selection="", truncated=False)
+                assert (await client.post(path, json=dict(reply, draft=private))).status_code == 422
+                result = await client.post(path, json=dict(reply, saved_scene=None if case == "no_save" else receipt))
+                assert result.status_code == 204, result.text
+                assert (await client.post(path, json=reply)).status_code == 404
+        await chat.app(scope, receive, forward)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=respond), **options) as client:
+        response = await client.post(TURN_URL, json=payload, headers={**PREFER_SAVED,
+            "Accept":"text/event-stream", "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Draft-Stream":"1"})
+        assert response.status_code == 200, response.text[:320]
+        frames = [json.loads(row[6:]) for row in response.text.splitlines() if row.startswith("data: ")]
+        assert len(seen) == 1 and frames[-1]["kind"] == "result", response.text[-480:]
+        return frames[-1]["response"]["saved_turn"]
+
+
+@pytest.mark.parametrize("case", ["ready", "missing", "choice", "session_choice", "free", "failed", "cancel", "split", "revoked",
+                                  "late_denied", "late_error", "late_removed", "late_revoked",
+                                  "answer_loss", "bound_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
+                                  "other_card", "other_save", "uncertain_missing", "uncertain_match"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
     import json
@@ -124,17 +179,42 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    ambiguous = case in ("choice", "free", "cancel", "split", "intervening")
-    if case == "revoked":
+    explicit = case in ("choice", "session_choice", "bound_loss", "intervening", "owner_fault", "saving_choice")
+    ambiguous = explicit or case in ("free", "cancel", "split", "answer_loss")
+    if case in ("revoked", "late_revoked"):
         from apps.live_control_server.services import hosted_native_graph_access as access
         check = access.require_conversation_access
 
         def until_grounded(*args, **kwargs):
-            if ("grounding", "group_0") in calls:
+            if ("grounding", "group_0") in calls or (case == "late_revoked" and calls):
                 raise access._denied()
             return check(*args, **kwargs)
 
         monkeypatch.setattr(access, "require_conversation_access", until_grounded)
+
+    if case.startswith("late_") or case == "answer_loss":
+        from dataclasses import replace
+        from apps.live_control_server.services import conversation_roster_action, conversation_opening
+        binding = conversation_roster_action.PREPARE_BINDING
+
+        def eligible(request, principal):
+            if calls and (case != "answer_loss" or ("answer",) in calls):
+                if case == "late_error":
+                    raise RuntimeError("private registration detail")
+                return False
+            return binding.eligible(request, principal)
+
+        if case == "late_removed":
+            registered = conversation_opening.bindings
+            monkeypatch.setattr(conversation_opening, "bindings",
+                                lambda: tuple(b for b in registered() if not calls or b is not binding))
+        else:
+            monkeypatch.setattr(conversation_roster_action, "PREPARE_BINDING",
+                                replace(binding, eligible=eligible))
+
+    if case == "uncertain_missing":
+        from apps.live_control_server.services import conversation_roster
+        monkeypatch.setattr(conversation_roster, "iter_saved_mechanics", lambda *args, **kwargs: ())
 
     if case == "lost_sheet":
         from apps.live_control_server.services import combat_mechanics
@@ -154,9 +234,10 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             if "answer" in fields:
                 assert body["state"]["sheets"] == {"sheet_0": "Brute", "sheet_1": "Brutes"}
                 assert "sb_" not in str(body["state"])
-            options = {"requested_work": "prepare_combat", "grounding": "supported",
+            options = {"requested_work": "prepare_combat",
+                       "grounding": "unresolved" if case in ("uncertain_missing", "uncertain_match") else "supported",
                        "answer": "cancel" if case == "cancel" else "sheet_0",
-                       "group_0": "ambiguous" if ambiguous else "missing" if case == "missing" else "unique"}
+                       "group_0": "ambiguous" if ambiguous else "missing" if case in ("missing", "uncertain_missing") else "unique"}
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 132, "output_tokens": 14},
                 "answers": {name: {"type": "choice", "choice": options[name], "confidence": 1,
@@ -232,9 +313,23 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert read(selected).json() is None
         return response
 
-    if case == "revoked":
+    if case.startswith("late_") and case != "late_revoked":
+        saved = send()
+        assert saved["status"] == "completed"
+        assert saved["assistant_text"] == "I couldn’t complete that action. I left your World unchanged."
+        assert "prepared_roster" not in saved and read(selected).json() is None
+        assert _outcome(world_chat.client, WORLD, key).json()["saved_turn"]["assistant_text"] == saved["assistant_text"]
+        assert send()["turn_id"] == saved["turn_id"]
+        assert calls == [("requested_work",)]
+        with unit_of_work() as conn:
+            assert conn.execute("""SELECT t.status, a.outcome FROM agent.turn t
+                JOIN agent.objective_transition a USING (turn_id) WHERE t.turn_id=%s""",
+                (saved["turn_id"],)).fetchone() == ("completed", "rejected")
+        followup(saved, saved["turn_id"])
+        return
+    if case in ("revoked", "late_revoked"):
         denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
-        assert calls[-1] == ("grounding", "group_0")
+        assert calls[-1] == (("requested_work",) if case == "late_revoked" else ("grounding", "group_0"))
         assert read(selected).json() is None
         assert denied.status_code == 403, denied.text[:380]
         monkeypatch.setattr(access, "require_conversation_access", check)
@@ -243,12 +338,45 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert "prepared_roster" not in interrupted
         followup(interrupted, None)
         return
-    saved = send()
+    if case in ("saving", "saving_choice", "no_save", "edited", "other_card", "other_save"):
+        import asyncio
+        if case in ("saving", "no_save"):
+            # A discussion can still select saved work. Never prepare from that copy.
+            payload["origin_work"].pop("scene_saved")
+            payload["origin_work"]["work"]["expected_revision"] = 1
+        else:
+            payload.pop("origin_work")
+        payload["pending_scene"] = dict(document_id=str(selected.obj.work_object_id), scene_id="scene:gate", generation=5)
+        saved = asyncio.run(_send_saving_card(world_chat, payload, selected, case, calls))
+        if case not in ("saving", "saving_choice"):
+            assert "unchanged" in saved["assistant_text"] and read(selected).json() is None
+            assert send()["turn_id"] == saved["turn_id"]
+            assert calls == [("requested_work",)]
+            payload.pop("pending_scene")
+            followup(saved, saved["turn_id"])
+            return
+        if ambiguous:
+            payload.pop("pending_scene")
+    else:
+        saved = send()
     assert calls == [("requested_work",), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
     previous = len(calls)
     if ambiguous:
         assert read(selected).json() is None
         question = saved["user_question"]
+        if case == "owner_fault":
+            from dataclasses import replace
+            from apps.live_control_server.services import conversation_roster_action
+
+            def fail_check(*args):
+                raise RuntimeError("private owner failure")
+
+            binding = conversation_roster_action.PREPARE_BINDING
+            with monkeypatch.context() as fault:
+                fault.setattr(conversation_roster_action, "PREPARE_BINDING", replace(binding, eligible=fail_check))
+                saved = followup(saved, saved["turn_id"], "Give me a storm idea.", "Lightning turns the rain red.")
+            assert len(calls) == previous
+            world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
         if case == "intervening":
             ideas = followup(saved, saved["turn_id"], "Give me two storm ideas.", "1. Red rain. 2. Green lightning.")
             saved = followup(ideas, ideas["turn_id"], "Use the first one.", "Red rain stains the road.")
@@ -256,32 +384,64 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
         key = str(uuid4())
         payload.update(turn_id=key, client_thread_id=key, message="Brute · saved sheet", origin_work=None,
-            surface={"surface_id": "workspace", "instance_id": "home"},
+            surface=({"surface_id": "play", "instance_id": "next"} if case == "session_choice"
+                     else {"surface_id": "workspace", "instance_id": "home"}),
             conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
                     question_turn=question["question_turn"], key=question["choices"][0]["key"])))
-        if case not in ("choice", "intervening"):
+        if not explicit:
             payload["message"] = "Cancel the preparation" if case == "cancel" else "Use the first sheet, please."
             if case == "split":
                 payload["conversation_baseline"]["question_answer"] = dict(action="text", question_turn=saved["turn_id"])
             else:
                 payload["conversation_baseline"].pop("question_answer")
             previous += 1
+        if case == "bound_loss":
+            from apps.live_control_server.services import conversation_opening
+            resolve = conversation_opening.resolve_question
+
+            async def remove_after_selection(*args):
+                answer = await resolve(*args)
+                assert answer.change == "select"
+                registrations = conversation_opening.bindings()
+                monkeypatch.setattr(conversation_opening, "bindings",
+                    lambda: tuple(b for b in registrations if b.capability is not catalog.PREPARE))
+                return answer
+
+            monkeypatch.setattr(conversation_opening, "resolve_question", remove_after_selection)
+        if case == "owner_fault":
+            with monkeypatch.context() as fault:
+                fault.setattr(conversation_roster_action, "PREPARE_BINDING", replace(binding, eligible=fail_check))
+                denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+                assert denied.status_code == 403 and denied.json()["detail"]["code"] == "question_denied"
+                assert read(selected).json() is None and len(calls) == previous
         saved = send()
-        if case not in ("choice", "intervening"):
+        if not explicit:
             assert calls[-1] == ("answer",)
         assert saved["previous_question"] == question["question_turn"]
+    if case in ("answer_loss", "bound_loss"):
+        assert saved["status"] == "completed" and "unchanged" in saved["assistant_text"]
+        assert "prepared_roster" not in saved and read(selected).json() is None
+        assert send()["turn_id"] == saved["turn_id"] and len(calls) == previous
+        if case == "bound_loss":
+            monkeypatch.setattr(conversation_opening, "resolve_question", resolve)
+        followup(saved, saved["turn_id"])
+        return
     if case == "split":
         assert saved["user_question"]["question_turn"] == saved["turn_id"]
         assert read(selected).json() is None
     elif case == "cancel":
         assert "Cancelled" in saved["assistant_text"] and read(selected).json() is None
-    elif case in ("failed", "missing", "lost_sheet"):
+    elif case in ("failed", "missing", "lost_sheet", "uncertain_missing", "uncertain_match"):
         assert "unchanged" in saved["assistant_text"] and "prepared_roster" not in saved
         if case == "lost_sheet":
             assert "creature sheets" in saved["assistant_text"]
-        if case == "missing":
+        if case in ("uncertain_missing", "uncertain_match"):
+            assert "how many" in saved["assistant_text"] and "user_question" not in saved
+            assert "I matched" not in saved["assistant_text"]
+            assert ("design" in saved["assistant_text"]) == (case == "uncertain_missing")
+        if case in ("missing", "uncertain_missing"):
             assert "Two stronger keepers" in saved["assistant_text"] and "design" in saved["assistant_text"]
         assert read(selected).json() is None
     else:
@@ -292,8 +452,59 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     outcome = _outcome(world_chat.client, WORLD, key, expected_conversation_id=saved["conversation_id"])
     assert outcome.json()["saved_turn"].get("prepared_roster") == saved.get("prepared_roster")
     assert len(calls) == previous
+    if case == "session_choice":
+        _check_session_claim(saved["turn_id"])
     if case in ("failed", "lost_sheet"):
         followup(saved, saved["turn_id"])
+
+
+def _check_session_claim(turn_id):
+    """The retained World opening must still prove a transfer after the answer is saved."""
+    from psycopg.errors import CheckViolation
+
+    with unit_of_work() as conn:
+        row = conn.execute("""SELECT t.surface_id, t.play_context_receipt, t.graph_context_receipt,
+                t.graph_context_execution, c.opening#>>'{execution,policy,action,surface_id}'
+            FROM agent.turn t JOIN agent.capability_claim c USING (turn_id)
+            WHERE t.turn_id=%s""", (turn_id,)).fetchone()
+        assert row == ("play", None, None, None, "world")
+        # A foreign key may fire before the turn validator on a cross-World UPDATE.
+        with pytest.raises(CheckViolation), conn.transaction():
+            conn.execute("""SELECT agent.validate_turn_row('UPDATE', t,
+                jsonb_populate_record(t, '{"world_id":"another"}'::jsonb))
+                FROM agent.turn t WHERE turn_id=%s""", (turn_id,))
+        for mutation in (
+            "user_text=user_text || '!'",
+            "surface_instance_id='another'",
+            "attempt=attempt+1",
+            "submitted_intent_fingerprint_v2=repeat('a',64)",
+            "graph_context_receipt='{}'::jsonb",
+            "assistant_text=NULL",
+        ):
+            with pytest.raises(CheckViolation), conn.transaction():
+                conn.execute(f"UPDATE agent.turn SET {mutation} WHERE turn_id=%s", (turn_id,))
+        for path in (
+            "receipt,schema", "receipt,assembled_input,assembler_version", "receipt,context_receipt_sha256",
+            "receipt,source_authority,managed_world_id", "receipt,source_authority,question",
+            "receipt,native_query,schema", "receipt,native_query,managed_world_id", "receipt,native_query,question",
+            "receipt,work_context,play_basis", "receipt,work_context,world_id",
+            "receipt,work_context,surface_id", "receipt,work_context,origin_surface_id",
+            "execution,policy,action,surface_id", "execution,policy,action,intent,schema",
+            "execution,policy,action,intent,surface_id", "execution,policy,action,intent,surface_instance_id",
+            "execution,policy,action,intent,message", "execution,policy,action,intent,world_id",
+            "execution,policy,action,intent,working_text", "execution,policy,action,intent,graph_request,focus,kind",
+            "execution,policy,action,intent,graph_request,world_id", None,
+        ):
+            with pytest.raises(CheckViolation) as invalid, conn.transaction():
+                if path is None:
+                    changed = conn.execute("DELETE FROM agent.capability_claim WHERE turn_id=%s", (turn_id,))
+                else:
+                    changed = conn.execute("""UPDATE agent.capability_claim SET opening=jsonb_set(
+                        opening, %s::text[], '"wrong"'::jsonb) WHERE turn_id=%s""", (path.split(","), turn_id))
+                assert changed.rowcount == 1
+                conn.execute("UPDATE agent.turn SET assistant_text=assistant_text || '!' WHERE turn_id=%s", (turn_id,))
+            assert invalid.value.diag.constraint_name == ("agent_turn_run_transfer_check" if path else
+                                                           "agent_turn_graph_completion_check")
 
 
 def test_readback_after_repeat_and_manual_revision(chat):

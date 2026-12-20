@@ -775,6 +775,7 @@ export interface WorldConversationSubmission {
     expected_pointer_revision: number;
     observed_reply_id: string | null;
     question_answer?: QuestionAnswer;
+    retry_discussion?: {turn_id:string; revision:number};
   };
 }
 
@@ -3195,6 +3196,8 @@ export interface WorldOwnedPlanMarkdownWriteCommitResponseV2 extends Omit<Tiptap
   scope_mode: "world";
   world_id: string;
   committed_record: WorldOwnedPlanRecordV2;
+  work_revision_id?: string;
+  revision_n?: number;
 }
 
 export interface WorldOwnedRunbookMarkdownWriteCommitResponseV2 extends Omit<TiptapMarkdownWriteCommitResponse, "schema_version" | "committed_record"> {

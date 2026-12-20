@@ -451,6 +451,11 @@ def test_lookup_opens_exact_saved_revision_in_selected_world(revision_case):
         p.root, p.draft.draft_id, _update_request(p.draft, description=p.draft.description).model_copy(update={"name": "Unrelated draft label", "expected_version": get_threat_draft(p.root, p.draft.draft_id).version}),
     )
     entries = list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))
+    assert service.read_accepted_definition(entries[0][2]) == p.revision.definition.model_dump(mode="json")
+    assert list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id, optional_lookup=True,
+                                             only_draft=p.draft.draft_id)) == entries
+    assert not list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id, optional_lookup=True,
+                                                 only_draft=str(uuid4())))
     assert [(label, draft_id, locator.model_dump(mode="json")) for label, draft_id, locator in entries] == [
         (name, p.draft.draft_id, p.request["base"]),
     ]
@@ -590,6 +595,30 @@ def test_delayed_pdf_append_leaves_no_portrait_or_intent(revision_case, applicat
             assert pdf_portraits.read(**portrait) is None
             assert service.operations.read(**key, operation_id=request.operation_id) is None
             assert p.manual.appends == 0
+
+
+@pytest.mark.parametrize("busy", ["store", "journal"])
+def test_optional_catalog_never_waits_for_save(revision_case, busy):
+    from concurrent.futures import ThreadPoolExecutor
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as journal
+    from apps.live_control_server.services import threat_draft_store as store
+
+    p = revision_case
+    lock = (store._store_lock(p.root) if busy == "store"
+            else journal._draft_acceptance_lock(p.root, p.draft.draft_id))
+    error = store.ThreatDraftStoreError if busy == "store" else journal.AcceptanceReconciliationError
+
+    def discover():
+        return list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id, optional_lookup=True))
+
+    # Release the held lock before joining even if the read regresses to blocking.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with lock:
+            future = pool.submit(discover)
+            with pytest.raises(error, match="storage unavailable"):
+                future.result(timeout=2)
+    assert discover() == list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))
+    assert len(discover()) == 1
 
 
 def test_saved_inventory_reads_each_draft_once_and_rechecks_proof(revision_case, monkeypatch):

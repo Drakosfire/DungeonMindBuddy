@@ -20,6 +20,8 @@ The account and World own the dock across Buddy routes. Every page gets the same
 
 A reply made entirely of discussion must not acquire a technical search warning when it is saved. Keep partial search coverage in diagnostics. Preserve explicit evidence gaps and qualifications on supported claims. Check the visible stream against the saved reply and its replay after an unavailable lookup.
 
+Use completed exchanges to carry the GM’s ideas, corrections and references across pages. The current request determines the work. An earlier edit or draft request grants no standing permission to repeat it. Keep explicit replies to pending choices bound to their original question. [Check both creative continuation and factual recall after an edit](DESIGN-world-conversation-cutover-inventory.md#c3--separate-the-current-request-from-earlier-work).
+
 ### Finding saved pages
 
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.

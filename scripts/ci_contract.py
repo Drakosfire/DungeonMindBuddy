@@ -149,7 +149,9 @@ def run_contracts(names: list[str], root: Path = ROOT) -> int:
         for name in names if name in catalog
         for step in catalog[name].get("steps", [catalog[name]])
     )
-    from scripts.ci_app_database import app_workstream, assignment_environment
+    # The lightweight frontend job has no App database or PostgreSQL driver.
+    if needs_app:
+        from scripts.ci_app_database import app_workstream, assignment_environment
     try:
         with app_workstream() if needs_app else nullcontext(None) as assignment:
             with assignment_environment(assignment) if assignment else nullcontext():

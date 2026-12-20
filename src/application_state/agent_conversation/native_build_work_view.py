@@ -182,11 +182,7 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
                                       else 'Saved active worldbuilding pages in this World, excluding the current page.')
         work['related_page_absence'] = 'This catalog does not prove that other pages do not exist.'
     if 'saved_statblocks' in host:
-        mechanics_fields = (
-            'identity', 'abilities', 'challenge', 'communication', 'defenses',
-            'flavor_text', 'lair', 'movement', 'phases', 'proficiencies',
-            'resources', 'rule_elements', 'senses', 'vitality',
-        )
+        from .build_saved_statblock import MECHANICS_FIELDS
         work['saved_statblocks'] = []
         sources = variant_sources(host) if include_variant else {}
         if sources:
@@ -206,7 +202,7 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
             )
         for statblock_index, row in enumerate(host['saved_statblocks']):
             statblock = {'mechanics': {key: deepcopy(row['definition'][key])
-                                      for key in mechanics_fields if key in row['definition']}}
+                                      for key in MECHANICS_FIELDS if key in row['definition']}}
             alias = f"statblock{statblock_index}"
             if alias in sources:
                 statblock["variant_source"] = alias

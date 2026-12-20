@@ -1,3 +1,4 @@
+import { WorldDraftReview } from "./WorldDraftReview";
 import { readSavedConversationVariantTarget } from "../statblocks/savedStatblockLocation";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
@@ -82,6 +83,28 @@ it("reopens the link for a previously saved variant without confirming again", a
   expect(await screen.findByRole("link", { name: "Open saved variant" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Confirm and save as new statblock" })).toBeDisabled();
   expect(confirmVariantReview).not.toHaveBeenCalled();
+});
+
+it("keeps review available across workspaces but offers placement only on the saved origin",async()=>{
+  const scope={worldId:"world",conversationId:"conversation",turnId:"turn"};
+  vi.mocked(openConversationDraft).mockResolvedValueOnce({revision:2,markdown:"Draft",variant_review_ids:["review"]});
+  vi.mocked(openVariantReview).mockResolvedValueOnce({revision:2,saved:true,
+    definition:{identity:{name:"Meat Mind"},rule_elements:[]} as Awaited<ReturnType<typeof openVariantReview>>["definition"]});
+  const bridge={placeSavedVariantLink:vi.fn(),capture:vi.fn()} as unknown as import("../buildSurface/buildComposeBridge").BuildComposeBridge;
+  const onDraft=vi.fn();
+  const control=(documentId:string)=><WorldDraftReview scope={scope} placement={{documentId,bridge}}
+    review={{documentId:"original",conversation_draft_available:true}} onDraft={onDraft}/>;
+  const view=render(control("other"));
+  fireEvent.click(screen.getByRole("button",{name:"Open draft"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Review statblock variant"}));
+  await screen.findByText("Statblock variant saved.");
+  const insert={name:"Insert at cursor and save page"};
+  expect(screen.queryByRole("button",insert)).toBeNull();
+  view.rerender(control("original"));
+  expect(screen.getByRole("button",insert)).toBeVisible();
+  view.rerender(control("other"));
+  expect(screen.queryByRole("button",insert)).toBeNull();
+  expect(bridge.capture).not.toHaveBeenCalled();
 });
 
 it("retries saving a variant link without applying the insertion again", async () => {

@@ -124,3 +124,14 @@ seed a database, verify login, interpret prose or certify live qualification.
 Plain-text comparison collapses whitespace. Inspect rich formatting differences
 manually and retain failures. Run node --test on recall.test.cjs with the
 managed Chromium executable in DMB_BENCHMARK_CHROMIUM for offline validation.
+
+### Projection checks
+
+Capture the original surface and instance unchanged. The terminal surface adds
+status resolved. Compare it with the saved provenance and active history.
+For uncited discussion, delivery omits citation_preview and history can provide
+an empty-source presentation of the same prose. Check the exact joined text,
+surface and absence of citations. Capability replies such as a missing-sheet
+notice have a details_required / unsupported_completion history projection.
+Keep both raw records. A matching projection alone earns no source credit.
+Use the reopened evidence checks for cited answers.

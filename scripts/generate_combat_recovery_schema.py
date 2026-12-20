@@ -14,8 +14,12 @@ def build_schema():
     schema = TypeAdapter(AnyCombatRecord).json_schema(by_alias=True)
     # Recovery stores complete model_dump records, not input bodies with omitted
     # defaults. The renderer's APP DTO requires these fields to be present.
-    for node in [schema, *schema['$defs'].values()]:
-        if 'properties' in node: node['required'] = [name for name in node['properties'] if name not in {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}]
+    for key, node in [("", schema), *schema['$defs'].items()]:
+        if 'properties' in node:
+            optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
+            if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
+                optional.add('effects')
+            node['required'] = [name for name in node['properties'] if name not in optional]
     resource = ExactRevisionResourceV1.model_json_schema(by_alias=True)
     assert not set(schema['$defs']) & set(resource['$defs'])
     schema['$defs'].update(resource.pop('$defs'))

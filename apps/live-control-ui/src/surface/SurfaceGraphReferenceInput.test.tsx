@@ -14,8 +14,9 @@ afterEach(cleanup);
 async function open(){fireEvent.click(screen.getByRole('button',{name:'@ Reference'}));return screen.findByRole('searchbox',{name:'Find an object'});}
 it('finds Fellinor without a projection provider and selects the exact native revision without reading',async()=>{
  const change=vi.fn();render(<SurfaceGraphReferenceInput worldId="quarry" value={[]} onChange={change}/>);
- expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).toHaveBeenCalledTimes(1);
+ expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();
  fireEvent.change(await open(),{target:{value:'FELLINOR'}});expect(getNativeGraphObjects).toHaveBeenCalledTimes(1);
+ expect(getNativeSourceCatalog).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Use Fellinor as context'}));
  expect(change).toHaveBeenCalledWith([{...reference,node_id:'fellinor',label:'Fellinor'}]);expect(inspectNativeGraph).not.toHaveBeenCalled();expect(screen.queryByRole('searchbox')).toBeNull();
  expect(getNativeGraphObjects).toHaveBeenCalledWith({managed_world_id:'quarry',scope_mode:'world',campaign_id:null},expect.any(AbortSignal));

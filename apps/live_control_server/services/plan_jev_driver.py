@@ -1,6 +1,6 @@
 """Plan parent owns acquisitions; Jev selects semantic catalog entries only."""
 import json
-import re
+import logging
 from contextlib import nullcontext
 from functools import partial
 
@@ -23,6 +23,10 @@ class PlanJevDriver:
             self.finished = False
             self.calls = []
             self.current = None
+            self.saved_statblocks = {}
+            self.prior_statblock_read = None
+            self.attempted_statblocks = set()
+            self.mechanics_offered = False
             self.settled_build = settled_build
             if settled_build:
                 # Recovery must be able to close an observed batch before opening a
@@ -62,29 +66,9 @@ class PlanJevDriver:
                         raise ValueError('External source lookup requires its admitted current draft basis')
             self.attempted_related_pages = set()
             self._refresh_related_catalog()
-            self.saved_statblocks = {}
-            self.prior_statblock_read = None
-            self.attempted_statblocks = set()
-            if (adapter._is_build_turn()
-                    and adapter.fence is not None
-                    and isinstance(adapter.fence.turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)
-                    and getattr(getattr(adapter, "native_principal", None), "role", None) == "gm"):
-                from apps.live_control_server.routes.statblock_storage import statblock_data_root
-                from .statblock_saved_revision import iter_saved_mechanics
-                self.statblock_root = statblock_data_root(adapter.root)
-                self.statblock_world = adapter.fence.turn.world_id
-                from application_state.agent_conversation.authored_graph_references import object_selections
-                references = object_selections(adapter.request.build_authored_references)
-                entries = self._referenced_statblocks(references) if references else None
-                if adapter.request.build_authored_references is None:
-                    entries = self._prior_bound_statblock() or entries
-                if entries is None:
-                    entries = (iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
-                               if re.search(r"\b(?:stat[ -]?blocks?|saved mechanics)\b", adapter.request.message, re.IGNORECASE)
-                               else ())
-                self.saved_statblocks = {
-                    f"saved-statblock:{index}": entry for index, entry in enumerate(entries)
-                }
+            if (adapter._is_build_turn() and adapter.fence is not None
+                    and isinstance(adapter.fence.turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)):
+                self.saved_statblocks = self._statblock_offers()
             self.gaps = []
             if self.graph_available:
                 self._collect_candidates(adapter.bootstrap.retrieval_session.project_for_hermes())
@@ -106,7 +90,7 @@ class PlanJevDriver:
 
     def _refresh_related_catalog(self):
         from application_state.agent_conversation.build_related_pages import (
-            plan_catalog_available, effective_catalog, plan_handle, records,
+            plan_catalog_available, effective_catalog, plan_handle, records, world_page_catalog,
         )
         from application_state.agent_conversation.build_source_free import shared_explicit_page_work
 
@@ -119,7 +103,7 @@ class PlanJevDriver:
         self.shared_build_pages = shared_explicit_page_work(execution) is not None
         if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
             self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
-        if self.shared_build_pages or execution.policy.action.surface_id == "world":
+        if self.shared_build_pages or world_page_catalog(execution) is not None:
             self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
@@ -260,7 +244,10 @@ class PlanJevDriver:
         result.extend(self._related_saved_page_candidates())
         if getattr(self.adapter.request, "world_question", False):
             from application_state.agent_conversation.world_session_selection import candidates
-            result.extend(candidates(self.adapter._broker_execution().events))
+            from application_state.agent_conversation.world_statblock_selection import candidates as sheet_candidates
+            events = self.adapter._broker_execution().events
+            result.extend(candidates(events))
+            result.extend(sheet_candidates(events))
         result.extend(self._saved_statblock_candidates())
         result.extend(self.native_sources.offered(view=source_view) if source_view is not None
                       else self.native_sources.offered())
@@ -270,9 +257,70 @@ class PlanJevDriver:
         return tuple(candidate for handle, (candidate, _range) in self.saved_page_catalog.items()
                      if handle not in self.attempted_saved_pages)
 
+    def _statblock_offers(self):
+        from fastapi import HTTPException
+        from application_state.agent_conversation.authored_graph_references import object_selections
+        from application_state.agent_conversation.build_intentional_response import (
+            OTHER_SOURCE_LOOKUP, is_variant_approval,
+        )
+        from application_state.agent_conversation.build_saved_statblock import catalog_handle
+        from application_state.errors import ApplicationStateError
+        from apps.live_control_server.routes.statblock_storage import statblock_data_root
+        from .statblock_saved_revision import iter_saved_mechanics
+
+        adapter = self.adapter
+        turn = adapter.fence.turn
+        if getattr(getattr(adapter, "native_principal", None), "role", None) != "gm":
+            return {}
+        work = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildRequestedWorkResolutionV1)]
+        if any(is_variant_approval(e) for e in work):
+            return {}
+        lookup = len(work) == 1 and work[0].resolution.get("source_scope") in {"source_lookup", OTHER_SOURCE_LOOKUP}
+        if self.settled_build and not lookup:
+            return {}
+
+        self.statblock_world = turn.world_id
+        pinned = {}
+        try:
+            if not self.settled_build:
+                references = object_selections(adapter.request.build_authored_references)
+                if references:
+                    entries = self._referenced_statblocks(references)
+                    if entries is not None:
+                        if not entries:
+                            return {}
+                        self.statblock_root = statblock_data_root(adapter.root)
+                        return {f"saved-statblock:{i}": entry for i, entry in enumerate(entries)}
+            carry = self.settled_build or adapter.request.build_authored_references is None
+            bound = self._prior_bound_statblock() if carry else ()
+            if not bound and not lookup:
+                return {}
+            self.statblock_root = statblock_data_root(adapter.root)
+            if not lookup:
+                return {"saved-statblock:0": bound[0]}
+
+            # Keep the verified reference distinct even if another sheet has the
+            # same name. A fresh lookup can also switch to a different creature.
+            def handle(entry):
+                return catalog_handle(
+                    turn.graph_context_receipt.context_receipt_sha256, turn.world_id, entry[1], entry[2],
+                )
+
+            pinned = {handle(entry): entry for entry in bound}
+            catalog = {
+                handle(entry): entry
+                for entry in iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world, optional_lookup=True)
+                if entry[0].strip()
+            }
+            return catalog | pinned
+        except (HTTPException, OSError, ApplicationStateError, ValueError):
+            logging.getLogger(__name__).warning("Saved mechanics catalog unavailable")
+            return pinned
+
     def _saved_statblock_candidates(self):
         return tuple(RetrievalCandidate(handle=handle, label=entry[0],
-                     kind="Saved statblock; open its exact saved mechanics revision")
+                     kind=("Saved statblock; bound World reference" if len(entry) == 4 else
+                           "Saved statblock; open its exact saved mechanics revision"))
                      for handle, entry in self.saved_statblocks.items() if handle not in self.attempted_statblocks)
 
     def _graph_read(self, operation, node=None, *, query=None):
@@ -353,9 +401,9 @@ class PlanJevDriver:
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
         from .world_conversation_catalog import discover_world_catalogs
-        pages, sessions = discover_world_catalogs(adapter)
+        pages, sessions, sheets = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
-            world_pages=pages, world_sessions=sessions,
+            world_pages=pages, world_sessions=sessions, world_sheets=sheets,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
@@ -365,6 +413,10 @@ class PlanJevDriver:
             self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
+        if adapter.request.world_question and adapter.request.authored_references:
+            from .native_authored_references import acquire, capture_input
+            capture_input(adapter)
+            acquire(adapter)
 
     def _apply_admitted(self, dispatch, selected):
         measure = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
@@ -458,7 +510,11 @@ class PlanJevDriver:
             def acquire_other(handle, following):
                 nonlocal combined_pages
                 from application_state.agent_conversation.world_session_selection import PREFIX, WorldSessionRead
-                if handle.startswith(PREFIX):
+                from application_state.agent_conversation.world_statblock_selection import PREFIX as SHEET_PREFIX
+                if handle.startswith(SHEET_PREFIX):
+                    from .world_conversation_catalog import acquire_sheet
+                    acquire_sheet(self.adapter, handle, admitted)
+                elif handle.startswith(PREFIX):
                     from uuid import uuid4
                     from .agent_turn_service import _require_fresh_execution_append
 
@@ -677,13 +733,17 @@ class PlanJevDriver:
                 entries.append((target.label, record.request.draft_id, record.proof.locator, ref))
         return entries
 
+    def _statblock_authority(self):
+        from application_state.agent_conversation.build_saved_statblock import statblock_authority
+        return statblock_authority(self.adapter.fence.turn)
+
     def _published_statblock_reference(self, draft_id, locator):
         from application_state.agent_conversation.authored_graph_references import AuthoredGraphReferenceV1
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
         from application_state.world_mechanics.service import list_current
         from .world_creature_selection import catalog
 
-        authority = self.adapter.fence.turn.graph_context_receipt.source_authority
+        authority = self._statblock_authority()
         if not isinstance(authority, NativeCorpusAuthorityV1):
             return None
         records = [
@@ -751,7 +811,7 @@ class PlanJevDriver:
         from .native_pdf_evidence import reviewed_pdf_regions
 
         current = adapter.fence.turn
-        authority = getattr(current.graph_context_receipt, "source_authority", None)
+        authority = self._statblock_authority()
         epoch = authority.acquisition_epoch if isinstance(authority, NativeCorpusAuthorityV1) else None
 
         def current_epoch():
@@ -973,6 +1033,9 @@ class PlanJevDriver:
         if self.rules is not None and self.rules.selected:
             examined.append(rules_candidate())
         examined.extend(self.saved_page_catalog[h][0] for h in sorted(self.attempted_saved_pages))
+        if getattr(self.adapter.request, "world_question", False):
+            from application_state.agent_conversation.world_statblock_selection import examined as examined_sheets
+            examined.extend(examined_sheets(self.adapter._broker_execution().events))
         if self.attempted_statblocks:
             from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
 
@@ -1055,6 +1118,16 @@ class PlanJevDriver:
                 if adapter.fence.turn is not turn:
                     view = _navigation_view(adapter.fence.turn, fence=adapter.fence)
                     turn, execution, scope_sha256 = view.turn, view.admitted_execution, view.scope_sha256
+        from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
+        if (view.authority is not None and not self.mechanics_offered
+                and isinstance(turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)):
+            self.saved_statblocks = self._statblock_offers()
+            self.mechanics_offered = True
+
+        def mechanics_reads():
+            return [e for e in adapter._broker_execution().events if isinstance(e, BuildSavedStatblockReadV1)]
+
+        self.attempted_statblocks.update(e.handle for e in mechanics_reads())
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
         read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
@@ -1083,7 +1156,7 @@ class PlanJevDriver:
                 metadata = {handle for handle in selected.selected_handles
                             if handle.startswith((KEYWORD_PREFIX, 'native-corpus-expand:'))}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
-            known |= pages.keys()
+            known |= pages.keys() | self.saved_statblocks.keys() | self.attempted_statblocks
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
             from .build_pending_app_pages import acquire_selected_app_pages
@@ -1103,6 +1176,10 @@ class PlanJevDriver:
                 read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                                       before_first_grant=before_first_grant)
 
+            def acquire_sheet(handle, _following):
+                if handle in self.saved_statblocks and handle not in self.attempted_statblocks:
+                    self._read_saved_statblock(handle, selected)
+
             def acquire_rules():
                 if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                     if previous is None or previous.selection_event != selected:
@@ -1113,6 +1190,7 @@ class PlanJevDriver:
                 adapter, selected, eligible_reads,
                 acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None else None),
                 acquire_support=acquire_support, acquire_pages_first=acquire_pages_first, acquire_tail=acquire_rules,
+                acquire_other=acquire_sheet,
                 search_before_graph=previous is not None,
             ):
                 return None
@@ -1127,8 +1205,14 @@ class PlanJevDriver:
                 offers = object_candidates(object_catalog, **attempts)
                 examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
             source_offers, source_examined = sources.ballot_rows(view=view)
-            candidates = [*offers, *source_offers]
+            candidates = [*offers, *source_offers, *self._saved_statblock_candidates()]
             reviewed = [*examined, *source_examined]
+            for read in mechanics_reads():
+                entry = self.saved_statblocks.get(read.handle)
+                reviewed.append(RetrievalCandidate(
+                    handle=read.handle, label=entry[0] if entry else read.definition["identity"]["name"],
+                    kind="Saved statblock: acquired exact mechanics in this turn",
+                ))
             for handle, page in pages.items():
                 (reviewed if handle in read_pages else candidates).append(RetrievalCandidate(
                     handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))

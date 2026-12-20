@@ -1,6 +1,8 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {getHostedWorldContainer,listWorldContainers} from "../api/liveApi";
 import {useConversationWorld} from "../selectedWorld/SelectedWorldContext";
+import {UnsentMessage} from "./WorldMessageReferences";
+import type {WorldDraft} from "./conversationComposerDrafts";
 import {ConversationComposer} from "./ConversationComposer";
 import {clientKey,type Origin} from "./conversationController";
 
@@ -11,27 +13,27 @@ type Pending={
   drafts:Record<string,string>;
 };
 const empty:Pending={messages:[],drafts:{}};
-const RetainUnsent=createContext<((world:string,texts:string[])=>void)|null>(null);
+const RetainUnsent=createContext<((world:string,texts:WorldDraft[])=>void)|null>(null);
 export const useRetainUnsent=()=>useContext(RetainUnsent);
 const Handoff=createContext<{world:string;pending:Pending;clear:()=>void}|null>(null);
 export const useWorldHandoff=()=>useContext(Handoff);
 
 type Props={
   route:string;
-  signedIn:boolean;
+  mode:"hosted"|"local_operator"|null;
   children:(worldId:string|null,access:ReactNode,discovering:boolean)=>ReactNode;
 };
 
 // Account lifetime. An unscoped page can continue a verified session but
 // cannot infer a destination from persisted links or from message wording.
-export function ConversationWorldAccess({route,signedIn,children}:Props) {
+export function ConversationWorldAccess({route,mode,children}:Props) {
   const {worldId,unscoped,checking}=useConversationWorld();
-  const implicit=signedIn && unscoped;
+  const implicit=mode!==null && unscoped;
   const [active,setActive]=useState<string|null>(null);
   const [pending,setPending]=useState(empty);
   const [held,setHeld]=useState<string[]>([]);
-  const [unsent,setUnsent]=useState(new Map<string,string[]>());
-  const retain=useCallback((world:string,texts:string[])=>{
+  const [unsent,setUnsent]=useState(new Map<string,WorldDraft[]>());
+  const retain=useCallback((world:string,texts:WorldDraft[])=>{
     if (texts.length) setUnsent(previous=>new Map(previous).set(world,[...previous.get(world)??[],...texts]));
   },[]);
   const [choices,setChoices]=useState<Candidate[]>();
@@ -64,27 +66,31 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
     const deadline=setTimeout(()=>{request.abort();setFailed(true);},8_000);
     async function resolve() {
       let id=chosen;
-      if (!id) {
+      if (id) intended.current=id;
+      if (!id || mode==="local_operator") {
         const {records}=await listWorldContainers(signal);
         if (signal.aborted) return;
         if (records.some(item=>!item.world_id.trim() || !item.name.trim())
           || new Set(records.map(item=>item.world_id)).size!==records.length) throw new Error("Invalid World list");
         // Losing access to the intended World cannot silently select another.
-        if (records.length!==1 || (intended.current && intended.current!==records[0]!.world_id)) {
+        if (id) {
+          if (!records.some(item=>item.world_id===id)) throw new Error("World access changed");
+        } else if (records.length!==1 || (intended.current && intended.current!==records[0]!.world_id)) {
           setChoices(records);
           return;
-        }
-        id=records[0]!.world_id;
+        } else id=records[0]!.world_id;
       }
       intended.current=id;
-      const verified=await getHostedWorldContainer(id,signal);
-      if (signal.aborted) return;
-      if (verified.world_id!==id) throw new Error("World identity changed");
+      if (mode==="hosted") {
+        const verified=await getHostedWorldContainer(id,signal);
+        if (signal.aborted) return;
+        if (verified.world_id!==id) throw new Error("World identity changed");
+      }
       setActive(id);
     }
     void resolve().catch(()=>{if (!signal.aborted) setFailed(true);}).finally(()=>clearTimeout(deadline));
     return ()=>{clearTimeout(deadline);request.abort();};
-  },[discovering,chosen,attempt]);
+  },[discovering,chosen,attempt,mode]);
 
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;
@@ -94,7 +100,7 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
   const access=<>
     {recovered && <details><summary>Unsent messages in this World ({recovered.length})</summary>
       <p>Kept in this tab until reload.</p>
-      {recovered.map((text,i)=><p key={i}>{text}</p>)}</details>}
+      {recovered.map((draft,i)=><UnsentMessage key={i} world={destination!} draft={draft}/>)}</details>}
     {held.length>0 && <details><summary>Unsent messages without a World ({held.length})</summary>
       {held.map((text,i)=><p key={i}>{text}</p>)}</details>}
     {discovering && <section aria-label="World conversation"

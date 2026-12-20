@@ -199,7 +199,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       window.location.replace("/");
       return;
     }
-    setSelected(previous => new Map([...previous].filter(([id]) => !removed.has(id))));
+    settle(removed);
     setRecovery(readRecovery(scope, discovered.current));
     setPanel(undefined);
     requestAnimationFrame(() => search.current?.focus());
@@ -277,11 +277,10 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
         const names = new Map(records.map(w => [w.world_id, w.name]));
         return new Map([...previous.keys()].filter(id => names.has(id)).map(id => [id, names.get(id)!]));
       });
-      setWorlds([...records].sort((a,b) =>
-        Number(b.world_id === current) - Number(a.world_id === current) || a.name.localeCompare(b.name)));
+      setWorlds(records);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [attempt, current]);
+  }, [attempt]);
   useLayoutEffect(() => {
     if (target || !returnTo.current) return;
     (returnTo.current.isConnected ? returnTo.current : search.current)?.focus();
@@ -365,11 +364,13 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     }
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
-  const remaining = useMemo(() => (worlds ?? []).filter(w => !removed.has(w.world_id)), [worlds, removed]);
+  const remaining = useMemo(() => (worlds ?? []).filter(w => !removed.has(w.world_id))
+    .sort((a,b) => Number(b.world_id === current) - Number(a.world_id === current) || a.name.localeCompare(b.name)),
+    [worlds, removed, current]);
   const reviewNames = useMemo(() => panel === "recover"
     ? new Map(worlds?.map(world => [world.world_id, world.name])) : selected, [panel, worlds, selected]);
   const available = enabled && auth.status === "authenticated" && !!auth.subject;
-  const { visible, hidden, actions, toggle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
+  const { visible, hidden, actions, toggle, settle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
   const branches = worlds && visible.map(world => <Branch key={world.world_id} world={world}
     current={current === world.world_id} checked={selected.has(world.world_id)} toggle={toggle}
     open={open} remove={remove} />);

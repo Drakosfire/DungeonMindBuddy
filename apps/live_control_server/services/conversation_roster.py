@@ -39,7 +39,7 @@ def _card(world_id, origin):
     return pin, title.strip(), roster_body(revision.markdown, pin.scene_id)
 
 
-async def select_card_roster(action, *, world_id, origin, operation_id, authorize):
+async def select_card_roster(action, *, world_id, origin, operation_id, authorize, saved_scene=None):
     """Caller supplies the admitted origin and checks current GM access, including before dispatch."""
     def check():
         if authorize(world_id) is not None:
@@ -51,6 +51,8 @@ async def select_card_roster(action, *, world_id, origin, operation_id, authoriz
 
     check()
     pin, title, body = _card(world_id, origin)
+    if saved_scene and not saved_scene.matches(pin):
+        raise ApplicationStateConflictError("Adventure save receipt changed")
     check()
     with checked_unit_of_work() as conn:
         conn.execute("SET LOCAL lock_timeout = '250ms'")

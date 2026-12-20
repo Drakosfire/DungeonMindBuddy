@@ -1,5 +1,8 @@
-import type {AgentConversationTurnLifecycleV1, WorldConversationSubmission} from "../api/types";
+import {isWorldSelection} from "./authoredGraphReferences";
+import type {AgentConversationTurnLifecycleV1, AuthoredReference, WorldConversationSubmission} from "../api/types";
 
+type Retry = Readonly<NonNullable<Baseline["retry_discussion"]>>;
+export class RetryUnavailable extends Error {}
 type Answer = Readonly<NonNullable<Baseline["question_answer"]>>;
 export class QuestionUnavailable extends Error {
   constructor(readonly reason:"stale"|"denied") { super(reason); }
@@ -10,13 +13,21 @@ export type Origin = Readonly<{
   surface: import("../api/types").DiscussionSurface;
   instance: string;
   saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
+  pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;
+type Submission =
+  | {reader?:DraftReader; references?:readonly AuthoredReference[]; answer?:never; retry?:never}
+  | {answer:Answer; reader?:never; references?:never; retry?:never}
+  | {retry:Retry; reader?:never; references?:never; answer?:never};
+
 export type Message = Readonly<{
+  references?: readonly AuthoredReference[];
   key: string;
   text: string;
   origin: Origin;
   observedReply: string | null;
   questionAnswer?: Answer;
+  retryDiscussion?: Retry;
 }>;
 export type SavedReply = Readonly<{
   world: string;
@@ -32,14 +43,23 @@ export type SavedReply = Readonly<{
   user_question?: import("../api/conversationLibraryApi").UserQuestion;
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
+  authored_references?: import("../api/types").AuthoredReferenceInput;
+  accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   saved_passage?: import("../api/types").SavedPassageLink;
+  retry_lineage?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["retry_lineage"];
+  retry_context?: import("../api/conversationRetryApi").TurnRetryContext;
+  saved_statblocks?: import("../api/conversationLibraryApi").ActiveConversationMessages["messages"][number]["saved_statblocks"];
   citation_preview?: import("../api/savedCitationPreview").SavedCitationPreview;
+  conversation_draft_count?: number;
+  build?: import("../api/conversationLibraryApi").BuildSuggestionReference;
+  suggestion?: import("../api/conversationLibraryApi").SuggestionReference;
   attachments?: readonly Readonly<Record<string, unknown>>[];
 }>;
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
   refused?: boolean;
+  retryFailure?: true;
   questionFailure?: QuestionUnavailable["reason"];
   saved?: SavedReply;
   preview?: string;
@@ -50,6 +70,10 @@ export type Row = Readonly<Message & {
 // A registration is specific to one mounted revision. It must retire even
 // when the user switches away and returns to the same surface instance.
 export type DraftReader = Readonly<{
+  authoring?: import("./adventureCapture").AdventureReader;
+  build?: ReturnType<typeof import("./buildCapture").buildReader>;
+  /** Undefined while saving. Null permanently retires this generation. */
+  receipt?: (origin:Origin) => import("../api/buildConstructionStream").SavedSceneReply | null | undefined;
   current: (origin: Origin) => boolean;
   read: () => {title:string; text:string; selection:string; truncated:boolean} | null;
 }>;
@@ -185,18 +209,18 @@ export function createConversation(
     if (thread.expected_active_conversation_id === null && rows.some(row => row.observation === "uncertain" && !unassigned.has(row.key))) return;
     const row = rows.find(item => item.observation === "queued" || item.observation === "held");
     if (!row) return;
-    const {key, origin, text, observedReply} = row;
+    const {key, origin, text, observedReply, references} = row;
     const draftReader = readers.get(key);
     readers.delete(key);
     clearDeadline(key);
     const abort = new AbortController();
     active = {key, abort, timer:setTimeout(() => uncertain(key), timeoutMs)};
-    const baseline = {...thread, ...(row.questionAnswer && {question_answer:row.questionAnswer}),
+    const baseline = {...thread, ...(row.retryDiscussion && {retry_discussion:row.retryDiscussion}), ...(row.questionAnswer && {question_answer:row.questionAnswer}),
       observed_reply_id:thread.expected_active_conversation_id ? observedReply : null};
     replace({...row, observation:"sending"});
     if (disposed || active?.key !== key) return;
     try {
-      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply}, baseline},
+      const reply = await submit({account, world, ...(draftReader && {draftReader}), message:{key, origin, text, observedReply, ...(references && {references})}, baseline},
         abort.signal, preview => {
           if (disposed || active?.key !== key) return;
           const current = rows.find(item => item.key === key)!;
@@ -204,7 +228,11 @@ export function createConversation(
         });
       if (reply.key !== key || !reconcile(reply)) uncertain(key);
     } catch (error) {
-      if (error instanceof QuestionUnavailable && row.questionAnswer && active?.key === key && !disposed) {
+      if (error instanceof RetryUnavailable && row.retryDiscussion && active?.key === key && !disposed) {
+        release(key);
+        replace({...row, observation:"settled", retryFailure:true});
+        queueMicrotask(pump);
+      } else if (error instanceof QuestionUnavailable && row.questionAnswer && active?.key === key && !disposed) {
         release(key);
         replace({...row, observation:"settled", questionFailure:error.reason});
         queueMicrotask(pump);
@@ -229,12 +257,20 @@ export function createConversation(
       queueMicrotask(pump);
       return true;
     },
-    accept(text: string, origin: Origin, observedReply: string | null = null, reader?: DraftReader, answer?: Answer) {
+    accept(text: string, origin: Origin, observedReply: string | null = null, submission:Submission = {}) {
+      const {reader,answer,retry,references} = submission;
       if (disposed || !text.trim()) return null;
+      if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
+        || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
       if (answer && (!observedReply || !thread?.expected_active_conversation_id
         || questionState(rows,answer.question_turn) !== "available")) return null;
       const key = clientKey();
-      const row: Row = {key, text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+      // Each selection is a flat, closed record. Copy it before notifying
+      // subscribers or waiting for the thread, without opening any source.
+      const selected = references?.length && isWorldSelection(references, world)
+        ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
+      const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+        ...(retry && {retryDiscussion:Object.freeze({...retry})}),
         ...(answer && {questionAnswer:Object.freeze({...answer})})};
       if (reader && !answer) readers.set(key,reader);
       deadlines.set(key, setTimeout(() => {
@@ -277,9 +313,9 @@ export function createConversation(
       return true;
     },
     // A retained key may reserve a first send, never supply transcript text.
-    observe(key:string, origin:Origin) {
+    observe(key:string, origin:Origin, retryDiscussion?:Retry) {
       if (disposed || !thread || rows.some(row => row.key === key)) return false;
-      publish([...rows,{key, origin, text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
+      publish([...rows,{key, origin, ...(retryDiscussion && {retryDiscussion}), text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
       return true;
     },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {
