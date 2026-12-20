@@ -168,10 +168,6 @@ def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
 async def resolve_question(adapter, calls, transport):
     from application_state.errors import ApplicationStateConflictError
 
-    key = adapter.request._admission.question_capability
-    owner = next((b for b in bindings() if b.capability.key == key), None)
-    if owner is None or not owner.allows(adapter.request, adapter.native_principal):
-        raise ApplicationStateConflictError("The owner of this question is unavailable")
     request = adapter.request
     admission = request._admission
     fence = adapter.fence
@@ -179,12 +175,17 @@ async def resolve_question(adapter, calls, transport):
     if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
             or actor_key(adapter.native_principal.subject) != admission.actor):
         raise ApplicationStateConflictError("The claimed turn does not own this question")
+    answer = request.conversation_baseline.question_answer
+    owner = next((b for b in bindings() if b.capability.key == admission.question_capability), None)
+    if owner is None or not owner.allows(request, adapter.native_principal):
+        if answer is None:
+            return None
+        raise ApplicationStateConflictError("The owner of this question is unavailable")
     pending, instruction = adapter.service.pending_objective(turn, admission.actor)
     if pending is None or pending.question_turn != admission.question_turn:
         raise ApplicationStateConflictError("The pending question changed before classification")
     if not owner.capability.owns(pending):
         raise ApplicationStateConflictError("Wrong question owner")
-    answer = request.conversation_baseline.question_answer
     reply = owner.capability.reply_type
     if answer:
         if answer.question_turn != pending.question_turn:
