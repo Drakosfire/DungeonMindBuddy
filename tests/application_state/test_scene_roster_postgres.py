@@ -760,9 +760,9 @@ def test_runtime_can_read_and_append_but_not_rewrite_receipts(selected):
                 conn.execute(append, params)
         inserted = conn.execute(append, params).fetchone()
         assert inserted == (result.encounter_id, result.revision, result.roster_count)
+        assert conn.execute("DELETE FROM combat.scene_roster_receipt").rowcount == 0
         for statement in (
             "UPDATE combat.scene_roster_receipt SET actors=actors WHERE false",
-            "DELETE FROM combat.scene_roster_receipt WHERE false",
             "TRUNCATE combat.scene_roster_receipt",
         ):
             with (
@@ -770,3 +770,34 @@ def test_runtime_can_read_and_append_but_not_rewrite_receipts(selected):
                 conn.transaction(),
             ):
                 conn.execute(statement)
+
+
+@pytest.mark.parametrize(("target", "removed"), [(WORLD, 1), ("other", 0)])
+def test_verified_world_cleanup_only_removes_its_receipts(scene_case, target, removed):  # noqa: F811
+    from pathlib import Path
+
+    import psycopg
+
+    from tests.application_state.test_world_session_cleanup import _claim, _session_fixture
+
+    _session_fixture(scene_case)
+    with psycopg.connect(scene_case.dsn) as conn:
+        conn.execute("""
+            INSERT INTO combat.scene_roster_receipt
+            SELECT gen_random_uuid(), 'sha256:'||repeat('c',64), encounter_id,
+                   revision, 1, 'created', '{}'::jsonb FROM combat.scene_template_version
+        """)
+    _claim(scene_case.dsn, world=target)
+    with psycopg.connect(scene_case.dsn) as conn, conn.transaction(force_rollback=True):
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").fetchone():
+            conn.execute("CREATE ROLE dmb_app_runtime")
+        conn.execute("GRANT USAGE ON SCHEMA combat, workspace TO dmb_app_runtime")
+        conn.execute("GRANT SELECT ON combat.scene_template, workspace.purge_operation TO dmb_app_runtime")
+        conn.execute("GRANT EXECUTE ON FUNCTION workspace.check_world_write(text, boolean) TO dmb_app_runtime")
+        conn.execute((Path(__file__).parents[2] / "deploy/production/grant-scene-roster-receipt.sql").read_text())
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        assert conn.execute("DELETE FROM combat.scene_roster_receipt").rowcount == 0
+        conn.execute("RESET ROLE")
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        assert conn.execute("DELETE FROM combat.scene_roster_receipt").rowcount == removed

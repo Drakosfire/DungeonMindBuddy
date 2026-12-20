@@ -72,9 +72,9 @@ def _session_fixture(case):
         conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
 
 
-def _claim(dsn):
+def _claim(dsn, world="elderwyld"):
     with psycopg.connect(dsn, autocommit=True) as conn:
-        _insert(conn, "elderwyld", "native:eldyrwild", target_kind="world")
+        _insert(conn, world, "native:eldyrwild", target_kind="world")
         conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
         return conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
             'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
