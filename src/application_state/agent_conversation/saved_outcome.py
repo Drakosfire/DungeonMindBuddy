@@ -214,6 +214,7 @@ def project_saved_turn(
     from .revision_commit import saved_passage_link
     from .saved_citation_preview import delivery_preview
     completed = (delivery_status or meta.status) == "completed"
+    roster = getattr(meta, "prepared_roster", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     return {
@@ -226,6 +227,7 @@ def project_saved_turn(
         **({"graph_write_receipt": meta.graph_write_receipt.model_dump(mode="json")}
            if getattr(meta, "graph_write_receipt", None) else {}),
         **({"client_thread_id": client_thread_id} if client_thread_id else {}),
+        **({"prepared_roster": roster.model_dump(mode="json")} if roster else {}),
         **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
         **({"user_question": user_question} if user_question else {}),
         **({"previous_question": previous_question} if previous_question else {}),

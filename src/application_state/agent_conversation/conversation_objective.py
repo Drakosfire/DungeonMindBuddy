@@ -182,8 +182,6 @@ def recovered_transition(conn, turn, *, outcome):
 
 def commit_atomic(conn, turn, transition, command, subject, answer):
     """The caller supplies frozen inputs, never an implementation or a success flag."""
-    from .types import VerifiedChange
-
     registration = catalog.CAPABILITIES.get(transition.capability)
     owner = registration.atomic if registration else None
     if (not owner or type(command) is not owner.command_type or not subject
@@ -196,9 +194,9 @@ def commit_atomic(conn, turn, transition, command, subject, answer):
         raise ApplicationStateConflictError("Frozen operation belongs to a different claim")
     dispatch.authorize(conn, turn.world_id, subject)
     expected = owner.commit(conn, turn, command, subject, answer)
-    actual = owner.load(conn, turn.world_id, turn.conversation_id, {turn.turn_id: answer})[turn.turn_id].change
-    if (type(expected) is not VerifiedChange or expected.undo is not None
-            or type(actual) is not VerifiedChange or actual != expected):
+    # Equal visible text can describe separate objects or different revisions.
+    actual = owner.load(conn, turn.world_id, turn.conversation_id, {turn.turn_id: answer})[turn.turn_id]
+    if type(expected) is not owner.receipt_type or actual.change.undo is not None or actual != expected:
         raise ApplicationStateConflictError("The saved effect did not match its receipt")
 
 

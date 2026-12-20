@@ -1534,7 +1534,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if command.value == "revoked":
                     raise ApplicationStateConflictError("Access revoked")
                 conn.execute("INSERT INTO sample_effect VALUES (%s,%s)", (turn.turn_id, command.value))
-                return VerifiedChange(before="old", after=answer)
+                return SavedPassageLink(turn_id=turn.turn_id, document_id=document, title="Sample",
+                                        change=VerifiedChange(before="old", after=answer))
 
             document = uuid4()
 
