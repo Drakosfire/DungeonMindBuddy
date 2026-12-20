@@ -15,6 +15,7 @@ import psycopg
 from application_state.agent_conversation.service import _ready_dsn, evidence_connection
 from application_state.errors import ApplicationStateError, ApplicationStateUnavailableError
 from application_state.unit_of_work import unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from apps.live_control_server.config import ArtifactDataRootError, artifact_data_root
 
 _EVIDENCE_DIRECTORIES = {
@@ -98,10 +99,9 @@ def _erase_rows(conn, rows):
 
 def finish_world_conversation_erasure(*, actor_subject: str, world_id: str, operation_id: UUID) -> bool:
     """After commit, retry only this owner's durable pending files. False means retry later."""
-    dsn = _ready_dsn()
     after = None
     while True:
-        with unit_of_work(dsn) as conn:
+        with purge_transaction() as conn:
             if conn.execute("""
                 SELECT FROM workspace.purge_operation WHERE operation_id=%s AND owner_subject=%s
                     AND world_id=%s AND request->>'target_kind'='world'

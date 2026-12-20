@@ -6,7 +6,7 @@ from uuid import UUID
 from dungeonmind.domain.canonical import canonical_sha256
 
 from application_state.errors import ApplicationStateValidationError
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from application_state.world_catalog.types import _validate_subject
 
 
@@ -45,7 +45,7 @@ def _snapshot(actor_subject: str, operations: dict[str, UUID]):
     if not operations:
         return result, receipts
 
-    with checked_unit_of_work() as conn:
+    with purge_transaction() as conn:
         rows = conn.execute("""
             SELECT requested.world_id, p.acknowledgement_sha256, p.receipt, p.cleaned_at IS NOT NULL,
                    EXISTS (SELECT FROM workspace.managed_world w WHERE w.world_id=p.world_id),
@@ -81,7 +81,7 @@ def pending_world_deletions(actor_subject: str, allowed: frozenset[str]) -> list
     """Locate unfinished owner operations without recovering or dispatching them."""
     if not _validate_subject(actor_subject):
         raise ApplicationStateValidationError("Expected an authenticated owner.")
-    with checked_unit_of_work() as conn:
+    with purge_transaction() as conn:
         rows = conn.execute("""
             SELECT p.world_id, p.operation_id
             FROM workspace.purge_operation p
