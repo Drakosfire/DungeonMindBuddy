@@ -1,4 +1,4 @@
-"""Recover an active World's local removal after native receipt verification."""
+"""Recover a World's local removal after native receipt verification."""
 
 from functools import partial
 from uuid import UUID
@@ -8,8 +8,8 @@ from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
-from application_state.world_catalog.purge import PurgeBinding, _lock_binding
-from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+from application_state.world_catalog.purge import _lock_review_binding, journal_world_binding
+from application_state.world_catalog.purge_saved_work import finish_world_cleanup
 from apps.live_control_server.services.conversation_erasure import finish_world_conversation_erasure
 from apps.live_control_server.services.world_image_erasure import erase_world_images
 from apps.live_control_server.services.world_statblock_erasure import (
@@ -21,7 +21,7 @@ def _remaining(actor_subject: str, world_id: str, operation_id: UUID, verified_r
     # Recover the original binding from the journal even after catalog removal.
     with checked_unit_of_work() as conn:
         row = conn.execute("""
-            SELECT p.owner_preview #> '{statblock_files,binding}', p.cleaned_at IS NOT NULL,
+            SELECT p.request, p.owner_preview #> '{statblock_files,binding}', p.cleaned_at IS NOT NULL,
                    EXISTS (SELECT FROM mechanics_revision.purge s WHERE s.world_operation_id=p.operation_id
                            AND NOT s.provider_confirmed),
                    EXISTS (SELECT FROM media.asset a JOIN media.storage s USING (asset_id)
@@ -37,10 +37,10 @@ def _remaining(actor_subject: str, world_id: str, operation_id: UUID, verified_r
         """, (operation_id, actor_subject, world_id, Jsonb(verified_receipt))).fetchone()
         if row is None:
             raise ApplicationStateConflictError("Expected the verified World removal receipt and binding.")
-        binding = PurgeBinding(**row[0])
-        if not row[1] and _lock_binding(conn, actor_subject, world_id) != binding:
+        binding = journal_world_binding(row[1], row[0])
+        if not row[2] and _lock_review_binding(conn, actor_subject, world_id) != binding:
             raise ApplicationStateConflictError("World binding changed before cleanup.")
-        return binding, *row[1:]
+        return binding, *row[2:]
 
 
 async def finish_local_world(*, actor_subject: str, world_id: str, operation_id: UUID,
@@ -59,5 +59,5 @@ async def finish_local_world(*, actor_subject: str, world_id: str, operation_id:
             return False
         await to_thread.run_sync(partial(erase_world_statblock_files, **verified))
     # A replay checks the catalog really disappeared before reporting success.
-    await to_thread.run_sync(finish_active_world_cleanup, binding, operation_id, verified_receipt)
+    await to_thread.run_sync(finish_world_cleanup, binding, operation_id, verified_receipt)
     return await to_thread.run_sync(partial(finish_world_conversation_erasure, **scope))

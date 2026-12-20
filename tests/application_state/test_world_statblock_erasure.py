@@ -9,7 +9,7 @@ import pytest
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
 from application_state.world_catalog import service
-from application_state.world_catalog.purge import locked_purge_binding
+from application_state.world_catalog.purge import ProvisioningReservation, locked_world_review
 from apps.live_control_server.services import statblock_generation_reconciliation as generation
 from apps.live_control_server.services import threat_draft_store as store
 from apps.live_control_server.services.world_statblock_erasure import erase_world_statblock_files, statblock_manifest
@@ -20,10 +20,9 @@ from tests.test_world_statblock_inventory import _generated
 
 
 @pytest.fixture
-def claimed(tmp_path, application_state_dsn, monkeypatch):
+def claimed(tmp_path, application_state_dsn, monkeypatch, request):
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
-    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"}),
-                       expected_revision=0)
+    _save_reviewed_world(reserved=getattr(request, "param", False))
     draft = _generated(tmp_path, "reviewed")
     store.create_threat_draft(tmp_path, _world_create_request(world_id="reviewed"))
     other = store.create_threat_draft(tmp_path, _world_create_request(world_id="other"))
@@ -32,13 +31,26 @@ def claimed(tmp_path, application_state_dsn, monkeypatch):
     return args, files, other, draft
 
 
-def _claim_files(tmp_path, application_state_dsn):
+def _save_reviewed_world(*, reserved):
+    record = _catalog().records[-1]
+    binding = _catalog().records[3].native_graph_binding if reserved else record.native_graph_binding
+    service.save_world(record.model_copy(update={
+        "access_grants": [], "owner_subject": "owner", "native_graph_binding": binding,
+    }), expected_revision=0)
+
+
+def _claim_files(tmp_path, application_state_dsn, *, stale_manifest=False):
     review = review_world_statblocks(tmp_path, {"reviewed"})["reviewed"]
-    with locked_purge_binding(actor_subject="owner", world_id="reviewed") as (_, binding):
+    with locked_world_review(actor_subject="owner", world_id="reviewed") as (_, binding):
         manifest = statblock_manifest(binding, review)
+    if stale_manifest:
+        manifest["binding"]["provisioning_id"] = "provision:" + "e"*32
     operation = uuid4()
     request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id="reviewed",
                    space_id=binding.space_id, target_kind="world")
+    if isinstance(binding, ProvisioningReservation):
+        request.update(target_id=binding.space_id, absent_provisioning_id=binding.provisioning_id,
+                       catalog_revision=binding.catalog_revision, binding_version=binding.binding_version)
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         conn.execute("""INSERT INTO workspace.purge_operation
             (operation_id, owner_subject, world_id, space_id, request, native_preview, owner_preview,
@@ -280,6 +292,7 @@ def test_world_statblock_reservation_foreign_link_rolls_back_batch(application_s
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("claimed", [False, True], indirect=True, ids=["active", "reserved"])
 async def test_local_cleanup_replays_after_catalog_removal(tmp_path, claimed, application_state_dsn, monkeypatch):
     from apps.live_control_server.services import world_local_cleanup as cleanup
 
@@ -305,3 +318,19 @@ async def test_local_cleanup_replays_after_catalog_removal(tmp_path, claimed, ap
     assert await cleanup.finish_local_world(**args)
     assert await cleanup.finish_local_world(**args)
     assert store.get_threat_draft(tmp_path, other.draft_id) == other
+
+
+@pytest.mark.anyio
+async def test_changed_reservation_manifest_stops_before_file_cleanup(tmp_path, application_state_dsn, monkeypatch):
+    from apps.live_control_server.services.world_local_cleanup import finish_local_world
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _save_reviewed_world(reserved=True)
+    _generated(tmp_path, "reviewed")
+    args, files = _claim_files(tmp_path, application_state_dsn, stale_manifest=True)
+    with pytest.raises(ApplicationStateConflictError, match="reservation changed"):
+        await finish_local_world(**args)
+    assert files and all(path.exists() for path in files)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+        assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [("reviewed",)]

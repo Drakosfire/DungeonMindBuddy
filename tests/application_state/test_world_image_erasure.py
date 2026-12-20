@@ -47,11 +47,8 @@ def _stage_images(monkeypatch, world):
     return copies
 
 
-@pytest.mark.anyio
-async def test_retry_only_unconfirmed_public_images(application_state_dsn, images):
-    first, second, other = images
-    calls = []
-    op = _receipt(application_state_dsn)
+def _lose_first_image_ack(application_state_dsn, images, calls):
+    first, second, _ = images
 
     def provider(request):
         key = request.url.path.split("/")[-1]
@@ -68,7 +65,16 @@ async def test_retry_only_unconfirmed_public_images(application_state_dsn, image
             raise httpx.ReadTimeout("lost response")
         return httpx.Response(200, json={"success": True})
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(provider)) as client:
+    return httpx.MockTransport(provider)
+
+
+@pytest.mark.anyio
+async def test_retry_only_unconfirmed_public_images(application_state_dsn, images):
+    first, second, other = images
+    calls = []
+    op = _receipt(application_state_dsn)
+
+    async with httpx.AsyncClient(transport=_lose_first_image_ack(application_state_dsn, images, calls)) as client:
         async def retry():
             return await erase_world_images(actor_subject="owner", world_id="reviewed", operation_id=op, client=client)
 
@@ -165,5 +171,35 @@ async def test_local_cleanup_waits_for_public_images(application_state_dsn, imag
     assert await cleanup.finish_local_world(**args)
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     assert not any(path.exists() for path in files)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT asset_id FROM media.asset").fetchall() == [(UUID(int=3),)]
+
+
+@pytest.mark.anyio
+async def test_reserved_world_resumes_after_image_ack_loss(application_state_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services import world_local_cleanup as cleanup
+    from tests.application_state.test_world_statblock_erasure import _claim_files, _save_reviewed_world
+    from tests.test_world_statblock_inventory import _generated
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _save_reviewed_world(reserved=True)
+    images = _stage_images(monkeypatch, "reviewed")
+    first, second, other = images
+    _generated(tmp_path, "reviewed")
+    args, files = _claim_files(tmp_path, application_state_dsn)
+    calls = []
+    transport = _lose_first_image_ack(application_state_dsn, images, calls)
+    async with httpx.AsyncClient(transport=transport) as client:
+        async def drain(**scope):
+            return await erase_world_images(**scope, client=client)
+
+        monkeypatch.setattr(cleanup, "erase_world_images", drain)
+        assert not await cleanup.finish_local_world(**args)
+        assert files and all(path.exists() for path in files)
+        assert await cleanup.finish_local_world(**args)
+        assert await cleanup.finish_local_world(**args)
+    assert not any(path.exists() for path in files)
+    assert [key for method, key in calls if method == "DELETE"] == [first, second]
+    assert list(images) == [other]
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT asset_id FROM media.asset").fetchall() == [(UUID(int=3),)]

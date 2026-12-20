@@ -883,3 +883,18 @@ checks and a publication race. The race deliberately injects a claim
 after genesis. Publication stops while Core separately refuses absence.
 Storage alone cannot establish native absence. Host confirmation, recovery,
 batch eligibility and live rollout remain separate gates.
+
+D4 · After verified native removal, local recovery reconstructs the
+original active binding or provisioning reservation from the journal.
+Both use space_id. Only the reservation carries provisioning_id and the
+corresponding native request uses absent_provisioning_id. Recheck the
+reservation before public image removal, statblock cleanup and catalog
+retirement. After catalog removal the same journal can finish private
+conversation erasure without repeating earlier steps.
+
+46 focused checks passed on disposable stores. Four reservation and
+replay cases passed after tightening version comparison, including a
+new mismatched manifest check. Simulated image response loss left draft
+files intact until retry, deleted each owned copy once and preserved a
+different owner's copy. A mismatched reservation preserved files and
+catalog. Confirmation and native dispatch still exclude reservations.

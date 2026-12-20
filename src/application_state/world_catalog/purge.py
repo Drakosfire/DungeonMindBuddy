@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import psycopg
 
@@ -36,10 +36,42 @@ class ProvisioningReservation:
 
     owner_subject: str
     managed_world_id: str
-    reserved_space_id: str
+    space_id: str
     catalog_revision: int
     binding_version: int
     provisioning_id: str
+
+
+type WorldBinding = PurgeBinding | ProvisioningReservation
+
+
+def world_request_identity(binding: WorldBinding) -> dict:
+    identity = asdict(binding)
+    if isinstance(binding, ProvisioningReservation):
+        identity["absent_provisioning_id"] = identity.pop("provisioning_id")
+    return identity
+
+
+def require_world_reservation(binding: WorldBinding, request: dict) -> None:
+    """A reservation can never inherit an active head or another reservation's claim."""
+    if isinstance(binding, ProvisioningReservation):
+        expected = world_request_identity(binding) | {"target_kind": "world", "target_id": binding.space_id}
+        if "expected_revision_id" in request or any(
+            type(request.get(key)) is not type(value) or request[key] != value for key, value in expected.items()
+        ):
+            raise ApplicationStateConflictError("World reservation changed before cleanup.")
+    elif "absent_provisioning_id" in request:
+        raise ApplicationStateConflictError("A reservation cannot remove an active World.")
+
+
+def journal_world_binding(record: dict, request: dict) -> WorldBinding:
+    kind = ProvisioningReservation if "absent_provisioning_id" in request else PurgeBinding
+    try:
+        binding = kind(**record)
+    except TypeError as exc:
+        raise ApplicationStateConflictError("Invalid World binding in deletion journal.") from exc
+    require_world_reservation(binding, request)
+    return binding
 
 
 class WorldRemovalPending(ApplicationStateConflictError):
@@ -102,7 +134,7 @@ def locked_purge_binding(*, actor_subject: str, world_id: str) -> Iterator[tuple
 @contextmanager
 def locked_world_review(
     *, actor_subject: str, world_id: str,
-) -> Iterator[tuple[psycopg.Connection, PurgeBinding | ProvisioningReservation]]:
+) -> Iterator[tuple[psycopg.Connection, WorldBinding]]:
     """Check exclusive catalog ownership for active and unfinished Worlds."""
     try:
         if not _validate_subject(actor_subject) or not world_id:
@@ -118,17 +150,13 @@ def locked_world_review(
         yield conn, binding
 
 
-def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
-    return _require_active(_lock_review_binding(conn, actor, world))
-
-
-def _require_active(review: PurgeBinding | ProvisioningReservation) -> PurgeBinding:
+def _require_active(review: WorldBinding) -> PurgeBinding:
     if not isinstance(review, PurgeBinding):
         raise ApplicationStateConflictError("An active native World binding is required.")
     return review
 
 
-def _lock_review_binding(conn, actor: str, world: str) -> PurgeBinding | ProvisioningReservation:
+def _lock_review_binding(conn, actor: str, world: str) -> WorldBinding:
     # The parent lock also excludes new grants and admissions via their foreign keys.
     owner = conn.execute(
         """SELECT revision FROM workspace.managed_world

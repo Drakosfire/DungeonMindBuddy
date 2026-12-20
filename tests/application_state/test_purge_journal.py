@@ -110,7 +110,7 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
     from application_state.storage_observation import observe_storage
     from application_state.world_catalog import service
     from application_state.world_catalog.purge import locked_purge_binding
-    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
     from apps.live_control_server.services import conversation_erasure
     from apps.live_control_server.services.world_purge_status import WorldPurgeStatus as Status, world_purge_statuses
     from tests.application_state.test_conversation_library import new
@@ -152,7 +152,7 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
             if key in ("files", "done"):
                 with locked_purge_binding(actor_subject="owner", world_id=key) as (_, active):
                     pass
-                finish_active_world_cleanup(active, operation, receipt)
+                finish_world_cleanup(active, operation, receipt)
 
     from apps.live_control_server.services.world_purge_status import pending_world_deletions
 
