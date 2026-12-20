@@ -221,6 +221,8 @@ def _initialize_effects(body, actor_map):
         expired.update(children)
     state["active"] = [row for row in state["active"] if row["id"] not in expired]
     for effect in state["active"]:
+        effect.pop("end_queued_for", None)
+        effect.pop("round_queued", None)
         effect["source_id"] = actor_map[effect["source_id"]]
         for field in ("target_ids", "summon_ids"):
             effect[field] = [actor_map[actor] for actor in effect[field]]
