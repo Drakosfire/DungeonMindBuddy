@@ -113,7 +113,7 @@ function sample(s) {
     conversation_id: thread,
     messages: [structuredClone(saved)],
   };
-  const before = { message: s.message, text, sequence };
+  const before = { message: s.message, text, sequence, rosterLabels: [] };
   const review = {
     answerHash: sha(text),
     names:
@@ -165,6 +165,11 @@ test("complete matrix and conservative failures", () => {
     JSON.stringify(result.rows.find((r) => r.status !== "pass")),
   );
   for (const mutate of [
+    (e) => (e.capture.saved.prepared_roster = { roster_count: 8 }),
+    (e) =>
+      (e.capture.history.messages[0].prepared_roster = { roster_count: 8 }),
+    (e) =>
+      (e.capture.after.rosterLabels = ["Created a roster with 8 combatants."]),
     (e) => (e.capture.after.text += " footer"),
     (e) => (e.capture.history.messages[0].assistant_text += " footer"),
     (e) => (e.capture.terminal.turn_id = "foreign"),
@@ -287,7 +292,21 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
         );
     };
   }, saved);
-  assert.equal((await visible(page, 1)).text, quote);
+  const row = page.locator("li[data-conversation-state=completed]");
+  await row.evaluate((li) =>
+    li.insertAdjacentHTML(
+      "beforeend",
+      "<p>Created a roster with 8 combatants.</p><p hidden>Updated a roster with 9 combatants.</p>",
+    ),
+  );
+  const display = await visible(page, 1);
+  assert.deepEqual(display.rosterLabels, [
+    "Created a roster with 8 combatants.",
+  ]);
+  assert.equal(display.text, quote);
+  await row
+    .locator(":scope > p:not([data-conversation-request])")
+    .evaluateAll((nodes) => nodes.forEach((n) => n.remove()));
   await frames(page);
   const timing = await timer.evaluate((stop) => stop());
   assert.equal(timing.first.text, "Preview");

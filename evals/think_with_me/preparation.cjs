@@ -128,6 +128,59 @@ function checkPreparation({ world, firstPin, sheets, create, retry, repeat, manu
   assert.deepEqual({ ...updated, entities: expected.entities }, expected);
   return { encounter: binding.encounter_id, initial: 8, updated: 9 };
 }
-module.exports = { checkPreparation };
-if (require.main === module)
-  console.log(JSON.stringify(checkPreparation(JSON.parse(readFileSync(process.argv[2], 'utf8')))));
+
+// Only the fixed direct-request case. Never infer authorization from a receipt.
+function checkConversationPreparation(packet) {
+  const { checkTurn } = require('./world.cjs');
+  const summary = checkPreparation(packet);
+  const { world, firstPin, create, retry, repeat, update } = packet;
+  const clients = new Set();
+  const thread = create.capture.saved.conversation_id;
+  let sequence = create.capture.saved.sequence;
+  const history = update.capture.history;
+  const observed = history.messages.filter((m) => m.sequence >= sequence);
+  assert.deepEqual(
+    observed.map((m) => m.turn_id),
+    [create, repeat, update].map((s) => s.operation_id),
+  );
+  for (const step of [create, repeat, update]) {
+    const { capture, operation_id, result } = step;
+    const { request, expected, saved } = capture;
+    assert.deepEqual(capture.history, history);
+    assert.equal(expected.world, world);
+    assert.equal(expected.surface.surface_id, 'plan');
+    assert.equal(saved.conversation_id, thread);
+    assert.equal(saved.sequence, sequence++);
+    assert.equal(expected.message, 'Prepare the combat.');
+    assert.match(expected.client, uuid);
+    assert(!clients.has(expected.client));
+    clients.add(expected.client);
+    const { work, playable_target } = request.origin_work;
+    assert.equal(work.kind, 'plan');
+    assert.equal(work.object_id, firstPin.document_id);
+    assert.equal(playable_target.kind, 'scene');
+    assert.equal(playable_target.id, firstPin.scene_id);
+    const { encounter_id, revision, roster_count, outcome } = result;
+    checkTurn(capture, {
+      turn_id: operation_id,
+      document_id: firstPin.document_id,
+      scene_id: firstPin.scene_id,
+      encounter_id,
+      revision,
+      roster_count,
+      outcome,
+    });
+  }
+  // Recovery is a read of the same saved turn, never an extra creative Send.
+  assert.deepEqual(retry.saved, create.capture.saved);
+  return summary;
+}
+
+module.exports = { checkPreparation, checkConversationPreparation };
+if (require.main === module) {
+  const check = process.argv[3] === '--conversation' ? checkConversationPreparation : checkPreparation;
+  assert(
+    process.argv.length === 3 || (process.argv.length === 4 && process.argv[3] === '--conversation'),
+  );
+  console.log(JSON.stringify(check(JSON.parse(readFileSync(process.argv[2], 'utf8')))));
+}

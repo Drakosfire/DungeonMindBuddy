@@ -62,6 +62,21 @@ async function visible(page, sequence) {
   });
   return {
     sequence,
+    rosterLabels: await row
+      .locator(
+        ":scope > p:not([data-conversation-request]):not([data-conversation-reply])",
+      )
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((n) =>
+            n.checkVisibility({
+              visibilityProperty: true,
+              opacityProperty: true,
+            }),
+          )
+          .map((n) => n.innerText.trim())
+          .filter((t) => /^(Created|Updated|Reused) a roster with /.test(t)),
+      ),
     message: await row.locator("[data-conversation-request]").innerText(),
     text,
   };
@@ -227,17 +242,20 @@ async function startTiming(page) {
     };
   });
 }
-function checkTurn({
-  expected,
-  request,
-  terminal,
-  saved,
-  history,
-  before,
-  after,
-  first,
-  completion,
-}) {
+function checkTurn(
+  {
+    expected,
+    request,
+    terminal,
+    saved,
+    history,
+    before,
+    after,
+    first,
+    completion,
+  },
+  expectedRoster,
+) {
   const { world, client, surface, baseline, message } = expected;
   for (const id of [
     world,
@@ -284,7 +302,7 @@ function checkTurn({
       Number.isSafeInteger(saved.sequence) &&
       saved.sequence > 0,
   );
-  assert(!saved.graph_write_receipt && !saved.saved_passage);
+
   assert.equal(history.conversation_id, saved.conversation_id);
   assert.equal(history.world_id, world);
   assert.equal(history.active_conversation_id, saved.conversation_id);
@@ -298,7 +316,32 @@ function checkTurn({
     "citation_preview",
   ])
     assert.deepEqual(matches[0][key], saved[key]);
+  for (const record of [saved, matches[0]]) {
+    assert(!("graph_write_receipt" in record || "saved_passage" in record));
+    assert.deepEqual(record.prepared_roster, expectedRoster);
+    if (expectedRoster) {
+      assert.equal(record.provenance.capability_reply, true);
+      assert.equal(expectedRoster.turn_id, record.turn_id);
+      assert(!("user_question" in record));
+      assert(
+        record.provenance.direct_graph_write == null &&
+          record.provenance.graph_write_root_turn_id == null,
+      );
+    }
+  }
   for (const display of [before, after]) {
+    if (expectedRoster) {
+      const verb = { created: "Created", reused: "Reused", updated: "Updated" }[
+        expectedRoster.outcome
+      ];
+      const count = expectedRoster.roster_count;
+      assert.deepEqual(display.rosterLabels, [
+        verb +
+          " a roster with " +
+          count +
+          (count === 1 ? " combatant." : " combatants."),
+      ]);
+    } else assert.deepEqual(display.rosterLabels, []);
     assert.equal(display.sequence, saved.sequence);
     assert.equal(space(display.message), space(message));
     const text = space(display.text);

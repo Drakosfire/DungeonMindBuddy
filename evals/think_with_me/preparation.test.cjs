@@ -170,3 +170,134 @@ test('reject a substituted receipt, duplicated operation, lost edit or replaced 
     assert.throws(() => checkPreparation(p), String(change));
   }
 });
+
+function conversation() {
+  const p = sample();
+  const thread = randomUUID();
+  const message = 'Prepare the combat.';
+  const world = p.world;
+  const surface = { surface_id: 'plan', instance_id: 'original' };
+  const history = {
+    world_id: world,
+    active_conversation_id: thread,
+    conversation_id: thread,
+    messages: [],
+  };
+  for (const [i, step] of [p.create, p.repeat, p.update].entries()) {
+    const client = randomUUID(),
+      sequence = i + 1,
+      turn_id = step.operation_id;
+    const baseline = { expected_active_conversation_id: thread, expected_pointer_revision: 1 };
+    const expected = { client, world, surface, message, baseline };
+    const request = {
+      turn_id: client,
+      client_thread_id: client,
+      owner_scope: { world_id: world },
+      graph_request: { world_id: world },
+      primary_work: null,
+      client_work_state: 'none',
+      message,
+      surface,
+      conversation_baseline: baseline,
+      origin_work: {
+        work: { kind: 'plan', object_id: p.firstPin.document_id },
+        playable_target: { kind: 'scene', id: p.firstPin.scene_id },
+      },
+    };
+    const { revision, encounter_id, roster_count, outcome } = step.result;
+    const text = 'The combat is ready.';
+    const saved = {
+      turn_id,
+      world_id: world,
+      conversation_id: thread,
+      sequence,
+      status: 'completed',
+      trace_ref: { turn_id },
+      client_thread_id: client,
+      client_turn_id: client,
+      user_text: message,
+      assistant_text: text,
+      provenance: {
+        capability_reply: true,
+        world_id: world,
+        surface_id: 'plan',
+        surface_instance_id: 'original',
+        primary_work: { resolution: 'absent' },
+      },
+      prepared_roster: {
+        turn_id,
+        document_id: p.firstPin.document_id,
+        scene_id: p.firstPin.scene_id,
+        revision,
+        encounter_id,
+        roster_count,
+        outcome,
+      },
+    };
+    const terminal = {
+      turn_id: client,
+      client_thread_id: client,
+      owner_scope: { owner_id: world },
+      surface,
+      conversation: { conversation_id: thread },
+      answer: { text },
+      saved_turn: structuredClone(saved),
+    };
+    const before = {
+      message,
+      sequence,
+      text,
+      rosterLabels: [
+        [
+          'Created a roster with 8 combatants.',
+          'Reused a roster with 8 combatants.',
+          'Updated a roster with 9 combatants.',
+        ][i],
+      ],
+    };
+    history.messages.push(structuredClone(saved));
+    step.capture = {
+      expected,
+      request,
+      terminal,
+      saved,
+      history,
+      before,
+      after: structuredClone(before),
+    };
+  }
+  p.retry.saved = structuredClone(p.create.capture.saved);
+  return p;
+}
+
+test('reloaded historical counts remain bound to the original preparation turn', () => {
+  const { checkConversationPreparation } = require('./preparation.cjs');
+  assert.equal(checkConversationPreparation(conversation()).updated, 9);
+  for (const mutate of [
+    (p) =>
+      (p.create.capture.history = {
+        ...p.create.capture.history,
+        messages: p.create.capture.history.messages.slice(0, 1),
+      }),
+    (p) => p.update.capture.history.messages.push({ ...p.update.capture.saved, sequence: 4 }),
+    (p) => (p.create.capture.after.rosterLabels = ['Created a roster with 9 combatants.']),
+    (p) => (p.update.capture.before.rosterLabels = []),
+    (p) => (p.repeat.capture.terminal.saved_turn.prepared_roster.outcome = 'created'),
+    (p) => (p.retry.saved.prepared_roster.roster_count = 9),
+    (p) => (p.update.capture.request.origin_work.playable_target.id = 'scene:sibling'),
+    (p) => (p.repeat.capture.history.messages[1].prepared_roster.revision = 3),
+    (p) => (p.create.capture.history.messages[0].prepared_roster.roster_count = 9),
+    (p) => (p.create.capture.history.messages[0].user_question = {}),
+    (p) => (p.repeat.capture.history.messages[1].provenance.capability_reply = false),
+    (p) => delete p.update.capture.history.messages[2].prepared_roster,
+    (p) => {
+      const c = p.repeat.capture;
+      for (const t of [c.saved, c.terminal.saved_turn, c.history.messages[1]])
+        t.prepared_roster.encounter_id = p.firstPin.document_id;
+    },
+  ]) {
+    const p = conversation();
+    mutate(p);
+    assert.throws(() => checkConversationPreparation(p), String(mutate));
+  }
+});
