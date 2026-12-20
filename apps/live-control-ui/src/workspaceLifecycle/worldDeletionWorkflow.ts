@@ -18,12 +18,16 @@ function save(scope: string, pairs: Operation[]) {
   else sessionStorage.setItem(storageKey(scope), JSON.stringify(operationPairs(pairs)));
 }
 
-export function mergePending(scope: string, discovered: readonly Operation[]) {
+export function reviewPending(scope: string, discovered: readonly Operation[]) {
   const pending = new Map(pendingDeletions(scope).map(pair => [pair.world_id, pair]));
   // The server permits one live World claim. Prefer its exact operation to
   // a different unclaimed request left behind in this tab.
   for (const pair of discovered) pending.set(pair.world_id, pair);
-  const merged = [...pending.values()];
+  return operationPairs([...pending.values()]);
+}
+
+export function mergePending(scope: string, discovered: readonly Operation[]) {
+  const merged = reviewPending(scope, discovered);
   if (discovered.length) save(scope, merged);
   return merged.map(pair => pair.world_id);
 }

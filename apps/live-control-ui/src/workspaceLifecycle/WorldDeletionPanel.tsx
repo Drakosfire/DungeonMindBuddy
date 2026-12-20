@@ -16,9 +16,9 @@ function describe(labels: Record<string, string>, values: Record<string, number>
     .map(([key, label]) => label + " " + values[key].toLocaleString()).join(" · ") || "None";
 }
 
-export function WorldDeletionPanel({scope, selected, current, recovery, busy, setBusy, cancel, applied}: {
+export function WorldDeletionPanel({scope, selected, current, recovery, stageRecovery, busy, setBusy, cancel, applied}: {
   scope: string; selected: ReadonlyMap<string, string>; current?: string; recovery?: readonly string[];
-  busy: boolean; setBusy: (value: boolean) => void; cancel: () => void; applied: (report: Report) => void;
+  stageRecovery: () => void; busy: boolean; setBusy: (value: boolean) => void; cancel: () => void; applied: (report: Report) => void;
 }) {
   const recovering = !!recovery;
   const [review, setReview] = useState<SelectionReview>();
@@ -53,6 +53,7 @@ export function WorldDeletionPanel({scope, selected, current, recovery, busy, se
     setBusy(true);
     setError("");
     try {
+      if (recovering && !report) stageRecovery();
       const targets = recovery ?? review!.worlds.map(w => w.world_id);
       await runDeletion(scope, retry ? undefined : review, targets, signal, results => {
         setReport(previous => new Map([...previous ?? [], ...results]));

@@ -1,9 +1,9 @@
 import { forgetWorldRequests } from "../agentInteraction/conversationRequestStorage";
 import { WorldDeletionPanel } from "./WorldDeletionPanel";
-import { discoverDeletions } from "./worldDeletion";
-import { mergePending, pendingDeletions, type Report } from "./worldDeletionWorkflow";
+import { discoverDeletions, type Operation } from "./worldDeletion";
+import { mergePending, reviewPending, type Report } from "./worldDeletionWorkflow";
 import { WorldSelectionReview } from "./WorldSelectionReview";
-import { WORLD_CATALOG_CHANGED } from "../selectedWorld/worldSelectionNavigation";
+import { announceWorldRemoval, watchPeerCatalog } from "../selectedWorld/worldCatalogChange";
 import { forgetHomeWorld, forgetHomeTarget } from "../home/homeContinuation";
 import { readLastBuildArticle, forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
@@ -150,8 +150,8 @@ const Branch = memo(function Branch({ world, current, checked, toggle, ...action
   </li>;
 });
 
-function readRecovery(scope: string) {
-  try { return pendingDeletions(scope).map(w => w.world_id); }
+function readRecovery(scope: string, discovered: readonly Operation[]) {
+  try { return reviewPending(scope, discovered).map(w => w.world_id); }
   catch { return null; }
 }
 
@@ -173,6 +173,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const [enabled, setEnabled] = useState(false);
   const [panel, setPanel] = useState<"review" | "recover">();
   const [removed, setRemoved] = useState(new Set<string>());
+  const discovered = useRef<Operation[]>([]);
   const [recovery, setRecovery] = useState<string[] | null>();
   const [discoveryAttempt, retryDiscovery] = useState(0);
   useEffect(() => {
@@ -182,17 +183,24 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     const {signal} = controller;
     setRecovery(undefined);
     void discoverDeletions(subject, signal).then(pairs => {
-      if (!signal.aborted) setRecovery(mergePending(scope, pairs));
+      if (signal.aborted) return;
+      discovered.current = pairs;
+      setRecovery(readRecovery(scope, pairs));
     }).catch(() => { if (!signal.aborted) setRecovery(null); });
     return () => controller.abort();
   }, [enabled, auth.status, auth.subject, scope, discoveryAttempt]);
+  function stageRecovery() {
+    // Viewing a peer's claim must not turn it into a lost local request.
+    mergePending(scope, discovered.current);
+    discovered.current = [];
+  }
   function finishReview() {
     if (active && removed.has(active)) {
       window.location.replace("/");
       return;
     }
     setSelected(previous => new Map([...previous].filter(([id]) => !removed.has(id))));
-    setRecovery(readRecovery(scope));
+    setRecovery(readRecovery(scope, discovered.current));
     setPanel(undefined);
     requestAnimationFrame(() => search.current?.focus());
   }
@@ -209,7 +217,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       if (article) forgetBuildArticle(id, article);
       announceWorkspaceInventoryChange(id);
     }
-    window.dispatchEvent(new Event(WORLD_CATALOG_CHANGED));
+    announceWorldRemoval();
   }
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -221,6 +229,17 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
   const [confirmation, setConfirmation] = useState("");
+  const [peerChange, setPeerChange] = useState(false);
+  useEffect(() => watchPeerCatalog(() => setPeerChange(true)), []);
+  useEffect(() => {
+    // Never replace a confirmation or its operation IDs under the user.
+    if (!peerChange || panel || target || pending) return;
+    setPeerChange(false);
+    setWorlds(undefined);
+    setRecovery(undefined);
+    setAttempt(n => n + 1);
+    retryDiscovery(n => n + 1);
+  }, [peerChange, panel, target, pending]);
   useEffect(() => {
     const removal = target?.item.removal;
     if (!target || !removal) return;
@@ -251,8 +270,14 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     const controller = new AbortController();
     setFailed(false);
     void listWorldContainers(controller.signal).then(({records, deletion_available}) => {
-      if (!controller.signal.aborted) setEnabled(deletion_available === true);
-      if (!controller.signal.aborted) setWorlds([...records].sort((a,b) =>
+      if (controller.signal.aborted) return;
+      setEnabled(deletion_available === true);
+      setSelected(previous => {
+        if (!previous.size) return previous;
+        const names = new Map(records.map(w => [w.world_id, w.name]));
+        return new Map([...previous.keys()].filter(id => names.has(id)).map(id => [id, names.get(id)!]));
+      });
+      setWorlds([...records].sort((a,b) =>
         Number(b.world_id === current) - Number(a.world_id === current) || a.name.localeCompare(b.name)));
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
@@ -363,7 +388,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
     {panel && <WorldDeletionPanel scope={scope} current={active} selected={reviewNames}
-      recovery={panel === "recover" ? recovery ?? [] : undefined} busy={pending} setBusy={setPending} cancel={finishReview} applied={applyReport} />}
+      stageRecovery={stageRecovery} recovery={panel === "recover" ? recovery ?? [] : undefined} busy={pending} setBusy={setPending} cancel={finishReview} applied={applyReport} />}
     <div hidden={!!target || !!panel}>
       {available && recovery === undefined && <p role="status">Checking for pending deletions…</p>}
       {available && recovery === null && <p role="alert">Couldn’t check pending deletions. Check your connection and session storage.

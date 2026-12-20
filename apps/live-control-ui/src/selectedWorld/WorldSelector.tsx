@@ -1,3 +1,4 @@
+import { watchWorldCatalog } from "./worldCatalogChange";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -110,9 +111,7 @@ export function WorldSelector({
 
   useEffect(() => {
     if (!open || !canList || creatingWorld) return;
-    const update = () => { void refresh(); };
-    window.addEventListener(WORLD_CATALOG_CHANGED, update);
-    return () => window.removeEventListener(WORLD_CATALOG_CHANGED, update);
+    return watchWorldCatalog(() => { void refresh(); });
   }, [canList, open, creatingWorld, refresh]);
 
   useEffect(() => {
