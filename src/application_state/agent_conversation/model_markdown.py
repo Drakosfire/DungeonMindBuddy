@@ -80,20 +80,18 @@ def _buddy_navigation(destination, *, saved_citations=False):
                 return False
             UUID(runs[0])
             return True
-        if url.path == '/build':
+        if url.path == '/build' or (saved_citations and url.path == '/adventure'):
             values = parse_qs(url.query).get('documentId', [])
             if len(values) != 1:
                 return False
             UUID(values[0])
             return True
         parts = url.path.strip('/').split('/')
-        if (saved_citations and len(parts) in (10, 11) and parts[:4] == ['api', 'live', 'agent', 'worlds']
-                and parts[4] and parts[5:7] == ['conversation', 'turns']
-                and ((len(parts) == 10 and parts[8] == 'related-pages')
-                     or (len(parts) == 11 and parts[8] in {'saved-sections', 'session-records'}
-                         and parts[9].isdecimal()))):
+        # Every resource under an authenticated Buddy turn contains host
+        # identity, including newer citation families and nested trace links.
+        if (saved_citations and len(parts) >= 8 and parts[:4] == ['api', 'live', 'agent', 'worlds']
+                and parts[4] and parts[5:7] == ['conversation', 'turns']):
             UUID(parts[7])
-            UUID(parts[-1])
             return True
         if (len(parts) == 10 and parts[:4] == ['api', 'live', 'agent', 'worlds']
                 and parts[5:7] == ['conversation', 'turns']

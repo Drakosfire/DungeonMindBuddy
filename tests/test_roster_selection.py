@@ -68,11 +68,15 @@ def exercise(monkeypatch, inputs, rows, *, visible=None, labels=None):
     return asyncio.run(selection.select_roster(None, **inputs))
 
 
-@pytest.mark.parametrize("route", ["build", "session-records/2", "saved-sections/0", "related-pages"])
+@pytest.mark.parametrize("route", [
+    "build", "adventure", "session-records/2/{}", "saved-sections/0/{}", "related-pages/{}",
+    "native-source-clauses/0", "native-assertion-sources/0", "native-source-sections/1",
+    "native-body-excerpts/0", "source-passages/2", "rules-passages/{}", "context-trace/{}/identities",
+])
 def test_both_calls_see_labels_while_saved_rows_keep_exact_unicode_spans(monkeypatch, grounding, route):
     inputs = offer()
-    path = ("/build?documentId=" + str(uuid4()) if route == "build" else
-            f"/api/live/agent/worlds/hidden/conversation/turns/{uuid4()}/{route}/{uuid4()}")
+    path = (f"/{route}?documentId={uuid4()}" if route in {"build", "adventure"} else
+            f"/api/live/agent/worlds/hidden/conversation/turns/{uuid4()}/{route.format(uuid4())}")
     link = f"[Wardens]({path})"
     inputs["body"] = f"![Chart](dmb-media:private) 🐉 Two {link} guard the gate. A Shade waits below.\n"
     _, draft, locator = inputs["mechanics"][0]
