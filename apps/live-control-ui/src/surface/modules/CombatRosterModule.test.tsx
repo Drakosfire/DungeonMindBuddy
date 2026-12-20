@@ -352,13 +352,12 @@ describe("CombatRosterModule", () => {
     }
     expect(screen.queryByRole('dialog')).toBeNull();
     const button=row.getByLabelText('Effects for River Drake');
-    fireEvent.click(button);
-    fireEvent.click(within(screen.getByRole('dialog')).getByText('Conditions'));
     for(const value of ['Prone','Stunned']){
+      fireEvent.click(button);
       fireEvent.change(screen.getByLabelText('Condition name'),{target:{value}});
-      fireEvent.click(screen.getByText('Add condition'));
+      fireEvent.click(within(screen.getByRole('dialog')).getByText('Add'));
     }
-    fireEvent.click(screen.getByLabelText('Close effects'));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(button).toHaveAttribute('aria-description','Prone, Stunned');
     await screen.findByText('Saved · rev 2', {}, {timeout:2500});
     expect(save.mock.calls[0][3].entities[0]).toMatchObject({
@@ -1330,12 +1329,11 @@ describe("CombatRosterModule", () => {
     expect(effects.closest('td')?.querySelector('input,textarea')).toBeNull();
     expect(screen.getByLabelText('Remove Prone from Watch guard')).toBeVisible();
     fireEvent.click(effects);
-    fireEvent.click(screen.getByText('Conditions · Prone'));
+    expect(screen.getByLabelText('Condition name')).toHaveFocus();
     fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Slowed'}});
-    fireEvent.click(screen.getByText('Add condition'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Add'));
     expect(effects.closest('td')).toHaveTextContent('Slowed');
-    fireEvent.click(screen.getByLabelText('Remove condition Slowed'));
-    fireEvent.click(screen.getByLabelText('Close effects'));
+    fireEvent.click(screen.getByLabelText('Remove Slowed from Watch guard'));
     expect(screen.getByLabelText('Remove Prone from Watch guard')).toBeVisible();
     expect(screen.getByRole('button',{name:'Keep statblock open for Geomantic Drake'}).querySelector('svg')).toBeTruthy();
     expect(screen.queryByText('⋯')).not.toBeInTheDocument();
@@ -1491,9 +1489,20 @@ describe("CombatRosterModule", () => {
     click('Open');
     await screen.findByLabelText('Effects for Mage');
     fireEvent.click(screen.getByLabelText('Effects for Mage'));
-    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Bardic Inspiration'}});
-    click('Start effect');
-    click('Close effects');
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Bardic Inspiration'}});
+    expect(screen.getByText('Effect options').closest('details')).not.toHaveAttribute('open');
+    await userEvent.type(screen.getByLabelText('Condition name'),'{Enter}');
+    expect(screen.getByLabelText('Remove Bardic Inspiration from Mage')).toBeVisible();
+    click('Bardic Inspiration');
+    expect(screen.getByLabelText('Condition name')).toHaveValue('Bardic Inspiration');
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Inspiration'}});
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'));
+    click('Inspiration');
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Bardic Inspiration'}});
+    fireEvent.click(screen.getByText('Effect options'));
+    fireEvent.change(screen.getByLabelText('Rounds'),{target:{value:'2'}});
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'));
+    expect(screen.queryByLabelText('Remove Inspiration from Mage')).toBeNull();
     click('Bardic Inspiration');
     click('End Bardic Inspiration');
     expect(screen.queryByText('Confirm end')).toBeNull();
@@ -1516,17 +1525,19 @@ describe("CombatRosterModule", () => {
     click('Open');
     await screen.findByLabelText('Effects for Mage');
     fireEvent.click(screen.getByLabelText('Effects for Mage'));
-    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Bardic Inspiration'}});
-    click('Start effect');
-    click('+ Add effect');
-    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Encore'}});
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Bardic Inspiration'}});
+    fireEvent.click(screen.getByText('Effect options'));
+    fireEvent.change(screen.getByLabelText('Rounds'),{target:{value:'2'}});
+    click('Add');
+    fireEvent.click(screen.getByLabelText('Effects for Mage'));
+    fireEvent.click(screen.getByText('Effect options'));
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Encore'}});
     fireEvent.click(screen.getByText('Notes, owner & summons'));
     await userEvent.selectOptions(screen.getByLabelText('Owner'),'Ends with Bardic Inspiration · Mage');
-    click('Start effect');
-    click('Close effects');
+    click('Add');
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
     expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
-    fireEvent.click(screen.getByLabelText('Effects for Mage'));
+    click('◇ Bardic Inspiration');
     click('End Bardic Inspiration');
     expect(screen.getByText('Ends Bardic Inspiration, Encore.')).toBeVisible();
     click('Confirm end');
@@ -1555,10 +1566,10 @@ describe("CombatRosterModule", () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed','false');
     fireEvent.click(screen.getByLabelText('Effects for Mage'));
-    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Cloud'}});
+    fireEvent.change(screen.getByLabelText('Condition name'),{target:{value:'Cloud'}});
+    fireEvent.click(screen.getByText('Effect options'));
     fireEvent.click(screen.getByLabelText('Concentration'));
-    click('Start effect');
-    click('Close effects');
+    click('Add');
     click('Turn and HP for Mage');
     fireEvent.change(screen.getByLabelText('Damage for Mage'),{target:{value:'7'}});
     click('Damage');
@@ -1610,10 +1621,10 @@ describe("CombatRosterModule", () => {
     fireEvent.click(screen.getByRole('button',{name:'Open'}));
     const button=await screen.findByLabelText('Effects for Geomantic Drake');
     fireEvent.click(button);
-    fireEvent.click(screen.getByText(/^Conditions · Mark/));
+
     function add(value:string) {
       fireEvent.change(screen.getByLabelText('Condition name'),{target:{value}});
-      fireEvent.click(screen.getByText('Add condition'));
+      fireEvent.click(within(screen.getByRole('dialog')).getByText('Add'));
     }
     for(const invalid of ['  ',' Mark 1 ']){
       add(invalid);
@@ -1621,12 +1632,15 @@ describe("CombatRosterModule", () => {
       expect(button).toHaveAttribute('aria-description',conditions.join(', '));
     }
     add(' Prone ');
+    fireEvent.click(button);
     add('Slowed');
     expect(screen.getByRole('alert')).toBeVisible();
     expect(button).toHaveAttribute('aria-description',[...conditions,'Prone'].join(', '));
-    fireEvent.click(screen.getByLabelText('Remove condition Prone'));
+    fireEvent.click(screen.getByLabelText('Close effects'));
+    fireEvent.click(screen.getByLabelText('Remove Prone from Geomantic Drake'));
+    fireEvent.click(button);
     add('Slowed');
     expect(button).toHaveAttribute('aria-description',[...conditions,'Slowed'].join(', '));
-    fireEvent.click(screen.getByLabelText('Close effects'));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
