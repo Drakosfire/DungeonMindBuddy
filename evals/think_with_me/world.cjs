@@ -313,7 +313,8 @@ function checkTurn(
   // Non-native roster completions have no delivery preview. The active
   // history projector reports the unsupported completion explicitly.
   const projected = matches[0].citation_preview;
-  if (expectedRoster && saved.citation_preview === undefined) {
+  if (expectedRoster) {
+    assert(!("citation_preview" in saved));
     assert.deepEqual(projected, {
       status: "details_required",
       reason: "unsupported_completion",

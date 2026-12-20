@@ -279,6 +279,10 @@ test('reloaded historical counts remain bound to the original preparation turn',
   for (const mutate of [
     (p) => {
       const c = p.repeat.capture;
+      c.saved.citation_preview = c.terminal.saved_turn.citation_preview = c.history.messages[1].citation_preview;
+    },
+    (p) => {
+      const c = p.repeat.capture;
       const id = c.saved.turn_id;
       c.expected.client = id;
       for (const x of [c.request, c.terminal]) x.turn_id = x.client_thread_id = id;
