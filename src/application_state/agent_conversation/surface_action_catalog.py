@@ -168,7 +168,23 @@ PREPARE = Capability(
     atomic=AtomicEffect(roster_commit.Prepare, roster_commit._commit, roster_commit._read,
                         roster_commit.PreparedRoster, "prepared_roster"),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE)})
+from . import passage_action
+from .passage_question import PendingPassage, PassageProposal, PassageReply
+
+PASSAGE = Capability(
+    passage_action.KEY,
+    "The author directly instructs Buddy to correct an existing original account in a saved World page now. "
+    "Find the original even if another page is open. A question, brainstorming, a chat correction, an "
+    "example or a request to draft in the current editor does not request this save.",
+    "Show a proposed correction to the original saved account without saving. "
+    "The author asks to see the actual revision first.",
+    "Replace only the selected original paragraph.",
+    PendingPassage, PassageReply, passage_action.verified_change,
+    ("workspace", "build", "plan", "play"), proposal_type=PassageProposal,
+    atomic=AtomicEffect(passage_action.Correct, passage_action.commit, passage_action.read_receipts,
+                        passage_action.SavedPassageLink, "saved_passage"),
+)
+CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE)})
 
 
 def verified_change(turn):

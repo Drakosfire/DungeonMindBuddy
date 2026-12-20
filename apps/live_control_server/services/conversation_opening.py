@@ -103,7 +103,9 @@ def bindings():
     from .conversation_graph_write import CONNECT_BINDING
     from .conversation_roster_action import PREPARE_BINDING
 
-    return (CONNECT_BINDING, PREPARE_BINDING)
+    from .conversation_passage import PASSAGE_BINDING
+
+    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING)
 
 
 def available(adapter):

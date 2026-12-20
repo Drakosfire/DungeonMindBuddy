@@ -1,6 +1,7 @@
 """The Page owner's atomic save, verified history and single inverse for a registered correction."""
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid5
 
 from psycopg.rows import tuple_row
@@ -12,21 +13,24 @@ from application_state.errors import ApplicationStateConflictError, ApplicationS
 
 from .action_change import InverseReceipt, VerifiedChange
 from .collaboration import Closed
-from .conversation_objective import Dispatch, actor_key
 from .revision_commit import SavedPassageLink, locate_saved_paragraph
 from .revision_destination import CitedParagraph, paragraph_identity
 from .revision_output import SAVED
+
+if TYPE_CHECKING:
+    from .conversation_objective import Dispatch
 
 KEY = "revise_passage"
 
 
 @dataclass(frozen=True)
 class Correct:
-    dispatch: Dispatch
+    dispatch: "Dispatch"
     pointer_revision: int
     target: CitedParagraph
     replacement: str
     principal: object
+    catalog: str
 
 
 class Edit(Closed):
@@ -108,6 +112,7 @@ def verified_change(turn):
 
 
 def _authorize(principal, world, actor):
+    from .conversation_objective import actor_key
     from apps.live_control_server.services.hosted_native_graph_access import HostedOwnerGraphPrincipal, _require_world_owner
 
     if (not isinstance(principal, HostedOwnerGraphPrincipal) or principal.managed_world_id != world
@@ -154,8 +159,58 @@ def _write(conn, world, turn_id, operation, target, text, principal, actor):
     return edit
 
 
+def _require_target(conn, turn, command, actor):
+    """A continuation may use only the offered destination and, on Apply, the displayed wording."""
+    from .passage_question import PassageProposal, PassageReply, PendingPassage
+
+    row = conn.execute(
+        """SELECT c.origin_turn, c.answer_to, c.opening->'continuation', q.pending, o.user_text,
+                  origin.grant_basis
+           FROM agent.capability_claim c
+           JOIN agent.capability_claim origin ON origin.turn_id=c.origin_turn
+             AND origin.actor_key=c.actor_key AND origin.capability=c.capability
+           JOIN agent.turn o ON o.turn_id=c.origin_turn
+           LEFT JOIN agent.objective_transition q ON q.turn_id=c.answer_to AND q.outcome='question'
+             AND q.actor_key=c.actor_key AND q.capability=c.capability
+           WHERE c.turn_id=%s AND c.actor_key=%s AND c.capability=%s
+             AND o.world_id=%s AND o.conversation_id=%s""",
+        (turn.turn_id, actor, KEY, turn.world_id, turn.conversation_id)).fetchone()
+    if not row:
+        raise ApplicationStateConflictError("Missing original Page instruction")
+    origin, previous, reply, payload, instruction, grant = row
+    if origin == turn.turn_id:
+        if reply is not None or grant != "instruction":
+            raise ApplicationStateConflictError("Invalid direct instruction")
+        # Discovery nominated this target without a GM selection. Guard the
+        # comparison through the writer call, including newly competing pages.
+        if pages.prose_catalog_digest(conn, turn.world_id) != command.catalog:
+            raise ApplicationStateConflictError("The original accounts changed during revision")
+        return
+    try:
+        decision = PassageReply.model_validate(reply)
+        if decision.change == "apply" and grant == "preview":
+            pending = PassageProposal.model_validate(payload)
+            decision.validate_for(pending, turn.turn_id)
+            if command.replacement != pending.replacement:
+                raise ValueError("Apply would change the preview")
+            target = pending.passage.target
+        elif decision.change == "select" and grant == "instruction":
+            pending = PendingPassage.model_validate(payload)
+            decision.validate_for(pending, turn.turn_id)
+            target = pending.options()[decision.key].target
+        else:
+            raise ValueError("This response cannot authorize a save")
+        if (pending.origin_turn != origin or pending.question_turn != previous
+                or pending.revision_id != command.catalog or pending.correction.user_utterance != instruction
+                or target != command.target):
+            raise ValueError("The original request does not match")
+    except ValueError as exc:
+        raise ApplicationStateConflictError("The chosen passage changed") from exc
+
+
 def commit(conn, turn, command, subject, answer):
     """AtomicEffect already verified the running instruction and attempt under the turn lock."""
+    from .conversation_objective import actor_key
     from .repository import get_world_state
 
     actor = actor_key(subject)
@@ -164,6 +219,9 @@ def commit(conn, turn, command, subject, answer):
     if (not pointer or pointer.active_conversation_id != turn.conversation_id
             or pointer.revision != command.pointer_revision or answer != SAVED + command.replacement):
         raise ApplicationStateConflictError("Passage lost its original conversation or reply")
+    conn.execute("SET LOCAL lock_timeout = '500ms'")
+    pages.lock_saved_page(conn, command.target.document_id, world_id=turn.world_id)
+    _require_target(conn, turn, command, actor)
     return _write(conn, turn.world_id, turn.turn_id, turn.turn_id, command.target, command.replacement,
                   command.principal, actor).link()
 
