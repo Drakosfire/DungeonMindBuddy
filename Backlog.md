@@ -36,6 +36,8 @@ Terminal work leaves this file rather than accumulating under `DONE` / `DROPPED`
 
 ### Conversation capability gaps
 
+- **Adventure proposal scope (B10).** In the [integrated comparison](Docs/Roadmaps/ROADMAP-conversation-first.md#release-assessment), the GM asked for one sentence before the stairs. Buddy retained the original text and proposed two sentences, adding an unrequested choice between turning the wheel and fleeing. The proposal remained uncommitted. The [assessment](evals/think_with_me/assessment.md) requires exactly one sentence. Preserve the rest of the card and verify the requested placement when reassessing this gap.
+
 Review of [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) at `5d95ef8f3cb` identified dependencies on the displaced personal World controller. These are code findings. Signed-in impact remains unverified. Keep them separate from [shared conversation delivery](Docs/Roadmaps/ROADMAP-conversation-first.md#delivery-scope).
 
 - [Build out](apps/live-control-ui/src/shared/ConnectedPageReviewControl.tsx) queues an explicit request after creating a page. The replacement session has no consumer for that queue. The page can be created without the requested reply.
