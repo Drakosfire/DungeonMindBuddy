@@ -44,6 +44,7 @@ it('checks pending effects against active links before rendering recovered comba
     damage:12,dc:null,amount:'',instruction:'Concentration'};
   const effects = {active:[effect], pending:[check], recent:[], review_summons:[], cursor:1, processed:2};
   expect(isCombatRecoveryDraft({...draft,effects})).toBe(true);
+  expect(isCombatRecoveryDraft({...draft,effects,entities:[actor,{...actor,order:2}]})).toBe(false);
   for (const change of [
     {pending:[check,check]}, {active:[]}, {active:[{...effect,owner_id:'spell'}]},
     {pending:[{...check,actor_id:'missing'}]}, {review_summons:['gone']},

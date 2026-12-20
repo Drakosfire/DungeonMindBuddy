@@ -116,6 +116,7 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   const state = draft.effects;
   if (state == null) return true;
   const actors = new Set(draft.entities.map(actor => actor.id));
+  if (actors.size !== draft.entities.length) return false;
   try {
     validateEffectLinks(state.active, actors);
   } catch { return false; }

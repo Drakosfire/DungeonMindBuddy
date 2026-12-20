@@ -223,6 +223,20 @@ def _initialize_effects(body, actor_map):
 
 def initialize_draft(record, *, fresh_ids=False):
     """Preview and initialize with the same policy; only typed maximum HP heals."""
+    from pydantic import ValidationError
+    if not fresh_ids and record.draft.effects is not None:
+        # A short preparation ID may occur in hundreds of links. Validate
+        # the actual UUID-width representation before offering this start.
+        try:
+            _initialize_draft(record, fresh_ids=True)
+        except ValidationError as exc:
+            raise ApplicationStateValidationError(
+                "Prepared effects exceed fresh encounter limits. Reduce links before starting."
+            ) from exc
+    return _initialize_draft(record, fresh_ids=fresh_ids)
+
+
+def _initialize_draft(record, *, fresh_ids):
     from uuid import uuid4
     from application_state.combat_encounters.types import CombatEncounterDraft
     from application_state.combat_encounters.manual_encounters import ManualEncounterRecord, ManualEncounterDraft, empty_manual_draft

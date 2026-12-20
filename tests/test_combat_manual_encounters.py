@@ -502,3 +502,21 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
     ]:
         with pytest.raises(ValidationError):
             type(draft).model_validate(dict(payload, effects={**state, **change}))
+
+
+def test_manual_preview_rejects_effect_links_that_exceed_fresh_id_budget():
+    from application_state.play.session_encounters import initialize_draft, ApplicationStateValidationError
+
+    ids = [str(i) for i in range(100)]
+    active = [dict(id=i, name="Ward", source_id=i, target_ids=ids, summon_ids=ids,
+                   owner_id=None, concentration=True, notes="", rounds_left=None,
+                   instructions=[]) for i in ids]
+    prepared = record()
+    draft = ManualEncounterDraft(title="Many wards", entities=[participant(i) for i in ids],
+                                 effects=dict(active=active, pending=[], recent=[], review_summons=[],
+                                              cursor=0, processed=0))
+    source = prepared.model_copy(update={"draft": draft})
+    with pytest.raises(ApplicationStateValidationError, match="fresh encounter limits"):
+        initialize_draft(source)
+    with pytest.raises(ValidationError, match="700 KiB"):
+        initialize_draft(source, fresh_ids=True)
