@@ -88,21 +88,24 @@ function CreaturePicker({draft,ids,set,summons=false}:{
 }
 
 export function EffectAuthor({draft,source,change,done,condition}:{condition?:string;draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
-  const [item,set]=useState<OngoingEffect>(()=>({id:crypto.randomUUID(),source_id:source,name:condition??'',notes:'',
-    target_ids:[],summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
-  const patch=(partial:Partial<OngoingEffect>)=>set({...item,...partial});
+  const [item,set]=useState<Omit<OngoingEffect,'target_ids'>>(()=>({id:crypto.randomUUID(),source_id:source,name:condition??'',notes:'',
+    summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
+  const patch=(partial:Partial<typeof item>)=>set({...item,...partial});
   const active=draft.effects?.active??[];
   const prior=item.concentration&&active.find(row=>row.source_id===source&&row.concentration);
   const blocked=expiredIds(active);
   if(prior) planEffectEnd(active,prior.id).ended.forEach(row=>blocked.add(row.id));
   const standard=draft.schema==='dmb_combat_encounter_draft_v1';
+  // An explicit empty selection must stay empty. Only default while a step exists.
+  const [pickedTargets,pickTargets]=useState<string[]>();
+  const targets=pickedTargets??(item.instructions.length?[source]:[]);
   const advanced=!!(item.concentration||item.rounds_left!==null||item.instructions.length||
-    item.target_ids.length||item.notes.trim()||item.owner_id||item.summon_ids.length);
+    targets.length||item.notes.trim()||item.owner_id||item.summon_ids.length);
   const options=<>
     <label className="effect-focus"><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
     <label>Rounds <input type="number" min={1} max={9999} placeholder="∞" value={item.rounds_left??''}
       onChange={e=>patch({rounds_left:e.target.value?Number(e.target.value):null})}/></label>
-    <CreaturePicker draft={draft} ids={item.target_ids} set={target_ids=>patch({target_ids})}/>
+    <CreaturePicker draft={draft} ids={targets} set={pickTargets}/>
     {item.instructions.map((step,i)=><Instruction key={i} step={step}
       set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
       remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
@@ -135,9 +138,9 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
         base={...draft,entities:draft.entities.map(row=>row===actor?{...actor,conditions}:row)};
         if(!advanced)return base;
       }
-      if(item.instructions.length&&!item.target_ids.length) throw new Error('Use Add targets to choose at least one affected creature.');
+      if(item.instructions.length&&!targets.length) throw new Error('Use Add targets to choose at least one affected creature.');
       if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
-      return beginEffect(base,{...item,name,instructions:item.instructions.map(step=>({
+      return beginEffect(base,{...item,name,target_ids:targets,instructions:item.instructions.map(step=>({
         ...step,instruction:step.instruction.trim()||step.action,
       }))},prior?prior.id:undefined);
     })) done();
