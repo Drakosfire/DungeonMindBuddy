@@ -266,3 +266,29 @@ def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, s
     assert dispatches == [op]
     assert reads == [str(op), str(op)]
     assert retries == [op, op]
+
+
+def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, native_core_dsn, monkeypatch):
+    from application_state.world_catalog.service import get_world
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
+    from tests.application_state.test_purge_journal import _insert
+
+    reserved = _catalog().records[3].model_copy(update={"access_grants": []})
+    save_world(reserved, expected_revision=0)
+    world = reserved.world_id
+    space = reserved.native_graph_binding.native_world_id
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    monkeypatch.setattr(source, "_repository", lambda: repo)
+
+    def authorize(target):
+        assert target == world
+        assert get_world(target).record.owner_subject == reserved.owner_subject
+
+    active = initialize_empty_world_graph(world, authorize_world=authorize)
+    assert get_world(world).record == active
+    assert active.native_graph_binding.status == "active"
+    assert active.native_graph_binding.initialization_revision_id == repo.get_head(space).head_revision_id
+    with psycopg.connect(stamp_dsn) as conn:
+        with conn.transaction(force_rollback=True):
+            _insert(conn, world, space, target_kind="world")
