@@ -434,8 +434,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       return next;
     });
   },[]);
-  const [pickerOpen,setPickerOpen]=useState(false);
-  useLayoutEffect(()=>{setPickerOpen(false);},[draftKey,expanded]);
+  const [pickerSlot,setPickerSlot]=useState<string>();
+  const pickerOpen=expanded && pickerSlot===draftKey;
+  useLayoutEffect(()=>{setPickerSlot(undefined);},[draftKey,expanded]);
+  const setPickerOpen=(open:boolean)=>setPickerSlot(open ? draftKey : undefined);
   const conflict=rows.some(row=>row.refused);
   const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)

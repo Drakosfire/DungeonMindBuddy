@@ -1061,6 +1061,22 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(textBetween).not.toHaveBeenCalled();
 });
 
+it("retires an open picker before navigation can start another catalog read",async()=>{
+  const objects=vi.mocked(getNativeGraphObjects);
+  objects.mockImplementation(()=>new Promise(()=>{}));
+  const view=render(fourth());
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(objects).toHaveBeenCalled();
+  objects.mockClear();
+  view.rerender(fourth(atlas,true,"players"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  view.rerender(fourth());
+  expect(screen.getByRole("button",{name:"@ Reference"})).toHaveAttribute("aria-expanded","false");
+  expect(objects).not.toHaveBeenCalled();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+});
+
 it("defers a peer refresh until the reference search closes",async()=>{
   const peer=peerChannel();
   render(fourth());
