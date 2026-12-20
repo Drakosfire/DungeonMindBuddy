@@ -122,7 +122,8 @@ def claim(target: PurgeTarget, *, authorize) -> bool:
         return _receipt(conn, target) is True
 
 
-def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bool = True) -> None:
+def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bool = True,
+                                 retry: str = "Retry opening the encounter.") -> None:
     """Fence snapshot admission against a concurrently claimed deletion."""
     ids = sorted(set(statblock_ids))
     if not ids:
@@ -136,7 +137,7 @@ def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bo
         (ids,),
     )
     if not wait and not all(row[0] for row in acquired):
-        raise ApplicationStateConflictError("Statblock mechanics are changing. Retry opening the encounter.")
+        raise ApplicationStateConflictError(f"Statblock mechanics are changing. {retry}")
     # A separate statement sees claims committed while we waited for the locks.
     if conn.execute(
         "SELECT 1 FROM mechanics_revision.purge WHERE statblock_id = ANY(%s::text[]) LIMIT 1",
