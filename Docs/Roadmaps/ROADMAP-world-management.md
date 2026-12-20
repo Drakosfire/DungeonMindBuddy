@@ -476,3 +476,12 @@ competing workers without keeping a database transaction open across HTTP.
 Only an empty provider 204 earns an acknowledgement. Retry the original
 operation after interruption or a false result. Confirmed IDs are skipped.
 Provider success leaves the APP and draft fences intact until local retirement.
+
+APP0286 · Run erase_world_statblock_files after all reserved provider
+revisions are acknowledged. On retry, only the originally indexed,
+provider-confirmed draft IDs may be absent from the index while their files
+remain. Check the remaining file hashes before unlinking. Record file
+removal after verifying absence. The terminal World transaction completes
+those reservations, removes exact revision payloads and portrait copies,
+and rolls them back together on failure. Retain identifier-only receipts.
+The provider-aware preview and end-to-end coordinator remain pending.

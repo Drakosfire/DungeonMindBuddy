@@ -156,9 +156,9 @@ def review_world_statblocks(root: Path, world_ids: set[str]) -> dict[str, WorldS
 
 
 @contextmanager
-def locked_statblock_review(root: Path, world: str):
+def locked_statblock_review(root: Path, world: str, *, removed_index: frozenset[str] = frozenset()):
     """Hold current drafts, cache publication and retained journals through unlink."""
-    with locked_draft_batch(root, {world}) as batch, _JournalLocks() as locks:
+    with locked_draft_batch(root, {world}, removed_index=removed_index) as batch, _JournalLocks() as locks:
         yield _review(root, *batch, locks=locks)[world]
 
 

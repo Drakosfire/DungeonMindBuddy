@@ -1303,9 +1303,11 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
     mechanics = import_module("application_state.migrations.versions.20261219_0275_world_mechanics")
     reservations = import_module("application_state.migrations.versions.20261219_0284_world_statblock_claim")
     acknowledgements = import_module("application_state.migrations.versions.20261219_0285_world_statblock_ack")
+    retirement = import_module("application_state.migrations.versions.20261219_0286_world_statblock_retirement")
     engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
     try:
         with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            retirement.downgrade()
             acknowledgements.downgrade()
             reservations.downgrade()
             mechanics.downgrade()
@@ -1332,6 +1334,7 @@ def test_saved_work_fence_runtime_save_with_restricted_defaults(saved_work):
             db.exec_driver_sql("GRANT INSERT ON mechanics_revision.purge TO dmb_app_runtime")
             reservations.upgrade()
             acknowledgements.upgrade()
+            retirement.upgrade()
             db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
             assert db.exec_driver_sql("""SELECT NOT has_column_privilege(
                 current_user, 'mechanics_revision.purge', 'world_operation_id', 'INSERT')""").scalar_one()
