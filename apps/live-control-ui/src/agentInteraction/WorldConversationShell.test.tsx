@@ -736,6 +736,28 @@ it("keeps conversation when the workspace registration is pending, foreign or mi
 });
 
 
+it("answers a retained Adventure sheet choice from a fourth workspace without a false View link",async()=>{
+  effect="choice";
+  const view=render(shell("plan"));
+  send("Prepare the combat.");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  view.unmount();
+  const question_turn=saved[0].turn_id;
+  saved[0].user_question={question_turn,mode:"choose",surfaces:["plan","workspace"],
+    prompt:"Which saved sheet should I use?",preview:"Two Wardens",consequence:"Choosing prepares combat.",
+    choices:[choiceKey,crypto.randomUUID()].map((key,i)=>({key,name:i?"Wardens":"Warden",
+      kind:"saved sheet",detail:"",view:null}))};
+  effect="roster";
+  render(fourth());
+  const pick=await screen.findByRole("button",{name:"Warden saved sheet"});
+  expect(screen.queryByRole("link",{name:/View/})).toBeNull();
+  fireEvent.click(pick);
+  await screen.findByText("Created a roster with 8 combatants.");
+  expect(requests[1].message).toBe("Warden · saved sheet");
+  expect(requests[1].conversation_baseline.question_answer).toEqual({question_turn,action:"select",key:choiceKey});
+  expect(requests[1].origin_work).toBeUndefined();
+});
+
 it.each(["select","cancel","search","apply","text","reject"] as const)("answers a recovered question across origins with %s",async action=>{
   effect=action==="apply"?"preview":action==="search"?"search":"choice";
   loseTerminal=action==="select";

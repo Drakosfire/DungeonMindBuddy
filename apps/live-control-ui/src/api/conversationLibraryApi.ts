@@ -89,7 +89,7 @@ export interface UserQuestion {
   consequence: string
   mode: 'choose' | 'search' | 'preview'
   no_match?: true
-  choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string}}[]
+  choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string} | null}[]
 }
 
 export function validQuestion(value: unknown, turn: string): value is UserQuestion {
@@ -98,7 +98,7 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
   return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
     && Array.isArray(question.surfaces) && question.surfaces.length > 0
-    && question.surfaces.every(surface => ['build','plan','index','play'].includes(surface))
+    && question.surfaces.every(surface => ['build','plan','index','play','workspace'].includes(surface))
     && question.question_turn === turn && text(question.prompt) && text(question.preview)
     && Array.isArray(question.choices)
     && (question.mode === 'choose' ? question.choices.length > 0 && text(question.consequence)
@@ -107,11 +107,15 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
     && (!('no_match' in question) || (question.no_match === true && question.mode === 'search'))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])
       && uuid(c.key) && text(c.name) && text(c.kind) && typeof c.detail === 'string'
-      && exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
+      && (c.view === null ? c.kind === 'saved sheet' && c.detail === '' :
+        exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
       && ((c.view.path === '/graph' && c.view.parameter === 'node')
-        || (c.view.path === '/build' && c.view.parameter === 'documentId')))
+        || (c.view.path === '/build' && c.view.parameter === 'documentId'))))
     && new Set(question.choices.map(c => c.key)).size === question.choices.length
-    && new Set(question.choices.map(c => c.view.path + ':' + c.view.id)).size === question.choices.length
+    && (question.choices.every(c=>c.view !== null)
+      ? new Set(question.choices.map(c => c.view!.path + ':' + c.view!.id)).size === question.choices.length
+      : question.choices.length > 1 && question.choices.every(c=>c.view === null)
+        && new Set(question.choices.map(c => c.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))).size === question.choices.length)
 }
 
 /** An owner can answer without reserving a write. Never accept a receipt for that reply. */

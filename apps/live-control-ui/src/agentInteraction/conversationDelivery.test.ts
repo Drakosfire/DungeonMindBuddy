@@ -105,6 +105,19 @@ it("checks question identity, ownership, links and transitions on delivery and r
   expect(()=>decodeDiscussion(answered,{...reply,previous_question:conversation})).toThrow();
 });
 
+it("rejects indistinguishable, mixed or incomplete saved sheet choices",()=>{
+  const {saved_turn:s}=fixture();
+  const choice={key,name:"Warden",kind:"saved sheet",detail:"",view:null};
+  const other={...choice,key:conversation,name:"Wardens"};
+  const question={question_turn:turn,surfaces:["workspace"],prompt:"Which sheet?",preview:"Two Wardens",
+    consequence:"Choose a match.",mode:"choose",choices:[choice,other]};
+  const response={...s,provenance:{...s.provenance,capability_reply:true},user_question:question};
+  expect(decodeDiscussion(delivery,response).user_question).toEqual(question);
+  for(const choices of [[choice],[choice,{...other,name:" WARDEN "}],[choice,{...other,kind:"person"}],
+      [choice,{...other,view:{path:"/graph",parameter:"node",id:"other"}}]])
+    expect(()=>decodeDiscussion(delivery,{...response,user_question:{...question,choices}})).toThrow();
+});
+
 const roster={turn_id:turn,document_id:conversation,scene_id:"scene:gate",encounter_id:key,
   revision:1,roster_count:8,outcome:"created"};
 

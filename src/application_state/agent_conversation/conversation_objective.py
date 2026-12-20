@@ -208,6 +208,14 @@ def append_transition(conn, turn, change: Transition):
     owner = catalog.CAPABILITIES.get(change.capability)
     if not owner or (pending and not owner.owns(pending)):
         raise ApplicationStateConflictError("Wrong question payload")
+    if pending:
+        # Reject unvalidated model_copy updates before they can poison later admission.
+        try:
+            restored = owner.restore(pending.model_dump(mode="json"))
+        except ValueError as exc:
+            raise ApplicationStateConflictError("Invalid saved question") from exc
+        if restored != pending:
+            raise ApplicationStateConflictError("Saved question changed during serialization")
     root = turn.effect_root
     claim = conn.execute(
         """SELECT origin_turn, opening->'continuation', grant_basis FROM agent.capability_claim

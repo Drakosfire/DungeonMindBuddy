@@ -45,8 +45,8 @@ function QuestionOptions({card}: {card: QuestionCard}) {
         <strong>{c.name}</strong>
         <span>{[c.kind === 'object' && c.detail ? '' : c.kind, c.detail].filter(Boolean).join(' · ')}</span>
       </button>
-      <a target="_blank" rel="noopener noreferrer" aria-label={'View ' + labels[i]}
-        href={c.view.path + '?' + new URLSearchParams({world, [c.view.parameter]:c.view.id})}>View ↗</a>
+      {c.view && <a target="_blank" rel="noopener noreferrer" aria-label={'View ' + labels[i]}
+        href={c.view.path + '?' + new URLSearchParams({world, [c.view.parameter]:c.view.id})}>View ↗</a>}
     </div>)}
     {choices.length > 0 && <button type="button" onClick={()=>send('None of these',
       {question_turn, action:'reject'})}>None of these</button>}

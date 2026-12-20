@@ -234,6 +234,91 @@ def test_decline_unbound_roster(monkeypatch, failure):
         exercise(monkeypatch, inputs, rows)
 
 
+@pytest.mark.parametrize("reference", [False, True])
+def test_choice_uses_the_full_card_link_projection(monkeypatch, reference):
+    from application_state.agent_conversation.roster_question import PendingRoster
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    inputs = offer()
+    path = f"/build?documentId={uuid4()}"
+    raw = "Two [Wardens][sheet]" if reference else f"Two [Wardens]({path})"
+    inputs["body"] = raw + " guard the gate. A Shade waits below.\n" + (f"\n[sheet]: {path}\n" if reference else "")
+    visible, _ = retained_quote_locator(inputs["body"], saved_citations=True)
+    inputs["mechanics"].append(("Wardens", uuid4(), dict(inputs["mechanics"][0][2], statblock_id="sb_2")))
+
+    async def check(*args):
+        return dict(grounding="supported", group_0="ambiguous", group_1="unique")
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=["creature_0", "creature_2"], quote="Two Wardens", count=2),
+        dict(creatures=["creature_1"], quote="A Shade", count=1)], visible=visible)
+    first = review.operation_id
+    pending = PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    restored = PendingRoster.model_validate_json(pending.model_dump_json())
+    assert restored.card()["preview"] == "Two Wardens"
+    assert path not in str(restored.card())
+    assert restored.current.choices[0].row.quote == raw
+
+
+def test_each_sheet_pick_retains_previous_matches_and_rotates_the_answer_key(monkeypatch):
+    from application_state.agent_conversation.roster_question import PendingRoster, SheetReply
+
+    inputs = offer()
+    inputs["body"] += "One Rat scurries below."
+    for index, name in enumerate(("Wardens", "Shades", "Rat"), 2):
+        inputs["mechanics"].append((name, uuid4(), dict(inputs["mechanics"][0][2], statblock_id=f"sb_{index}")))
+
+    async def check(*args):
+        return dict(grounding="supported", group_0="ambiguous", group_1="ambiguous", group_2="unique")
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=["creature_0", "creature_2"], quote="Two Wardens", count=2),
+        dict(creatures=["creature_1", "creature_3"], quote="A Shade", count=1),
+        dict(creatures=["creature_4"], quote="One Rat", count=1)])
+    first = review.operation_id
+    pending = PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    from dataclasses import replace
+    with pytest.raises(ValueError, match="initial question"):
+        PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256, picks=(0,))
+    group, second_group = review.gaps
+    a, b = group.choices
+    for changed in ({"count": 7}, {"start": b.row.start+1, "end": b.row.end+1},
+                    {"quote": "Two Invaders"}, {"quote": second_group.quote, "start": second_group.choices[0].row.start,
+                                                "end": second_group.choices[0].row.end}):
+        swapped = replace(b, row=b.row.model_copy(update=changed))
+        altered = replace(review, gaps=(replace(group, choices=(a, swapped)), second_group))
+        with pytest.raises(ValueError, match="displayed card passage"):
+            PendingRoster(review=altered, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    card = pending.card()
+    assert card["preview"] == "Two Wardens"
+    assert "sb_" not in str(card) and str(review.pin.document_id) not in str(card)
+    with pytest.raises(ValueError, match="displayed card passage"):
+        altered = replace(review, gaps=(replace(group, quote="Something else"), second_group))
+        PendingRoster(review=altered, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    chosen = card["choices"][1]["key"]
+    second = uuid4()
+    reply = pending.selection(question_turn=first, turn_id=second, key=chosen)
+    next_offer = pending.advance(second, reply)
+    restored = PendingRoster.model_validate_json(next_offer.model_dump_json())
+    assert restored.review == review and restored.card()["preview"] == "A Shade"
+    third = uuid4()
+    with pytest.raises(ValueError, match="Stale"):
+        restored.advance(third, reply)
+    with pytest.raises(ValueError, match="not offered"):
+        restored.selection(question_turn=second, turn_id=third, key=chosen)
+    with pytest.raises(ValueError, match="No roster selection"):
+        restored.advance(third, SheetReply(question_turn=second, turn_id=third, change="cancel"))
+    repeated = restored.advance(third, SheetReply(question_turn=second, turn_id=third, change="unresolved"))
+    assert repeated.picks == (1,) and repeated.review == review
+    last = uuid4()
+    complete = repeated.advance(last, repeated.selection(question_turn=third, turn_id=last,
+                                                        key=repeated.card()["choices"][0]["key"]))
+    assert complete.operation_id == last and complete.pin == review.pin
+    assert [row.draft_id for row in complete.rows] == [inputs["mechanics"][i][1] for i in (2, 1, 4)]
+
+
 @pytest.mark.parametrize("case", ["plural", "checker_only", "normalized", "missing", "empty", "missing_vote"])
 def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     inputs = offer()
@@ -262,6 +347,11 @@ def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     assert [m.name for m in review.matches] == (["Shade"] if shade else [])
     gap = review.gaps[0]
     assert gap.quote == "Two Wardens" and gap.count == 2
+    if case != "plural":
+        from application_state.agent_conversation.roster_question import PendingRoster
+        with pytest.raises(ValueError):
+            PendingRoster(review=review, origin_turn=review.operation_id, question_turn=review.operation_id,
+                          revision_id=review.body_sha256)
     if case == "missing_vote":
         assert gap.reason == "missing" and not gap.choices
         for index in (0, 1):

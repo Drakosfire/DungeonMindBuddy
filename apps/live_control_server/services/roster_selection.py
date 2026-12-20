@@ -1,12 +1,9 @@
 """Resolve an explicitly requested roster. Never infer intent or grant mutation authority."""
-from dataclasses import dataclass
 from hashlib import sha256
 from itertools import islice
-from typing import Literal
-from unicodedata import normalize
-from uuid import UUID
 
 from application_state.agent_conversation.model_markdown import retained_quote_locator
+from application_state.agent_conversation.roster_question import RosterGap, RosterReview, SheetChoice, name_key
 from application_state.combat_encounters.scene_roster import (
     ExpectedEncounter, PlanScenePin, PrepareSceneRosterRequest, SceneRosterRow,
 )
@@ -18,52 +15,6 @@ quote containing quantity and creature. List every plausible offered alias in cr
 including competing singular and plural names. Do not substitute a similar creature.
 For a missing sheet keep the group with an empty list. Never discard the other groups.
 Exclude speculative reinforcements, bystanders and environmental effects."""
-
-
-@dataclass(frozen=True)
-class SheetChoice:
-    name: str
-    row: SceneRosterRow
-
-
-@dataclass(frozen=True)
-class RosterGap:
-    quote: str
-    count: int
-    reason: Literal["missing", "ambiguous", "unresolved"]
-    choices: tuple[SheetChoice, ...]
-
-
-@dataclass(frozen=True)
-class RosterReview:
-    """Host-only. These matches are provisional and cannot be passed to prepare."""
-    operation_id: UUID
-    pin: PlanScenePin
-    expected: ExpectedEncounter | None
-    title: str
-    body_sha256: str
-    matches: tuple[SheetChoice, ...]
-    gaps: tuple[RosterGap, ...]
-    composition_supported: bool
-
-    def with_answers(self, choices: dict[str, int]) -> PrepareSceneRosterRequest:
-        """Resolve verified GM picks against this host-held offer. No new aliases or card."""
-        if (not self.composition_supported or not self.gaps
-                or set(choices) != {gap.quote for gap in self.gaps}):
-            raise ValueError("Unresolved roster evidence")
-        rows = [match.row for match in self.matches]
-        for gap in self.gaps:
-            index = choices[gap.quote]
-            if (gap.reason != "ambiguous" or len(gap.choices) < 2
-                    or type(index) is not int or not 0 <= index < len(gap.choices)):
-                raise ValueError("Expected a choice among offered sheets")
-            rows.append(gap.choices[index].row)
-        return PrepareSceneRosterRequest(operation_id=self.operation_id, pin=self.pin, expected=self.expected,
-            body_sha256=self.body_sha256, title=self.title, rows=tuple(sorted(rows, key=lambda row: row.start)))
-
-
-def _name_key(name):
-    return " ".join(normalize("NFKC", name).casefold().split())
 
 
 def _closed(**properties):
@@ -156,28 +107,29 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         instructions=_INSTRUCTIONS, schema=_closed(rows=dict(type="array", items=row)),
         name="scene_roster", effort="low", validate=lambda answer: _validate(answer, visible, names, locate))
     checks = await _check(action, visible, names, proposal)
+    digest = sha256(body.encode()).hexdigest()
     matches, gaps = [], []
     for index, item in enumerate(proposal):
         quote, count = item["quote"], item["count"]
         start, end = spans[index]
-        keys = {_name_key(names[a]) for a in item["creatures"]}
+        binding = RosterGap.passage(digest, quote, count, start, end, body[start:end])
+        keys = {name_key(names[a]) for a in item["creatures"]}
         options = tuple(SheetChoice(name, SceneRosterRow(draft_id=draft, locator=locator, count=count,
                         start=start, end=end, quote=body[start:end]))
-                        for name, draft, locator in entries if _name_key(name) in keys)
+                        for name, draft, locator in entries if name_key(name) in keys)
         decision = checks[f"group_{index}"]
         if decision == "unique" and len(options) == 1:
             matches.append(options[0])
         elif not names or decision == "missing":
-            gaps.append(RosterGap(quote, count, "missing", ()))
+            gaps.append(RosterGap(quote, count, "missing", (), binding))
         # Multiple host-bound options always need the GM. A split vote cannot
         # select one, but it must not discard an explicit choice between them.
         elif decision == "ambiguous" or len(options) > 1:
-            gaps.append(RosterGap(quote, count, "ambiguous", options))
+            gaps.append(RosterGap(quote, count, "ambiguous", options, binding))
         else:
-            gaps.append(RosterGap(quote, count, "unresolved", options))
+            gaps.append(RosterGap(quote, count, "unresolved", options, binding))
     if len({m.row.locator.statblock_id for m in matches}) != len(matches):
         raise ValueError("Repeated roster identity")
-    digest = sha256(body.encode()).hexdigest()
     supported = checks["grounding"] == "supported"
     if gaps or not supported:
         return RosterReview(operation_id, PlanScenePin.model_validate(pin),
