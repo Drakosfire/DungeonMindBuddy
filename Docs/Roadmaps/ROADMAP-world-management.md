@@ -799,6 +799,7 @@ within each run. Timings exclude browser, HTTP and destructive work.
 Connection counts did not change. The single-item sample was slower.
 At 32 Worlds the APP inventory phase fell from 827.0 to 311.6 ms. The
 remaining provider and display phase fell from 596.5 to 232.5 ms.
-21 focused checks passed. The isolated Chromium workflow retained order
+22 focused checks passed, including worker cleanup on failure.
+The isolated Chromium workflow retained order
 through two-World review, one interrupted receipt, fresh-tab recovery
 and peer refresh. No production performance claim.

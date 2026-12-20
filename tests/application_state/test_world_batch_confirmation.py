@@ -384,3 +384,38 @@ def test_world_reads_limit_workers_and_propagate_request_context():
     assert len({thread for _, thread in results}) == 3
     assert request.get() == "owner"
     assert ordered_world_reads(lambda key: get_ident(), ["single"]) == [get_ident()]
+
+
+def test_world_read_failure_drains_running_workers_and_preserves_error(monkeypatch):
+    from threading import Event
+
+    from apps.live_control_server.services import world_local_review as review
+
+    acquired, release, released = Event(), Event(), Event()
+    failure = RuntimeError("inventory failed")
+    wait = review.wait
+
+    def read(key):
+        if key == "broken":
+            assert acquired.wait(timeout=5)
+            raise failure
+        acquired.set()
+        try:
+            assert release.wait(timeout=5)
+        finally:
+            released.set()
+
+    def drain(pending):
+        assert acquired.is_set() and not released.is_set()
+        release.set()
+        return wait(pending)
+
+    monkeypatch.setattr(review, "wait", drain)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            review.ordered_world_reads(read, ["broken", "locked"])
+        assert caught.value is failure
+        assert released.is_set()
+    finally:
+        release.set()
+    assert review.ordered_world_reads(str.upper, ["a", "b"]) == ["A", "B"]
