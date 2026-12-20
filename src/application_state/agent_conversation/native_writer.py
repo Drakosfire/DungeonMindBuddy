@@ -368,6 +368,9 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 raise ValueError("Discussion draft must be read-only")
         from .build_related_pages import ROLE, records
         from .world_session_answers import selected_records, writer_records
+        from .world_statblock_selection import writer_records as sheet_records
+        if sheets := sheet_records(execution):
+            frame["saved_statblocks"] = sheets
         if selected_records(execution):
             frame["completed_sessions"] = writer_records(execution)
         reads = records(execution)
@@ -530,6 +533,9 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
             if records(execution):
                 keys.add("related_authored_pages")
             from .world_session_answers import selected_records
+            from .world_statblock_selection import WorldSheetRead
+            if any(type(event) is WorldSheetRead for event in execution.events):
+                keys.add("saved_statblocks")
             if selected_records(execution):
                 keys.add("completed_sessions")
             if requested_saved_origin(execution):

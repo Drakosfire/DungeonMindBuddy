@@ -483,6 +483,13 @@ class PlanJevDispatch:
                 else:
                     validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
             a = self.adapter
+            if getattr(a.request, "world_question", False) and not semantic:
+                from application_state.agent_conversation.world_statblock_selection import PREFIX as SHEET_PREFIX
+                if any(row.handle.startswith(SHEET_PREFIX)
+                       for row in (*self.parent.candidates, *self.parent.examined_candidates)):
+                    check = getattr(a, "authorize_saved_context", None)
+                    if not callable(check) or check(a.fence.turn.world_id) is not None:
+                        raise PermissionError("World sheet access changed before selection")
             pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
                     or getattr(a, "_build_native_acquisition_services", None) is not None

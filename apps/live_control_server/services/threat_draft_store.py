@@ -430,11 +430,14 @@ def find_threat_draft_for_candidate(
     return None
 
 
-def saved_mechanics_refs(root: Path, *, world_id: str, optional_lookup: bool = False) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
+def saved_mechanics_refs(
+    root: Path, *, world_id: str, optional_lookup: bool = False, only_draft: str | None = None,
+) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
     """Detach only saved identities before taking any acceptance journal lock."""
     with _store_lock(root, optional_lookup=optional_lookup):
         store_root = _resolved_store(root)
-        drafts = (_read_draft_file(store_root, key) for key in _load_index(root).draft_ids)
+        drafts = (_read_draft_file(store_root, key) for key in _load_index(root).draft_ids
+                  if only_draft is None or key == only_draft)
         return tuple(
             (draft.draft_id, draft.accepted_mechanics_ref) for draft in drafts
             if isinstance(draft, ThreatDraftV2)

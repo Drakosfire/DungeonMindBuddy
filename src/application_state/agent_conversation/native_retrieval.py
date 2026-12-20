@@ -358,7 +358,9 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     from .native_context import NativePlayWorldPendingV1
     if execution.policy.action.surface_id == "world":
         from .world_session_selection import require_offer
+        from .world_statblock_selection import require_offer as require_sheet_offer
         require_offer(execution.events[:auth.sequence], parent)
+        require_sheet_offer(execution.events[:auth.sequence], parent)
     if saved_origin := getattr(parent, "saved_origin", None):
         action = execution.policy.action
         if (action.surface_id != "world" or saved_origin != turn.provenance.surface_id

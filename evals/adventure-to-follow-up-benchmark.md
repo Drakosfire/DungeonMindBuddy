@@ -217,6 +217,12 @@ then change the source revision before a follow-up. A same-name sheet
 cannot replace a verified association. Keep these checks separate from
 the attached brainstorming control and its scoring.
 
+Repeat the by-name question from Home with no document, Build, and Adventure
+with and without a session. Check that the same World revision is available,
+that unselected sheets stay out of the answer context, and that a sheet
+alone supplies no evidence of participation. A changed or unavailable sheet
+must leave the rest of the discussion usable.
+
 #### Writer check for opening a brainstorm
 
 The retained answer correctly used the existing statblock and distinguished

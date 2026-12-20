@@ -2747,6 +2747,7 @@ class AgentConversationService:
         related_page_materializer=None,
         saved_statblock_materializer=None,
         session_authorize=None,
+        sheet_authorize=None,
         authored_object_result_proof=None,
         authored_prepared_request_json=None,
         plan_authoring_reservation=None,
@@ -2958,6 +2959,11 @@ class AgentConversationService:
                 return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
+                from .world_statblock_selection import WorldSheetRead, require_selection as require_sheet_selection
+                if type(event) is WorldSheetRead:
+                    require_sheet_selection(execution, event)
+                    if not callable(sheet_authorize) or sheet_authorize(turn.world_id) is not None:
+                        raise ApplicationStateConflictError("World access changed before saving sheet evidence")
                 from .world_session_selection import WorldSessionRead, materialize
                 if type(event) is WorldSessionRead:
                     event = materialize(execution, event, session_authorize)
@@ -3688,6 +3694,16 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
+
+    def record_world_sheet_read(self, world_id, conversation_id, turn_id, *,
+                                expected_revision, expected_attempt, event, authorize):
+        from .world_statblock_selection import WorldSheetRead
+
+        if type(event) is not WorldSheetRead:
+            raise ApplicationStateValidationError("Expected a World sheet read")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id", sheet_authorize=authorize)
 
     def record_world_session_read(self, world_id, conversation_id, turn_id, *,
                                   expected_revision, expected_attempt, event, authorize):

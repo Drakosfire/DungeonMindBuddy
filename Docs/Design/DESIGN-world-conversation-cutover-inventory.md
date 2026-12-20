@@ -265,7 +265,21 @@ The [Build source tests](../../tests/test_surface_native_build_ordinary.py) sepa
 
 Optional name discovery takes the draft index and each acceptance journal lock without waiting. If either is busy, discard the scan and keep only independently verified references. A later lookup can try again. Explicit saves and revision reads retain their locking behavior. [Contention checks](../../tests/test_statblock_saved_revisions.py) hold each lock across a lookup and repeat it after release.
 
-These checks use simulated decisions and disposable PostgreSQL. Discovery of a new sheet through the shared World opening and signed-in verification remain open.
+### C3 · Discover a saved creature from World conversation
+
+The [World inventory](../../apps/live_control_server/services/world_conversation_catalog.py) captures accepted names and host-only revision pointers after a source decision. It uses the same nonblocking locks as Build. The [read contract](../../src/application_state/agent_conversation/world_statblock_selection.py) ties each selection to an unused offer. Recheck access before sending names, opening the chosen revision, saving the read and sending its mechanics. An unavailable read supplies no facts or link. Select only from accepted versions. A later manual revision cannot silently replace one. The writer gets the same mechanical fields as Build. A sheet cannot establish participation.
+
+[Route checks](../../tests/test_plan_jev_harness.py) run the same question through Home, Build and Adventure with and without a session. They use disposable PostgreSQL, simulated hosted identity and simulated model responses. Check lost delivery, exact revision links, modified hit points, foreign World replay, revoked access, stale revisions and service loss. Direct discussion opens no catalog.
+
+**Development observation on 7e76e1329d5 plus this change.** In local Chromium the GM asked “How many hit points does the Ironhide Brute have?” The World host returned 68 (8d10 + 24) and the exact link to revision `rev_000317` after reload. One send, one saved first attempt and one exact read per run. No draft or domain write. The accepted revision used a synthetic statblock service. The requested and returned models were Jev 1.14.0 and gpt-6-luna. Their combined token counts and reported turn times were as follows.
+
+| Origin and retrieval state | Calls | Input | Output | Writer uncached / cached input | Time | Other saved pages opened |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Adventure before showing the read result to Jev | 5 | 6,470 | 831 | 1,570 / 0 | 3,154 ms | 1 |
+| Adventure with the read result | 4 | 5,330 | 792 | 1,401 / 0 | 2,884 ms | 0 |
+| Home with World selected, no document | 4 | 5,073 | 750 | 3 / 1,398 | 2,583 ms | 0 |
+
+Jev cache splits and cost were unavailable. Each run also searched the corpus. This sample cannot establish a general speedup. Bare Home under local operator showed no composer before World selection. No model call or write occurred there. Signed-in evidence, reviewed PDF detail for newly discovered World sheets and live qualification remain open.
 
 ### C3 · Saved draft and variant review
 

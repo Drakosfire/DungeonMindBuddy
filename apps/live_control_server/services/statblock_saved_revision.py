@@ -119,6 +119,15 @@ def _exact(client,locator):
     return exact
 
 
+def read_accepted_definition(locator):
+    """Read only the exact revision selected from the authorized acceptance catalog."""
+    client = build_statblock_v1_client()
+    try:
+        return _exact(client, locator).definition.model_dump(mode="json")
+    finally:
+        client.close()
+
+
 def summary(record):
     return dict(operation_id=str(record.operation_id),state=record.state,base=record.base.model_dump(mode='json'),
         result=record.result.model_dump(mode='json') if record.result else None,refusal_code=record.refusal_code,
@@ -151,9 +160,10 @@ def open_version(root,*,world_id,draft_id,revision_id,client=None):
         if owns:active.close()
 
 
-def iter_saved_mechanics(root, *, world_id, optional_lookup=False):
+def iter_saved_mechanics(root, *, world_id, optional_lookup=False, only_draft=None):
     """Yield verified names and exact saved locators without opening mechanics."""
-    for draft_id, ref in saved_mechanics_refs(root, world_id=world_id, optional_lookup=optional_lookup):
+    for draft_id, ref in saved_mechanics_refs(root, world_id=world_id, optional_lookup=optional_lookup,
+                                               only_draft=only_draft):
         locator, proof = _verified_origin(root, draft_id, ref, optional_lookup=optional_lookup)
         yield proof.request_body["definition"]["identity"]["name"], draft_id, locator
 

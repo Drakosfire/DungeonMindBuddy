@@ -244,7 +244,10 @@ class PlanJevDriver:
         result.extend(self._related_saved_page_candidates())
         if getattr(self.adapter.request, "world_question", False):
             from application_state.agent_conversation.world_session_selection import candidates
-            result.extend(candidates(self.adapter._broker_execution().events))
+            from application_state.agent_conversation.world_statblock_selection import candidates as sheet_candidates
+            events = self.adapter._broker_execution().events
+            result.extend(candidates(events))
+            result.extend(sheet_candidates(events))
         result.extend(self._saved_statblock_candidates())
         result.extend(self.native_sources.offered(view=source_view) if source_view is not None
                       else self.native_sources.offered())
@@ -398,9 +401,9 @@ class PlanJevDriver:
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
         from .world_conversation_catalog import discover_world_catalogs
-        pages, sessions = discover_world_catalogs(adapter)
+        pages, sessions, sheets = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
-            world_pages=pages, world_sessions=sessions,
+            world_pages=pages, world_sessions=sessions, world_sheets=sheets,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
@@ -503,7 +506,11 @@ class PlanJevDriver:
             def acquire_other(handle, following):
                 nonlocal combined_pages
                 from application_state.agent_conversation.world_session_selection import PREFIX, WorldSessionRead
-                if handle.startswith(PREFIX):
+                from application_state.agent_conversation.world_statblock_selection import PREFIX as SHEET_PREFIX
+                if handle.startswith(SHEET_PREFIX):
+                    from .world_conversation_catalog import acquire_sheet
+                    acquire_sheet(self.adapter, handle, admitted)
+                elif handle.startswith(PREFIX):
                     from uuid import uuid4
                     from .agent_turn_service import _require_fresh_execution_append
 
@@ -1022,6 +1029,9 @@ class PlanJevDriver:
         if self.rules is not None and self.rules.selected:
             examined.append(rules_candidate())
         examined.extend(self.saved_page_catalog[h][0] for h in sorted(self.attempted_saved_pages))
+        if getattr(self.adapter.request, "world_question", False):
+            from application_state.agent_conversation.world_statblock_selection import examined as examined_sheets
+            examined.extend(examined_sheets(self.adapter._broker_execution().events))
         if self.attempted_statblocks:
             from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
 

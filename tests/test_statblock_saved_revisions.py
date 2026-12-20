@@ -451,6 +451,11 @@ def test_lookup_opens_exact_saved_revision_in_selected_world(revision_case):
         p.root, p.draft.draft_id, _update_request(p.draft, description=p.draft.description).model_copy(update={"name": "Unrelated draft label", "expected_version": get_threat_draft(p.root, p.draft.draft_id).version}),
     )
     entries = list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))
+    assert service.read_accepted_definition(entries[0][2]) == p.revision.definition.model_dump(mode="json")
+    assert list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id, optional_lookup=True,
+                                             only_draft=p.draft.draft_id)) == entries
+    assert not list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id, optional_lookup=True,
+                                                 only_draft=str(uuid4())))
     assert [(label, draft_id, locator.model_dump(mode="json")) for label, draft_id, locator in entries] == [
         (name, p.draft.draft_id, p.request["base"]),
     ]
