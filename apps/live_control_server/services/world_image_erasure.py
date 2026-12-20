@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from application_state.engine import connect
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from application_state.media_deletion import check_foreign_image_links
-from application_state.world_catalog.purge import locked_purge_binding
+from application_state.world_catalog.purge import locked_world_review, require_world_reservation
 from apps.live_control_server.services import media_storage
 
 
@@ -35,13 +35,15 @@ def _drain(actor: str, world: str, operation: UUID, client: httpx.AsyncClient) -
         after = None
         complete = True
         while True:
-            with locked_purge_binding(actor_subject=actor, world_id=world) as (conn, binding):
-                if conn.execute("""
-                    SELECT 1 FROM workspace.purge_operation
+            with locked_world_review(actor_subject=actor, world_id=world) as (conn, binding):
+                claim = conn.execute("""
+                    SELECT request FROM workspace.purge_operation
                     WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
                       AND request->>'target_kind'='world' AND receipt IS NOT NULL AND cleaned_at IS NULL
-                """, (operation, actor, world, binding.space_id)).fetchone() is None:
+                """, (operation, actor, world, binding.space_id)).fetchone()
+                if claim is None:
                     raise ApplicationStateConflictError("Expected the current World removal receipt.")
+                require_world_reservation(binding, claim[0])
                 # The claim excludes further asset and link writes. Scan once per attempt.
                 if after is None:
                     check_foreign_image_links(conn, world)

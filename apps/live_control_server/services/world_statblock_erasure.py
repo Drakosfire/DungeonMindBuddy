@@ -11,7 +11,7 @@ from application_state.mechanics_revisions.purge import PurgeTarget, world_statb
 from apps.live_control_server.integrations.dungeonmind_statblocks.client import build_statblock_v1_client
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
 from application_state.errors import ApplicationStateConflictError
-from application_state.world_catalog.purge import ProvisioningReservation, PurgeBinding, locked_purge_binding
+from application_state.world_catalog.purge import WorldBinding, locked_world_review, require_world_reservation
 from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services import (
     statblock_acceptance_reconciliation as acceptance,
@@ -25,7 +25,7 @@ from apps.live_control_server.services.world_statblock_inventory import (
 )
 
 
-def statblock_manifest(binding: PurgeBinding | ProvisioningReservation,
+def statblock_manifest(binding: WorldBinding,
                        review: WorldStatblockInventory,
                        targets: tuple[PurgeTarget, ...] = ()) -> dict:
     """Persist in owner_preview.statblock_files when the confirmed operation is claimed."""
@@ -104,15 +104,16 @@ def erase_world_statblock_files(*, actor_subject: str, world_id: str, operation_
                                 verified_receipt: dict) -> None:
     """The coordinator verifies the native receipt before this step and retires APP afterward."""
     root = artifact_data_root()
-    with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+    with locked_world_review(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
         row = conn.execute("""
-            SELECT owner_preview->'statblock_files' FROM workspace.purge_operation
+            SELECT owner_preview->'statblock_files', request FROM workspace.purge_operation
             WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
               AND request->>'target_kind'='world' AND receipt=%s AND cleaned_at IS NULL
             FOR UPDATE NOWAIT
         """, (operation_id, actor_subject, world_id, binding.space_id, Jsonb(verified_receipt))).fetchone()
         if not row:
             raise ApplicationStateConflictError("Expected the current World removal receipt.")
+        require_world_reservation(binding, row[1])
         records = conn.execute("""
             SELECT statblock_id,world_id,draft_id,draft_version,expected_revision_id,provider_confirmed
             FROM mechanics_revision.purge WHERE world_operation_id=%s
@@ -158,14 +159,15 @@ def erase_world_provider_statblocks(*, actor_subject: str, world_id: str, operat
         if not session.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,0))",
                                ("world-statblock-erasure:" + world_id,)).fetchone()[0]:
             return False
-        with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+        with locked_world_review(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
             row = conn.execute("""
-                SELECT owner_preview FROM workspace.purge_operation
+                SELECT owner_preview, request FROM workspace.purge_operation
                 WHERE operation_id=%s AND owner_subject=%s AND world_id=%s AND space_id=%s
                   AND request->>'target_kind'='world' AND receipt=%s AND cleaned_at IS NULL
             """, (operation_id, actor_subject, world_id, binding.space_id, Jsonb(verified_receipt))).fetchone()
             if not row:
                 raise ApplicationStateConflictError("Expected the current World removal receipt.")
+            require_world_reservation(binding, row[1])
             records = conn.execute("""
                 SELECT statblock_id,world_id,draft_id,draft_version,expected_revision_id,provider_confirmed
                 FROM mechanics_revision.purge WHERE world_operation_id=%s ORDER BY draft_id

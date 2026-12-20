@@ -566,8 +566,8 @@ def test_world_claim_guards_owner_generation_until_terminal_cascade(application_
         assert conn.execute("SELECT FROM workspace.guest_world_owner_generation").fetchone() is None
 
 
-def test_finish_active_world_cleanup_rollback_and_replay(work, monkeypatch):
-    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+def test_finish_world_cleanup_rollback_and_replay(work, monkeypatch):
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
 
     dsn, doc, _, other = work
     operation = _receipt(dsn)
@@ -576,9 +576,9 @@ def test_finish_active_world_cleanup_rollback_and_replay(work, monkeypatch):
     for stale in (replace(binding, owner_subject="wrong"), replace(binding, space_id="changed"),
                   replace(binding, binding_version=1), replace(binding, catalog_revision=0)):
         with pytest.raises(ApplicationStateConflictError):
-            finish_active_world_cleanup(stale, operation, receipt)
+            finish_world_cleanup(stale, operation, receipt)
     with pytest.raises(ApplicationStateConflictError):
-        finish_active_world_cleanup(binding, operation, dict(receipt, purge_id="foreign"))
+        finish_world_cleanup(binding, operation, dict(receipt, purge_id="foreign"))
     execute = psycopg.Connection.execute
 
     def interrupted(conn, query, *args, **kwargs):
@@ -590,15 +590,15 @@ def test_finish_active_world_cleanup_rollback_and_replay(work, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(psycopg.Connection, "execute", interrupted)
         with pytest.raises(RuntimeError, match="lost before commit"):
-            finish_active_world_cleanup(binding, operation, receipt)
+            finish_world_cleanup(binding, operation, receipt)
     assert service.get_world("reviewed") is not None
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
         assert conn.execute("SELECT 1 FROM content.work_object WHERE work_object_id=%s", (doc,)).fetchone()
-    finish_active_world_cleanup(binding, operation, receipt)
-    finish_active_world_cleanup(binding, operation, receipt)
+    finish_world_cleanup(binding, operation, receipt)
+    finish_world_cleanup(binding, operation, receipt)
     assert service.get_world("reviewed") is None
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT work_object_id FROM content.work_object").fetchall() == [(other,)]
     with pytest.raises(ApplicationStateConflictError):
-        finish_active_world_cleanup(replace(binding, owner_subject="foreign"), operation, receipt)
+        finish_world_cleanup(replace(binding, owner_subject="foreign"), operation, receipt)

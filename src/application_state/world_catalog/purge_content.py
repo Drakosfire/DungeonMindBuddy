@@ -203,7 +203,7 @@ def review_world_content(conn: psycopg.Connection, binding: PurgeBinding | Provi
             "statblocks": [t.statblock_id for t in reviewed_statblocks],
             "actor": binding.owner_subject, "world": binding.managed_world_id,
             "revision": binding.catalog_revision, "version": binding.binding_version,
-            "space": binding.reserved_space_id if reserved else binding.space_id,
+            "space": binding.space_id,
             "status": "provisioning" if reserved else "active",
             "reservation": binding.provisioning_id if reserved else None,
         },

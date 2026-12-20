@@ -441,7 +441,7 @@ def test_nested_catalog_reuses_only_reset_session_across_turns(application_state
 
 def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(application_state_dsn, monkeypatch):
     from application_state.world_catalog.purge import locked_purge_binding
-    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
     from application_state.world_catalog.types import NativeGraphBindingRecord
     from tests.application_state.test_purge_journal import _insert
 
@@ -475,10 +475,10 @@ def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(appl
             with monkeypatch.context() as patch:
                 patch.setenv("PGOPTIONS", "-c statement_timeout=3000")
                 with pytest.raises(ApplicationStateConflictError, match="busy"):
-                    finish_active_world_cleanup(binding, operation, receipt)
+                    finish_world_cleanup(binding, operation, receipt)
     assert catalog.get_world(original) is not None
-    finish_active_world_cleanup(binding, operation, receipt)
-    finish_active_world_cleanup(binding, operation, receipt)
+    finish_world_cleanup(binding, operation, receipt)
+    finish_world_cleanup(binding, operation, receipt)
     assert catalog.get_world(original) is None
     assert original not in owner_admission("owner")[0]
 
@@ -546,7 +546,7 @@ def test_finish_active_world_as_restricted_runtime(application_state_dsn, monkey
             conn.execute(sql.SQL("DROP ROLE {}").format(role))
 
     monkeypatch.setattr(purge_saved_work, "checked_unit_of_work", restricted)
-    purge_saved_work.finish_active_world_cleanup(binding, operation, receipt)
+    purge_saved_work.finish_world_cleanup(binding, operation, receipt)
     assert catalog.get_world("reviewed") is None
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT world_id,request_key FROM workspace.hosted_world_creation_receipt").fetchall() == [

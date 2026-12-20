@@ -850,7 +850,7 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_
     assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert calls == expected + (expected[:1] if loss == "provider" else expected[1:])
 
-    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         for actor, proof, files in [("other", receipt, manifest), ("owner", {}, manifest),
                                     ("owner", receipt, dict(manifest, files=[]))]:
@@ -880,8 +880,8 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, stamp_
             assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (1,)
         assert conn.execute("SELECT count(*) FROM mechanics_revision.pdf_portrait").fetchone() == (2,)
-        finish_active_world_cleanup(binding, operation, receipt)
-        finish_active_world_cleanup(binding, operation, receipt)
+        finish_world_cleanup(binding, operation, receipt)
+        finish_world_cleanup(binding, operation, receipt)
         assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
         assert conn.execute("SELECT jpeg FROM mechanics_revision.pdf_portrait").fetchall() == [(b'kept',)]
         assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE complete").fetchone() == (2,)

@@ -859,7 +859,7 @@ def test_world_library_impact_during_provisioning_never_authorizes_purge(applica
         review(world="inactive")
     reservation = review()
     assert isinstance(reservation, ProvisioningReservation)
-    assert reservation.reserved_space_id == "world:" + "a" * 32
+    assert reservation.space_id == "world:" + "a" * 32
     assert reservation.provisioning_id == "provision:" + "b" * 32
     assert reservation.binding_version == 1
     with psycopg.connect(application_state_dsn) as conn:
@@ -1016,7 +1016,7 @@ def test_world_content_stamp_reservation(stamp_dsn):
         with pytest.raises(ApplicationStateConflictError, match="active native"):
             lock_world_confirmation(conn, reservation)
         forged = PurgeBinding(reservation.owner_subject, reservation.managed_world_id,
-                              reservation.reserved_space_id, reservation.catalog_revision, reservation.binding_version)
+                              reservation.space_id, reservation.catalog_revision, reservation.binding_version)
         for stale in (forged, replace(reservation, provisioning_id="provision:" + "f" * 32),
                       replace(reservation, catalog_revision=99), replace(reservation, binding_version=99)):
             with pytest.raises(ApplicationStateConflictError, match="unavailable"):
