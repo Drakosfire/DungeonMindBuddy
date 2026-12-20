@@ -29,7 +29,7 @@ import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
-import {getWorldAgentConversationHistory,inspectNativeGraph,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+import {getWorldAgentConversationHistory,inspectNativeGraph,getNativeGraphObjects,getNativeSourceCatalog,listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldAgentTurnContextTrace,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
 const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
 vi.mock("../auth/HostedAuthGate",async original => ({
@@ -46,7 +46,7 @@ vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
 });
 vi.mock("../api/liveApi",async original => ({
   ...await original<typeof import("../api/liveApi")>(),
-  getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+  getWorldAgentConversationHistory:vi.fn(),inspectNativeGraph:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldAgentTurnContextTrace:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
 }));
 
 let libraryLoad:Promise<void>|undefined;
@@ -191,6 +191,8 @@ beforeEach(()=>{
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
         conversation_id:thread,trace_ref:{turn_id},attachments:offer?[{turn_id,kind:"action",family:"plan_authoring",
           action_id:offer.origin.action_id}]:build?[{turn_id,kind:"action",family:"build_authoring",action_id:build.action}]:chatDrafts?[{turn_id,kind:"action",family:"chat_drafts",draft_count:2}]:[]}};
+    if (request.authored_references) Object.assign(response.saved_turn,{attachments:[
+      ...response.saved_turn.attachments,{kind:"authored_references",value:request.authored_references}]});
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
       const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
         schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
@@ -204,7 +206,7 @@ beforeEach(()=>{
       emit({kind:"reply_context_ready"});
       if(!offer) emit({kind:"reply_text",sequence:1,text:answer});
       if (barrier) await barrier;
-      saved.push({...row,reply_object:null,authored_references:null});
+      saved.push({...row,reply_object:null,authored_references:request.authored_references??null});
       if (loseTerminal) {
         loseTerminal=false;
         vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:response.saved_turn});
@@ -473,6 +475,96 @@ it.each(["foreign","malformed"])("keeps the saved reply and the next Send after 
   expect(JSON.stringify(requests[1])).not.toContain("Hidden gate");
 });
 
+const selectionScope={managed_world_id:"world",native_world_id:"native",binding_version:1};
+async function chooseGate(){
+  vi.mocked(getNativeGraphObjects).mockResolvedValue({schema:"dmb_native_graph_objects_v1",
+    scope:{...selectionScope,revision_id:"r1",scope_mode:"world",campaign_id:null},
+    identity:{space_id:"native",revision_id:"r1"},completeness:{status:"complete",reason:null},
+    connections:0,objects:[{id:"gate",names:["Gate"]}]});
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  const search=await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(search.closest("form")).toBeNull();
+  fireEvent.click(await screen.findByRole("button",{name:"Add Gate"}));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+}
+
+it.each(placements)("attaches only on the original %s message through reload and navigation",async place=>{
+  const view=render(placed(place));
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  expect(getNativeGraphObjects).not.toHaveBeenCalled();
+  await chooseGate();
+  expect(requests).toHaveLength(0);
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Who was here?"}});
+  view.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  view.unmount();
+  const reload=render(placed(place));
+  expect(input()).toHaveValue("Who was here?");
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  vi.mocked(getNativeGraphObjects).mockClear();
+  loseTerminal=true;
+  if (place==="plan" || place==="empty") fireEvent.keyDown(input(),{key:"Enter"});
+  else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  reload.rerender(fourth(atlas,true,"players"));
+  await screen.findByText("Reply saved.");
+  expect(await screen.findByRole("region",{name:"Message references"})).toHaveTextContent("@Gate");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].authored_references).toEqual({schema:"dmb_authored_references_v2",references:[
+    {...selectionScope,schema:"dmb_authored_graph_reference_v1",graph_revision:"r1",node_id:"gate",label:"Gate"}]});
+  send("What happens next?");
+  await screen.findByText("Reply 2");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+  expect(getNativeGraphObjects).not.toHaveBeenCalled();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+});
+
+it("keeps a selection-only draft on the Adventure through active play and reload",async()=>{
+  function ActiveSession(){
+    usePublishWorldPlayConversation({worldId:scope.world,runId:"run",parentPlanId:thread,
+      runRevision:2,beatId:"beat",sceneId:"scene",surfaceInstanceId:"active"});
+    return null;
+  }
+  const view=render(<WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+      documentId={thread} revision={2} surfaceInstanceId="plan-1" editBridge={null}
+      draftGeneration={1} selectionGeneration={0} savedDirty={false} pageReady saveInFlight={false}/>
+  </WorldWorkspaceLayout>);
+  await chooseGate();
+  view.unmount();
+  const current=render(<WorldWorkspaceLayout route="play" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <ActiveSession/>
+  </WorldWorkspaceLayout>);
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(screen.getByRole("button",{name:"Send message"})).toBeDisabled();
+  current.rerender(shell("play"));
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  send("What next?");
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+});
+
+it("keeps typing and Send available through object and source outages",async()=>{
+  vi.mocked(getNativeGraphObjects).mockRejectedValue(new Error("internal graph diagnostic"));
+  vi.mocked(getNativeSourceCatalog).mockRejectedValue(new Error("internal source diagnostic"));
+  render(fourth());
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  await screen.findByText("World objects are unavailable right now.");
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Sources"}));
+  await screen.findByText("This source is unavailable right now.");
+  expect(screen.queryByText(/internal .* diagnostic/)).toBeNull();
+  send("Imagine a visitor.",true);
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+});
+
 it("shows the original message selections across workspaces without reading or forwarding them",async()=>{
   const view=render(shell("plan"));
   send("Which route is safer?");
@@ -490,7 +582,8 @@ it("shows the original message selections across workspaces without reading or f
   expect(references.previousElementSibling).toHaveTextContent("Which route is safer?");
   expect(references).toHaveTextContent("@Map notes");
   expect(references.closest("[data-conversation-reply]")).toBeNull();
-  expect(screen.queryByRole("button",{name:/Remove reference|@ Reference/})).toBeNull();
+  expect(references.querySelector('[aria-label^="Remove reference"],[aria-label="@ Reference"]')).toBeNull();
+  expect(screen.getByRole("button",{name:"@ Reference"})).toBeVisible();
   loaded.rerender(fourth());
   await screen.findByRole("button",{name:"Inspect Gate"});
   expect(inspectNativeGraph).not.toHaveBeenCalled();
@@ -968,6 +1061,44 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(textBetween).not.toHaveBeenCalled();
 });
 
+it("retires an open picker before navigation can start another catalog read",async()=>{
+  const objects=vi.mocked(getNativeGraphObjects);
+  objects.mockImplementation(()=>new Promise(()=>{}));
+  const view=render(fourth());
+  fireEvent.click(screen.getByRole("button",{name:"@ Reference"}));
+  await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(objects).toHaveBeenCalled();
+  objects.mockClear();
+  view.rerender(fourth(atlas,true,"players"));
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  view.rerender(fourth());
+  expect(screen.getByRole("button",{name:"@ Reference"})).toHaveAttribute("aria-expanded","false");
+  expect(objects).not.toHaveBeenCalled();
+  expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+});
+
+it("defers a peer refresh until the reference search closes",async()=>{
+  const peer=peerChannel();
+  render(fourth());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  vi.mocked(getNativeGraphObjects).mockImplementation(()=>new Promise(()=>{}));
+  const trigger=screen.getByRole("button",{name:"@ Reference"});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const search=await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(search).toHaveFocus();
+  fireEvent.change(search,{target:{value:"Gate"}});
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(search).toHaveValue("Gate");
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search,{key:"Escape"});
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(requests).toHaveLength(0);
+});
+
 it("keeps a draft and its submission on the original selection when a peer read arrives late",async()=>{
   const peer=peerChannel();
   render(fourth());
@@ -1438,6 +1569,7 @@ it.each(["stream","json","outage","empty"])("recovers future sends after a confi
     const data={schema:"dmb_build_turn_stream_v1",client_turn_id:rejected.turn_id,kind:"error",status:409,detail};
     return decode!(new Response("data: "+JSON.stringify(data)+"\n\n",{headers:{"Content-Type":"text/event-stream"}}),()=>{});
   });
+  if(mode==="json") await chooseGate();
   send("Keep this on the first thread.",true);
   if (mode==="outage") {
     await screen.findByText("Buddy couldn’t check the saved reply.");
@@ -1450,6 +1582,7 @@ it.each(["stream","json","outage","empty"])("recovers future sends after a confi
   expect(apiFetch).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
   expect(screen.getAllByText("Keep this on the first thread.")).toHaveLength(1);
+  if(mode==="json") expect(await screen.findByRole("region",{name:"Unsent references"})).toHaveTextContent("@Gate");
   view.rerender(shell("play"));
   send("Imagine a moonlit garden.");
   await screen.findByText("Reply saved.");

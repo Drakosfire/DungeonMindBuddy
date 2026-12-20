@@ -499,7 +499,9 @@ In the [controlled HTTP checks](../../tests/application_state/test_world_referen
 
 The [shared queue](../../apps/live-control-ui/src/agentInteraction/conversationController.ts) freezes World selections with the text and origin on Send or Enter. The pending message shows that snapshot. Only the original discussion POST includes it. Reply recovery looks up the original key. An explicit retry sends its predecessor identity and lets the server restore the original bundle. The next message and structured answers carry no inherited selections.
 
-The composer picker, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
+The [World composer](../../apps/live-control-ui/src/agentInteraction/ConversationComposer.tsx) opens the shared object and source picker outside the Send form. Catalogs load on explicit use. The tab keeps an unsent selection and its text in one [draft slot](../../apps/live-control-ui/src/agentInteraction/conversationComposerDrafts.ts) scoped to the account, World and original work. An active session with a parent Adventure shares that document's slot. Separate work retains its own draft. A refused send remains visible with the original selections. It never moves to the new thread.
+
+[Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise both submit gestures across five placements, lost replies, a pointer conflict, a selection without prose, active play, reload and unavailable catalogs. In local Chromium at 1420 × 900 and 390 × 844 with synthetic records, opening conversation requested no object catalog. Two deliberate picker opens made two object catalog requests. Selecting and removing the long label preserved the typed message without object inspection or submission. The disposable Worlds were removed. Signed-in verification and migration of legacy composer storage remain open.
 
 ### C3 · Browser accent preview
 

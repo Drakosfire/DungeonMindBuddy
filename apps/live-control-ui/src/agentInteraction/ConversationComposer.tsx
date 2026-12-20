@@ -1,17 +1,19 @@
 import {DockComposer} from "./WorldConversationDock";
-import {useRef,type RefObject} from "react";
+import {MessageReferences} from "./WorldMessageReferences";
+import {useId,useRef,type RefObject} from "react";
 import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, references, onAccepted, restoreFocus, inputRef, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, references, picker, onAccepted, restoreFocus, inputRef, observedReply = null}: {
   inputRef?:RefObject<HTMLTextAreaElement|null>;
   restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
   origin:Origin;
   draftReader?:DraftReader;
   references?:readonly import("../api/types").AuthoredReference[];
+  picker?:{world:string;draftKey:string;open:boolean;setOpen:(value:boolean)=>void;change:(next:import("../api/types").AuthoredReference[])=>void};
   onAccepted?:()=>void;
   text:string;
   setText:(value:string) => void;
@@ -19,7 +21,25 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
 }) {
   const local = useRef<HTMLTextAreaElement>(null);
   const input = inputRef ?? local;
-  return <DockComposer><form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
+  const id=useId();
+  const trigger=useRef<HTMLButtonElement>(null);
+  const open=!!picker?.open;
+  const setOpen=(value:boolean)=>{
+    picker?.setOpen(value);
+    if (!value) input.current?.focus({preventScroll:true});
+  };
+  return <DockComposer>
+    {picker && (open || !!references?.length) && <div className="world-composer-references" onKeyDown={event=>{
+      if (open && event.key==="Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    }}>
+      <MessageReferences key={picker.draftKey} worldId={picker.world} label="Composer references"
+        picker={{id,open,setOpen,trigger}} value={[...references??[]]} onChange={picker.change}/>
+    </div>}
+    <form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
     onSubmit={event => {
       event.preventDefault();
       const element = input.current;
@@ -27,6 +47,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
       if (!owner.accept(element.value,origin,observedReply,{reader:draftReader,references})) return;
       // Consume this activation before another native submit can run.
       element.value = "";
+      picker?.setOpen(false);
       if (onAccepted) onAccepted();
       else setText("");
       element.focus({preventScroll:true});
@@ -41,6 +62,8 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
         if (!event.repeat) event.currentTarget.form?.requestSubmit();
       }}/>
     <div className="world-plan-agent-conversation__composer-footer">
+      {picker && <button ref={trigger} type="button" className="conversation-dock__icon-button" aria-label="@ Reference"
+        title="References" aria-controls={open?id:undefined} aria-expanded={open} onClick={()=>setOpen(!open)}>@</button>}
       <button type="submit" aria-label="Send message" disabled={!text.trim()}>Send</button>
     </div>
   </form></DockComposer>;

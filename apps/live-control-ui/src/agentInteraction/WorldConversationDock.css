@@ -38,6 +38,45 @@
   align-items: center;
   gap: .5rem;
 }
+.world-conversation-dock .world-plan-agent-conversation__composer-footer {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.world-composer-references {
+  position: relative;
+}
+.world-composer-references .surface-graph-reference-input__chips {
+  max-height: min(5rem, 12dvh);
+  overflow: auto;
+  padding-inline: .25rem;
+}
+.world-composer-references .surface-graph-reference-input__chips:not(:empty) {
+  padding-block: .25rem;
+}
+.world-composer-references .surface-graph-reference-input__chip {
+  border-radius: var(--ui-radius-md);
+  border-color: var(--ui-border-strong);
+}
+.world-composer-references .surface-graph-reference-input__chip button:last-child {
+  min-height: 1.75rem;
+  min-width: 1.75rem;
+}
+.world-composer-references .surface-graph-reference-input__chip button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.world-composer-references .surface-graph-reference-input__picker {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  z-index: 20;
+  max-block-size: min(24rem, 48dvh, calc(var(--conversation-dock-height, 32rem) - 9rem));
+  box-sizing: border-box;
+  background: var(--ui-background-app);
+  color: var(--ui-text-primary);
+}
 .world-conversation-dock .world-conversation-session nav {
   flex-wrap: wrap;
   padding-block-end: .4rem;
