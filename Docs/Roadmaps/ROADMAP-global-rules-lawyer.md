@@ -1,8 +1,31 @@
 # Global Rules Lawyer
 
-**Active · Combat surface polish · December 19, 2026**
+**Toolbox shipped · Precision integration open · December 19, 2026**
 
-[Session 32 access #7687](https://github.com/Drakosfire/DungeonMindBuddy/issues/7687) shipped a reference reader with two excerpts. The GM still needs to ask an ordinary question and get a sourced ruling. Finish this after section navigation and defeated actors, before [concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684). Those features keep independent state and delivery.
+[The deployed Toolbox](https://github.com/Drakosfire/DungeonMindBuddy/pull/7935) supports book selection, streaming, citations, follow-ups and browser-local saves. Its published books use DungeonMindServer hybrid passage search. They have no qualified Precision graph in this path. The concentration hint described below is a temporary workaround.
+
+**Next in Combat polish** — qualify Buddy’s Precision reader on SRD 5.2.1 before [concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684). Keep the current reader available during qualification. Combat state, automatic awareness and rules execution stay outside this work.
+
+## Precision delivery sequence
+
+Follow [OverMind’s architecture decision](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md) and [shared roadmap](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md). Buddy owns retrieval. RulesIngestion constructs source-backed knowledge. Production adoption and automatic promotion remain on hold pending qualification.
+
+1. **Establish reviewed parity in Buddy.** Start with the [Precision runner](../../evals/precision/README.md) and saved [L results](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Research/preflight/precision-3f.md). Isolate retrieval from evaluation fixtures. Verify the running worker actually uses passage and claim search, question decomposition, complementary ranking, directed traversal and direct table access. Compare per-question evidence and attribution against saved L packets before connecting the writer. Follow [research preflight](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Research/preflight/README.md) for any new comparison.
+2. **Qualify automatic inputs separately.** Reuse [saved source units and bindings](https://github.com/Drakosfire/RulesIngestion/blob/0ac3e9eb30612dd929f54edef9abb9c62b02d0d6/Docs/Research/Docling-SRD/PRECISION-3D.md). Keep reviewed relationships and answer keys out of automatic construction. Trace failures to missing evidence, lost representation, inactive retrieval capabilities or ranking. Check owner, direction, predicate and scope before following an edge. [Adding directed matches alone](https://github.com/Drakosfire/DungeonOverMind/blob/fdb777d844500ec4de8c30f6476ae68c82a9dca9/Research/preflight/precision-3e.md) recovered no additional groups. Require a demonstrated source gap before repeating extraction.
+3. **Connect one qualified edition to the Toolbox.** In a controlled comparison, send the same SRD questions to both retrieval paths on identical source material. Keep initial passages, governing definitions, exceptions, table headers and physical citations accessible even when links are unresolved. Feed the verified evidence to Buddy’s existing writer. Show which edition and passage support each claim. Test missing links, conflicting evidence and follow-ups. Never substitute PHB evidence for SRD evidence.
+4. **Release by edition after approval.** Record the active retrieval path and compare coverage, complete evidence, citation correctness, ruling quality, token cost and end-to-end latency. Apply the release checks below. Keep unqualified editions on their existing path. Require independent qualification of automatic inputs before promoting an automatically built book. Demonstrate a second system without handwritten rule routes before claiming portability. Retire the concentration hint per edition once the qualified path retrieves the governing rule for the two-hit question.
+
+### Evidence baseline
+
+The frozen 113 SRD questions require 440 citation groups. Completeness means all required evidence was retrieved for a question. Generated ruling accuracy needs separate testing.
+
+| Configuration | Groups recovered | Complete questions | Role |
+|---|---:|---:|---|
+| Reviewed Precision L | 429 | 104 | Working baseline without five game-specific routes |
+| Reviewed Precision B | 436 | 110 | Historical comparison only |
+| Automatic H and K | 366 each | 70 each | Earlier diagnostics with different active capabilities |
+
+L used 16,115 median evidence tokens and took 685 ms median and 1,318 ms p95 for local retrieval alone. Measure verified replies separately. The [December 19 live check](https://github.com/Drakosfire/DungeonMindBuddy/pull/7935) saw two compound questions exceed four seconds on the existing passage path. First streamed text alone cannot establish the latency goal.
 
 ## At the table
 
@@ -10,7 +33,7 @@ In round seven, open the navbar Toolbox and choose Rules Lawyer. The shared pane
 
 Ask what happens if someone is shoved. Keep the subject of the previous question. Save either answer explicitly. Escape dismisses the innermost preview first, then returns focus to the opener. Keep the turn, edits, scroll and statblock intact. Reopen from Players and continue. On narrow screens use the full available Toolbox width with the composer reachable and evidence in the same panel.
 
-## Delivery and proof
+## Toolbox acceptance checks
 
 1. **One entry.** Reuse navbar Toolbox on Home, Build, Adventure Prep and Run, Graph, Players and Combat. Preserve surface tools and ownership. Test navigation, keyboard return and unfinished work on desktop and narrow screens.
 2. **Books and evidence.** List authorized published editions from catalog metadata. Keep prompts, retrieval and citations scoped to the selected edition. Test another publication without client changes, unavailable sources, conflicting passages and missing evidence. Keep table headings and exceptions with the rule. The [hybrid experiment](../Guides/GUIDE-hybrid-rules-retrieval.md) remains on hold.
@@ -18,7 +41,7 @@ Ask what happens if someone is shoved. Keep the subject of the previous question
 4. **Saved Rules.** Save the question, ruling and source references under the current owner. Filter by book and reopen after reload. Recheck access when reading. Test duplicates and account and World changes.
 5. **Release.** Rehearse the same question and follow-up across surfaces while signed in. Verify the source and recovery, record failures and remove owned test conversations. Measure Send to first usable ruling and saved reply, median and p95, separating cold and warm runs, retrieval and generation. Target about two seconds for ordinary questions and under four for involved questions. The [Adventure timings](ROADMAP-conversation-latency.md) are a comparison only. A spinner or unverified draft cannot satisfy the target.
 
-## Published evidence contract
+## Current published evidence contract
 
 [Server #58](https://github.com/Drakosfire/DungeonMindServer/pull/58) owns the published manifest and hybrid search. Buddy uses the already configured private DungeonMind API origin and service key on the server. GET `/api/live/rules/books?world_id=…` lists books for an admitted owner. Newly published editions get default starter questions until tailored ones are available. No raw search endpoint or service credential goes to the browser.
 
