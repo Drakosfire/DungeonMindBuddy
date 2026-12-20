@@ -107,7 +107,6 @@ function RosterRow({
   const [heal, setHeal] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState<string | null>(null);
-  const [conditionsInput, setConditionsInput] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editor = useRef<HTMLDialogElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
@@ -214,14 +213,6 @@ function RosterRow({
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
         {effectButton}
-        <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
-              value={conditionsInput ?? entity.conditions.join(", ")}
-              onBlur={() => setConditionsInput(null)}
-              onChange={event => {
-                const value = event.target.value;
-                const conditions = value.split(",").map(item => item.trim()).filter(Boolean);
-                setConditionsInput(update({conditions}) ? value : null);
-              }}/>
       </td>
       <td role="cell" className="combat-roster-note-preview" data-column="Notes">
         <textarea rows={1} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
@@ -246,7 +237,6 @@ function RosterRow({
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
             setEditing(false);
-            setConditionsInput(null);
             requestAnimationFrame(() => editTrigger.current?.focus({preventScroll: true}));
           }}
           onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
