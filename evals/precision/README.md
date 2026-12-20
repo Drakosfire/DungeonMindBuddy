@@ -235,6 +235,41 @@ Use the local o200k_base cache, ARCHIVE containing 3B-full-srd and
 python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT"
 ```
 
+## Qualifier mentions after support completion
+
+[OverMind #154](https://github.com/Drakosfire/DungeonOverMind/pull/154)
+registered the single forward step from a bound condition, exception,
+timing or scope field. Match a whole heading in both the proposal field
+and the physical unit. Prefer the longest heading at a word boundary and
+require a unique destination unit in H. Exclude self links. These text
+matches cannot establish semantic dependencies.
+
+The first run (13019a6ad2eba13848e4fe98) dropped punctuation-ending
+headings before matching. This could select a shorter prefix. The corrected
+run retains those headings and matches names beginning with a letter or
+digit. The correction reduced additions from 371 to 360 with no score change.
+Receipt f5a8d60be03d26751f972c70 reproduced 12,234 support additions and
+379/440 groups, 76/113 complete. Construction found 152 unique headings,
+156 condition and 18 exception match occurrences. The extra step traced
+360 added passages across packets. All 440 group flags were unchanged.
+**Reject this expansion.** It gives no recovery and increases volume.
+This says nothing about ambiguous or multi-unit destinations. Hold automatic
+promotion. Keep reviewed L as the reference.
+
+The prior support audit joined bodies with literal backslash-n pairs.
+Reproducing that convention gives median tokens 13,208 and 13,262.
+Using two actual newlines gives 12,754 and 12,777 respectively. Neither
+is a provider cost measurement. The summary reports both conventions.
+Nested gains compare to raw H. Incremental gains compare to H with support
+completion. Keep the per-question traces private.
+
+Only for a justified repeat, copy mentions.json with repeat_reason, use
+the same archive and tokenizer cache as the support audit and a fresh OUT.
+
+```sh
+python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT" --mentions
+```
+
 ## Reviewed reader startup
 
 The L runner and future serving process use the same

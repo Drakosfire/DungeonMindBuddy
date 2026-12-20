@@ -64,7 +64,18 @@ def physical_units(passages):
     return unit
 
 
-def paired(selected, baseline, evaluation, passages, crosswalk, chunks, encoder):
+def paired(
+    selected,
+    baseline,
+    evaluation,
+    passages,
+    crosswalk,
+    chunks,
+    encoder,
+    *,
+    details=None,
+    separator="\\n\\n",
+):
     if selected.keys() != baseline.keys() or selected.keys() != evaluation.keys():
         raise ValueError("Question inventory mismatch")
     unit = physical_units(passages)
@@ -80,6 +91,8 @@ def paired(selected, baseline, evaluation, passages, crosswalk, chunks, encoder)
             raise ValueError("H control disagreement")
         before.append(flags)
         after.append(score(groups, units, set(ids) | trace.keys()))
+        if details is not None:
+            details[q] = after[-1]
         added.append(len(trace))
         bodies = [
             "[PDF p. "
@@ -89,7 +102,7 @@ def paired(selected, baseline, evaluation, passages, crosswalk, chunks, encoder)
             for k in (*ids, *trace)
         ]
         lengths.append(
-            len(encoder.encode("\\n\\n".join(bodies), disallowed_special=()))
+            len(encoder.encode(separator.join(bodies), disallowed_special=()))
         )
     changes = [
         (x, y)
@@ -113,7 +126,7 @@ def paired(selected, baseline, evaluation, passages, crosswalk, chunks, encoder)
     )
 
 
-def run(plan, archive, output):
+def run(plan, archive, output, mentions=False):
     import tiktoken
 
     gate = policy()
@@ -127,11 +140,15 @@ def run(plan, archive, output):
         passages=b / "passages.json",
         crosswalk=b / "map.json",
     )
+    if mentions:
+        paths["proposals"] = b / "assembled.json"
     raw = {k: p.read_bytes() for k, p in paths.items()}
     frozen = {k: hashlib.sha256(v).hexdigest() for k, v in raw.items()}
     frozen["writer"] = "off"
     selected = {}
     chunks = {}
+    extended = {}
+    routes = {}
 
     def construct():
         data = evidence.read_bytes()
@@ -148,7 +165,7 @@ def run(plan, archive, output):
                 raise ValueError("Duplicate or empty selection")
             trace = complete(ids, owners, supports)
             selected[row["id"]] = (ids, trace)
-        return dict(
+        metrics = dict(
             ordered_packets=len(selected),
             bound_owners=sum(bool(v) for v in owners.values()),
             original_ids=sum(len(ids) for ids, _ in selected.values()),
@@ -160,12 +177,43 @@ def run(plan, archive, output):
             ),
         )
 
+        if mentions:
+            from .mentions import construct as build_links, extend
+
+            links, probes = build_links(
+                snapshot,
+                json.loads(raw["proposals"])["records"],
+                json.loads(raw["passages"]),
+            )
+            for q, (ids, trace) in selected.items():
+                packet = [*ids, *trace]
+                routes[q] = extend(packet, links)
+                for target, (unit, *reason) in routes[q].items():
+                    if (
+                        unit not in packet
+                        or target in packet
+                        or tuple(reason) != links[unit][target]
+                    ):
+                        raise ValueError("Unconfirmed route")
+                extended[q] = ids, trace | routes[q]
+            metrics.update(
+                probes,
+                directed_additions=sum(map(len, routes.values())),
+                confirmed_traces=sum(
+                    len(extended[q][1]) - len(t) for q, (_, t) in selected.items()
+                ),
+            )
+        return metrics
+
     actual = dict(selection="automatic-h", assembly="single-support-pass")
+    family = "precision-support"
+    if mentions:
+        family = "precision-mentions"
+        actual["mentions"] = "bound-heading"
     with gate.experiment(
-        "precision-support", plan, evidence, actual, frozen, construct=construct
+        family, plan, evidence, actual, frozen, construct=construct
     ) as receipt:
-        report = paired(
-            selected,
+        args = (
             json.loads(raw["paired"]),
             json.loads(raw["evaluation"]),
             json.loads(raw["passages"]),
@@ -173,7 +221,45 @@ def run(plan, archive, output):
             chunks,
             tiktoken.get_encoding("o200k_base"),
         )
+        before, after = {}, {}
+        report = paired(selected, *args, details=before)
+        if mentions:
+            if (
+                report["groups"],
+                report["complete"],
+                report["added"],
+                report["median_tokens"],
+            ) != (379, 76, 12234, 13208):
+                raise ValueError("Support control drift")
+            trial = paired(extended, *args, details=after)
+            blank = [
+                paired(rows, *args, separator="\n\n")["median_tokens"]
+                for rows in (selected, extended)
+            ]
+            delta = [
+                (a, b) for q in before for a, b in zip(before[q], after[q], strict=True)
+            ]
+            report = dict(
+                control=report,
+                candidate=trial,
+                blank_line_medians=blank,
+                incremental_gains=delta.count((False, True)),
+                incremental_losses=delta.count((True, False)),
+                newly_complete=sum(
+                    all(after[q]) and not all(before[q]) for q in before
+                ),
+                directed_additions=sum(map(len, routes.values())),
+            )
         output.mkdir()
+        if mentions:
+            (output / "mentions.json").write_text(
+                json.dumps(
+                    {
+                        q: dict(before=before[q], after=after[q], routes=routes[q])
+                        for q in before
+                    }
+                )
+            )
         (output / "trace.json").write_text(
             json.dumps({k: t for k, (_, t) in selected.items()})
         )
@@ -186,4 +272,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "archive", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--mentions", action="store_true")
     run(**vars(parser.parse_args()))
