@@ -194,3 +194,29 @@ def test_published_rules_precision_rejects_ambiguous_pinned_artifact(tmp_path):
     edition = rules.Selection(book=result.book, edition=sha256(path.read_bytes()).hexdigest())
     with pytest.raises(ValueError, match="Duplicate"):
         EvidenceIndex(edition, path)
+
+
+def test_published_rules_delivery_refuses_reorder_and_truncation(tmp_path):
+    import asyncio
+    from evals.precision.delivery import align, capture, verify_wire
+    from apps.live_control_server.services import rules_lawyer as lawyer
+    index, packet, _ = precision_fixture(tmp_path)
+    sources = index.resolve(packet)
+    with pytest.raises(ValueError, match="order"):
+        align([dict(id="1")], [dict(id="2")])
+    body = {k:dict(text=p.text, section=p.section) for k,p in sources.items()}
+    ask = lawyer.Ask(book=packet.book, edition=packet.edition, question="Check?",
+                     history=[dict(question="Earlier?", answer="Yes.")])
+    def wire(passages=body, question=ask.question, history=ask.history):
+        payload = dict(passages=passages, question=question,
+                       conversation=[item.model_dump() for item in history])
+        return json.dumps({"input":[{"content":json.dumps(payload)}]})
+    for invalid in (dict(reversed(list(body.items()))), {"R1":body["R1"]}):
+        with pytest.raises(ValueError, match="Altered"):
+            verify_wire(wire(invalid), ask, sources)
+    for invalid in (wire(question="Another?"), wire(history=[])):
+        with pytest.raises(ValueError, match="history"):
+            verify_wire(invalid, ask, sources)
+    assert asyncio.run(capture(ask, sources))["allowed"]
+    large = {f"R{i}": sources["R1"].model_copy(update={"text":"a"*8000}) for i in range(30)}
+    assert not asyncio.run(capture(ask, large))["allowed"]
