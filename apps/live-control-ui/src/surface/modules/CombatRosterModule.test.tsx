@@ -1478,6 +1478,47 @@ describe("CombatRosterModule", () => {
   });
 
 
+  it('holds Next turn for the current save even after dismissal, and only advances once resolved',async()=>{
+    const initial=record({draft:{...record().draft,entities:[entity,{...entity,id:'guard',order:2,name:'Guard',conditions:['Prone']}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+        id:'stun',name:'Stunned',source_id:entity.id,target_ids:[entity.id],owner_id:null,summon_ids:[],
+        concentration:false,notes:'',rounds_left:10,instructions:[{action:'save',timing:'end',whose:'target',
+          instruction:'Resist',amount:'',dc:12,ends_on_success:true}],
+      }]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const next=await screen.findByRole('button',{name:'Next turn'});
+    const row=screen.getByRole('row',{name:/Geomantic Drake/});
+    fireEvent.click(next);
+    expect(screen.getByText('Resolve before advancing')).toBeVisible();
+    click('Close effects');
+    expect(next).toBeDisabled();
+    expect(row).toHaveClass('combat-roster-active-row');
+    click('Defeated: Geomantic Drake');
+    expect(screen.getByText('Resolve before advancing')).toBeVisible();
+    click('Close effects');
+    expect(row).toHaveClass('combat-roster-active-row');
+    click('1 due');
+    click('Failure');
+    click('Close effects');
+    expect(next).toBeEnabled();
+    fireEvent.click(next);
+    expect(row).not.toHaveClass('combat-roster-active-row');
+    expect(screen.queryByText('1 due')).toBeNull();
+    fireEvent.click(next);
+    expect(row).toHaveClass('combat-roster-active-row');
+    fireEvent.click(next);
+    click('Success');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('◇ Stunned')).toBeNull();
+    expect(next).toBeEnabled();
+  });
+
   it('retains the original condition on invalid or cancelled recurring setup',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',conditions:['Burning','Prone']}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);

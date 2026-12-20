@@ -44,6 +44,9 @@ class OngoingEffect(_State):
     notes: str = Field(max_length=1000)
     rounds_left: int | None = Field(ge=0, le=9999)
     instructions: list[EffectInstruction] = Field(max_length=8)
+    # Decisions already issued at the current turn boundary, retained across saves.
+    end_queued_for: Identity | None = Field(default=None, exclude_if=lambda value: value is None)
+    round_queued: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class EffectPrompt(_State):
