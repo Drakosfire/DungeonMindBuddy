@@ -959,7 +959,41 @@ class DiscussionOriginWorkV1(StrictModel):
             raise ValueError("Run focus requires a Run")
 
 
+class PendingSceneSave(StrictModel):
+    """A pending client edit, never saved evidence or authority."""
+
+    document_id: UUID
+    scene_id: str = Field(pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$")
+    generation: int = Field(strict=True, ge=0)
+
+    def compatible(self, origin):
+        # An earlier saved copy remains readable, never eligible for this action.
+        return origin is None or (not origin.scene_saved and origin.work.object_id == str(self.document_id)
+            and (origin.playable_target is None or origin.playable_target.id == self.scene_id))
+
+
+class SavedSceneReply(StrictModel):
+    target: PendingSceneSave
+    work_revision_id: UUID
+    revision: int = Field(strict=True, ge=1)
+    revision_n: int = Field(strict=True, ge=1)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def matches(self, pin):
+        return (self.target.document_id == pin.document_id and self.target.scene_id == pin.scene_id
+                and self.work_revision_id == pin.work_revision_id and self.revision_n == pin.revision_n
+                and self.content_sha256 == pin.content_sha256)
+
+    def origin(self):
+        return DiscussionOriginWorkV1(scene_saved=True,
+            work=SubmittedPrimaryWorkIntentV1(kind="plan", object_id=str(self.target.document_id),
+                expected_revision=self.revision, expected_revision_n=self.revision_n,
+                expected_content_sha256=self.content_sha256),
+            playable_target={"schema": "dmb_plan_playable_target_v1", "kind": "scene", "id": self.target.scene_id})
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
@@ -974,6 +1008,9 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.pending_scene and (self.surface_id != "plan" or self.client_work_state != "none"
+                                   or not self.pending_scene.compatible(self.origin_work) or self.working_text):
+            raise ValueError("Pending card identity requires an independent Adventure turn")
         if self.origin_work is not None:
             self.origin_work.validate_origin(self.surface_id)
         if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):

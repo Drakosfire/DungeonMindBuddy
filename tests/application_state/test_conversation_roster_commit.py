@@ -113,7 +113,61 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
     assert saved["previous_question"] == str(first.turn_id)
 
 
-@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked", "lost_sheet", "intervening"])
+async def _send_saving_card(chat, payload, selected, case, calls):
+    """Answer the real channel only after the opening transfers to preparation."""
+    import json
+    import httpx
+    from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED
+
+    options = dict(base_url="http://testserver", headers={"Authorization": chat.client.headers["Authorization"]})
+    seen = []
+
+    async def respond(scope, receive, send):
+        async def forward(message):
+            await send(message)
+            data = message.get("body", b"")
+            if not data.startswith(b"data: "):
+                return
+            row = json.loads(data[6:])
+            if row["kind"] != "draft_requested":
+                return
+            assert calls == [("requested_work",)] and not seen
+            assert row.pop("world_id") == WORLD and row["purpose"] == "saved_scene"
+            row.pop("kind")
+            row.pop("schema")
+            seen.append(row)
+            receipt = dict(target=payload["pending_scene"], revision=selected.obj.object_revision,
+                           revision_n=selected.rev.revision_n, content_sha256=selected.rev.content_sha256,
+                           work_revision_id=str(selected.rev.work_revision_id))
+            if case == "edited":
+                receipt["target"] = {**receipt["target"], "generation": 6}
+            if case == "other_card":
+                receipt["target"] = {**receipt["target"], "scene_id": "scene:bridge"}
+            if case == "other_save":
+                receipt["work_revision_id"] = str(uuid4())
+            path = f"/api/live/agent/worlds/{WORLD}/conversation/draft-reply"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=chat.app), **options) as client:
+                reply = dict(row, draft=None)
+                assert (await client.post(path, json=dict(reply, purpose="draft"))).status_code == 404
+                private = dict(title="Private", text="Private", selection="", truncated=False)
+                assert (await client.post(path, json=dict(reply, draft=private))).status_code == 422
+                result = await client.post(path, json=dict(reply, saved_scene=None if case == "no_save" else receipt))
+                assert result.status_code == 204, result.text
+                assert (await client.post(path, json=reply)).status_code == 404
+        await chat.app(scope, receive, forward)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=respond), **options) as client:
+        response = await client.post(TURN_URL, json=payload, headers={**PREFER_SAVED,
+            "Accept":"text/event-stream", "X-Buddy-Retrieval-Stream":"1", "X-Buddy-Draft-Stream":"1"})
+        assert response.status_code == 200, response.text[:320]
+        frames = [json.loads(row[6:]) for row in response.text.splitlines() if row.startswith("data: ")]
+        assert len(seen) == 1 and frames[-1]["kind"] == "result", response.text[-480:]
+        return frames[-1]["response"]["saved_turn"]
+
+
+@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked",
+                                  "lost_sheet", "intervening", "saving", "saving_choice", "no_save", "edited",
+                                  "other_card", "other_save"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
     import json
@@ -124,7 +178,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    ambiguous = case in ("choice", "free", "cancel", "split", "intervening")
+    ambiguous = case in ("choice", "free", "cancel", "split", "intervening", "saving_choice")
     if case == "revoked":
         from apps.live_control_server.services import hosted_native_graph_access as access
         check = access.require_conversation_access
@@ -243,7 +297,27 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert "prepared_roster" not in interrupted
         followup(interrupted, None)
         return
-    saved = send()
+    if case in ("saving", "saving_choice", "no_save", "edited", "other_card", "other_save"):
+        import asyncio
+        if case in ("saving", "no_save"):
+            # A discussion can still select saved work. Never prepare from that copy.
+            payload["origin_work"].pop("scene_saved")
+            payload["origin_work"]["work"]["expected_revision"] = 1
+        else:
+            payload.pop("origin_work")
+        payload["pending_scene"] = dict(document_id=str(selected.obj.work_object_id), scene_id="scene:gate", generation=5)
+        saved = asyncio.run(_send_saving_card(world_chat, payload, selected, case, calls))
+        if case not in ("saving", "saving_choice"):
+            assert "unchanged" in saved["assistant_text"] and read(selected).json() is None
+            assert send()["turn_id"] == saved["turn_id"]
+            assert calls == [("requested_work",)]
+            payload.pop("pending_scene")
+            followup(saved, saved["turn_id"])
+            return
+        if ambiguous:
+            payload.pop("pending_scene")
+    else:
+        saved = send()
     assert calls == [("requested_work",), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
     previous = len(calls)
     if ambiguous:
@@ -261,7 +335,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
                     question_turn=question["question_turn"], key=question["choices"][0]["key"])))
-        if case not in ("choice", "intervening"):
+        if case not in ("choice", "intervening", "saving_choice"):
             payload["message"] = "Cancel the preparation" if case == "cancel" else "Use the first sheet, please."
             if case == "split":
                 payload["conversation_baseline"]["question_answer"] = dict(action="text", question_turn=saved["turn_id"])
@@ -269,7 +343,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                 payload["conversation_baseline"].pop("question_answer")
             previous += 1
         saved = send()
-        if case not in ("choice", "intervening"):
+        if case not in ("choice", "intervening", "saving_choice"):
             assert calls[-1] == ("answer",)
         assert saved["previous_question"] == question["question_turn"]
     if case == "split":

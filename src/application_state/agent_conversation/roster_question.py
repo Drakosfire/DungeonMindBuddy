@@ -12,6 +12,7 @@ from application_state.combat_encounters.scene_roster import (
     ExpectedEncounter, PlanScenePin, PrepareSceneRosterRequest, SceneRosterRow,
 )
 from .objective_evidence import ObjectiveGap
+from .types import SavedSceneReply
 
 
 @dataclass(frozen=True)
@@ -91,11 +92,14 @@ class PendingRoster(ObjectiveGap):
     """Retain the original offer and preceding choices across World navigation."""
 
     review: RosterReview
+    saved_scene: SavedSceneReply | None = None
     picks: tuple[StrictInt, ...] = ()
 
     @model_validator(mode="after")
     def check_offer(self):
         review = self.review
+        if self.saved_scene and not self.saved_scene.matches(review.pin):
+            raise ValueError("Saved scene changed before clarification")
         if self.question_turn == self.origin_turn and self.picks:
             raise ValueError("An initial question cannot contain prior selections")
         if (self.origin_turn != review.operation_id or self.revision_id != review.body_sha256

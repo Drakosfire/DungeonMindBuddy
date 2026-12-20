@@ -80,6 +80,8 @@ let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
+let requestReceipt: (()=>Promise<void>)|undefined;
+const receipts:unknown[]=[];
 const drafts:unknown[] = [];
 beforeEach(()=>{
   cited=undefined;
@@ -91,6 +93,8 @@ beforeEach(()=>{
   scope.subject="gm";
   barrier=requestDraft=undefined;
   drafts.length=0;
+  receipts.length=0;
+  requestReceipt=undefined;
   let active=thread, revision=3;
   vi.mocked(postWorldAgentNewConversation).mockImplementation(async ()=>{
     active=crypto.randomUUID();
@@ -108,7 +112,9 @@ beforeEach(()=>{
   vi.mocked(apiFetch).mockImplementation(async (url,init,decode,dispatch)=>{
     if (String(url).endsWith("/conversation/draft-reply")) {
       dispatch!();
-      drafts.push(JSON.parse(String(init?.body)).draft);
+      const body=JSON.parse(String(init?.body));
+      if(body.purpose==="saved_scene") receipts.push(body);
+      drafts.push(body.draft);
       return;
     }
     if (url !== "/api/live/agent/turn") throw new Error(String(url));
@@ -159,7 +165,8 @@ beforeEach(()=>{
       if (requestDraft) {
         await requestDraft;
         emit({kind:"draft_requested",world_id:request.owner_scope.world_id,turn_id,attempt:1,
-          request_id:crypto.randomUUID(),...surface});
+          request_id:crypto.randomUUID(),...surface,...(requestReceipt && {purpose:"saved_scene"})});
+        if (requestReceipt) await requestReceipt();
       }
       emit({kind:"reply_context_ready"});
       emit({kind:"reply_text",sequence:1,text:answer});
@@ -1140,6 +1147,47 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   await screen.findByText("Reply 2");
   expect(requests[1].origin_work).not.toHaveProperty("scene_saved");
   expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["saved","editing","navigated","away and back","remounted","ordinary"])("binds a pending save only on demand (%s)",async mode=>{
+  let ask!:()=>void, finish!:()=>void;
+  if(mode!=="ordinary") {
+    requestDraft=new Promise(resolve=>{ask=resolve;});
+    const held=new Promise<void>(resolve=>{finish=resolve;});
+    requestReceipt=()=>held;
+  }
+  const card=(ready=false,edit=5,scene="scene:gate")=>
+    <StrictMode><WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+      <WorldPlanConversationRegistration key={ready && mode==="remounted"?"replacement":"original"}
+        worldId={scope.world} worldName="Test World" visibleScene={scene}
+        currentGeneration={()=>edit} documentId={thread} revision={ready?4:3} surfaceInstanceId="private"
+        snapshotPin={ready||mode==="ordinary"?{worldId:scope.world,documentId:thread,objectRevision:ready?4:3,
+          workRevisionId:"811dca41-e054-4265-af4d-a95842d24f16",revisionN:2,contentSha256:"b".repeat(64)}:undefined}
+        displayedSavedScene={ready?scene:undefined} editBridge={null} selectionGeneration={0}
+        draftGeneration={edit} pageReady savedDirty={!ready} saveInFlight={!ready}/>
+    </WorldWorkspaceLayout></StrictMode>;
+  const view=render(card());
+  send(mode==="ordinary"?"Give me two ideas.":"Prepare the combat.",true);
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  const target={document_id:thread,scene_id:"scene:gate",generation:5};
+  expect(requests[0].pending_scene).toEqual(target);
+  if(mode==="ordinary")expect(requests[0].origin_work?.work.object_id).toBe(thread);
+  else expect(requests[0].origin_work).toBeUndefined();
+  expect(receipts).toHaveLength(0);
+  if(mode!=="ordinary"){
+    await act(async()=>ask());
+    if(mode==="away and back")view.rerender(shell("build"));
+    view.rerender(card(true,mode==="editing"?6:5,mode==="navigated"?"scene:elsewhere":"scene:gate"));
+    await waitFor(()=>expect(receipts).toHaveLength(1));
+    expect(receipts[0]).toMatchObject({draft:null,saved_scene:mode==="saved"?{
+      target,revision:4,revision_n:2,content_sha256:"b".repeat(64),work_revision_id:"811dca41-e054-4265-af4d-a95842d24f16"}:null});
+    await act(async()=>finish());
+  }
+  await screen.findByText("Reply 1");
+  expect(textBetween).not.toHaveBeenCalled();
+  requestReceipt=requestDraft=undefined;
+  send("Another idea?");
+  await screen.findByText("Reply 2");
 });
 
 it("uses the visible saved card after autosave retires a selection without changing earlier sends", async()=>{

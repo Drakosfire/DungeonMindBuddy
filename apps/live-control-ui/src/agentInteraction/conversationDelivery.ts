@@ -21,6 +21,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
     ...(message.origin.saved && {origin_work:message.origin.saved}),
+    ...(message.origin.pendingScene && {pending_scene:message.origin.pendingScene}),
     primary_work:null, client_work_state:"none", message:message.text,
     graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
       focus:{kind:"none", campaign_id:null, session_id:null}},
@@ -122,6 +123,31 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
       || event.surface_id !== origin.surface || event.instance_id !== origin.instance
       || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
   verify();
+  if (event.purpose==="saved_scene") {
+    if (!origin.pendingScene || origin.surface!=="plan" || !reader.receipt) return;
+    // A bounded wait only for this selected action. Never open the draft reader.
+    const deadline=performance.now()+4000;
+    let receipt;
+    do {
+      verify();
+      receipt=reader.receipt(origin);
+      if (receipt!==undefined) break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    } while(performance.now()<deadline);
+    verify();
+    const saved_scene=receipt ?? null;
+    const body=JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+      attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,
+      purpose:"saved_scene",draft:null,saved_scene});
+    await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+      {method:"POST",signal,body},async()=>undefined,()=>{
+        verify();
+        if (saved_scene && JSON.stringify(reader.receipt?.(origin))!==JSON.stringify(saved_scene))
+          throw new Error("Card save retired.");
+      });
+    return;
+  }
+  if (event.purpose!==undefined && event.purpose!=="draft") return;
   let draft = null;
   try {
     const value = reader.current(origin) ? reader.read() : null;

@@ -3911,6 +3911,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         draftGeneration={editGenerationRef.current}
         selectionGeneration={selectionGeneration}
         snapshotPin={savedBasis.status === "verified" ? savedBasis.pin : undefined}
+        visibleScene={canDiscussCard && navigationSceneId ? navigationSceneId : undefined}
+        currentGeneration={() => editGenerationRef.current}
         displayedSavedScene={cardsViewActive && focusedCardEditable && navigationSceneId && !savedPlanDirty
           && selectableTargetKeys.has(worldPlanCardTargetKey({kind:"scene",id:navigationSceneId}))
           ? navigationSceneId : undefined}
