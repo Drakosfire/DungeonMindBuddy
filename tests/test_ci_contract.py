@@ -46,6 +46,8 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
         "tests/test_plan_jev_harness.py::test_world_discussion_without_capabilities",
         "tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer",
         "tests/test_plan_jev_harness.py::test_world_discussion_without_graph_write",
+        "tests/test_plan_jev_harness.py::test_hosted_creative_request_uses_world_opening",
+        "tests/test_conversation_opening.py::test_saved_build_preserves_other_offers_if_one_is_withheld",
         "tests/test_plan_jev_harness.py::test_hosted_world_discussion_survives_partial_lookup",
         "tests/test_plan_jev_harness.py::test_world_possibility_survives_partial_lookup",
         "tests/test_plan_jev_harness.py::test_world_finds_saved_page_without_open_document",
