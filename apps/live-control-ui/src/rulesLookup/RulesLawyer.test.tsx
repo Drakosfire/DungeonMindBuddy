@@ -141,3 +141,32 @@ it('preserves a published section even when its text resembles a native location
   fireEvent.click(screen.getByRole('button',{name:'Source 1 · page III'}));
   expect(screen.getByText(section)).toBeVisible();
 });
+
+it('shows the ruling and fictional example before optional cited details',()=>{
+  const roles=['ruling','example','detail'] as const;
+  const segments=roles.map(role=>({role,text:role+' text',sources:[id]}));
+  render(<Ruling book={books[0]} turn={{question:'Cover?',answer:{...answer,segments}}}/>);
+  expect(screen.getByText('The ruling')).toBeVisible();
+  expect(screen.getByText('At the table')).toBeVisible();
+  expect(screen.getByText('example text')).toBeVisible();
+  expect(screen.getByText('detail text')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Details and exceptions'));
+  expect(screen.getByText('detail text')).toBeVisible();
+  fireEvent.click(screen.getAllByRole('button',{name:'Source 1 · page III'})[2]);
+  expect(screen.getByText('Exact text')).toBeVisible();
+});
+
+it('anchors a long answer on its ruling when browser storage fails',async()=>{
+  vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new Error('Unavailable')});
+  vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+    const top=this.matches('.lawyer-entry,.lawyer-question + *')?80:this.matches('[role=alert]')?980:0;
+    return {top} as DOMRect;
+  });
+  vi.mocked(askBook).mockResolvedValue({...answer,segments:[{role:'ruling',text:'Long answer '.repeat(100),sources:[id]}]});
+  const view=open();
+  fireEvent.click(await screen.findByText('Ask A'));
+  fireEvent.click(screen.getByLabelText('Send'));
+  await screen.findByText('The ruling');
+  expect(screen.getByText(/remember this conversation/)).toBeVisible();
+  expect(view.container.querySelector('.lawyer-log')!.scrollTop).toBeLessThan(980);
+});

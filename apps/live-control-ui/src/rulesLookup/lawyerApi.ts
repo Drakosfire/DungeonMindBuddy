@@ -2,7 +2,7 @@ import {apiFetch} from '../api/liveApi';
 
 export type Book = {book:string; edition:string; title:string; examples:string[]; questionLimit?:number};
 export type Passage = {id:string; text:string; page:string|null; section:string};
-export type Answer = {kind:'answer'; segments:{text:string; sources:string[]}[]; passages:Passage[]};
+export type Answer = {kind:'answer'; segments:{role?:'ruling'|'clarification'|'example'|'detail';text:string; sources:string[]}[]; passages:Passage[]};
 export type Turn = {question:string; answer:Answer};
 export type Progress = {kind:'writing'} | {kind:'draft'; text:string};
 const digest = (v:unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
