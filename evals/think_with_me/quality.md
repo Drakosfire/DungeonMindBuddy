@@ -3,6 +3,9 @@
 Development diagnostics. The original assessment, its pass gates and withheld
 settings are unchanged. These exercises cannot establish GM preference.
 
+[Implicit creative intent](implicit-creative.md) compares a request for possible
+trouble with a question about recorded events when both lack a source detail.
+
 ## Blind calibration
 
 Give readers the ordinary prompt, prior conversation, available sources and
