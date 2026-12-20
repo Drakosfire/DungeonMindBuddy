@@ -583,6 +583,25 @@ it("keeps deletion hidden without the hosted provider", async () => {
   expect(screen.queryByText("Review deletion")).toBeNull();
 });
 
+it("counts the Worlds themselves even when there is no additional content", async () => {
+  enableDeletion();
+  const review = worldReview();
+  review.eligible.totals.pages = 0;
+  for (const item of review.eligible.worlds) {
+    item.affected.pages = 0;
+    item.protected.objects = 0;
+  }
+  vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse(review));
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  await click("Review deletion");
+  expect((await screen.findByText("Total impact")).parentElement).toHaveTextContent("Total impact · 2 Worlds");
+  expect(screen.getAllByText("Delete this World")).toHaveLength(2);
+  expect(screen.queryByText(/Keep shared|· None/)).toBeNull();
+  await click("Cancel");
+  expect(screen.getByText("2 selected")).toBeVisible();
+});
+
 it("reviews hidden Worlds and recovers only the unfinished original operation after reopening", async () => {
   enableDeletion();
   const review = worldReview();

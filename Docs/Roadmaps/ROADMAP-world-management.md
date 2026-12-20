@@ -926,3 +926,11 @@ item completed during the outage. A reopened Library recovered only the
 pending operation, preserving the third World and its graph. In the dark
 desktop drawer, “Delete · None” for an empty World was misleading. Make
 the World itself explicit in a separate presentation change.
+
+D5 · Count each eligible World in the total and identify the World
+itself on every deletion row. Show shared counts only when present.
+The rebuilt dark Library drawer showed “Delete this World” on the empty
+row and retained the populated row’s impact. At 1360×900 and 375×725
+the irreversible warning was legible and both footer actions fit on
+one line. The same isolated mixed recovery workflow passed, as did 45
+Library checks and both TypeScript projects. Production remains gated.

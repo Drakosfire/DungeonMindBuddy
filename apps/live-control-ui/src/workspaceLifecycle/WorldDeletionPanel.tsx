@@ -11,9 +11,10 @@ const messages = {
   skipped: "Skipped. Enable session storage and review again.",
 };
 
-function describe(labels: Record<string, string>, values: Record<string, number>) {
-  return Object.entries(labels).filter(([key]) => values[key])
-    .map(([key, label]) => label + " " + values[key].toLocaleString()).join(" · ") || "None";
+function describe(subject: string, labels: Record<string, string>, values: Record<string, number>) {
+  const counts = Object.entries(labels).filter(([key]) => values[key])
+    .map(([key, label]) => label + " " + values[key].toLocaleString()).join(" · ");
+  return counts ? subject + " · " + counts : subject;
 }
 
 export function WorldDeletionPanel({scope, selected, current, recovery, stageRecovery, busy, setBusy, cancel, applied}: {
@@ -79,6 +80,7 @@ export function WorldDeletionPanel({scope, selected, current, recovery, stageRec
   const names = new Map(selected);
   review?.worlds.forEach(w => names.set(w.world_id, w.name));
   const count = review?.worlds.length ?? 0;
+  const worldCount = count === 1 ? "1 World" : `${count} Worlds`;
   const label = (id: string) => <><strong>{names.get(id) ?? id}</strong>
     {current === id && <small>Current</small>}{names.has(id) && <div>{id}</div>}</>;
   return <section aria-label="World deletion" className="world-library__review">
@@ -90,12 +92,13 @@ export function WorldDeletionPanel({scope, selected, current, recovery, stageRec
       : recovering ? <><p>Check the original requests and finish pending cleanup. This won’t start a new deletion.</p>
         <ul>{recovery.map(id => <li key={id}>{label(id)}</li>)}</ul></>
       : review ? count > 0 && <>
-        <p>Delete {count} {count === 1 ? "World" : "Worlds"} and their contents permanently? This cannot be undone.</p>
+        <p>Permanently delete {worldCount} and {count === 1 ? "its" : "their"} contents? This cannot be undone.</p>
         {review.worlds.some(w => w.world_id === current) && <p>Deleting the current World returns you to Home.</p>}
-        <p><strong>Total impact</strong> · {describe(impactLabels, review.totals)}</p>
+        <p><strong>Total impact</strong> · {describe(worldCount, impactLabels, review.totals)}</p>
         <ul>{review.worlds.map(w => <li key={w.world_id}>{label(w.world_id)}
-          <div>Delete · {describe(impactLabels, w.affected)}</div>
-          <div>Keep shared · {describe(retainedLabels, w.protected)}</div>
+          <div>{describe("Delete this World", impactLabels, w.affected)}</div>
+          {Object.values(w.protected).some(Boolean) &&
+            <div>{describe("Keep shared", retainedLabels, w.protected)}</div>}
         </li>)}</ul>
       </> : !error && <p role="status">Checking impact…</p>}
     {!!review?.unavailable.length && <>
@@ -106,7 +109,7 @@ export function WorldDeletionPanel({scope, selected, current, recovery, stageRec
       <button type="button" disabled={busy} onClick={cancel}>{report ? "Done" : "Cancel"}</button>
       {retry ? <button type="button" onClick={run} disabled={busy}>Check pending deletions</button>
         : !report && count > 0 && <button className="world-library__delete" type="button" disabled={busy} onClick={run}>
-          Delete {count} {count === 1 ? "World" : "Worlds"} permanently
+          Delete {worldCount} permanently
         </button>}
     </footer>
   </section>;
