@@ -1,35 +1,31 @@
-import { deletionRequest } from "../api/worldDeletionContract";
-import { confirmDeletion, impactLabels, previewDeletion, recoverDeletion,
+import { confirmDeletion, impactLabels, operationPairs, previewDeletion, recoverDeletion,
   type Operation, type Outcome, type Review } from "./worldDeletion";
 
 type Batch = NonNullable<Review["eligible"]>;
-type Pending = {key: string; pairs: Operation[]};
 
-function prefix(scope: string) {
-  return "buddy:world-deletion:" + encodeURIComponent(scope) + ":";
+function storageKey(scope: string) {
+  return "buddy:world-deletion:" + encodeURIComponent(scope);
 }
 
-// Save only exact pairs. Never persist or reconstruct authority to confirm.
-export function pendingDeletions(scope: string): Pending[] {
-  const result: Pending[] = [];
-  const start = prefix(scope);
-  for (const key of Object.keys(sessionStorage)) {
-    if (!key.startsWith(start)) continue;
-    const data = JSON.parse(sessionStorage.getItem(key)!);
-    if (!data || typeof data !== "object" || !deletionRequest({...data, action:"recover"})) {
-      throw new Error("Invalid World recovery record.");
-    }
-    result.push({key, pairs: data.world_ids.map((world_id: string, i: number) =>
-      ({world_id, operation_id: data.operation_ids[i]}))});
-  }
-  return result;
+// A tab can know about a lost request before the durable journal has a claim.
+// Server discovery alone cannot settle or remove those local operations.
+export function pendingDeletions(scope: string): Operation[] {
+  return operationPairs(JSON.parse(sessionStorage.getItem(storageKey(scope)) ?? "[]"));
 }
 
-function save({key, pairs}: Pending) {
-  if (!pairs.length) sessionStorage.removeItem(key);
-  else sessionStorage.setItem(key, JSON.stringify({
-    world_ids: pairs.map(w => w.world_id), operation_ids: pairs.map(w => w.operation_id),
-  }));
+function save(scope: string, pairs: Operation[]) {
+  if (!pairs.length) sessionStorage.removeItem(storageKey(scope));
+  else sessionStorage.setItem(storageKey(scope), JSON.stringify(operationPairs(pairs)));
+}
+
+export function mergePending(scope: string, discovered: readonly Operation[]) {
+  const pending = new Map(pendingDeletions(scope).map(pair => [pair.world_id, pair]));
+  // The server permits one live World claim. Prefer its exact operation to
+  // a different unclaimed request left behind in this tab.
+  for (const pair of discovered) pending.set(pair.world_id, pair);
+  const merged = [...pending.values()];
+  if (discovered.length) save(scope, merged);
+  return merged.map(pair => pair.world_id);
 }
 
 export async function reviewSelection(selected: ReadonlyMap<string, string>, signal: AbortSignal) {
@@ -57,32 +53,28 @@ export type Report = Map<string, Outcome | "skipped">;
 
 export async function runDeletion(scope: string, review: SelectionReview | undefined,
   retryIds: readonly string[], signal: AbortSignal, update: (report: Report) => void) {
-  const pending = pendingDeletions(scope);
   const retry = new Set(retryIds);
-  const jobs = review ? review.batches.map(batch => ({
-    key: prefix(scope) + batch.worlds[0].operation_id, pairs: batch.worlds, batch,
-  })) : pending.filter(item => item.pairs.every(w => retry.has(w.world_id)))
-    .map(item => ({...item, batch:undefined}));
-  for (const {key, pairs, batch} of jobs) {
-    const report: Report = new Map();
+  const pairs = review ? [] : pendingDeletions(scope).filter(pair => retry.has(pair.world_id));
+  const groups = review?.batches.length ?? Math.ceil(pairs.length / 64);
+  for (let i = 0; i < groups; i++) {
     if (signal.aborted) return;
+    const batch = review?.batches[i];
+    const group = batch?.worlds ?? pairs.slice(i * 64, (i+1) * 64);
     if (batch) {
       try {
-        save({key, pairs:[...pairs]});
+        save(scope, [...pendingDeletions(scope), ...group]);
       } catch {
-        for (const w of pairs) report.set(w.world_id, "skipped");
-        update(report);
+        update(new Map(group.map(w => [w.world_id, "skipped" as const])));
         continue;
       }
     }
-    const results = batch ? await confirmDeletion(batch) : await recoverDeletion(pairs);
-    for (const [id, state] of results) report.set(id, state);
-    const remaining = pairs.filter(w => {
+    const results = batch ? await confirmDeletion(batch) : await recoverDeletion(group);
+    if (!signal.aborted) update(new Map(results));
+    // A late response must never discard a newer operation for this World.
+    const settled = new Set(group.filter(w => {
       const state = results.get(w.world_id);
-      return state !== "complete" && state !== "changed" && state !== "not_started";
-    });
-    // A stale record can safely repeat a receipt lookup after a storage failure.
-    if (!signal.aborted) update(report);
-    save({key, pairs:remaining});
+      return state === "complete" || state === "changed" || state === "not_started";
+    }).map(w => w.operation_id));
+    if (settled.size) save(scope, pendingDeletions(scope).filter(pair => !settled.has(pair.operation_id)));
   }
 }

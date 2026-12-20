@@ -14,6 +14,7 @@ export function validConfirmation(value: unknown): value is string {
 }
 
 export function deletionRequest(body: Record<string, unknown> | null): boolean {
+  if (body?.action === "pending") return Object.keys(body).length === 1;
   if (!body || !distinct(body.world_ids, /^[a-z][a-z0-9_-]{0,62}$/)) return false;
   const fields = Object.keys(body).length;
   if (body.action === "preview") return fields === 2;

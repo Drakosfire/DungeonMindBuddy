@@ -70,3 +70,23 @@ def _snapshot(actor_subject: str, operations: dict[str, UUID]):
         else:
             result[world] = WorldPurgeStatus.COMPLETE
     return result, receipts
+
+
+def pending_world_deletions(actor_subject: str, allowed: frozenset[str]) -> list[dict[str, str]]:
+    """Locate unfinished owner operations without recovering or dispatching them."""
+    if not _validate_subject(actor_subject):
+        raise ApplicationStateValidationError("Expected an authenticated owner.")
+    with checked_unit_of_work() as conn:
+        rows = conn.execute("""
+            SELECT p.world_id, p.operation_id
+            FROM workspace.purge_operation p
+            LEFT JOIN workspace.managed_world w USING (world_id)
+            WHERE p.owner_subject=%s AND p.request->>'target_kind'='world'
+              AND ((p.cleaned_at IS NULL AND w.owner_subject=p.owner_subject
+                    AND p.world_id=ANY(%s::text[]))
+                OR (p.cleaned_at IS NOT NULL AND w.world_id IS NULL
+                    AND EXISTS (SELECT FROM agent.conversation_erasure_file e
+                                WHERE e.world_operation_id=p.operation_id)))
+            ORDER BY p.world_id
+        """, (actor_subject, list(allowed))).fetchall()
+    return [dict(world_id=world, operation_id=str(operation)) for world, operation in rows]

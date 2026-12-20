@@ -9124,7 +9124,7 @@ def test_owner_deletion_default_disabled_and_transport(hosted):
     recovery = dict(body, action="recover", operation_ids=[str(uuid4())])
     large = dict(action="recover", world_ids=["w"*60 + str(n) for n in range(64)],
                  operation_ids=[str(uuid4()) for _ in range(64)])
-    for payload in (body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
+    for payload in (dict(action="pending"), body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
         response = post("POST", path, json=payload)
         assert response.status_code == 503, response.text
         assert response.json()["detail"]["code"] == "world_deletion_disabled"
@@ -9182,6 +9182,10 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
     path = COLLECTION + "/deletion"
     post = hosted.client.request
+    assert post("POST", path, json=dict(action="pending", subject=OWNER)).status_code == 422
+    response = post("POST", path, json=dict(action="pending"))
+    assert response.json() == {"subject": OWNER, "operations": []}
+    assert response.headers["cache-control"] == "no-store"
     oversized = json.dumps(dict(action="preview", world_ids=["managed"])).ljust(16385)
     assert post("POST", path, content=oversized, headers={"Content-Type": "application/json"}).status_code == 403
     assert not calls

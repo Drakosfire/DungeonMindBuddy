@@ -13,6 +13,7 @@ from application_state.errors import ApplicationStateConflictError
 from apps.live_control_server.services import hosted_native_graph_access as access
 from apps.live_control_server.services.world_batch_confirmation import NativeDispatch, confirm_world_batch
 from apps.live_control_server.services.world_batch_preview import NativePreview, preview_world_batch
+from apps.live_control_server.services.world_purge_status import pending_world_deletions
 from apps.live_control_server.services.world_batch_recovery import NativeReadback, recover_world_batch
 
 router = APIRouter()
@@ -23,6 +24,11 @@ class WorldDeletionProvider:
     preview: NativePreview
     dispatch: NativeDispatch
     readback: NativeReadback
+
+
+class Pending(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["pending"]
 
 
 class Selection(BaseModel):
@@ -60,7 +66,7 @@ class Confirm(Operations):
 
 
 @router.post("/world-containers/deletion")
-async def world_deletion(body: Annotated[Preview | Confirm | Recover, Body(discriminator="action")],
+async def world_deletion(body: Annotated[Pending | Preview | Confirm | Recover, Body(discriminator="action")],
                          request: Request, response: Response):
     if getattr(request.state, "hosted_world_collection", None) != {"owner_deletion": True}:
         raise access._denied()
@@ -71,6 +77,9 @@ async def world_deletion(body: Annotated[Preview | Confirm | Recover, Body(discr
         raise HTTPException(503, detail={"code": "world_deletion_disabled"})
     try:
         allowed = await to_thread.run_sync(access._owner_world_candidates, actor)
+        if isinstance(body, Pending):
+            pairs = await to_thread.run_sync(pending_world_deletions, actor, allowed)
+            return {"subject": actor, "operations": pairs}
         operations = None
         if isinstance(body, Operations):
             operations = dict(zip(body.world_ids, map(UUID, body.operation_ids), strict=True))

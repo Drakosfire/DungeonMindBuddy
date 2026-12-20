@@ -5,6 +5,7 @@ import { readHomeContinuation, rememberHomeContinuation } from "../home/homeCont
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import * as deletion from "./worldDeletion";
 import * as api from "../api/liveApi";
 import * as library from "./worldLibrary";
 import WorldLibrary from "./WorldLibrary";
@@ -37,6 +38,7 @@ beforeEach(() => {
 afterEach(() => {
   account.subject = "owner";
   localStorage.removeItem("buddy:home-continuation:owner");
+  vi.restoreAllMocks();
   vi.resetAllMocks();
 });
 
@@ -561,6 +563,7 @@ it("cancels a pending review and ignores a late response after reopening", async
 
 
 function enableDeletion() {
+  vi.spyOn(deletion, "discoverDeletions").mockResolvedValue([]);
   vi.mocked(api.listWorldContainers).mockResolvedValue({schema_version:"dmb_world_container_registry_v1",
     records:[{...world, name:"Alpine", world_id:"a"}, world], deletion_available:true});
 }
@@ -604,6 +607,7 @@ it("reviews hidden Worlds and recovers only the unfinished original operation af
   account.subject = "owner";
   render(<WorldLibrary close={vi.fn()} />);
   await click("Check pending deletions (1)");
+  expect(screen.getByText("Willow", {selector:"strong"})).toBeVisible();
   await click("Check pending deletions");
   expect(await screen.findByText("Deleted")).toBeVisible();
   await click("Done");
@@ -640,6 +644,7 @@ it("announces each removal once when confirmation crosses the group limit", asyn
   try {
     vi.mocked(api.authenticatedApiFetch).mockImplementation(async (_, init) => {
       const {world_ids, action} = JSON.parse(String(init?.body)) as {world_ids:string[],action:string};
+      if (action === "pending") return deletionResponse({subject:"owner",operations:[]});
       if (action === "confirm") return deletionResponse(Object.fromEntries(world_ids.map(id => [id,"complete"])));
       const sample = worldReview().eligible;
       return deletionResponse({unavailable:[],eligible:{...sample,totals:{...sample.totals,pages:2*world_ids.length},
@@ -727,4 +732,27 @@ it("clears only removed destinations and refreshes the catalog once per group", 
     window.removeEventListener("dmb:world-catalog-changed", refresh);
     localStorage.removeItem("buddy:home-continuation:neighbor");
   }
+});
+
+it("finds owner cleanup without a local record or catalog row and never submits automatically", async () => {
+  enableDeletion();
+  const id = crypto.randomUUID();
+  vi.mocked(deletion.discoverDeletions).mockRejectedValueOnce(Error("offline"))
+    .mockResolvedValueOnce([{world_id:"gone",operation_id:id}]);
+  const request = vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse({gone:"complete"}));
+  render(<WorldLibrary close={vi.fn()} />);
+  await click("Select all matching");
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Review deletion")).toBeNull();
+  await click("Retry check");
+  await click("Check pending deletions (1)");
+  expect(screen.getByText("gone")).toBeVisible();
+  expect(request).not.toHaveBeenCalled();
+  await click("Check pending deletions");
+  expect(await screen.findByText("Deleted")).toBeVisible();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    action:"recover",world_ids:["gone"],operation_ids:[id]});
+  await click("Done");
+  expect(screen.queryByText(/Check pending deletions/)).toBeNull();
 });

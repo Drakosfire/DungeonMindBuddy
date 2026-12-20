@@ -1,8 +1,8 @@
-import { reviewSelection, runDeletion, pendingDeletions } from "./worldDeletionWorkflow";
+import { mergePending, reviewSelection, runDeletion, pendingDeletions } from "./worldDeletionWorkflow";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { deletionPath } from "../api/worldDeletionContract";
-import { confirmDeletion, impactLabels, previewDeletion, recoverDeletion, retainedLabels } from "./worldDeletion";
+import { discoverDeletions, confirmDeletion, impactLabels, previewDeletion, recoverDeletion, retainedLabels } from "./worldDeletion";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -97,9 +97,41 @@ it("uses one review for 65 Worlds and reconciles only the lost group", async () 
   fetchMock.mockResolvedValueOnce(Response.json(Object.fromEntries([...selected.keys()].slice(0,64).map(id=>[id,"complete"]))))
     .mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce(Response.json({w64:"complete"}));
   await runDeletion(scope,review,[],signal,vi.fn());
-  expect(pendingDeletions(scope)[0].pairs).toEqual([{world_id:"w64",operation_id:review.worlds[64].operation_id}]);
+  expect(pendingDeletions(scope)).toEqual([{world_id:"w64",operation_id:review.worlds[64].operation_id}]);
   await runDeletion(scope,undefined,["w64"],signal,vi.fn());
   expect(pendingDeletions(scope)).toEqual([]);
   expect(sent().map(b=>[b.action,b.world_ids.length])).toEqual([
     ["preview",64],["preview",1],["confirm",64],["confirm",1],["recover",1]]);
+});
+
+it("checks discovery subject and rejects duplicate or invalid operation identities", async () => {
+  const signal = new AbortController().signal;
+  const pair = {world_id:"one",operation_id:operations[0]};
+  for (const body of [{subject:"other", operations:[pair]}, {subject:"owner",operations:[pair,pair]},
+    {subject:"owner",operations:[pair,{...pair,world_id:"two"}]}, {subject:"owner",operations:[{...pair,operation_id:"bad"}]}]) {
+    fetchMock.mockResolvedValueOnce(Response.json(body));
+    await expect(discoverDeletions("owner",signal)).rejects.toThrow();
+  }
+  fetchMock.mockResolvedValueOnce(Response.json({subject:"owner", operations:[pair]}));
+  expect(await discoverDeletions("owner",signal)).toEqual([pair]);
+  expect(sent()).toEqual(Array(5).fill({action:"pending"}));
+  await expect(authenticatedApiFetch(deletionPath,{method:"POST",
+    body:JSON.stringify({action:"pending",subject:"owner"})})).rejects.toThrow();
+  expect(fetchMock).toHaveBeenCalledTimes(5);
+});
+
+it("unifies discovered and local pairs without settling missing requests or repeating stale claims", async () => {
+  const scope = "account:reconcile";
+  const local = {world_id:"local", operation_id:crypto.randomUUID()};
+  const first = {world_id:"first", operation_id:crypto.randomUUID()};
+  const server = {...first,operation_id:crypto.randomUUID()};
+  const extra = {world_id:"extra",operation_id:crypto.randomUUID()};
+  mergePending(scope,[local,first]);
+  expect(mergePending(scope,[server,extra])).toEqual(["local","first","extra"]);
+  expect(mergePending(scope,[server,extra])).toEqual(["local","first","extra"]);
+  expect(pendingDeletions(scope)).toEqual([local,server,extra]);
+  fetchMock.mockResolvedValueOnce(Response.json({local:"not_started",first:"complete",extra:"complete"}));
+  await runDeletion(scope,undefined,["local","first","extra"],new AbortController().signal,vi.fn());
+  expect(sent()[0].operation_ids).toEqual([local.operation_id,server.operation_id,extra.operation_id]);
+  expect(pendingDeletions(scope)).toEqual([]);
 });

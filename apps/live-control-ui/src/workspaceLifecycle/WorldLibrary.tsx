@@ -1,5 +1,6 @@
 import { WorldDeletionPanel } from "./WorldDeletionPanel";
-import { pendingDeletions, type Report } from "./worldDeletionWorkflow";
+import { discoverDeletions } from "./worldDeletion";
+import { mergePending, pendingDeletions, type Report } from "./worldDeletionWorkflow";
 import { WorldSelectionReview } from "./WorldSelectionReview";
 import { WORLD_CATALOG_CHANGED } from "../selectedWorld/worldSelectionNavigation";
 import { forgetHomeWorld, forgetHomeTarget } from "../home/homeContinuation";
@@ -149,7 +150,7 @@ const Branch = memo(function Branch({ world, current, checked, toggle, ...action
 });
 
 function readRecovery(scope: string) {
-  try { return pendingDeletions(scope).flatMap(item => item.pairs.map(w => w.world_id)); }
+  try { return pendingDeletions(scope).map(w => w.world_id); }
   catch { return null; }
 }
 
@@ -171,7 +172,19 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const [enabled, setEnabled] = useState(false);
   const [panel, setPanel] = useState<"review" | "recover">();
   const [removed, setRemoved] = useState(new Set<string>());
-  const [recovery, setRecovery] = useState(() => readRecovery(scope));
+  const [recovery, setRecovery] = useState<string[] | null>();
+  const [discoveryAttempt, retryDiscovery] = useState(0);
+  useEffect(() => {
+    if (!enabled || auth.status !== "authenticated" || !auth.subject) return;
+    const {subject} = auth;
+    const controller = new AbortController();
+    const {signal} = controller;
+    setRecovery(undefined);
+    void discoverDeletions(subject, signal).then(pairs => {
+      if (!signal.aborted) setRecovery(mergePending(scope, pairs));
+    }).catch(() => { if (!signal.aborted) setRecovery(null); });
+    return () => controller.abort();
+  }, [enabled, auth.status, auth.subject, scope, discoveryAttempt]);
   function finishReview() {
     if (active && removed.has(active)) {
       window.location.replace("/");
@@ -324,6 +337,8 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
   const remaining = useMemo(() => (worlds ?? []).filter(w => !removed.has(w.world_id)), [worlds, removed]);
+  const reviewNames = useMemo(() => panel === "recover"
+    ? new Map(worlds?.map(world => [world.world_id, world.name])) : selected, [panel, worlds, selected]);
   const available = enabled && auth.status === "authenticated" && !!auth.subject;
   const { visible, hidden, actions, toggle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
   const branches = worlds && visible.map(world => <Branch key={world.world_id} world={world}
@@ -343,10 +358,12 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
-    {panel && <WorldDeletionPanel scope={scope} current={active} selected={selected}
+    {panel && <WorldDeletionPanel scope={scope} current={active} selected={reviewNames}
       recovery={panel === "recover" ? recovery ?? [] : undefined} busy={pending} setBusy={setPending} cancel={finishReview} applied={applyReport} />}
     <div hidden={!!target || !!panel}>
-      {available && !recovery && <p role="alert">Enable session storage to check pending deletions.</p>}
+      {available && recovery === undefined && <p role="status">Checking for pending deletions…</p>}
+      {available && recovery === null && <p role="alert">Couldn’t check pending deletions. Check your connection and session storage.
+        <button type="button" onClick={() => retryDiscovery(n => n + 1)}>Retry check</button></p>}
       {available && recovery?.some(id => selected.has(id)) && <p>Check the pending deletion before reviewing these Worlds again.</p>}
       {available && !!recovery?.length && <button type="button" onClick={() => setPanel("recover")}>
         Check pending deletions ({recovery.length})

@@ -154,6 +154,18 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
                     pass
                 finish_active_world_cleanup(active, operation, receipt)
 
+    from apps.live_control_server.services.world_purge_status import pending_world_deletions
+
+    def pair(key):
+        return dict(world_id=key, operation_id=str(operations[key]))
+
+    with observe_storage() as counters:
+        assert pending_world_deletions("owner", frozenset(operations)) == [
+            pair(key) for key in ("broken", "files", "local", "pending", "pinned")]
+        assert counters["connection"].count == 1
+    assert pending_world_deletions("other", frozenset(operations)) == []
+    assert pending_world_deletions("owner", frozenset()) == [pair("files")]
+    assert file.exists()
     with observe_storage() as counters:
         result = world_purge_statuses(actor_subject="owner", operations=operations)
         assert counters["connection"].count == 1
@@ -177,6 +189,7 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
         actor_subject="owner", operations=remaining, readback=unexpected, allowed=frozenset(),
     )) == dict(files=Status.COMPLETE, done=Status.COMPLETE, pending=Status.UNAVAILABLE, local=Status.UNAVAILABLE)
     assert not file.exists()
+    assert pending_world_deletions("owner", frozenset()) == []
     assert world_purge_statuses(actor_subject="owner", operations=operations)["files"] == Status.COMPLETE
 
 

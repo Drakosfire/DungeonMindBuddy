@@ -623,3 +623,21 @@ Continue link after reload. The recovery control still resolved only the
 unfinished operation. 115 focused navigation and Library tests passed.
 This evidence covers navigation pointers in this browser. It does not
 establish cleanup of draft recovery records or other tabs.
+
+D5 · The Library discovers unfinished World operations when hosted deletion
+is available. POST pending takes no IDs or subject. One owner-scoped journal
+query finds admitted live claims and outstanding file cleanup for the
+original owner after catalog removal. Discovery never runs recovery or
+returns consent. Verify the response subject before using the exact pairs.
+Keep the tab's unacknowledged pairs when the server has no claim. A durable
+claim supersedes a competing local request for the same World. Store only
+the merged IDs and check up to 64 pairs per explicit recovery request.
+Keep browsing available after discovery failure and offer Retry check.
+
+On isolated PostgreSQL, discovery omitted foreign, revoked, unrelated PDF
+and completed records, retained post-catalog cleanup, and issued no writes.
+In local Chromium with intercepted endpoints, a fresh tab found the one
+unfinished operation after the original tab closed. The dark drawer showed
+the catalog name and ID, with distinct Cancel and Check pending deletions
+controls. Only the latter submitted recovery. The unrelated World remained
+selectable. Live qualification still requires the production provider.
