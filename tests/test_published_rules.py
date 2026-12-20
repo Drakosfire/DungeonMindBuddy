@@ -183,3 +183,14 @@ def test_published_rules_precision_binding_fails_closed(tmp_path):
     path.write_text("{}")
     with pytest.raises(rules.EditionChanged):
         EvidenceIndex(result, path)
+
+
+def test_published_rules_precision_rejects_ambiguous_pinned_artifact(tmp_path):
+    from apps.live_control_server.services.precision_evidence import EvidenceIndex
+    _, result, path = precision_fixture(tmp_path)
+    unit = json.loads(path.read_text())["chunks"]["0"]
+    path.write_text('{"chunks":{"0":' + json.dumps(unit) + ',"0":'
+                    + json.dumps(dict(unit, content="Conflicting text")) + '}}')
+    edition = rules.Selection(book=result.book, edition=sha256(path.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match="Duplicate"):
+        EvidenceIndex(edition, path)

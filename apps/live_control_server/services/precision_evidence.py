@@ -11,10 +11,10 @@ from types import MappingProxyType
 from typing import Annotated
 
 from pydantic import Field
+from application_state.agent_conversation.source_writer_output import strict_json
 
 from .published_rules import (
     Closed,
-    Digest,
     EditionChanged,
     Passage,
     Selection,
@@ -45,7 +45,7 @@ class EvidenceIndex:
         if sha256(raw).hexdigest() != edition.edition:
             raise EditionChanged()
         self._edition = Selection(book=edition.book, edition=edition.edition)
-        chunks = json.loads(raw)["chunks"]
+        chunks = strict_json(raw.decode("utf-8"))["chunks"]
         if not isinstance(chunks, dict) or not chunks:
             raise Unavailable()
         passages = {}
