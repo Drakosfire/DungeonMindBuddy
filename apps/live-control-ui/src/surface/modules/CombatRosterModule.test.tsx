@@ -1505,6 +1505,36 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
   });
 
+  it('requires confirmation before ending a parent and its dependent',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    await screen.findByLabelText('Effects for Mage');
+    fireEvent.click(screen.getByLabelText('Effects for Mage'));
+    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Bardic Inspiration'}});
+    click('Start effect');
+    click('+ Add effect');
+    fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Encore'}});
+    fireEvent.click(screen.getByText('Notes, owner & summons'));
+    await userEvent.selectOptions(screen.getByLabelText('Owner'),'Ends with Bardic Inspiration · Mage');
+    click('Start effect');
+    click('Close effects');
+    expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
+    expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Effects for Mage'));
+    click('End Bardic Inspiration');
+    expect(screen.getByText('Ends Bardic Inspiration, Encore.')).toBeVisible();
+    click('Confirm end');
+    expect(screen.queryByText('End Encore')).toBeNull();
+    expect(screen.queryByText('End Bardic Inspiration')).toBeNull();
+    click('Close effects');
+  });
+
   it('checks concentration on damage and restores the pending check on undo',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
