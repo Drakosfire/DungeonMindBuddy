@@ -17,11 +17,12 @@ def grounding(monkeypatch):
     async def decide(action, request, project):
         observed.append(request.state)
         supported = request.state["proposed_roster"] == [
-            {"creature": "Warden", "quote": "Two Wardens", "count": 2},
-            {"creature": "Shade", "quote": "A Shade", "count": 1}]
+            {"creatures": ["creature_0"], "quote": "Two Wardens", "count": 2},
+            {"creatures": ["creature_1"], "quote": "A Shade", "count": 1}]
         answers = {"grounding": "supported" if supported else "unresolved"}
+        answers.update({question.name: "unique" for question in request.questions[1:]})
         project(answers, SimpleNamespace(answers={
-            "grounding": SimpleNamespace(probabilities={answers["grounding"]: 0.99})}))
+            key: SimpleNamespace(probabilities={value: 0.99}) for key, value in answers.items()}))
         return answers
 
     monkeypatch.setattr(selection, "decide_arguments", decide)
@@ -31,15 +32,17 @@ def grounding(monkeypatch):
 @pytest.mark.parametrize("swapped", [False, True])
 def test_unresolved_quantities_or_swapped_passages_cannot_become_commands(monkeypatch, grounding, swapped):
     inputs = offer()
-    rows = [dict(creature="creature_0", quote="Two Wardens", count=99),
-            dict(creature="creature_1", quote="A Shade", count=1)]
+    rows = [dict(creatures=["creature_0"], quote="Two Wardens", count=99),
+            dict(creatures=["creature_1"], quote="A Shade", count=1)]
     if swapped:
         rows[0].update(count=1, quote="A Shade")
         rows[1].update(count=2, quote="Two Wardens")
-    with pytest.raises(ValueError, match="Unresolved roster evidence"):
-        exercise(monkeypatch, inputs, rows)
-    assert grounding == [{"card": inputs["body"], "proposed_roster": [
-        dict(row, creature=name) for row, name in zip(rows, ["Warden", "Shade"], strict=True)]}]
+    review = exercise(monkeypatch, inputs, rows)
+    assert isinstance(review, selection.RosterReview) and not review.composition_supported
+    with pytest.raises(ValueError):
+        review.with_answers({})
+    assert grounding == [{"card": inputs["body"], "creatures": {"creature_0": "Warden", "creature_1": "Shade"},
+                          "proposed_roster": rows}]
 
 
 def offer():
@@ -58,7 +61,7 @@ def exercise(monkeypatch, inputs, rows):
         assert state == {"card": inputs["body"], "creatures": {
             f"creature_{i}": entry[0] for i, entry in enumerate(inputs["mechanics"])}}
         assert name == "scene_roster"
-        assert schema["properties"]["rows"]["items"]["properties"]["creature"]["enum"] == list(state["creatures"])
+        assert schema["properties"]["rows"]["items"]["properties"]["creatures"]["items"].get("enum", []) == list(state["creatures"])
         return validate({"rows": rows})[0]
 
     monkeypatch.setattr(selection, "resolve_arguments", capture)
@@ -72,7 +75,8 @@ def test_jev_grounding_wire_requires_a_majority(monkeypatch, support):
     from types import SimpleNamespace
     from apps.live_control_server.services.action_arguments import decide_arguments
 
-    proposal = [dict(creature="Warden", quote="Two Wardens", count=2)]
+    names = {"creature_0": "Warden", "creature_1": "Wardens"}
+    proposal = [dict(creatures=["creature_0"], quote="Two Wardens", count=2)]
     body = "Two Wardens guard the gate."
     monkeypatch.setattr(selection, "decide_arguments", decide_arguments)
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
@@ -80,15 +84,18 @@ def test_jev_grounding_wire_requires_a_majority(monkeypatch, support):
     class Wire(httpx2.AsyncBaseTransport):
         async def handle_async_request(self, request):
             payload = json.loads(request.content)
-            assert payload["state"] == {"card": body, "proposed_roster": proposal}
-            assert set(payload["questions"]) == {"grounding"}
+            assert payload["state"] == {"card": body, "creatures": names, "proposed_roster": proposal}
+            assert set(payload["questions"]) == {"grounding", "group_0"}
             answer = dict(type="choice", choice="supported", confidence=support,
                           probabilities={"supported": support, "unresolved": 1 - support})
             return httpx2.Response(200, request=request, json={"model": payload["model"],
-                "usage": {"input_tokens": 45, "output_tokens": 5}, "answers": {"grounding": answer}})
+                "usage": {"input_tokens": 45, "output_tokens": 5}, "answers": {"grounding": answer,
+                    "group_0": dict(type="choice", choice="ambiguous", confidence=0.95, probabilities={
+                        "unique": 0.03, "ambiguous": 0.95, "missing": 0.01, "unresolved": 0.01})}})
 
     action = SimpleNamespace(renew=lambda: None, transport=Wire(), calls=[], trace=None, observe=None)
-    assert asyncio.run(selection._supported(action, body, proposal)) == (support > 0.5)
+    verdict = asyncio.run(selection._check(action, body, names, proposal))
+    assert verdict == {"grounding": "supported" if support > 0.5 else "unresolved", "group_0": "ambiguous"}
     assert len(action.calls) == 1 and action.calls[0]["usage"]["input_tokens"] == 45
 
 
@@ -111,8 +118,8 @@ def test_roster_provider_envelope(monkeypatch):
         for value in (inputs["operation_id"], inputs["pin"]["document_id"],
                       inputs["mechanics"][0][1], inputs["mechanics"][0][2]["definition_digest"]):
             assert str(value) not in request.content.decode()
-        answer = {"rows": [dict(creature="creature_0", quote="Two Wardens", count=2),
-                           dict(creature="creature_1", quote="A Shade", count=1)]}
+        answer = {"rows": [dict(creatures=["creature_0"], quote="Two Wardens", count=2),
+                           dict(creatures=["creature_1"], quote="A Shade", count=1)]}
         return httpx.Response(200, json=dict(
             id="resp_test", object="response", created_at=1, status="completed", model=action_arguments.MODEL,
             output=[dict(type="message", id="msg_test", role="assistant", status="completed",
@@ -130,8 +137,8 @@ def test_roster_provider_envelope(monkeypatch):
 def test_exact_host_binding_and_unicode_offsets(monkeypatch):
     inputs = offer()
     result = exercise(monkeypatch, inputs, [
-        dict(creature="creature_0", quote="Two Wardens", count=2),
-        dict(creature="creature_1", quote="A Shade", count=1)])
+        dict(creatures=["creature_0"], quote="Two Wardens", count=2),
+        dict(creatures=["creature_1"], quote="A Shade", count=1)])
     assert result.operation_id == inputs["operation_id"] and result.expected is None
     assert result.body_sha256 == sha256(inputs["body"].encode()).hexdigest()
     assert result.rows[0].start == 2
@@ -140,22 +147,20 @@ def test_exact_host_binding_and_unicode_offsets(monkeypatch):
         assert inputs["body"][row.start:row.end] == row.quote
 
 
-@pytest.mark.parametrize("failure", ["ambiguous", "unknown", "invented", "repeated", "overlap",
+@pytest.mark.parametrize("failure", ["unknown", "invented", "repeated", "overlap",
                                      "duplicate", "boolean", "excess", "missing", "injected", "overflow"])
 def test_decline_unbound_roster(monkeypatch, failure):
     inputs = offer()
-    row = dict(creature="creature_0", quote="Two Wardens", count=2)
+    row = dict(creatures=["creature_0"], quote="Two Wardens", count=2)
     rows = [row]
-    if failure == "ambiguous":
-        inputs["mechanics"].append(("  wArDen ", uuid4(), inputs["mechanics"][1][2]))
-    elif failure == "unknown":
-        row["creature"] = "creature_2"
+    if failure == "unknown":
+        row["creatures"] = ["creature_2"]
     elif failure == "invented":
         row["quote"] = "Seven Wardens"
     elif failure == "repeated":
         inputs["body"] += row["quote"]
     elif failure == "overlap":
-        rows.append(dict(creature="creature_1", quote="Wardens guard the gate. A Shade", count=1))
+        rows.append(dict(creatures=["creature_1"], quote="Wardens guard the gate. A Shade", count=1))
     elif failure == "duplicate":
         rows.append(dict(row, quote="A Shade"))
     elif failure == "boolean":
@@ -170,3 +175,46 @@ def test_decline_unbound_roster(monkeypatch, failure):
         inputs["mechanics"] *= 130
     with pytest.raises(ValueError):
         exercise(monkeypatch, inputs, rows)
+
+
+@pytest.mark.parametrize("case", ["plural", "checker_only", "normalized", "missing", "empty"])
+def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
+    inputs = offer()
+    alternatives = ["creature_0"]
+    if case in ("plural", "normalized", "checker_only"):
+        name = "  wArDen " if case == "normalized" else "Wardens"
+        inputs["mechanics"].append((name, uuid4(), dict(inputs["mechanics"][0][2], statblock_id="sb_2")))
+        if case == "plural":
+            alternatives.append("creature_2")
+    else:
+        inputs["mechanics"] = inputs["mechanics"][1:] if case == "missing" else []
+        alternatives = []
+    shade = {"missing": ["creature_0"], "empty": []}.get(case, ["creature_1"])
+    rows = [dict(creatures=alternatives, quote="Two Wardens", count=2),
+            dict(creatures=shade, quote="A Shade", count=1)]
+
+    async def check(action, request, project):
+        assert list(request.state["creatures"].values()) == [e[0] for e in inputs["mechanics"]]
+        identity = {"normalized": "unique", "plural": "unresolved", "checker_only": "ambiguous"}
+        return dict(grounding="supported", group_1="unique" if shade else "missing",
+                    group_0=identity.get(case, "missing"))
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, rows)
+    assert isinstance(review, selection.RosterReview)
+    assert [m.name for m in review.matches] == (["Shade"] if shade else [])
+    gap = review.gaps[0]
+    assert gap.quote == "Two Wardens" and gap.count == 2
+    assert gap.reason == ("ambiguous" if alternatives else "missing")
+    for choices in ({}, {gap.quote: -1}, {gap.quote: True}, {gap.quote: 2}, {"another": 0}):
+        with pytest.raises(ValueError):
+            review.with_answers(choices)
+    if case in ("plural", "normalized"):
+        chosen = review.with_answers({gap.quote: 1})
+        assert chosen.operation_id == inputs["operation_id"]
+        assert chosen.body_sha256 == sha256(inputs["body"].encode()).hexdigest()
+        assert chosen.rows[0].draft_id == inputs["mechanics"][2][1]
+        assert chosen.rows[1] == review.matches[0].row
+    else:
+        with pytest.raises(ValueError):
+            review.with_answers({item.quote: 0 for item in review.gaps})
