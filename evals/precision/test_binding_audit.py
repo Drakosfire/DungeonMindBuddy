@@ -83,3 +83,25 @@ class BindingAudit(TestCase):
         self.data["owners"]["p"].append("b")
         with self.assertRaisesRegex(ValueError, "Mismatched owner"):
             Context(self.data, self.records)
+
+
+class SupportAudit(TestCase):
+    def test_trace_is_reciprocal_and_one_hop(self):
+        from .support_audit import complete
+
+        owners = {"a": ["x"], "b": ["x", "y"], "c": ["y"]}
+        supports = {"x": ["a", "b"], "y": ["b", "c"]}
+        self.assertEqual(complete(["a"], owners, supports), {"b": ("a", "x")})
+        with self.assertRaises(ValueError):
+            complete(["a", "a"], owners, supports)
+        owners["b"] = ["y"]
+        with self.assertRaises(ValueError):
+            complete(["a"], owners, supports)
+
+    def test_full_alternatives_only(self):
+        from .support_audit import score
+
+        groups = [[["x"], ["y"]]]
+        units = {"x": {"a", "b"}, "y": {"c", "d"}}
+        self.assertEqual(score(groups, units, {"a", "c"}), [False])
+        self.assertEqual(score(groups, units, {"c", "d"}), [True])
