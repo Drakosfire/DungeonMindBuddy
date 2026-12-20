@@ -32,17 +32,25 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
     // Closing during a write permits typing immediately. A peer selection
     // must still fail the independent active-history check before dispatch.
     select({key:clientKey(),verify:async signal=>{
-      await writing;
+      // Give a normal response time to arrive. A stalled response must
+      // never keep a committed change hidden from all subsequent checks.
+      if (writing && pending.current===writing) {
+        let timer:ReturnType<typeof setTimeout>|undefined;
+        try {
+          await Promise.race([writing,new Promise<void>(resolve=>{timer=setTimeout(resolve,300);})]);
+        } finally {clearTimeout(timer);}
+      }
       signal.throwIfAborted();
       if (uncertain.current) {
         // Verify the destination only. Never infer a successful mutation
         // from a pointer, or replay an unacknowledged command on close.
         const [command,operation]=uncertain.current;
+        const stillWriting=!!pending.current;
         const head=await readActiveSelection(world,signal);
         const before=command.expected_active_conversation_id;
         const after=operation!=="restore" && command.conversation_id===before ? null : before;
         const delta=head.pointer_revision-command.expected_pointer_revision;
-        if ((delta===0 && head.active_conversation_id===before)
+        if ((!stillWriting && delta===0 && head.active_conversation_id===before)
             || (delta===1 && head.active_conversation_id===after)) {
           return {expected_pointer_revision:head.pointer_revision,
             expected_active_conversation_id:head.active_conversation_id};
@@ -57,6 +65,7 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
   useLayoutEffect(()=>{if (open && !expanded) close();},[open,expanded]);
 
   function change(...args:Parameters<typeof changeConversationLifecycle>){
+    uncertain.current=args;
     const submitted=changeConversationLifecycle(...args);
     const observing=submitted.then(result=>{
       const next={expected_pointer_revision:result.pointer_revision,
@@ -64,7 +73,7 @@ export function useWorldLibrary(world:string,thread:Thread|undefined,expanded:bo
       receipt.current=next;
       if (live.current) setUpdated(next);
       uncertain.current=undefined;
-    },()=>{uncertain.current=args;});
+    },()=>undefined);
     pending.current=observing;
     void observing.then(()=>{if (pending.current===observing) pending.current=undefined;});
     return submitted;

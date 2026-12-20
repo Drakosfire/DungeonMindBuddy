@@ -665,7 +665,7 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     expect(create).toHaveBeenCalledOnce();
   });
 
-it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied"])(
+it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late lost","lost with peer","not applied","stalled","stalled peer"])(
   "binds the next send after library actions through the World session (%s)",async mode=>{
     const prototype=HTMLDialogElement.prototype;
     const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
@@ -684,7 +684,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
     history.mockImplementation(async(url,init)=>{
       const path=String(url);
       if (path.includes("/active/messages")) {
-        const current=(mode==="peer" || mode==="lost with peer") && revision>3 ? nextId : active;
+        const current=mode.endsWith("peer") && revision>3 ? nextId : active;
         return payload(path.includes("view=selection")
           ? {...vacantSelection,active_conversation_id:current,pointer_revision:revision}
           : {...(current ? page : vacant),conversation_id:current,active_conversation_id:current,pointer_revision:revision});
@@ -697,6 +697,10 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
         if (mode==="not applied") throw new TypeError("Request interrupted");
         if (mode.startsWith("late")) await delayed;
         if (command.conversation_id===active) active=null;
+        if (mode.startsWith("stalled")) {
+          revision++;
+          await new Promise<never>(()=>{});
+        }
         if (mode.includes("lost")) {
           revision++;
           throw new TypeError("Archive response lost");
@@ -742,7 +746,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
       }
       fireEvent.click(button(mode==="delete"?"Delete permanently":"Archive conversation"));
     }
-    if (!mode.startsWith("late")) {
+    if (!mode.startsWith("late") && !mode.startsWith("stalled")) {
       if (mode.includes("lost") || mode==="not applied") await screen.findByText(/couldn’t confirm this change/);
       else await screen.findByText(mode==="restore"?"Trash is empty.":"No recent conversations.");
     }
@@ -753,7 +757,7 @@ it.each(["archive","restore","delete","bulk","peer","busy","late","lost","late l
       expect(post).not.toHaveBeenCalled();
       await act(async()=>finish());
     }
-    if (mode==="peer" || mode==="lost with peer") {
+    if (mode.endsWith("peer")) {
       await screen.findByText(/couldn’t confirm the switch/);
       expect(post).not.toHaveBeenCalled();
       expect(composer()).toBeEnabled();

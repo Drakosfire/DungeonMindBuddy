@@ -593,7 +593,7 @@ In local Chromium at 1420 and 390 pixels, a controlled 503 on the list request s
 
 ### C3 · Changes to saved conversations
 
-Archive, restore from Trash and permanent deletion use the original World, target, command and expected pointer. The existing library owns explicit retry and selection. After a verified change, the next turn checks the new pointer against active history. If the response is lost, a read checks for the original selection or its expected one-step transition. It cannot certify the action or authorize a replay. Closing during a write leaves the input usable. Another tab’s competing selection cannot inherit the question.
+Archive, restore from Trash and permanent deletion use the original World, target, command and expected pointer. The existing library owns explicit retry and selection. After a verified change, the next turn checks the new pointer against active history. If the response is lost, a read checks for the original selection or its expected one-step transition. While a write is still pending, only the transition can release a waiting send. It cannot certify the action or authorize a replay. Closing during a write leaves the input usable. Another tab’s competing selection cannot inherit the question.
 
 [Mounted session tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) use controlled receipts to verify single and bulk actions, lost deletion acknowledgement, closing during archive, in-flight reply protection, a competing selection and preservation of unsent text. No hosted data was changed.
 
