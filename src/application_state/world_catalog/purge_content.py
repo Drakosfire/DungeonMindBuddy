@@ -42,7 +42,7 @@ _DIRECT = {
 _CHILDREN = {
     ("agent.turn", "turn_id"): """
         agent.capability_claim agent.lore_page_confirmation agent.lore_page_save_review
-        agent.objective_transition agent.plan_execution_checkpoint agent.plan_execution_event
+        agent.objective_transition agent.passage_receipt agent.plan_execution_checkpoint agent.plan_execution_event
         agent.turn_client_identity agent.turn_context_trace agent.turn_graph_write
         agent.turn_reference agent.turn_reviewed_action agent.turn_rules_execution""",
     ("agent.composer_draft", "draft_id"): "agent.draft_reference",
