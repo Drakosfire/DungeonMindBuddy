@@ -641,3 +641,19 @@ unfinished operation after the original tab closed. The dark drawer showed
 the catalog name and ID, with distinct Cancel and Check pending deletions
 controls. Only the latter submitted recovery. The unrelated World remained
 selectable. Live qualification still requires the production provider.
+
+D4 · Isolated active World preview. The native adapter reopens the exact
+owned binding, excludes conflicting claims and expired operations and
+reads the existing head. Never initialize an absent graph for deletion.
+Bind the APP inventory digest and operation to the native request. Project
+the eligible WorldKeeper preview through the same batch contract used by
+the Library. The adapter is not registered on the server.
+
+Qualified against Core 2c2a106f (0027), WorldKeeper baed3dc1, PostgreSQL 16
+with vector 0.8.6 and a separate disposable APP database. The paired native
+test uses the existing native_core_dsn fixture and requires those readers,
+the matching Core migration root and disposable guard role. The ordinary
+pins can collect the test but cannot execute the adapter. Verified foreign
+owner rejection, no creation on missing space, stable review with no claim,
+PDF bytes and record count, consent change on upload and expired operation
+exclusion. No native commit, production migration or pin changes here.

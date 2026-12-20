@@ -716,6 +716,7 @@
       "tests/application_state/test_world_catalog_postgres.py",
       "tests/application_state/test_world_conversation_cleanup.py",
       "tests/application_state/test_world_image_erasure.py",
+      "tests/application_state/test_world_native_deletion.py",
       "tests/application_state/test_world_saved_work_cleanup.py",
       "tests/application_state/test_world_statblock_erasure.py",
       "tests/application_state/test_world_session_cleanup.py",
