@@ -1,0 +1,172 @@
+"""PostgreSQL checks from a retained capability claim through World turn readback."""
+from dataclasses import replace
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from psycopg.types.json import Jsonb
+
+from application_state.agent_conversation import AgentConversationService, library, repository, roster_commit
+from application_state.agent_conversation import surface_action_catalog as catalog
+from application_state.agent_conversation.conversation_objective import actor_key
+from application_state.agent_conversation.types import ConversationBaseline, TurnProvenance, TurnSubmission, world_turn_key
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.unit_of_work import unit_of_work
+
+from tests.application_state.test_agent_conversation_service import _submitted_intent
+from tests.application_state.test_conversation_library import new
+from tests.application_state.test_scene_roster_postgres import WORLD, _origin, followup, prepare, read, selected  # noqa: F401
+from tests.test_combat_scene_templates import scene_case  # noqa: F401
+from tests.test_statblock_saved_revisions import revision_case  # noqa: F401
+from tests.test_world_mechanics_associations import prepared  # noqa: F401
+
+SUBJECT = "test-gm"
+
+
+@pytest.fixture
+def chat(selected, monkeypatch):
+    # Exercise real completion and reads without enabling a user-facing offer.
+    capability = replace(catalog.CONNECT, key=roster_commit.KEY, atomic=roster_commit.EFFECT,
+        verified_change=lambda turn: turn.prepared_roster.change if turn.prepared_roster else None)
+    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, capability.key: capability})
+    service = AgentConversationService()
+    return SimpleNamespace(service=service, conversation=new(service, WORLD), card=selected)
+
+
+def claim(chat, *, request=None, grant="instruction", origin=None):
+    service = chat.service
+    client = str(uuid4())
+    text = "Prepare the combat."
+    pointer = service.get_world_pointer(WORLD)
+    baseline = ConversationBaseline(expected_active_conversation_id=chat.conversation,
+                                    expected_pointer_revision=pointer.revision)
+    admission = service.admit_conversation(WORLD, actor_key(SUBJECT), client, baseline, message=text)
+    accepted = service.accept_turn(TurnSubmission(
+        world_id=WORLD, conversation_id=chat.conversation, client_turn_id=client,
+        idempotency_key=world_turn_key(WORLD, client), conversation_baseline=baseline,
+        expected_conversation_revision=admission.conversation.revision, user_text=text,
+        provenance=TurnProvenance(world_id=WORLD, surface_resolution="resolved", surface_id="plan",
+            surface_instance_id="adventure", primary_work={"resolution": "absent"},
+            selected_object={"resolution": "absent"}),
+        submitted_intent_v1=_submitted_intent(WORLD, text, client_thread_id=client,
+            surface_id="plan", surface_instance_id="adventure")))
+    service.begin_turn(WORLD, chat.conversation, accepted.turn_id, expected_revision=accepted.revision)
+    # Seed the retained opening at the transfer boundary. No model or selector in this test.
+    intent = {"origin_work": (origin or _origin(chat.card)).model_dump(mode="json", by_alias=True)}
+    opening = {"attempt": 1, "receipt": {}, "execution": {"policy": {"action": {"intent": intent}}}}
+    with unit_of_work() as conn:
+        conn.execute("""INSERT INTO agent.capability_claim
+            (turn_id, capability, actor_key, origin_turn, grant_basis, opening)
+            VALUES (%s,%s,%s,%s,%s,%s)""",
+            (accepted.turn_id, roster_commit.KEY, admission.actor, accepted.turn_id, grant, Jsonb(opening)))
+        turn = repository.get_turn(conn, WORLD, accepted.turn_id)
+    selection = (request or chat.card.selection).model_copy(update={"operation_id": turn.turn_id})
+    return dict(service=service, turn=turn, admission=admission, subject=SUBJECT,
+                request=selection, authorize=lambda: None)
+
+
+def test_readback_after_repeat_and_manual_revision(chat):
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+
+    step = claim(chat)
+    first = roster_commit.complete(**step)
+    saved = first.prepared_roster
+    assert saved.turn_id == first.turn_id and saved.outcome == "created"
+    assert saved.roster_count == 2 and saved.revision == 1
+    assert saved.document_id == chat.card.obj.work_object_id and saved.scene_id == "scene:gate"
+    assert first.verified_change == saved.change and first.verified_change.undo is None
+    with pytest.raises(ApplicationStateConflictError, match="original saved action"):
+        roster_commit.complete(**step)
+    second = roster_commit.complete(**claim(chat, request=followup(step["request"], saved)))
+    assert second.prepared_roster.outcome == "reused"
+    assert second.turn_id != first.turn_id and second.prepared_roster.encounter_id == saved.encounter_id
+    draft = read(chat.card).json()["encounter"]["draft"]
+    draft["entities"].pop()
+    save_encounter(world_id=WORLD, encounter_id=saved.encounter_id,
+                   request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    expected = [turn.prepared_roster.model_dump(mode="json") for turn in (first, second)]
+    active = library.read_active_messages(WORLD)["messages"]
+    history = library.read_saved_turns(WORLD, chat.conversation)["turns"]
+    for page in (active, history):
+        assert [item["prepared_roster"] for item in page] == expected
+    new(chat.service, WORLD)
+    exact = library.read_saved_outcome(WORLD, first.idempotency_key, expected_conversation_id=chat.conversation)
+    assert exact["prepared_roster"] == expected[0] and exact["assistant_text"] == roster_commit.ANSWER
+    assert len(read(chat.card).json()["encounter"]["draft"]["entities"]) == 1
+    with unit_of_work() as conn:
+        for world, thread, answer in [(WORLD, uuid4(), roster_commit.ANSWER),
+                                      ("other", chat.conversation, roster_commit.ANSWER),
+                                      (WORLD, chat.conversation, "Wrong answer")]:
+            with pytest.raises(ApplicationStateIntegrityError):
+                roster_commit.EFFECT.load(conn, world, thread, {first.turn_id: answer})
+
+
+def test_running_turn_cannot_adopt_a_standalone_receipt(chat):
+    from application_state.combat_encounters.service import save_encounter
+    from application_state.combat_encounters.types import SaveCombatEncounterRequest
+
+    step = claim(chat)
+    prior = prepare(step["request"])
+    draft = read(chat.card).json()["encounter"]["draft"]
+    draft["entities"][0].update(notes="Keep the key")
+    save_encounter(world_id=WORLD, encounter_id=prior.encounter_id,
+                   request=SaveCombatEncounterRequest(expected_revision=1, draft=draft))
+    before = read(chat.card).json()
+    with pytest.raises(ApplicationStateConflictError, match="already prepared this operation"):
+        roster_commit.complete(**step)
+    assert read(chat.card).json() == before
+    assert prepare(step["request"]) == prior
+    with unit_of_work() as conn:
+        key = step["turn"].turn_id
+        assert not conn.execute("SELECT 1 FROM agent.objective_transition WHERE turn_id=%s", (key,)).fetchone()
+        assert repository.get_turn(conn, WORLD, key).status == "running"
+
+
+@pytest.mark.parametrize("failure", ["subject", "preview", "operation", "changed_card", "wrong_scene",
+                                     "switched", "revoked", "lost_claim", "bad_receipt", "wrong_encounter",
+                                     "wrong_client", "denied", "missing_admission"])
+def test_no_partial_effect(chat, monkeypatch, failure):
+    origin = _origin(chat.card)
+    if failure == "wrong_scene":
+        origin = origin.model_copy(update={"playable_target": origin.playable_target.model_copy(update={"id": "scene:bridge"})})
+    if failure == "changed_card":
+        origin = origin.model_copy(update={"work": origin.work.model_copy(update={"expected_revision": 999})})
+    step = claim(chat, grant="preview" if failure == "preview" else "instruction", origin=origin)
+    if failure == "missing_admission":
+        step["admission"] = None
+    if failure == "subject":
+        step["subject"] = "another-gm"
+    if failure == "wrong_client":
+        step["admission"] = replace(step["admission"], client_turn_id=str(uuid4()))
+    if failure == "denied":
+        step["authorize"] = lambda: False
+    if failure == "operation":
+        step["request"] = chat.card.selection
+    if failure == "switched":
+        new(chat.service, WORLD)
+    if failure == "revoked":
+        calls = []
+        def revoke():
+            calls.append(True)
+            if len(calls) == 4:
+                raise ApplicationStateConflictError("World access revoked")
+        step["authorize"] = revoke
+    if failure == "lost_claim":
+        monkeypatch.setattr(repository, "complete_claimed_turn", lambda *args, **kwargs: None)
+    if failure in ("bad_receipt", "wrong_encounter"):
+        original = roster_commit.EFFECT.read_receipts
+        def invalid(*args):
+            key, receipt = next(iter(original(*args).items()))
+            changed = {"roster_count": 3} if failure == "bad_receipt" else {"encounter_id": uuid4()}
+            return {key: receipt.model_copy(update=changed)}
+        monkeypatch.setattr(catalog, "CAPABILITIES", {roster_commit.KEY: replace(
+            catalog.CAPABILITIES[roster_commit.KEY], atomic=replace(roster_commit.EFFECT, read_receipts=invalid))})
+    with pytest.raises((ApplicationStateConflictError, ApplicationStateIntegrityError)):
+        roster_commit.complete(**step)
+    assert read(chat.card).json() is None
+    with unit_of_work() as conn:
+        key = step["turn"].turn_id
+        assert not conn.execute("SELECT 1 FROM combat.scene_roster_receipt WHERE operation_id=%s", (key,)).fetchone()
+        assert not conn.execute("SELECT 1 FROM agent.objective_transition WHERE turn_id=%s", (key,)).fetchone()
+        assert repository.get_turn(conn, WORLD, key).status == "running"

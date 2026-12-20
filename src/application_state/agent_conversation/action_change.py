@@ -1,4 +1,5 @@
 """The verified difference shown in history. Never an execution request."""
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -22,3 +23,20 @@ class VerifiedChange(Closed):
         if not self.after.strip() or self.before == self.after:
             raise ValueError("Expected a visible change")
         return self
+
+
+class PreparedRoster(Closed):
+    """Display coordinates of the historical result, never a preparation command."""
+
+    turn_id: UUID
+    document_id: UUID
+    scene_id: str = Field(pattern=r"^scene:[a-zA-Z0-9][a-zA-Z0-9._:-]*$")
+    encounter_id: UUID
+    revision: int = Field(strict=True, gt=0)
+    roster_count: int = Field(strict=True, ge=1, le=100)
+    outcome: Literal["created", "updated", "reused"]
+
+    @property
+    def change(self) -> VerifiedChange:
+        noun = "combatant" if self.roster_count == 1 else "combatants"
+        return VerifiedChange(before=None, after=f"Combat {self.outcome} with {self.roster_count} {noun}.")

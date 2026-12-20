@@ -448,6 +448,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             )
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
+            if row.get("prepared_roster"):
+                message["prepared_roster"] = row["prepared_roster"].model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":
                 if card := _question_card(row["pending_question"], row["turn_id"]):
                     message["user_question"] = card

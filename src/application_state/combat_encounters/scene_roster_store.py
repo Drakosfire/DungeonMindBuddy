@@ -243,7 +243,7 @@ def guarded_roster(*, world_id, request, authorize):
                 raise Conflict("The roster transaction must finish under the mechanics guard")
 
 
-def prepare_in_transaction(conn, *, world_id, request):
+def prepare_in_transaction(conn, *, world_id, request, allow_replay=True):
     """Use only the exact source selection held by the enclosing owner."""
     from .scene_roster import PrepareSceneRosterResult, verify_card
 
@@ -266,6 +266,8 @@ def prepare_in_transaction(conn, *, world_id, request):
         )
         prior = _replay(conn, world_id, request, digest)
         if prior:
+            if not allow_replay:
+                raise Conflict("Another transaction already prepared this operation")
             return prior
         if conn.execute(
             """SELECT 1 FROM combat.scene_template WHERE operation_id=%s
