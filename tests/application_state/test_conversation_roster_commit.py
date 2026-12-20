@@ -167,7 +167,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
 
 @pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked",
                                   "late_denied", "late_error", "late_removed", "late_revoked",
-                                  "answer_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
+                                  "answer_loss", "bound_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
                                   "other_card", "other_save", "uncertain_missing", "uncertain_match"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
@@ -179,7 +179,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    explicit = case in ("choice", "intervening", "owner_fault", "saving_choice")
+    explicit = case in ("choice", "bound_loss", "intervening", "owner_fault", "saving_choice")
     ambiguous = explicit or case in ("free", "cancel", "split", "answer_loss")
     if case in ("revoked", "late_revoked"):
         from apps.live_control_server.services import hosted_native_graph_access as access
@@ -396,6 +396,19 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             else:
                 payload["conversation_baseline"].pop("question_answer")
             previous += 1
+        if case == "bound_loss":
+            from apps.live_control_server.services import conversation_opening
+            resolve = conversation_opening.resolve_question
+
+            async def remove_after_selection(*args):
+                answer = await resolve(*args)
+                assert answer.change == "select"
+                registrations = conversation_opening.bindings()
+                monkeypatch.setattr(conversation_opening, "bindings",
+                    lambda: tuple(b for b in registrations if b.capability is not catalog.PREPARE))
+                return answer
+
+            monkeypatch.setattr(conversation_opening, "resolve_question", remove_after_selection)
         if case == "owner_fault":
             with monkeypatch.context() as fault:
                 fault.setattr(conversation_roster_action, "PREPARE_BINDING", replace(binding, eligible=fail_check))
@@ -406,10 +419,12 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         if not explicit:
             assert calls[-1] == ("answer",)
         assert saved["previous_question"] == question["question_turn"]
-    if case == "answer_loss":
+    if case in ("answer_loss", "bound_loss"):
         assert saved["status"] == "completed" and "unchanged" in saved["assistant_text"]
         assert "prepared_roster" not in saved and read(selected).json() is None
         assert send()["turn_id"] == saved["turn_id"] and len(calls) == previous
+        if case == "bound_loss":
+            monkeypatch.setattr(conversation_opening, "resolve_question", resolve)
         followup(saved, saved["turn_id"])
         return
     if case == "split":
