@@ -1,3 +1,4 @@
+import {PassageText} from './PassageText';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, getNativeGraphAccessGeneration} from '../api/liveApi';
 import {askBook, booksFor, StaleBook, validAnswer, type Book, type Turn} from './lawyerApi';
@@ -205,7 +206,7 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
       <button onClick={close} aria-label="Close source">×</button>
       <strong>{book.title}{passage.page?' · p. '+passage.page:''}</strong>
       {passage.section&&<p>{passage.section}</p>}
-      <blockquote>{passage.text}</blockquote>
+      <blockquote><PassageText text={passage.text}/></blockquote>
     </div>}
   </article>;
 }
