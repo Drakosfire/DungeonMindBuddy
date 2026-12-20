@@ -484,7 +484,9 @@ def _check_session_claim(turn_id):
             with pytest.raises(CheckViolation), conn.transaction():
                 conn.execute(f"UPDATE agent.turn SET {mutation} WHERE turn_id=%s", (turn_id,))
         for path in (
-            "receipt,native_query,schema", "receipt,work_context,play_basis",
+            "receipt,native_query,schema", "receipt,native_query,managed_world_id", "receipt,native_query,question",
+            "receipt,work_context,play_basis", "receipt,work_context,world_id",
+            "receipt,work_context,surface_id", "receipt,work_context,origin_surface_id",
             "execution,policy,action,surface_id", "execution,policy,action,intent,schema",
             "execution,policy,action,intent,surface_id", "execution,policy,action,intent,surface_instance_id",
             "execution,policy,action,intent,message", "execution,policy,action,intent,world_id",

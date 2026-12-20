@@ -19,7 +19,11 @@ _BOTH = """AND (
                AND c.opening#>>'{execution,policy,action,surface_id}'='play')
               OR
               (NEW.play_context_receipt IS NULL
-               AND c.opening#>>'{receipt,work_context,play_basis}' IS NULL
+               AND c.opening#>'{receipt,work_context}'=jsonb_build_object(
+                   'surface_id','world','origin_surface_id','play','world_id',NEW.world_id)
+               AND c.opening#>'{receipt,native_query}'=jsonb_build_object(
+                   'schema','dmb_native_play_world_pending_v1','managed_world_id',NEW.world_id,
+                   'question',NEW.user_text)
                AND c.opening#>>'{execution,policy,action,surface_id}'='world'
                AND c.opening#>>'{execution,policy,action,intent,schema}'='dmb_world_question_intent_v1'
                AND c.opening#>>'{execution,policy,action,intent,surface_id}'='play'
