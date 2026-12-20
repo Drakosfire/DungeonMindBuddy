@@ -539,11 +539,36 @@ def _active_owner(conn, world):
     return pointer, active
 
 
-def read_active_selection(world: str):
+def _reserved_first_send(conn, world, key, pointer, active):
+    from .repository import get_command_receipt
+    from .types import ConversationBaseline, request_fingerprint
+
+    if not pointer or pointer.revision < 1 or not active or active.next_turn_sequence != 1:
+        return False
+    command = ConversationBaseline(
+        expected_active_conversation_id=None, expected_pointer_revision=pointer.revision - 1,
+    ).first_send_command(world, key)
+    stored = get_command_receipt(conn, world, command.command_id)
+    if stored is None:
+        return False
+    receipt, fingerprint = stored
+    return (
+        receipt.command_kind == "new"
+        and receipt.pointer_revision == pointer.revision
+        and receipt.conversation_id == receipt.active_conversation_id == active.conversation_id
+        and fingerprint == request_fingerprint(command)
+    )
+
+
+def read_active_selection(world: str, *, first_turn_id: str | None = None):
     """Resolve Send independently of transcript decoding, with a fixed history boundary."""
     with _history_snapshot(active=True) as conn:
         pointer, active = _active_owner(conn, world)
+        # Match the creation receipt, active thread and revision in one snapshot.
+        # Only attest the caller's key. Never disclose another tab's command.
+        reserved = first_turn_id and _reserved_first_send(conn, world, first_turn_id, pointer, active)
         return {
+            **({"reserved_by": first_turn_id} if reserved else {}),
             "schema": "dmb_active_conversation_selection_v1",
             "world_id": world,
             "active_conversation_id": str(active.conversation_id) if active else None,

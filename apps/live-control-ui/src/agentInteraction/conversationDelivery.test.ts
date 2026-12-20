@@ -339,6 +339,45 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   });
 });
 
+it.each(["during polling","after pause","after a failed manual check"])("finds a late first reservation %s when the second send lost the race",async mode=>{
+  lostSend();
+  const owner=session();
+  owner.bind({expected_active_conversation_id:null,expected_pointer_revision:3});
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  const first=owner.accept("First",message.origin)!;
+  let raced=false;
+  let visible=false;
+  vi.mocked(authenticatedApiFetch).mockImplementation(async url=>{
+    const key=new URL(String(url),"https://buddy.test").searchParams.get("first_turn_id");
+    return {response:Response.json({schema:"dmb_active_conversation_selection_v1",world_id:"w",
+      active_conversation_id:raced ? conversation : null,pointer_revision:raced ? 4 : 3,
+      next_turn_sequence:1,...(visible && key===first && {reserved_by:first})})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  });
+  await vi.advanceTimersByTimeAsync(900);
+  const second=owner.accept("Second",message.origin)!;
+  await vi.advanceTimersByTimeAsync(101);
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  raced=true;
+  visible=mode==="during polling";
+  await vi.advanceTimersByTimeAsync(200_000);
+  if (!visible) {
+    expect(owner.snapshot().map(row=>row.recovery)).toEqual(["paused","paused"]);
+    expect(owner.pointer()?.expected_active_conversation_id).toBeNull();
+    if (mode==="after a failed manual check") {
+      vi.mocked(getWorldTurnOutcome).mockRejectedValueOnce(new Error("Offline"));
+      await owner.check(first);
+      expect(owner.snapshot()[0]?.recovery).toBe("inaccessible");
+    }
+    visible=true;
+  } else expect(owner.pointer()?.expected_active_conversation_id).toBe(conversation);
+  const third=owner.accept("Third",message.origin)!;
+  await vi.advanceTimersByTimeAsync(1);
+  const requests=vi.mocked(apiFetch).mock.calls.map(([,init])=>JSON.parse(String(init?.body)));
+  expect(requests.map(row=>row.turn_id)).toEqual([first,second,third]);
+  expect(requests[2].conversation_baseline).toMatchObject({
+    expected_active_conversation_id:conversation,expected_pointer_revision:4});
+});
+
 it("keeps an inspectable status after exhausting reload checks and replaces it in place",async () => {
   lostSend();
   const original = session();
