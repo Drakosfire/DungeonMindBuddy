@@ -77,7 +77,7 @@ export async function runDeletion(scope: string, review: SelectionReview | undef
     // A late response must never discard a newer operation for this World.
     const settled = new Set(group.filter(w => {
       const state = results.get(w.world_id);
-      return state === "complete" || state === "changed" || state === "not_started";
+      return state === "complete" || state === "not_started";
     }).map(w => w.operation_id));
     if (settled.size) save(scope, pendingDeletions(scope).filter(pair => !settled.has(pair.operation_id)));
   }

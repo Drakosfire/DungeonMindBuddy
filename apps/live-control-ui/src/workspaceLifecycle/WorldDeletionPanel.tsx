@@ -8,7 +8,7 @@ const messages = {
   complete: "Deleted", finish_files: "World removed. File cleanup pending.",
   finish_local: "Local cleanup pending", recover_native: "Graph receipt pending",
   unknown: "No verified reply", unavailable: "Couldn’t verify deletion",
-  changed: "Review expired. Review again before deleting.", skipped: "Skipped. Enable session storage and review again.",
+  skipped: "Skipped. Enable session storage and review again.",
 };
 
 function describe(labels: Record<string, string>, values: Record<string, number>) {

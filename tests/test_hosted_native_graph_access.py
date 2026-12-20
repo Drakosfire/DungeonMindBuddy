@@ -9254,6 +9254,10 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
     confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
     assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    # The same response as stale consent can follow a successful first dispatch.
+    replay = post("POST", path, json=confirm)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "world_review_changed"
     with psycopg.connect(application_state_dsn) as conn:
         assert not conn.execute("SELECT FROM workspace.expired_world_review WHERE world_id='managed'").fetchall()
     assert post("POST", path, json=recovery).json() == {"managed": "complete"}
