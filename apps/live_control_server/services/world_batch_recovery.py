@@ -21,11 +21,17 @@ class NativeReadback(Protocol):
 
 
 async def recover_world_batch(*, actor_subject: str, operations: dict[str, UUID],
-                              readback: NativeReadback) -> dict[str, Status]:
+                              readback: NativeReadback, allowed: frozenset[str] | None = None) -> dict[str, Status]:
     """Retry the frozen owner selection. Always derive outcomes from durable state."""
     if isinstance(operations, dict):
         operations = operations.copy()
     states, receipts = await to_thread.run_sync(_snapshot, actor_subject, operations)
+    # Catalog removal revokes dynamic grants. Only terminal journal and
+    # evidence checks may survive loss of the live World admission.
+    if allowed is not None:
+        for key, state in states.items():
+            if key not in allowed and state not in (Status.FINISH_FILES, Status.COMPLETE):
+                states[key] = Status.UNAVAILABLE
     pending = {key: operations[key] for key, state in states.items() if state == Status.RECOVER_NATIVE}
     if pending:
         queue = iter(pending.values())

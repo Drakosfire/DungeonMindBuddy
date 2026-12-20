@@ -172,10 +172,10 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
         pytest.fail("file-only recovery must skip native readback and catalog cleanup")
 
     monkeypatch.setattr(recovery, "finish_local_world", unexpected)
-    remaining = {key: operations[key] for key in ("files", "done", "absent")}
+    remaining = {key: operations[key] for key in ("files", "done", "pending", "local")}
     assert asyncio.run(recovery.recover_world_batch(
-        actor_subject="owner", operations=remaining, readback=unexpected,
-    )) == dict(files=Status.COMPLETE, done=Status.COMPLETE, absent=Status.UNAVAILABLE)
+        actor_subject="owner", operations=remaining, readback=unexpected, allowed=frozenset(),
+    )) == dict(files=Status.COMPLETE, done=Status.COMPLETE, pending=Status.UNAVAILABLE, local=Status.UNAVAILABLE)
     assert not file.exists()
     assert world_purge_statuses(actor_subject="owner", operations=operations)["files"] == Status.COMPLETE
 

@@ -555,3 +555,16 @@ preview. Check each provider response against its operation and inventory.
 Return only the display projection and unavailable IDs. No confirmation
 is available when all targets are blocked. Keep eligible evidence on the
 host and repeat file and ownership checks at confirmation.
+
+D5 · Hosted POST /api/live/world-containers/deletion accepts up to 64
+distinct World IDs under a 16 KiB request limit. The hosted session and
+write-origin boundary applies to all three actions. Preview returns the
+eligible display summary and unavailable IDs. Confirm sends only the
+eligible IDs, matching operation IDs in order and aggregate confirmation.
+Reconstruct the reviewed state from trusted providers. Reject any drift
+before dispatch. After a lost reply use recover with those same pairs.
+A revoked admission cannot resume active removal. Terminal evidence may
+still drain for the original owner after dynamic admission disappears.
+
+No provider is installed by default. Keep the route disabled until native
+integration, cancellation, provisioning and production gates are met.

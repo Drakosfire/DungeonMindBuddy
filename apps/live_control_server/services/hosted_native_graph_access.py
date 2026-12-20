@@ -1544,6 +1544,13 @@ async def hosted_owner_collection(request: Request) -> dict:
     return {"owner_listing": True}
 
 
+async def hosted_owner_deletion(request: Request) -> dict:
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/deletion" or request.query_params:
+        raise _denied()
+    return {"owner_deletion": True}
+
+
 async def hosted_owner_inventory(request: Request) -> dict:
     """Authenticate the collection. Only the scoped inventory query may resolve IDs."""
     _hosted_subject(request)
