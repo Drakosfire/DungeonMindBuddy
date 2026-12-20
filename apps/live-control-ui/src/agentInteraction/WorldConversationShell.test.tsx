@@ -6,8 +6,8 @@ import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
-import {BuddyApp} from "../BuddyApp";
-import {WorldWorkspaceLayout,WorldConversationHost} from "../LocalWorkspace";
+import {BuddyApp} from "../../tests/ConversationHostEntry";
+import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
@@ -697,6 +697,10 @@ it.each(["build","plan","play","fourth"] as const)("reopens the original %s sour
   const view=render(placed(place));
   send("What happened to the bridge?");
   await screen.findByText(fixture.answer);
+  const currentRow = () => screen.getByText("What happened to the bridge?").closest("li")!;
+  expect(currentRow().dataset.conversationState).toBe("local");
+  expect(currentRow().dataset.conversationSequence).toBeUndefined();
+  expect(currentRow().querySelector("[data-conversation-reply]")).toHaveTextContent(fixture.answer);
   view.rerender(shell(place==="play"?"plan":"play"));
   await act(async()=>release());
   await screen.findByText("Reply saved.");
@@ -708,9 +712,15 @@ it.each(["build","plan","play","fourth"] as const)("reopens the original %s sour
   async function verify(count:number) {
     const open=await screen.findByRole("button",{name:"Read source · Full document"});
     expect(screen.getAllByText(fixture.answer)).toHaveLength(1);
+    const row = currentRow();
+    expect(row.dataset.conversationState).toBe("completed");
+    expect(row.dataset.conversationSequence).toBe(String(saved[0].sequence));
+    expect(row.querySelector("[data-conversation-request]")).toHaveTextContent("What happened to the bridge?");
+    expect(row.querySelector("[data-conversation-reply]")).toContainElement(open);
     expect(read).toHaveBeenCalledTimes(count-1);
     fireEvent.click(open);
-    await screen.findByText(fixture.body);
+    const passage = await screen.findByText(fixture.body);
+    expect(row.querySelector("[data-conversation-reply]")).toContainElement(passage);
     expect(read).toHaveBeenCalledTimes(count);
     expect(read).toHaveBeenLastCalledWith("world",turn,0);
   }
@@ -1071,7 +1081,7 @@ const managedWorld={schema_version:"dmb_world_container_record_v1",world_id:"wor
 function app(locationSnapshot:string) {
   scope.routing=true;
   return <StrictMode><SelectedWorldProvider locationSnapshot={locationSnapshot}>
-    <BuddyApp locationSnapshot={locationSnapshot} ConversationHost={WorldConversationHost}/>
+    <BuddyApp locationSnapshot={locationSnapshot}/>
   </SelectedWorldProvider></StrictMode>;
 }
 
