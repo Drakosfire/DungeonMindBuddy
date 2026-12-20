@@ -3173,9 +3173,9 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   barrier=new Promise(resolve=>{finish=resolve;});
   // The workspace may report editor state on the page, never as a chat prerequisite.
   const expectDeliveryOnly=(...statuses:string[])=>{
-    const log=within(screen.getByRole("log",{name:"Conversation messages"}));
-    expect(log.queryAllByRole("alert")).toHaveLength(0);
-    expect(log.queryAllByRole("status").map(node=>node.textContent)).toEqual(statuses);
+    const dock=within(screen.getByRole("region",{name:"Conversation"}));
+    expect(dock.queryAllByRole("alert")).toHaveLength(0);
+    expect(dock.queryAllByRole("status").map(node=>node.textContent)).toEqual(statuses);
   };
   send("What could complicate a watchtower climb?");
   await screen.findByText("Reply 1");
@@ -3188,15 +3188,13 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   expectDeliveryOnly("Sending…","Waiting to send.");
   expect(requests).toHaveLength(1);
   await act(async()=>finish());
-  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
-  expectDeliveryOnly("Reply saved.","Reply saved.");
+  await waitFor(()=>expectDeliveryOnly("Reply saved.","Reply saved."));
 
   view.rerender(app("/adventure?world=world&mode=run"));
   await screen.findByText("Active Adventure session");
   expect(composer()).toBe(original);
   send("What could the party try?");
-  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(3));
-  expectDeliveryOnly("Reply saved.","Reply saved.","Reply saved.");
+  await waitFor(()=>expectDeliveryOnly("Reply saved.","Reply saved.","Reply saved."));
   view.rerender(app(build));
   await screen.findByText("App Build page");
   expect(composer()).toBe(original);
@@ -3211,8 +3209,7 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   expectDeliveryOnly();
   const reloaded=composer();
   send("How could that change the climb?",true);
-  await screen.findByText("Reply saved.");
-  expectDeliveryOnly("Reply saved.");
+  await waitFor(()=>expectDeliveryOnly("Reply saved."));
   restored.rerender(app("/?world=world"));
   expect(composer()).toBe(reloaded);
   send("Give me a gentler option.");
