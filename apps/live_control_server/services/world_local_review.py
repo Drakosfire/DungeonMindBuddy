@@ -1,6 +1,9 @@
 """Bind active World content and statblock files to one local review."""
 
+from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
+from contextvars import copy_context
 from dataclasses import dataclass
 
 from application_state.errors import ApplicationStateConflictError
@@ -41,6 +44,23 @@ def _local_review(conn, binding: PurgeBinding, review: WorldStatblockInventory) 
                             statblock_manifest(binding, review, targets))
 
 
+# Share the ceiling across batches. Single-World requests already run on a worker.
+_review_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="world-review")
+
+
+def ordered_world_reads[T](read: Callable[[str], T], keys: Collection[str]) -> list[T]:
+    if len(keys) < 2:
+        return [read(key) for key in keys]
+    pending = [_review_pool.submit(copy_context().run, read, key) for key in keys]
+    try:
+        return [task.result() for task in pending]
+    except BaseException:
+        for task in pending:
+            task.cancel()
+        wait(pending)
+        raise
+
+
 def review_local_selection(*, actor_subject: str, authorized: tuple[str, ...]) -> dict[str, LocalWorldReview]:
     """Scan hosted candidates once. Reauthorize each before returning private evidence."""
     from application_state.errors import ApplicationStateError
@@ -48,15 +68,16 @@ def review_local_selection(*, actor_subject: str, authorized: tuple[str, ...]) -
     if not authorized:
         return {}
     reviews = review_world_statblocks(artifact_data_root(), set(authorized))
-    result = {}
-    for world in authorized:
+
+    def read(world):
         try:
             with locked_purge_binding(actor_subject=actor_subject, world_id=world) as (conn, binding):
-                item = _local_review(conn, binding, reviews[world])
+                return _local_review(conn, binding, reviews[world])
         except ApplicationStateError:
-            continue
-        result[world] = item
-    return result
+            return None
+
+    items = ordered_world_reads(read, authorized)
+    return {world: item for world, item in zip(authorized, items, strict=True) if item is not None}
 
 
 @contextmanager
