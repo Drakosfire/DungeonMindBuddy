@@ -199,10 +199,10 @@ server-bundle inputs.json. Use a fresh private output path.
 python -m evals.precision.delivery "$PLAN" "$ARCHIVE" "$ARTIFACT" "$REPORT"
 ```
 
-Receipt cca37fbec5719275c82f950a. Initial construction exposed an intake
+Receipt e4ab1049f4658d6d37cf026f. Initial construction exposed an intake
 limit and stopped. Corrected accounting kept 113 questions and reported
 three over 800 characters separately. For the 110 admitted questions, all
-source texts and headings survived and the last alias resolved. Zero
+questions, histories, source texts and headings survived and the last alias resolved. Zero
 dispatch rejections. Largest serialized body 99,372 bytes with no history
 and 125,890 with three maximum-length ASCII exchanges. This uses one
 selection per question. It does not measure combined follow-up retrieval,

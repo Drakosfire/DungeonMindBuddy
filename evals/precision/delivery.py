@@ -20,9 +20,13 @@ from apps.live_control_server.services.precision_evidence import (
 from evals.srd_research import policy
 
 
-def verify_wire(raw, sources):
+def verify_wire(raw, ask, sources):
     wire = json.loads(raw)
     payload = json.loads(wire["input"][0]["content"])
+    if payload.get("question") != ask.question or payload.get("conversation") != [
+        item.model_dump() for item in ask.history
+    ]:
+        raise ValueError("Question or history changed")
     actual = payload["passages"]
     expected = {k: dict(section=p.section, text=p.text) for k, p in sources.items()}
     if list(actual) != list(expected) or actual != expected:
@@ -41,7 +45,7 @@ async def capture(ask, sources):
 
     def intercept(authorize, record):
         async def inspect(request):
-            verify_wire(request.body, sources)
+            verify_wire(request.body, ask, sources)
             result.update(size=len(request.body), allowed=await authorize(request))
             return False
 

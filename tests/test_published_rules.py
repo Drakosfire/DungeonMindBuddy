@@ -205,10 +205,18 @@ def test_published_rules_delivery_refuses_reorder_and_truncation(tmp_path):
     with pytest.raises(ValueError, match="order"):
         align([dict(id="1")], [dict(id="2")])
     body = {k:dict(text=p.text, section=p.section) for k,p in sources.items()}
+    ask = lawyer.Ask(book=packet.book, edition=packet.edition, question="Check?",
+                     history=[dict(question="Earlier?", answer="Yes.")])
+    def wire(passages=body, question=ask.question, history=ask.history):
+        payload = dict(passages=passages, question=question,
+                       conversation=[item.model_dump() for item in history])
+        return json.dumps({"input":[{"content":json.dumps(payload)}]})
     for invalid in (dict(reversed(list(body.items()))), {"R1":body["R1"]}):
         with pytest.raises(ValueError, match="Altered"):
-            verify_wire(json.dumps({"input":[{"content":json.dumps(dict(passages=invalid))}]}),sources)
-    ask = lawyer.Ask(book=packet.book, edition=packet.edition, question="Check?", history=[])
+            verify_wire(wire(invalid), ask, sources)
+    for invalid in (wire(question="Another?"), wire(history=[])):
+        with pytest.raises(ValueError, match="history"):
+            verify_wire(invalid, ask, sources)
     assert asyncio.run(capture(ask, sources))["allowed"]
     large = {f"R{i}": sources["R1"].model_copy(update={"text":"a"*8000}) for i in range(30)}
     assert not asyncio.run(capture(ask, large))["allowed"]
