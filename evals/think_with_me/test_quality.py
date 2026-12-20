@@ -15,9 +15,12 @@ class Quality(unittest.TestCase):
                   "context": {"prompt": "Just acknowledge.", "history": []}}
         rows = reviews(packet, CASES["B08"].split())
         self.assertEqual(grade("B08", packet, rows)["verdict"], "pass")
-        for context in [None, {}, {"prompt": "Different", "history": []}]:
+        for context in [None, {}]:
+            invalid = packet | {"context": context}
             with self.assertRaises(ValueError):
-                grade("B08", packet | {"context": context}, rows)
+                grade("B08", invalid, reviews(invalid, CASES["B08"].split()))
+        with self.assertRaises(ValueError):
+            grade("B08", packet | {"context": {"prompt": "Different", "history": []}}, rows)
         rows[0]["scores"]["restraint"] = 1
         self.assertEqual(grade("B08", packet, rows)["verdict"], "unknown")
         rows[1]["scores"]["restraint"] = 1
