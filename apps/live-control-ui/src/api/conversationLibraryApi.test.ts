@@ -271,6 +271,22 @@ it.each([422, 403])('negotiates legacy export only for the selector rejection (s
  }
 });
 
+it('accepts bounded draft counts only on completed World replies', async()=>{
+ const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'One and two',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'plan',primary_work:{resolution:'absent'}},conversation_draft_count:2};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].conversation_draft_count).toBe(2);
+ for (const patch of [{status:'failed'},{conversation_draft_count:129},{conversation_draft_count:0},
+     {conversation_draft_count:1.5},{conversation_draft_available:true},
+     {provenance:{...row.provenance,primary_work:{resolution:'resolved'}}}]) {
+   response({...v,messages:[{...row,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
+});
+
 it('accepts only bounded display lineage in the versioned active-message projection',async()=>{
  const next='33333333-3333-4333-8333-333333333333';
  const lineage={root_id:tid,predecessor_id:null,successor_id:next,ordinal:0};

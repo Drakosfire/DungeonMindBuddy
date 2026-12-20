@@ -16,7 +16,7 @@ _CITATION_FAMILIES = {
 }
 
 
-def _attachments(turn, meta, base, plan_action_id, draft_available):
+def _attachments(turn, meta, base, plan_action_id, draft_count):
     from .library import _reply_object
 
     context = {"turn_id": str(meta.turn_id)}
@@ -164,8 +164,12 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
     references = reference_input(turn)
     if references is not None:
         yield {"kind": "authored_references", "value": references.model_dump(mode="json", by_alias=True)}
-    if draft_available:
-        yield {"kind": "action", "family": "conversation_draft", **context}
+    if draft_count:
+        from .conversation_drafts import editable_chat_requested
+        if editable_chat_requested(getattr(base, "graph_context_execution", None)):
+            yield {"kind": "action", "family": "chat_drafts", "draft_count": draft_count, **context}
+        else:
+            yield {"kind": "action", "family": "conversation_draft", **context}
     if meta.status == "completed" and meta.provenance.surface_id == "build":
         from .conversation_variant_save import requested_approval
 
@@ -201,7 +205,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, suggestion=None, draft_available=False, delivery_status=None, client_thread_id=None,
+    plan_action_id=None, suggestion=None, draft_count=0, delivery_status=None, client_thread_id=None,
     user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
@@ -243,7 +247,7 @@ def project_saved_turn(
         "failure_code": meta.failure_code,
         "provenance": meta.provenance.model_dump(mode="json"),
         **({"citation_preview": preview} if preview else {}),
-        "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_available)),
+        "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0)),
         "trace_ref": {"turn_id": str(meta.turn_id)},
         "retry_context": retry_context,
         "retry_lineage": retry_lineage,

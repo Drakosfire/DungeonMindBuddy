@@ -232,7 +232,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in CAPABILITIES or choice in ADVENTURE_SUGGESTIONS or choice == CANCEL_CONNECT:
+    if choice in CAPABILITIES or choice in ADVENTURE_SUGGESTIONS or choice in (CANCEL_CONNECT, EDITABLE_CHAT):
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -247,6 +247,7 @@ DRAFT_WITH_SOURCE = "read_draft_and_source"
 
 # A reviewable suggestion uses the current writer. It cannot transfer an effect
 # claim, save an edit or accept an earlier suggestion.
+EDITABLE_CHAT = "editable_chat_drafts"
 ADVENTURE_EDIT = "propose_adventure_edit"
 ADVENTURE_EDIT_WITH_SOURCE = "propose_adventure_edit_with_source"
 ADVENTURE_SUGGESTIONS = MappingProxyType({
@@ -262,7 +263,7 @@ ADVENTURE_SUGGESTIONS = MappingProxyType({
 
 
 def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
-                        suggestion_origin=None):
+                        suggestion_origin=None, editable_chat=False):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
@@ -306,6 +307,13 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
             f"The reply needs both the current {subject}'s unsaved text and independent World evidence. "
             "Neither read authorizes an edit."
         )
+    if editable_chat:
+        if surface != "world":
+            raise ValueError("Editable chat drafts belong to the World conversation")
+        menu[EDITABLE_CHAT] = (
+            "The GM explicitly wants one or more editable drafts kept in chat for review. "
+            "Use dialogue alone. No page change, research or statblock operation."
+        )
     if suggestion_origin:
         menu.update(ADVENTURE_SUGGESTIONS)
     if capabilities and plan_operation is None:
@@ -321,10 +329,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
     from .jev_retrieval_contract import MODEL, PROVIDER
 
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
-                               draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin)
+                               draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin,
+                               editable_chat=world_opening_version == "v3")
     # V2 changes only the meaning presented to Jev. The same optional reads
     # and actions are admitted and decoded for both versions.
-    if world_opening_version == "v2":
+    if world_opening_version in ("v2", "v3"):
         if surface != "world":
             raise ValueError("World opening criteria require World discussion")
         menu["discuss"] = (

@@ -109,7 +109,7 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
-    world_opening_version: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_opening_version: Literal["v1", "v2", "v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -119,7 +119,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     @model_validator(mode="after")
     def world_opening(self):
         if self.suggestion_origin and (
-                self.world_opening_version != "v2" or self.saved_origin != "plan" or self.draft_origin != "plan"):
+                self.world_opening_version not in ("v2", "v3") or self.saved_origin != "plan" or self.draft_origin != "plan"):
             raise ValueError("Adventure suggestions require the current World opening and a registered document")
         if self.saved_origin and (not self.world_opening_version or self.draft_origin not in (None, self.saved_origin)):
             raise ValueError("Saved and draft capabilities must share the original World opening")
@@ -597,7 +597,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         work = choices["requested_work"]
         if work not in opening_action_menu("world", capabilities=request.opening_menu,
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
-                                           suggestion_origin=request.suggestion_origin):
+                                           suggestion_origin=request.suggestion_origin,
+                                           editable_chat=request.world_opening_version == "v3"):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
             operation="discover_more" if work in (
@@ -633,12 +634,16 @@ def selected_saved_origin(request, result):
 
 
 def selected_world_action(request, result):
-    from .surface_action_catalog import ADVENTURE_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, conversation_work
-    if type(request) is NativeRetrievalDecisionInputV2 and (request.opening_menu or request.suggestion_origin):
+    from .surface_action_catalog import ADVENTURE_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT, conversation_work
+    if type(request) is NativeRetrievalDecisionInputV2 and (
+            request.opening_menu or request.suggestion_origin or request.world_opening_version == "v3"):
         answer = result.answers["requested_work"]
         choice = conversation_work(answer.selected, answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
-        if choice in ADVENTURE_SUGGESTIONS:
+        if choice == EDITABLE_CHAT:
+            if request.world_opening_version != "v3":
+                return None
+        elif choice in ADVENTURE_SUGGESTIONS:
             if not request.suggestion_origin:
                 return None
         elif not recorded_cancel and (not request.opening_menu or choice not in CAPABILITIES):

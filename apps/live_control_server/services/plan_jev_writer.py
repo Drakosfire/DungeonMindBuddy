@@ -708,7 +708,10 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_plan_opening import graph_save_readback
             from application_state.agent_conversation.surface_action_catalog import has_graph_guidance
             from application_state.agent_conversation.adventure_reservation import suggestion_opening
+            from application_state.agent_conversation.conversation_drafts import editable_chat_requested
             prompt = compose_response_prompt(
+                editable_chat=(self.shared and receipt.work_context.surface_id == "world"
+                               and editable_chat_requested(turn.graph_context_execution)),
                 suggestion_unavailable=(self.shared and receipt.work_context.surface_id == "world"
                     and suggestion_opening(turn.graph_context_execution) is not None),
                 graph_guidance=(self.shared and not rule_frame.lookups

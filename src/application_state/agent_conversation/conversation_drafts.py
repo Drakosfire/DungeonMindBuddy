@@ -27,6 +27,29 @@ EXISTS (
 """
 
 
+def editable_chat_requested(execution):
+    """Use the verified World opening only, never infer draft intent from prose."""
+    from .native_execution import NativeWorldActionV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .surface_action_catalog import EDITABLE_CHAT
+
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    if type(action) is not NativeWorldActionV1:
+        return False
+    opening = next((event for event in execution.events if type(event) is NativeRetrievalSelectedV1), None)
+    return opening is not None and opening.world_action == EDITABLE_CHAT
+
+
+def verified_passages(execution, completion):
+    from .types import PlanWorldGraphProposalSegmentV1
+
+    if not editable_chat_requested(execution):
+        return ()
+    return tuple(segment.text for segment in completion.answer_segments
+                 if type(segment) is PlanWorldGraphProposalSegmentV1 and segment.label == "invented_idea"
+                 and segment.text.strip())
+
+
 def open_draft(conn, *, world_id, conversation_id, turn_id, draft_number=1):
     with conn.cursor(row_factory=dict_row) as cursor:
         row = cursor.execute(
