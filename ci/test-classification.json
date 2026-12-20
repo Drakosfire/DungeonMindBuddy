@@ -906,6 +906,7 @@
       "tests/application_state/test_plan_jev_writer_packet.py",
       "tests/application_state/test_plan_rules_packet_admission.py",
       "tests/application_state/test_play_active_run_postgres.py",
+      "tests/application_state/test_play_campaign_session.py",
       "tests/application_state/test_play_run_editions_postgres.py",
       "tests/application_state/test_play_runtime_demolition.py",
       "tests/application_state/test_play_runtime_postgres.py",

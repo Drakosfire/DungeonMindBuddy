@@ -117,6 +117,12 @@ The opening includes the current message and at most three complete recent pairs
 
 [Contract checks](../../tests/test_jev_retrieval_contract.py) compare empty, authorized and draft menus and historical replay. The [durable harness](../../tests/test_plan_jev_harness.py) inspects serialized decisions, reads, dispatch counts and exact recovery for Build, the Adventure document, the active session and the neutral workspace using simulated model transports. This is a change to the shared opening before the second owner is registered. Recheck both owners against this boundary. The authorized Graph command grammar, work-bound authoring paths and live qualification remain open.
 
+### C3 · Campaign records independent of the page
+
+The [Play reader](../../src/application_state/play/campaign_session.py) accepts a selection from the ended-session index. It reads the current ended review in the selected World in one read-only snapshot. A reopened, superseded or trashed selection requires fresh discovery. Notes and closing reflections stay separate from the optional original playable revision and the roster captured at session creation. An absent receipt leaves preparation unknown. A captured empty selection establishes only that the GM selected no roster at creation.
+
+[PostgreSQL cases](../../tests/application_state/test_play_campaign_session.py) cover a played character absent from the roster, a prepared character explicitly left out, later Plan and encounter edits, and a legacy Runbook rebased after the review. Reopen the source pinned by the end checkpoint. The current Run can point elsewhere. These are storage checks. World authorization, Jev selection, bounded writer evidence, citations and [any-page checks](../../evals/think_with_me/campaign-recall.md) remain open.
+
 ### C3 · Original saved work
 
 The replacement host copies optional `origin_work` coordinates at Send. Build supplies the saved page revision and digest. The Adventure document supplies its verified snapshot and any matching playable focus. The active session supplies its admitted edition and focus. A missing or stale registration may omit the coordinates. The discussion keeps `primary_work` absent and can proceed with a locked editor. The recovery key retains only the original surface and instance alongside the thread coordinates.
