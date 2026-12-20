@@ -266,3 +266,19 @@ def test_group_closes_with_separate_delivery_verdict(tmp_path, monkeypatch, arm,
     delivery.finish_group(tmp_path, group, arm)
     expected = [] if before == after == "Prose" else ["reload_mismatch"]
     assert delivery.load(tmp_path, "delivery")[0]["hard"] == expected
+
+
+def test_failed_snapshot_preserves_terminal_drain(tmp_path, monkeypatch):
+    effects = {"complete": False, "events": [{"kind": "review"}]}
+    failure = ValueError({"error": "missing prose", "effects": effects})
+
+    def failed(*args):
+        raise failure
+
+    monkeypatch.setattr(capture, "capture_world_reload", failed)
+    monkeypatch.setattr(capture, "exchange", lambda *_: pytest.fail("second drain"))
+    session = (SimpleNamespace(arm="candidate"), None, None, None)
+    with pytest.raises(ValueError) as raised:
+        capture.verify_reload(session, [], {}, tmp_path, "final-effects")
+    assert raised.value is failure
+    assert delivery.load(tmp_path, "final-effects") == effects

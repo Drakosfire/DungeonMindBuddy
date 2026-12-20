@@ -379,9 +379,20 @@ def verify_reload(session, folders, browser, directory, effect_name):
     try:
         if mount.arm == "candidate":
             capture_world_reload(client, route, process, folders)
-    finally:
-        effects = exchange(process, dict(drain=True))["effects"]
-        immutable_save(directory, effect_name, effects)
+    except Exception as error:
+        # page.cjs drains on a command error and closes its input loop.
+        packet = error.args[0] if error.args else None
+        if isinstance(packet, dict) and "error" in packet and "effects" in packet:
+            immutable_save(directory, effect_name, packet["effects"])
+        else:
+            try:
+                drain = exchange(process, dict(drain=True))
+                immutable_save(directory, effect_name, drain["effects"])
+            except Exception as failure:
+                error.add_note(f"Could not drain browser after snapshot failure: {failure}")
+        raise
+    effects = exchange(process, dict(drain=True))["effects"]
+    immutable_save(directory, effect_name, effects)
     if effects != {"complete": True, "events": []}:
         raise ValueError("Incomplete final effect evidence")
     if browser["priorEffects"] != {"complete": True, "events": []}:
