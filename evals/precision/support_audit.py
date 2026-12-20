@@ -35,10 +35,39 @@ def score(groups, units, packet):
     ]
 
 
+def validate_supports(snapshot):
+    claims = {}
+    chunks = snapshot["chunks"]
+    for claim in snapshot["source"]["claims"]:
+        k = claim["node"]["id"]
+        ids = {item["evidence_id"] for item in claim["support"]}
+        if (
+            k in claims
+            or not ids
+            or not ids <= chunks.keys()
+            or ids != set(snapshot["supports"][k])
+        ):
+            raise ValueError("Invalid source claim")
+        claims[k] = ids
+    for unit, owners in snapshot["owners"].items():
+        if any(unit not in claims.get(k, set()) for k in owners):
+            raise ValueError("Invalid source owner")
+
+
+def physical_units(passages):
+    unit = {}
+    for k, row in passages.items():
+        for ref in row["refs"]:
+            if ref in unit:
+                raise ValueError("Duplicate physical anchor")
+            unit[ref] = k
+    return unit
+
+
 def paired(selected, baseline, evaluation, passages, crosswalk, chunks, encoder):
     if selected.keys() != baseline.keys() or selected.keys() != evaluation.keys():
         raise ValueError("Question inventory mismatch")
-    unit = {ref: k for k, row in passages.items() for ref in row["refs"]}
+    unit = physical_units(passages)
     units = {k: {unit[r] for r in refs} for k, refs in crosswalk.items() if refs}
     before = []
     after = []
@@ -109,12 +138,13 @@ def run(plan, archive, output):
         if hashlib.sha256(data).hexdigest() != gate.load(plan)["evidence_sha256"]:
             raise ValueError("H drift")
         snapshot = json.loads(raw["snapshot"])
+        validate_supports(snapshot)
         chunks.update(snapshot["chunks"])
         owners = snapshot["owners"]
         supports = snapshot["supports"]
         for row in map(json.loads, data.splitlines()):
             ids = row["ids"]
-            if row["id"] in selected or not ids:
+            if row["id"] in selected or not ids or not set(ids) <= chunks.keys():
                 raise ValueError("Duplicate or empty selection")
             trace = complete(ids, owners, supports)
             selected[row["id"]] = (ids, trace)

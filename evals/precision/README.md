@@ -218,7 +218,7 @@ original IDs, owners and their cited supports. It never follows a second
 hop. A support trace gives a reason to inspect another passage, without
 establishing a rule dependency.
 
-Receipt a34c259087b8dc6a16b97b3e reproduced the original H group flags on
+Receipt 38867449988305aae71c9bbf reproduced the original H group flags on
 113 questions. Completing those supports reached 379/440 groups and 76/113
 complete, up 13 groups and six complete questions with no losses.
 It added 12,234 passage occurrences, median 101 per question. Median

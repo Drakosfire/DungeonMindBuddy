@@ -105,3 +105,24 @@ class SupportAudit(TestCase):
         units = {"x": {"a", "b"}, "y": {"c", "d"}}
         self.assertEqual(score(groups, units, {"a", "c"}), [False])
         self.assertEqual(score(groups, units, {"c", "d"}), [True])
+
+    def test_no_duplicate_anchor_or_missing_claim(self):
+        from .support_audit import physical_units, validate_supports
+
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            physical_units({"a": {"refs": ["x"]}, "b": {"refs": ["x"]}})
+        data = dict(
+            chunks={"a": {}, "b": {}},
+            owners={"a": ["x"], "b": ["x"]},
+            supports={"x": ["a", "b"]},
+            source=dict(claims=[]),
+        )
+        with self.assertRaisesRegex(ValueError, "owner"):
+            validate_supports(data)
+        data["source"]["claims"].append(
+            dict(node=dict(id="x"), support=[dict(evidence_id=k) for k in "ab"])
+        )
+        validate_supports(data)
+        del data["chunks"]["a"]
+        with self.assertRaisesRegex(ValueError, "claim"):
+            validate_supports(data)
