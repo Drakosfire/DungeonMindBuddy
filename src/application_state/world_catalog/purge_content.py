@@ -1,5 +1,6 @@
 """Private database content stamp for World confirmation. Never a deletion capability."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 
 import psycopg
@@ -153,6 +154,18 @@ _REVIEWED_MECHANICS = """
 
 def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation,
                         *, reviewed_statblocks: tuple[PurgeTarget, ...] = ()) -> str:
+    return review_world_content(conn, binding, reviewed_statblocks=reviewed_statblocks).stamp
+
+
+@dataclass(frozen=True)
+class WorldContentReview:
+    stamp: str
+    name: str
+    counts: dict[str, int]
+
+
+def review_world_content(conn: psycopg.Connection, binding: PurgeBinding | ProvisioningReservation,
+                         *, reviewed_statblocks: tuple[PurgeTarget, ...] = ()) -> WorldContentReview:
     """Call inside locked_world_review. Only active bindings can proceed to confirmation.
 
     Scoped to the current APP database. Does not prove exclusive ownership of
@@ -179,6 +192,10 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | Provis
         + (_REVIEWED_MECHANICS if reviewed_statblocks else
            "SELECT 'mechanics:' || reason, 1, NULL::bytea FROM workspace.mechanics_blocker(%(world)s) reason "
            "WHERE reason IS NOT NULL UNION ALL ")
+        + """SELECT 'name:' || name, 0, NULL::bytea FROM workspace.managed_world
+               WHERE world_id=%(world)s AND owner_subject=%(actor)s
+           UNION ALL SELECT 'kind:' || kind, count(*), NULL::bytea FROM content.work_object
+               WHERE world_id=%(world)s GROUP BY kind UNION ALL """
         + _STAMP + """ UNION ALL SELECT 'private', 1, workspace.private_conversation_stamp(
             %(actor)s, %(world)s, %(space)s)""",
         {
@@ -192,7 +209,17 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | Provis
         },
     ).fetchall()
     digest = sha256(b"buddy-world-content-v1\0")
+    counts = {}
+    name = None
     for table, size, fingerprint in sorted(rows):
+        # Display metadata comes from the same snapshot. Both source tables
+        # already participate in the digest through their full row hashes.
+        if table.startswith("name:"):
+            name = table.removeprefix("name:")
+            continue
+        if table.startswith("kind:"):
+            counts[table] = size
+            continue
         if table.startswith("mechanics:"):
             raise ApplicationStateConflictError(table.removeprefix("mechanics:"))
         if table == "guest_graph":
@@ -209,11 +236,25 @@ def world_content_stamp(conn: psycopg.Connection, binding: PurgeBinding | Provis
             raise ApplicationStateConflictError("A cascading reference crosses World boundaries.")
         if size and fingerprint is None:
             raise ApplicationStateConflictError("World unavailable during review.")
+        counts[table] = size
         digest.update(table.encode("ascii") + b"\0" + size.to_bytes(8, "big"))
         if size:
             digest.update(fingerprint)
     check_foreign_image_links(conn, binding.managed_world_id)
-    return digest.hexdigest()
+    if not name:
+        raise ApplicationStateConflictError("World unavailable during review.")
+    return WorldContentReview(digest.hexdigest(), name, {
+        "pages": counts.get("kind:worldbuilding_source", 0),
+        "adventures": counts.get("kind:plan", 0),
+        "runbooks": counts.get("kind:runbook", 0),
+        "saved_versions": counts["content.work_revision"],
+        "sessions": counts["play.run"],
+        "encounters": counts["combat.encounter"],
+        "conversations": counts["agent.conversation"],
+        "turns": counts["agent.turn"],
+        "images": counts["media.asset"],
+        "source_artifacts": counts["source.artifact"],
+    })
 
 
 def lock_world_confirmation(conn: psycopg.Connection, binding: PurgeBinding) -> None:

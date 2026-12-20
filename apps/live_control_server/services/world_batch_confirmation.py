@@ -50,7 +50,8 @@ def batch_confirmation(actor_subject: str, selection: tuple[ReviewedWorld, ...])
         worlds.add(world)
         spaces.add(binding.space_id)
         operations.add(item.operation_id)
-        items.append(dict(world=world, operation=str(item.operation_id), native=item.native,
+        items.append(dict(world=world, name=item.local.name, counts=item.local.counts,
+                          operation=str(item.operation_id), native=item.native,
                           provider=item.provider, local=local_inventory(item.local)))
     if not items:
         raise ApplicationStateConflictError("Select at least one World.")
@@ -81,3 +82,44 @@ async def confirm_world_batch(*, actor_subject: str, selection: tuple[ReviewedWo
         except Exception as exc:
             _LOG.warning("World confirmation interrupted: %s", type(exc).__name__)
     return await recover_world_batch(actor_subject=actor_subject, operations=operations, readback=readback)
+
+
+_PROVIDER_COUNTS = frozenset({
+    "objects", "assertions", "evidence_refs", "source_records", "source_bytes",
+    "citations", "publications", "revisions", "receipts",
+})
+
+
+def _counts(values: dict, keys: frozenset[str]) -> dict[str, int]:
+    if not isinstance(values, dict) or values.keys() != keys or any(
+        type(value) is not int or not 0 <= value <= 2**53 - 1 for value in values.values()
+    ):
+        raise ApplicationStateConflictError("World impact counts are unavailable.")
+    return values.copy()
+
+
+def batch_summary(actor_subject: str, selection: tuple[ReviewedWorld, ...]) -> dict:
+    """Only aggregate consent and display fields may leave the host."""
+    confirmation = batch_confirmation(actor_subject, selection)
+    worlds = []
+    totals = {}
+    for item in selection:
+        local = item.local
+        affected = _counts(item.provider.get("affected"), _PROVIDER_COUNTS)
+        protected = _counts(item.provider.get("protected_shared"), _PROVIDER_COUNTS)
+        counts = _counts(local.counts, frozenset({
+            "pages", "adventures", "runbooks", "saved_versions", "sessions", "encounters",
+            "conversations", "turns", "images", "source_artifacts",
+        }))
+        counts.update(affected)
+        counts["saved_statblocks"] = len(local.plans)
+        counts["statblock_files"] = len(local.files["files"])
+        for key, count in counts.items():
+            totals[key] = totals.get(key, 0) + count
+            if totals[key] > 2**53 - 1:
+                raise ApplicationStateConflictError("World impact totals exceed the display range.")
+        # A protected dependency can be shared by multiple Worlds. Never
+        # add those counts together as though they were distinct objects.
+        worlds.append(dict(world_id=local.binding.managed_world_id, name=local.name,
+                           operation_id=str(item.operation_id), affected=counts, protected=protected))
+    return dict(confirmation=confirmation, worlds=worlds, totals=totals)

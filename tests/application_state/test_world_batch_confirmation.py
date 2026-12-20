@@ -18,11 +18,13 @@ from apps.live_control_server.services.world_local_review import local_inventory
 from tests.application_state.test_world_catalog_postgres import _catalog, _world, stamp_dsn
 
 
-def _preview(key):
+def _preview(key, *, seed=None):
     space = "native:" + key
     binding = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
     world = _world(key, binding=binding, owner="owner")
     service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+    if seed:
+        seed(key)
     local = review_local_world(actor_subject="owner", world_id=key)
     operation = uuid4()
     request = dict(asdict(local.binding), operation_id=str(operation), expected_revision_id="head",
@@ -168,3 +170,47 @@ def test_concurrent_confirmation_only_dispatches_once(stamp_dsn, tmp_path, monke
         assert first.result(timeout=10) == {"concurrent": "recover_native"}
     assert dispatches == [item.operation_id]
     assert reads == [item.operation_id] * 2
+
+
+def test_batch_summary_only_exposes_reviewed_counts(stamp_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services.world_batch_confirmation import batch_summary
+    from tests.test_threat_draft_store import _world_create_request
+    from apps.live_control_server.services.threat_draft_store import create_threat_draft
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    empty = dict(objects=0, assertions=0, evidence_refs=0, source_records=0, source_bytes=0,
+                 citations=0, publications=0, revisions=0, receipts=0)
+
+    def seed(key):
+        create_threat_draft(tmp_path, _world_create_request(world_id=key))
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("""INSERT INTO content.work_object
+                (work_object_id, kind, world_id, title, status, object_revision, created_at, updated_at)
+                VALUES (gen_random_uuid(),'plan',%s,'Private','active',1,now(),now())""", (key,))
+
+    selection = []
+    for number, key in enumerate(("one", "two"), 1):
+        item = _preview(key, seed=seed)
+        selection.append(replace(item, provider=dict(
+            item.provider, affected=dict(empty, objects=number), protected_shared=dict(empty, citations=1))))
+    items = tuple(selection)
+    result = batch_summary("owner", items)
+    assert result["confirmation"] == batch_confirmation("owner", items)
+    changed = replace(items[0].local, name="Changed")
+    assert batch_confirmation("owner", (replace(items[0], local=changed), items[1])) != result["confirmation"]
+    assert result["totals"]["objects"] == 3
+    assert result["totals"]["adventures"] == result["totals"]["statblock_files"] == 2
+    assert result["totals"]["citations"] == 0
+    assert [row["world_id"] for row in result["worlds"]] == ["one", "two"]
+    for row, item in zip(result["worlds"], items):
+        assert row.keys() == {"world_id", "name", "operation_id", "affected", "protected"}
+        assert row["name"] == "Elderwyld" and row["operation_id"] == str(item.operation_id)
+        assert row["protected"]["citations"] == row["affected"]["adventures"] == 1
+        assert item.provider["confirmation"] not in str(result)
+    assert "Private" not in str(result) and "store_id" not in str(result)
+    for invalid in ({}, dict(empty, objects=True), dict(empty, objects=-1), dict(empty, extra=0)):
+        with pytest.raises(ApplicationStateConflictError, match="counts"):
+            batch_summary("owner", (replace(items[0], provider=dict(items[0].provider, affected=invalid)),))
+    with pytest.raises(ApplicationStateConflictError, match="totals"):
+        large = replace(items[0], provider=dict(items[0].provider, affected=dict(empty, objects=2**53-1)))
+        batch_summary("owner", (large, items[1]))

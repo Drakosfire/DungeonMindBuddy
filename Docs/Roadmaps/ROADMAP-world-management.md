@@ -538,3 +538,12 @@ native dispatch adapter. Reconcile every outcome from the journal.
 An uncertain claim commit with no native receipt still needs the upstream
 terminal cancellation proof. Never authorize a second delete from silence.
 Production adapter wiring and the confirmation UI remain outstanding.
+
+D5 · batch_summary projects eligible server previews into ordered World
+IDs, names, operation IDs, affected totals by category and per-World
+protected counts. Never sum protected references across Worlds. Read
+names and local counts in the same statement as the content stamp.
+Include displayed names and counts in the aggregate confirmation and
+compare them again at claim time. Omit paths, titles of child records,
+raw provider previews and individual confirmation strings. Missing or
+unsafe counts prevent rendering a deletion summary.
