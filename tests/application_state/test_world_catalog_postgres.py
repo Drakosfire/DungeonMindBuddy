@@ -926,6 +926,8 @@ def test_world_content_stamp_classifies_app_tables(application_state_dsn):
         # APP 0261 returns one private digest without exposing these records.
         "agent.conversation_identity", "agent.conversation_evidence_file", "agent.build_graph_reference_review",
         "agent.recovery_episode", "agent.recovery_attempt", "agent.conversation_erasure_file",
+        # Review expiry and cancellation are private deletion protocol state.
+        "workspace.expired_world_review", "workspace.world_cancellation",
         # Journal, idempotency and account policy survive the World.
         "workspace.retired_source",
         "workspace.image_erasure_ack",
