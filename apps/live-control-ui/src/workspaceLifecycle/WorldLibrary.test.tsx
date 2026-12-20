@@ -690,6 +690,20 @@ it("clears only removed destinations and refreshes the catalog once per group", 
   rememberHomeContinuation("neighbor", "Willow", "/build?world=w&documentId=y");
   rememberBuildArticle("w","x");
   rememberBuildArticle("a","z");
+  const removed = [
+    "dmb:world-question:v1:user%3Aowner:w",
+    "dmb:world-question:v1:user%3Aowner:w:retained:copy",
+    "dmb:world-question:v2:user%3Aowner:w:turn:retained:copy",
+    'buddy.discussion.v1:["user:owner","w"]:turn',
+  ];
+  const pending = "dmb:world-question:v2:user%3Aowner:a:turn";
+  const untouched = [
+    "dmb:world-question:v1:user%3Aowner:west",
+    "dmb:world-question:v2:user%3Aowner:w%3Aextra:turn",
+    'buddy.discussion.v1:["user:neighbor","w"]:turn',
+    "dmb:world-question:v2:user%3Aneighbor:w:turn",
+  ];
+  for (const key of [...removed, pending, ...untouched]) localStorage.setItem(key, "saved");
   vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse(worldReview()))
     .mockResolvedValueOnce(deletionResponse({w:"finish_files", a:"finish_local"}))
     .mockResolvedValueOnce(deletionResponse({w:"complete", a:"complete"}));
@@ -724,11 +738,16 @@ it("clears only removed destinations and refreshes the catalog once per group", 
     expect(readHomeContinuation("neighbor")?.worldId).toBe("w");
     expect(readLastBuildArticle("w")).toBeNull();
     expect(readLastBuildArticle("a")).toBe("z");
+    for (const key of removed) expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(pending)).toBe("saved");
     expect(refresh).toHaveBeenCalledTimes(1);
     await click("Check pending deletions");
+    expect(localStorage.getItem(pending)).toBeNull();
+    for (const key of untouched) expect(localStorage.getItem(key)).toBe("saved");
     expect(readLastBuildArticle("a")).toBeNull();
     expect(refresh).toHaveBeenCalledTimes(2);
   } finally {
+    for (const key of [...removed, pending, ...untouched]) localStorage.removeItem(key);
     window.removeEventListener("dmb:world-catalog-changed", refresh);
     localStorage.removeItem("buddy:home-continuation:neighbor");
   }
@@ -755,4 +774,33 @@ it("finds owner cleanup without a local record or catalog row and never submits 
     action:"recover",world_ids:["gone"],operation_ids:[id]});
   await click("Done");
   expect(screen.queryByText(/Check pending deletions/)).toBeNull();
+});
+
+it("finishes catalog removal when browser request cleanup is denied", async () => {
+  enableDeletion();
+  vi.mocked(deletion.discoverDeletions).mockResolvedValue([{world_id:"w", operation_id:crypto.randomUUID()}]);
+  vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse({w:"complete"}));
+  const key = "dmb:world-question:v1:user%3Aowner:w";
+  localStorage.setItem(key, "saved");
+  const refresh = vi.fn();
+  window.addEventListener("dmb:world-catalog-changed", refresh);
+  const remove = Storage.prototype.removeItem;
+  const denied = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(this: Storage, name) {
+    if (this === localStorage && name === key) throw new DOMException("Denied", "SecurityError");
+    remove.call(this, name);
+  });
+  try {
+    render(<WorldLibrary close={vi.fn()} />);
+    await click("Check pending deletions (1)");
+    await click("Check pending deletions");
+    await click("Done");
+    expect(denied).toHaveBeenCalledWith(key);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("checkbox", {name:"Select Alpine"})).toBeVisible();
+    expect(screen.queryByRole("checkbox", {name:"Select Willow"})).toBeNull();
+  } finally {
+    denied.mockRestore();
+    localStorage.removeItem(key);
+    window.removeEventListener("dmb:world-catalog-changed", refresh);
+  }
 });

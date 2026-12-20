@@ -1,6 +1,7 @@
 import {registerWorkspace,WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
-import {conversationAccount, type ReadWorkingTarget} from "./workingTarget";
+import {conversationAccount} from "./conversationRequestStorage";
+import type {ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
 import { useConversationRequestOwner } from './useConversationRequestOwner';
 import { registeredDraftKey, useConversationComposerDrafts } from "./conversationComposerDrafts";

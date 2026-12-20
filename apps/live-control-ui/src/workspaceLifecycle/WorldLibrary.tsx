@@ -1,3 +1,4 @@
+import { forgetWorldRequests } from "../agentInteraction/conversationRequestStorage";
 import { WorldDeletionPanel } from "./WorldDeletionPanel";
 import { discoverDeletions } from "./worldDeletion";
 import { mergePending, pendingDeletions, type Report } from "./worldDeletionWorkflow";
@@ -199,7 +200,10 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     const gone = [...results].filter(([, state]) => state === "complete" || state === "finish_files").map(([id]) => id);
     if (!gone.length) return;
     setRemoved(previous => new Set([...previous, ...gone]));
-    if (auth.subject) forgetHomeWorld(auth.subject, new Set(gone));
+    if (auth.subject) {
+      forgetHomeWorld(auth.subject, new Set(gone));
+      forgetWorldRequests(auth.subject, gone);
+    }
     for (const id of gone) {
       const article = readLastBuildArticle(id);
       if (article) forgetBuildArticle(id, article);

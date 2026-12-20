@@ -1,7 +1,7 @@
 import {readActiveSelection} from "../api/conversationLibraryApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
 import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
-import {saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
+import {discussionPrefix, saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
 import {discussionSurfaces} from "../api/types";
 import {observeRecovery} from "./recoverySchedule";
 
@@ -23,7 +23,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 // No retained record is a submission or permission to change the active pointer.
 export function createRecoveringConversation(account:string, world:string, current:ScopeCheck,
   timeoutMs:number, submit:Submit = discussionTransport(current)) {
-  const prefix = "buddy.discussion.v1:" + JSON.stringify([account,world]) + ":";
+  const prefix = discussionPrefix(account,world);
   const pending = new Map<string,Pending>();
   let disposed = false;
   const live = () => !disposed && current(account,world);
