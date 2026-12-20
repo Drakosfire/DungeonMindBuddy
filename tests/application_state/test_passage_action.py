@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from application_state.agent_conversation import AgentConversationService, library, passage_action as action, repository
 from application_state.agent_conversation import surface_action_catalog as catalog
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
-from application_state.agent_conversation.revision_commit import SavedPassageLink, passage_location
+from application_state.agent_conversation.revision_commit import passage_location
 from application_state.agent_conversation.revision_destination import paragraph_identity
 from application_state.agent_conversation.types import ConversationBaseline, TurnProvenance, TurnResult, TurnSubmission, world_turn_key
 from application_state.content import pages
@@ -29,12 +29,7 @@ BODY = "# City\n\n## Docks\n\n⛵ A skiff.\n\n## Road\n\n" + OLD + "\n\nFin."
 
 @pytest.fixture
 def edit(application_state_dsn, tmp_path, monkeypatch):
-    # This PR tests the owner before offering the capability to Jev.
-    spec = replace(catalog.PREPARE, key=action.KEY, verified_change=action.verified_change,
-        atomic=catalog.AtomicEffect(action.Correct, action.commit, action.read_receipts, SavedPassageLink, "saved_passage"))
-    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, spec.key: spec})
-    bindings = opening.bindings()
-    monkeypatch.setattr(opening, "bindings", lambda: (*bindings, replace(bindings[-1], capability=spec, undo=action.undo)))
+    spec = catalog.PASSAGE
     world = "passage-" + uuid4().hex
     principal = access.HostedOwnerGraphPrincipal(role="gm", auth_method="hosted_owner",
         managed_world_id=world, dms_subject="gm", subject="hosted_dms:gm")
@@ -55,6 +50,7 @@ def edit(application_state_dsn, tmp_path, monkeypatch):
     save(BODY)
     with pages.page_read_snapshot() as conn:
         page = pages.saved_prose_snapshot(conn, UUID(document), world_id=world)
+        digest = pages.prose_catalog_digest(conn, world)
     start = page.markdown.encode().index(OLD.encode())
     target = paragraph_identity(UUID(document), page, start, start + len(OLD), sha256(OLD.encode()).hexdigest())
     service = AgentConversationService()
@@ -82,7 +78,8 @@ def edit(application_state_dsn, tmp_path, monkeypatch):
             (ident, spec.key, actor, ident, Jsonb({"attempt": 1, "receipt": {}, "execution": {}})))
         turn = repository.get_turn(conn, world, ident)
     command = action.Correct(Dispatch(capability=spec.key, turn_id=ident, attempt=turn.attempt),
-                             pointer.revision, target, NEW, principal)
+                             pointer.revision, target, NEW, principal, digest,
+                             action.SelectedOriginal.capture(turn, digest, target))
     result = TurnResult(world_id=world, conversation_id=conversation, turn_id=ident, expected_revision=turn.revision,
                         assistant_text=action.SAVED + NEW)
     transition = Transition(capability=spec.key, actor_key=actor, previous_question=None, outcome="committed")
