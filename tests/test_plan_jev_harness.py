@@ -1768,8 +1768,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         accent = {"preview_sky_accent": "sky", "preview_theme_accent": "preset"}.get(draft_choice)
         assert row.get("accent_preview") == saved.get("accent_preview") == accent
         assert ("Preview accent" in json.loads(wire.calls[0].content)["instructions"]) == bool(accent)
-        if expected:
-            assert "Or try this." in row["assistant_text"]
+        for segment in writer_segments:
+            assert segment["text"] in row["assistant_text"]
         assert row.get("conversation_draft_count") == (2 if expected else None)
         assert "conversation_draft_available" not in row
         legacy, = read_active_messages(world)["messages"]
