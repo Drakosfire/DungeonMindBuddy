@@ -102,3 +102,77 @@ def test_acknowledgement_survives_conflicting_readback(application_state_dsn):
         ).fetchone() == (first, None, None)
         with pytest.raises(psycopg.errors.RaiseException):
             conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=NULL")
+
+
+def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_path, monkeypatch):
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.storage_observation import observe_storage
+    from application_state.world_catalog import service
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    from apps.live_control_server.services import conversation_erasure
+    from apps.live_control_server.services.world_purge_status import WorldPurgeStatus as Status, world_purge_statuses
+    from tests.application_state.test_conversation_library import new
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    monkeypatch.setattr(conversation_erasure, "artifact_data_root", lambda: tmp_path)
+    operations = {"absent": uuid4()}
+    file = tmp_path / "out" / "agent_request_evidence" / f"{uuid4()}.json"
+    file.parent.mkdir(mode=0o700, parents=True)
+    file.write_text("{}")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        for key in ("pending", "pinned", "local", "broken", "files", "done", "pdf"):
+            space = "native:" + key
+            binding = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
+            world = _world(key, binding=binding, owner="owner")
+            service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+            if key == "files":
+                cid = new(AgentConversationService(), world=key)
+                conn.execute("""INSERT INTO agent.conversation_evidence_file
+                    (world_id,conversation_id,evidence_id,kind) VALUES ('files',%s,%s,'prompt')""", (cid, file.stem))
+            _insert(conn, key, space, target_kind="pdf_revision" if key == "pdf" else "world")
+            operation, purge_id = conn.execute(
+                "SELECT operation_id,purge_id FROM workspace.purge_operation WHERE world_id=%s", (key,),
+            ).fetchone()
+            operations[key] = operation
+            if key in ("pending", "pdf"):
+                continue
+            receipt = dict(request_sha256="a"*64, preview_sha256="b"*64, purge_id=purge_id)
+            digest = "f"*64 if key == "broken" else canonical_sha256(receipt)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (digest, operation))
+            if key == "pinned":
+                continue
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation))
+            if key in ("files", "done"):
+                with locked_purge_binding(actor_subject="owner", world_id=key) as (_, active):
+                    pass
+                finish_active_world_cleanup(active, operation, receipt)
+
+    with observe_storage() as counters:
+        result = world_purge_statuses(actor_subject="owner", operations=operations)
+        assert counters["connection"].count == 1
+    assert list(result) == list(operations)
+    assert result == dict(absent=Status.UNAVAILABLE, pending=Status.RECOVER_NATIVE, pinned=Status.RECOVER_NATIVE,
+                          local=Status.FINISH_LOCAL, broken=Status.UNAVAILABLE, files=Status.FINISH_FILES,
+                          done=Status.COMPLETE, pdf=Status.UNAVAILABLE)
+    assert set(world_purge_statuses(actor_subject="other", operations=operations).values()) == {Status.UNAVAILABLE}
+    swapped = {"pending": operations["done"], "done": operations["pending"]}
+    assert set(world_purge_statuses(actor_subject="owner", operations=swapped).values()) == {Status.UNAVAILABLE}
+    assert conversation_erasure.finish_world_conversation_erasure(
+        actor_subject="owner", world_id="files", operation_id=operations["files"])
+    assert not file.exists()
+    assert world_purge_statuses(actor_subject="owner", operations=operations)["files"] == Status.COMPLETE
+
+
+def test_world_purge_statuses_validate_before_query():
+    from application_state.errors import ApplicationStateValidationError
+    from apps.live_control_server.services.world_purge_status import world_purge_statuses
+
+    assert world_purge_statuses(actor_subject="owner", operations={}) == {}
+    op = uuid4()
+    for batch in ({"one": op, "two": op}, {"": op}, {"one": str(op)}):
+        with pytest.raises(ApplicationStateValidationError):
+            world_purge_statuses(actor_subject="owner", operations=batch)

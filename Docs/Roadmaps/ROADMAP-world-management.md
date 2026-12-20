@@ -511,3 +511,12 @@ For World operations the held recovery adapter must call worldkeeper_preview
 with the journal owner_preview and request inventory_sha256 before strict
 WorldKeeper validation. Other targets retain their existing wire shape.
 The provider adapter, native dispatch and activation remain gated.
+
+D5 · Reconcile a frozen selection by authenticated owner and exact
+World/operation pairs with world_purge_statuses. A missing receipt requires
+native readback even when the first acknowledgement was pinned. Never
+infer permission to redispatch from a missing row. Foreign, mismatched
+and inconsistent rows remain unavailable. A removed catalog entry with
+queued conversation evidence still needs file cleanup. This snapshot
+guides retries only. The execution path must verify native proof and
+reauthorize the operation independently.
