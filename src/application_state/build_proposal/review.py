@@ -252,7 +252,8 @@ class BuildProposalReviewService:
             meta, base = turn_parts(stored)
             completion = getattr(base, "completion", None)
             if (meta.status != "completed" or meta.conversation_id != conversation_id or meta.revision != revision
-                    or not isinstance(completion, BuildAuthoringCompletionV1) or completion.action_id != action_id):
+                    or (completion.action_id if isinstance(completion, BuildAuthoringCompletionV1)
+                        else meta.idempotency_key) != action_id):
                 raise ApplicationStateConflictError("Build suggestion changed")
             row = conn.execute(
                 """SELECT p.payload, r.payload FROM agent.build_proposal p
@@ -263,6 +264,9 @@ class BuildProposalReviewService:
             if not row:
                 raise ApplicationStateNotFoundError("Build suggestion unavailable")
             record = _load(row)
+            if not isinstance(completion, BuildAuthoringCompletionV1):
+                from .world_suggestion import verify
+                verify(stored, record)
             reservation = record.reservation
             if (reservation.basis.document_id != document_id or not reservation.basis.editor_sha256
                     or reservation.origin is None or reservation.origin.durable_turn_id != turn_id
@@ -310,7 +314,12 @@ class BuildProposalReviewService:
                 return None
             execution = turn.graph_context_execution
             action = execution.policy.action if execution is not None else None
+            from application_state.agent_conversation.native_execution import NativeWorldActionV1
+
             capability = action.write_capability if isinstance(action, NativeBuildActionV1) else None
+            if isinstance(action, NativeWorldActionV1):
+                from .world_suggestion import verify
+                capability = verify(turn, proposal)
             if capability is None or capability.basis != reservation.basis or capability.idempotency_key != reservation.idempotency_key:
                 return None
             capture = capability.boundary_editor_json
@@ -326,6 +335,8 @@ class BuildProposalReviewService:
             if row is None:
                 raise ApplicationStateNotFoundError("Proposal unavailable")
             proposal = _load(row)
+            from .world_suggestion import verify_review_origin
+            verify_review_origin(conn, world_id, proposal)
             row = conn.execute(
                 "SELECT payload FROM agent.build_proposal_review WHERE world_id=%s AND action_id=%s FOR UPDATE",
                 (world_id, action_id),
