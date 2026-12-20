@@ -38,6 +38,7 @@ export type SavedReply = Readonly<{
 }>;
 export type Row = Readonly<Message & {
   observation: "queued" | "sending" | "checking" | "uncertain" | "held" | "cancelled" | "settled";
+  refused?: boolean;
   questionFailure?: QuestionUnavailable["reason"];
   saved?: SavedReply;
   preview?: string;
@@ -253,6 +254,14 @@ export function createConversation(
       return true;
     },
     reconcile,
+    // Only a typed admission conflict AND an authorized unseen lookup can
+    // settle an unsaved row. A timeout or a missing reply alone cannot.
+    confirmRefusal(key:string) {
+      const row=rows.find(item=>item.key===key);
+      if (disposed || row?.observation!=="uncertain" || row.saved || row.lookupOnly) return;
+      replace({...row,observation:"settled",refused:true,recovery:undefined,memoryOnly:undefined});
+      queueMicrotask(pump);
+    },
     confirmFirstDestination(key:string, revision:number, reservation:string|null) {
       if (disposed || thread?.expected_active_conversation_id !== null
         || thread.expected_pointer_revision !== revision

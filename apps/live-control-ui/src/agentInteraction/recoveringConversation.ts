@@ -1,6 +1,6 @@
 import {readActiveSelection} from "../api/conversationLibraryApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
-import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
+import {ConversationChanged, discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
 import {discussionPrefix, saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
 import {discussionSurfaces} from "../api/types";
 import {observeRecovery} from "./recoverySchedule";
@@ -9,6 +9,7 @@ type Pending = {
   lookup: DiscussionLookup;
   bytes?: string;
   verifyFirst?: boolean;
+  refused?: boolean;
   unassigned?: boolean;
   candidate?: string;
   stop?: () => void;
@@ -42,7 +43,10 @@ export function createRecoveringConversation(account:string, world:string, curre
       owner.note(key,{memoryOnly:true});
     }
     signal.throwIfAborted();
-    return submit(delivery,signal,preview);
+    return submit(delivery,signal,preview).catch(error=>{
+      if (!signal.aborted && error instanceof ConversationChanged) record.refused=true;
+      throw error;
+    });
   },timeoutMs);
 
   function finish(key:string, record:Pending) {
@@ -65,7 +69,7 @@ export function createRecoveringConversation(account:string, world:string, curre
       const reply = await Promise.race([
         (async () => {
           const found = await readDiscussion(record.lookup,current,abort.signal);
-          if (!found && record.lookup.baseline.expected_active_conversation_id===null
+          if (!found && !record.refused && record.lookup.baseline.expected_active_conversation_id===null
               && owner.pointer()?.expected_active_conversation_id===null
               && (!record.unassigned || owner.snapshot().some(row=>
                 row.observation==="queued" || row.observation==="held"
@@ -93,6 +97,10 @@ export function createRecoveringConversation(account:string, world:string, curre
       ]);
       if (!live() || pending.get(key) !== record || abort.signal.aborted) return;
       if (!reply) {
+        if (record.refused) {
+          owner.confirmRefusal(key);
+          return;
+        }
         if (destination!==undefined && (!record.unassigned || destination!==null)) {
           const confirmed=owner.confirmFirstDestination(key,record.lookup.baseline.expected_pointer_revision,destination);
           record.unassigned=confirmed && destination===null;
@@ -134,6 +142,7 @@ export function createRecoveringConversation(account:string, world:string, curre
       });
     record.stop=schedule;
     record.wake=schedule.resume;
+    if (record.refused) void inspect(key,record);
   }
 
   owner.subscribe(() => {
