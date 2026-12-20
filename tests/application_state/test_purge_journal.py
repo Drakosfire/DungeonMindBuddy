@@ -165,8 +165,17 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
     assert set(world_purge_statuses(actor_subject="other", operations=operations).values()) == {Status.UNAVAILABLE}
     swapped = {"pending": operations["done"], "done": operations["pending"]}
     assert set(world_purge_statuses(actor_subject="owner", operations=swapped).values()) == {Status.UNAVAILABLE}
-    assert conversation_erasure.finish_world_conversation_erasure(
-        actor_subject="owner", world_id="files", operation_id=operations["files"])
+    import asyncio
+    from apps.live_control_server.services import world_batch_recovery as recovery
+
+    def unexpected(**kwargs):
+        pytest.fail("file-only recovery must skip native readback and catalog cleanup")
+
+    monkeypatch.setattr(recovery, "finish_local_world", unexpected)
+    remaining = {key: operations[key] for key in ("files", "done", "absent")}
+    assert asyncio.run(recovery.recover_world_batch(
+        actor_subject="owner", operations=remaining, readback=unexpected,
+    )) == dict(files=Status.COMPLETE, done=Status.COMPLETE, absent=Status.UNAVAILABLE)
     assert not file.exists()
     assert world_purge_statuses(actor_subject="owner", operations=operations)["files"] == Status.COMPLETE
 
@@ -180,3 +189,73 @@ def test_world_purge_statuses_validate_before_query():
     for batch in ({"one": op, "two": op}, {"": op}, {"one": str(op)}):
         with pytest.raises(ApplicationStateValidationError):
             world_purge_statuses(actor_subject="owner", operations=batch)
+
+
+def test_recover_world_batch_lost_response_and_partial_retry(application_state_dsn, tmp_path, monkeypatch):
+    import asyncio
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.world_catalog import service
+    from application_state.world_catalog.purge import locked_purge_binding
+    from apps.live_control_server.services import world_batch_recovery as recovery
+    from apps.live_control_server.services.world_statblock_erasure import statblock_manifest
+    from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    operations = {"absent": uuid4()}
+    for key in ("offline", "interrupted", "lost"):
+        space = "native:" + key
+        native = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
+        world = _world(key, binding=native, owner="owner")
+        service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+        review = review_world_statblocks(tmp_path, {key})[key]
+        operation = operations[key] = uuid4()
+        request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id=key,
+                       space_id=space, target_kind="world")
+        with locked_purge_binding(actor_subject="owner", world_id=key) as (conn, binding):
+            manifest = statblock_manifest(binding, review)
+            conn.execute("""INSERT INTO workspace.purge_operation
+                (operation_id, owner_subject, world_id, space_id, request, native_preview, owner_preview,
+                 confirmation, request_sha256, preview_sha256, purge_id)
+                VALUES (%s,'owner',%s,%s,%s,'{"version":1}',%s,'{"confirmed":true}',%s,%s,%s)""",
+                (operation, key, space, Jsonb(request), Jsonb(dict(statblock_files=manifest)),
+                 "a"*64, "b"*64, "purge:"+uuid4().hex*2))
+
+    reads, cleanups = [], []
+    original = recovery.finish_local_world
+
+    def readback(*, actor_subject, operation_id):
+        assert actor_subject == "owner"
+        reads.append(operation_id)
+        if operation_id == operations["offline"] and reads.count(operation_id) == 1:
+            raise TimeoutError
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            purge_id, = conn.execute("SELECT purge_id FROM workspace.purge_operation WHERE operation_id=%s",
+                                     (operation_id,)).fetchone()
+            receipt = dict(request_sha256="a"*64, preview_sha256="b"*64, purge_id=purge_id)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (canonical_sha256(receipt), operation_id))
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))
+        if operation_id == operations["lost"]:
+            raise TimeoutError
+
+    async def finish(**kwargs):
+        key = kwargs["world_id"]
+        cleanups.append(key)
+        if key == "interrupted" and cleanups.count(key) == 1:
+            raise OSError
+        return await original(**kwargs)
+
+    monkeypatch.setattr(recovery, "finish_local_world", finish)
+
+    def resume(owner="owner"):
+        return asyncio.run(recovery.recover_world_batch(actor_subject=owner, operations=operations, readback=readback))
+
+    assert set(resume("other").values()) == {"unavailable"}
+    assert not reads and not cleanups
+    assert resume() == dict(absent="unavailable", offline="recover_native", interrupted="finish_local", lost="complete")
+    assert cleanups == ["interrupted", "lost"]
+    assert resume() == resume() == dict(absent="unavailable", offline="complete", interrupted="complete", lost="complete")
+    assert len(reads) == 4 and reads.count(operations["offline"]) == 2
+    assert cleanups == ["interrupted", "lost", "offline", "interrupted"]

@@ -520,3 +520,11 @@ and inconsistent rows remain unavailable. A removed catalog entry with
 queued conversation evidence still needs file cleanup. This snapshot
 guides retries only. The execution path must verify native proof and
 reauthorize the operation independently.
+
+D5 · recover_world_batch freezes owner-scoped operation pairs. Up to three
+readback workers use the trusted receipt-only adapter. Read the journal
+again even after a timeout because the verified receipt may have committed.
+Resume local work serially across the shared catalog and draft index.
+After catalog retirement, drain only the operation’s conversation evidence.
+Report the resulting durable states in selection order. Never use recovery
+to issue a new native deletion. The live adapter remains on hold.

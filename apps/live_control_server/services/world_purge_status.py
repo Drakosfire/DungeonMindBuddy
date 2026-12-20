@@ -24,6 +24,11 @@ def world_purge_statuses(*, actor_subject: str, operations: dict[str, UUID]) -> 
     Keep absent, foreign, mismatched and inconsistent operations indistinguishable.
     A missing receipt, including after acknowledgement, requires native readback.
     """
+    return _snapshot(actor_subject, operations)[0]
+
+
+def _snapshot(actor_subject: str, operations: dict[str, UUID]):
+    """Keep verified journal receipts private to the recovery worker."""
     try:
         if not _validate_subject(actor_subject) or not isinstance(operations, dict):
             raise ValueError
@@ -35,8 +40,9 @@ def world_purge_statuses(*, actor_subject: str, operations: dict[str, UUID]) -> 
     except ValueError as exc:
         raise ApplicationStateValidationError("Expected distinct World deletion operations.") from exc
     result = dict.fromkeys(operations, WorldPurgeStatus.UNAVAILABLE)
+    receipts = {}
     if not operations:
-        return result
+        return result, receipts
 
     with checked_unit_of_work() as conn:
         rows = conn.execute("""
@@ -56,9 +62,10 @@ def world_purge_statuses(*, actor_subject: str, operations: dict[str, UUID]) -> 
         elif canonical_sha256(receipt) != digest:
             continue
         elif not cleaned:
+            receipts[world] = receipt
             result[world] = WorldPurgeStatus.FINISH_LOCAL
         elif pending_files:
             result[world] = WorldPurgeStatus.FINISH_FILES
         else:
             result[world] = WorldPurgeStatus.COMPLETE
-    return result
+    return result, receipts
