@@ -163,6 +163,24 @@ The [reader](../../apps/live_control_server/services/discussion_origin_read.py) 
 
 The [#7793 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) reproduced two failures on `bfc34f85ade`. The rich reader rejected an authored excerpt with discussion and a labeled idea. The mounted Plan host displayed zero saved articles for a mixed follow-up. Include proposals in the existing dialogue-bound Plan check and validate their labels as exact strings. The same eight focused cases now pass, including remount and a second Send. The [protocol suite](../../apps/live-control-ui/src/shared/surfaceNativeProtocol.test.ts) also rejects malformed labels, foreign fields and missing dialogue. Repeat the [mounted regression](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) at cutover. Live qualification remains open.
 
+### C3 · Story possibilities and campaign facts
+
+The [World writer](../../src/application_state/agent_conversation/response_prompt.py) separates creative possibilities, corrections to a suggestion and factual recall. With no cited claim, a suggestion can stand on its own when lookup is incomplete. A validated specific missing detail replaces the corresponding generic footer. Keep declared conflicts, missing details with no selected phrase and the existing protection against inferring a gap from a citation. The [completion owner](../../src/application_state/agent_conversation/native_completion.py) makes that decision from typed segments. The [route checks](../../tests/test_plan_jev_harness.py) cover Home, Build and both Adventure contexts through replay with simulated writers.
+
+**Local development evidence.** Three Chromium runs used the replacement host on 1679bdac28b with local writer changes. Each used a fresh disposable World. Build asked what might complicate climbing a watchtower. The GM switched to Adventure before delivery, corrected the premise to a tower afraid of heights with no guards, started play and requested two nonmagical responses. After returning to Build and reloading, the GM asked if the party had actually reached the tower last session.
+
+Each run saved four first attempts in one thread, with the expected page, Adventure, run and page origins. The first three messages survived reload. No draft requests. Only conversation records and the explicitly started active run changed. All six temporary databases were removed. On the last run a loose stone warned of a fall, the tower pulled in its platforms and the players could brace one or hang a counterweight. At 390 × 844 the active-play answer started within one pixel of the top of history with composer focus. The last answer distinguished the hypothetical climb from a recorded event.
+
+The first version offered an unnecessary source revision. Both early versions repeated the factual caveat in prose and a footer. The final World output instructions produced one factual limitation in this run. **Open failure** — all three creative openers triggered discovery and a page read. The final opener mentioned an unrelated bell. Both Adventure turns used conversation alone. The last turn used discovery. Keep the [implicit creative contrast](../../evals/think_with_me/implicit-creative.md), source selection and signed-in verification open.
+
+Each cell gives reported milliseconds, total input/output tokens and writer cached/uncached input. All requested and returned models matched. Each opening and recall used three Jev 1.14.0 calls and one gpt-6-luna call. Both middle turns used one of each. Jev cache split and costs unavailable. These runs used local operator access and cannot establish comparative performance or qualification.
+
+| Writer iteration | Build | Adventure | Active play | Build after reload |
+| --- | --- | --- | --- | --- |
+| Initial | 3107 · 4404/616 · 0/1027 | 3485 · 1993/529 · 0/1218 | 2587 · 2670/349 · 0/1496 | 2257 · 7311/830 · 0/1629 |
+| Explicit footer guidance | 2408 · 4428/626 · 0/1051 | 2798 · 2037/373 · 0/1252 | 2642 · 2213/331 · 1024/391 | 2163 · 7094/841 · 1024/565 |
+| Separate World output instructions | 2603 · 4423/704 · 0/1046 | 2318 · 2106/404 · 0/1284 | 2614 · 2186/327 · 0/1398 | 1934 · 7033/793 · 0/1570 |
+
 ### C3 · Repeated detail in a question
 
 The [#7806 handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) reproduced a Plan delivery failure on `f7b62c9fd8b`. With one validated authored excerpt and no collaboration, a single repeated literal can retain the declared missing-detail notice without quoting an ambiguous span. The same response must replay. Invalid or absent literals remain subject to the existing validation.
