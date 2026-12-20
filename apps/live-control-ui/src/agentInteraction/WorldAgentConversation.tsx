@@ -253,8 +253,9 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const sameWorld = typeof binding === "string" && registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
   const plan = sameWorld && surface === "plan" && registry.plan?.account===account ? registry.plan.value : undefined;
   const build = sameWorld && surface === "build" && registry.build?.account===account ? registry.build.value : undefined;
-  const play = sameWorld && surface === "play" && registry.play?.account===account ? registry.play.value : undefined;
-  const scene = play && !registry?.play?.unavailableReason ? registry?.sceneEditor?.discussion : undefined;
+  const play = sameWorld && surface === "play" && registry.play?.account===account
+    && registry.play.value?.worldId===world && !registry.play.unavailableReason ? registry.play.value : undefined;
+  const scene = play ? registry?.sceneEditor?.discussion : undefined;
   const source = plan?.worldId === world ? plan.readWorkingTarget : build?.readWorkingTarget;
   const card = plan?.worldId === world ? plan.cardDraft : undefined;
   const activeScene = card && card.account === account && card.worldId === world && card.documentId === plan?.documentId
@@ -368,7 +369,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
     ?? plan?.documentId ?? plan?.localPlanDraftKey ?? plan?.surfaceInstanceId ?? play?.runId;
   let saved:Origin["saved"];
   try {
-    saved=savedOrigin(world,build?.savedSource,plan,registry?.play?.unavailableReason ? undefined : play);
+    saved=savedOrigin(world,build?.savedSource,plan,play);
   } catch { /* An unavailable registration cannot veto the message. */ }
   const pendingScene=save && plan?.pageReady && (plan.savedDirty || plan.saveInFlight) ? save.target : undefined;
   if (pendingScene && saved && (saved.work.object_id!==pendingScene.document_id
@@ -378,7 +379,12 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const adventure=plan?.worldId===world && plan.pageReady && plan.documentId && plan.surfaceInstanceId
     && plan.revision!=null && positiveRevision(plan.revision) && plan.editBridge
     ? {documentId:plan.documentId,bridge:plan.editBridge} : undefined;
-  return {account,world,placement,adventure,origin:{...origin,...(pendingScene && {pendingScene}),...(saved && {saved})},draftReader,
+  // Once the parent is known the shared Adventure draft is primary. Keep
+  // earlier session work reachable without changing the message's origin.
+  const alternateDraft=play?.parentPlanId && play.runId ? {
+    key:"play:"+play.runId,open:"Open session draft",back:"Return to Adventure draft",
+  } : undefined;
+  return {account,world,placement,adventure,alternateDraft,origin:{...origin,...(pendingScene && {pendingScene}),...(saved && {saved})},draftReader,
     draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
 }
 

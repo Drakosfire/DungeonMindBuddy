@@ -62,6 +62,7 @@ export type WorkspaceBinding = Readonly<{
   origin: Origin;
   draftKey: string;
   admissionDraftKey?: string;
+  alternateDraft?: Readonly<{key:string;open:string;back:string}>;
   draftReader?: DraftReader;
   placement?: import("./ConversationDraftEditor").VariantPagePlacement;
   adventure?:AdventureReviewTarget;
@@ -198,8 +199,15 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
   const [staged,stage] = useState<WorldDrafts>({});
-  const {draftKey:destination}=workspace;
-  const {current:draftKey,available}=composerSlots({...drafts.composerDrafts,...staged},destination);
+  const {draftKey:destination,alternateDraft}=workspace;
+  const slots={...drafts.composerDrafts,...staged};
+  const {current:primary,available}=composerSlots(slots,destination);
+  const alternate=alternateDraft && composerSlots(slots,alternateDraft.key).current;
+  const [alternateOpen,setAlternateOpen]=useState<string>();
+  const scope=alternateDraft && JSON.stringify([destination,alternateDraft.key]);
+  const showingAlternate=!!scope && alternateOpen===scope;
+  const draftKey=showingAlternate && alternate ? alternate : primary;
+  useLayoutEffect(()=>{setAlternateOpen(undefined);},[scope]);
   useLayoutEffect(() => {
     const bind=(messages:WorldDrafts)=>admissionDraftKey && admissionDraftKey!==destination
       ? bindPendingDraft(messages,admissionDraftKey,available) : messages;
@@ -550,6 +558,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
       inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
+      draftSwitch={alternateDraft && alternate && (showingAlternate || !!slots[alternate]) ? {
+        label:showingAlternate ? alternateDraft.back : alternateDraft.open,
+        activate:()=>{setAlternateOpen(showingAlternate ? undefined : scope);input.current?.focus({preventScroll:true});},
+      } : undefined}
       observedReply={observedReply} text={text} references={references}
       picker={{world,draftKey,open:pickerOpen,setOpen:setPickerOpen,change:next=>updateDraft(worldDraft(text,next))}}
       setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>updateDraft("")}/>

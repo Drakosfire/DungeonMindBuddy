@@ -6,7 +6,7 @@ import type {createConversation, DraftReader, Origin, Row} from "./conversationC
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, references, picker, onAccepted, restoreFocus, inputRef, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, references, picker, draftSwitch, onAccepted, restoreFocus, inputRef, observedReply = null}: {
   inputRef?:RefObject<HTMLTextAreaElement|null>;
   restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
@@ -14,6 +14,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
   draftReader?:DraftReader;
   references?:readonly import("../api/types").AuthoredReference[];
   picker?:{world:string;draftKey:string;open:boolean;setOpen:(value:boolean)=>void;change:(next:import("../api/types").AuthoredReference[])=>void};
+  draftSwitch?:{label:string;activate:()=>void};
   onAccepted?:()=>void;
   text:string;
   setText:(value:string) => void;
@@ -29,6 +30,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
     if (!value) input.current?.focus({preventScroll:true});
   };
   return <DockComposer>
+    {draftSwitch && <button type="button" onClick={draftSwitch.activate}>{draftSwitch.label}</button>}
     {picker && (open || !!references?.length) && <div className="world-composer-references" onKeyDown={event=>{
       if (open && event.key==="Escape") {
         event.preventDefault();
