@@ -255,3 +255,20 @@ def test_world_statblock_reservation_requires_complete_coverage(application_stat
         with pytest.raises(psycopg.errors.CheckViolation, match="provider"):
             _reserve(conn, [target])
         assert conn.execute("SELECT count(*) FROM mechanics_revision.purge").fetchone() == (0,)
+
+
+def test_world_statblock_reservation_foreign_link_rolls_back_batch(application_state_dsn):
+    from application_state.mechanics_revisions import purge
+    from application_state.world_mechanics.service import append_verified
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world, proof, request
+
+    _managed_world()
+    body = request()
+    foreign = body.target.model_copy(update={"managed_world_id": "other"})
+    append_verified(request=request(target=foreign), proof=proof(), actor="gm")
+    targets = [purge.PurgeTarget(key, "elderwyld", uuid4(), 2, "rev_exact") for key in ("sb_two", "sb_one")]
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.CheckViolation, match="shared"):
+            _reserve(conn, targets)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.purge").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)

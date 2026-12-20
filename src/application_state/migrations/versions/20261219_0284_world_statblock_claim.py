@@ -112,6 +112,9 @@ def upgrade():
         REVOKE EXECUTE ON FUNCTION workspace.mechanics_blocker(text) FROM PUBLIC;
         DO $$ BEGIN
             IF EXISTS (SELECT FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                REVOKE INSERT ON mechanics_revision.purge FROM dmb_app_runtime;
+                GRANT INSERT (statblock_id, world_id, draft_id, draft_version, expected_revision_id)
+                    ON mechanics_revision.purge TO dmb_app_runtime;
                 GRANT EXECUTE ON FUNCTION workspace.mechanics_blocker(text) TO dmb_app_runtime;
             END IF;
         END $$;
