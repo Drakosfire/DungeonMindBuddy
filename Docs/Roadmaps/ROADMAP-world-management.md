@@ -810,3 +810,19 @@ Removing receipt read access stopped preview before claim. With scoped
 grants, the provider recovered a lost commit response without redispatch
 and preserved a different owner's identical PDF. Production identity,
 effective grants, migrations and activation remain gated.
+
+D5 · Native preview reuses one read-only connection per World. Keep
+the head lookup and Core inventory in separate transactions so the
+inventory sees intervening commits and rechecks the selected revision.
+Twelve paired checks passed, including an upload between reads and
+connection closure. Using the same synthetic PG16 method as above,
+the medians against ed284894308 were as follows.
+
+| Worlds | Baseline ms | Reuse ms | Native connections before → after |
+| --- | ---: | ---: | ---: |
+| 1 | 44.1 | 42.4 | 2 → 1 |
+| 8 | 139.7 | 130.3 | 16 → 8 |
+| 32 | 498.3 | 488.2 | 64 → 32 |
+
+The APP still opens two connections per World. Small timing differences
+can reflect local variance. No live release or production timing claim.

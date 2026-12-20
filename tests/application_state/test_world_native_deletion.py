@@ -101,6 +101,34 @@ def retain_pdf(repo, space):
     return len(data)
 
 
+def test_preview_reuses_read_only_connection_and_sees_intervening_upload(owned, native_core_dsn, monkeypatch):
+    record, _, repo = owned
+    database = PostgresDatabase(native_core_dsn)
+    space = record.native_graph_binding.native_world_id
+    initialize(repo, space)
+    local = review_local_world(actor_subject=record.owner_subject, world_id=record.world_id)
+    connections = []
+    connect = database.connect
+    get_head = PostgresNativeSourceEvidenceRepository.get_head
+
+    def track():
+        conn = connect()
+        connections.append(conn)
+        return conn
+
+    def upload_after_head(reader, key):
+        result = get_head(reader, key)
+        assert connections[0].read_only
+        retain_pdf(repo, key)
+        return result
+
+    monkeypatch.setattr(database, "connect", track)
+    monkeypatch.setattr(PostgresNativeSourceEvidenceRepository, "get_head", upload_after_head)
+    native, _ = preview_native_world(database, actor_subject=record.owner_subject, local=local, operation_id=uuid4())
+    assert len(connections) == 1 and connections[0].closed
+    assert native["counts"]["pdf_sources"] == 1
+
+
 def test_preview_rechecks_binding_and_conflicting_claim_before_native_access(owned, monkeypatch):
     from apps.live_control_server.services.world_purge_consent import claim_world_purge
 
