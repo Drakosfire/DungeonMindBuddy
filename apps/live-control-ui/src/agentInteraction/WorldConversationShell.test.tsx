@@ -1,5 +1,6 @@
 import {webcrypto} from "node:crypto";
 import {Editor} from "@tiptap/core";
+import {createBuildComposeBridge,type BuildComposeBridge} from "../buildSurface/buildComposeBridge";
 import {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS} from "../tiptap/MarkdownEditorCore";
 import {markdownToTiptapDoc} from "../tiptap/markdown/markdownToTiptap";
 import {PAGE_COMPOSER_EXTENSIONS} from "../tiptap/pageComposer/PageRow";
@@ -1590,11 +1591,103 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   expect(requests).toHaveLength(2);
 });
 
-function SavedBuild({revision,documentId="bridge"}:{revision:number;documentId?:string}) {
+it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discarded"])(
+  "opens a saved Build proposal only on its exact page (%s)",async mode=>{
+  vi.stubGlobal("crypto",webcrypto);
+  const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Before</p><p>After</p>"});
+  document.body.append(page.view.dom);
+  page.commands.setTextSelection(7);
+  const change=vi.fn();
+  const state={editor:page,worldId:"world",documentId:"bridge",revision:3,contentSha256:"a".repeat(64),
+    visibility:"internal" as const,draftGeneration:0,selectionGeneration:0,canEdit:true};
+  const bridge=createBuildComposeBridge(()=>state,change);
+  const captured=await bridge.capture();
+  const restore=vi.spyOn(bridge,"restore");
+  const turn=crypto.randomUUID();
+  const action=crypto.randomUUID();
+  const fingerprint="f".repeat(64);
+  const text="Raise a copper lamp.";
+  const basis=captured.basis;
+  saved.push({sequence:1,status:"completed",turn_id:turn,revision:4,idempotency_key:choiceKey,
+    user_text:"Add a lamp.",assistant_text:"The suggestion is ready.",build_suggestion_id:action,
+    citation_preview:null,authored_references:null,reply_object:null,provenance:{
+      world_id:"world",surface_id:"build",surface_resolution:"resolved",surface_instance_id:"book",
+      primary_work:{kind:"build",resolution:"resolved",object_id:"bridge",revision:"3",content_sha256:basis.content_sha256}}});
+  const url="/api/live/agent/worlds/world/build-proposals/"+action;
+  const normal=history.getMockImplementation()!;
+  const opens:RequestInit[]=[];
+  const operations:string[]=[];
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async(path,init,...rest)=>{
+    if(path===url+"/review"){
+      const operation=JSON.parse(String(init?.body)).operation;
+      operations.push(operation);
+      return respond({schema:"dmb_build_proposal_review_v2",world_id:"world",action_id:action,
+        reservation_sha256:fingerprint,placement_caret:basis.caret,revision:1,state:"editing",markdown:text});
+    }
+    if(!String(path).startsWith(url+"/suggestion?"))return normal(path,init,...rest);
+    opens.push(init!);
+    if (mode==="navigated") await wait;
+    if (mode==="stale") return respond({},409);
+    return respond({review_state:mode==="applied"||mode==="discarded"?mode:null,
+      record:{schema_version:"dmb_build_document_proposal_v1",action_id:action,state:"proposed",request_fingerprint:fingerprint,
+        inserted_in_draft:false,proposal:{replacement_markdown:text,assumptions:[]},reservation:{
+          expected_pointer_revision:3,conversation_id:thread,idempotency_key:action,
+          origin:{durable_turn_id:mode==="wrong turn"?choiceKey:turn},
+          basis:mode==="wrong page"?{...basis,document_id:"another"}:basis}}});
+  });
+  const current=(id="bridge")=><StrictMode><WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <SavedBuild revision={3} documentId={id} bridge={bridge}/>
+  </WorldWorkspaceLayout></StrictMode>;
+  const view=render(current("another"));
+  const control={name:"Review Build suggestion"};
+  try{
+    await screen.findByText("The suggestion is ready.");
+    expect(screen.queryByRole("button",control)).toBeNull();
+    view.rerender(current());
+    const button=await screen.findByRole("button",control);
+    expect(opens).toHaveLength(0);
+    expect(restore).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(()=>expect(opens).toHaveLength(1));
+    expect(history.mock.calls.map(([path])=>path)).toContain(url+"/suggestion?conversation_id="+thread+
+      "&turn_id="+turn+"&revision=4&document_id=bridge&pointer_revision=3");
+    if(mode==="navigated"){
+      view.rerender(current("another"));
+      expect(opens[0].signal?.aborted).toBe(true);
+      await act(async()=>release());
+      view.rerender(current());
+      await screen.findByRole("button",control);
+    }else if(mode==="edit"){
+      await screen.findByRole("textbox",{name:"Suggestion text"});
+      expect(restore).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button",{name:"Close suggestion review"}));
+      await waitFor(()=>expect(screen.queryByRole("textbox",{name:"Suggestion text"})).toBeNull());
+    }else if(mode==="applied"||mode==="discarded"){
+      await screen.findByText(mode==="applied"?"Suggestion applied to the page.":"Suggestion discarded.");
+    }else await screen.findByText("Buddy couldn’t verify this saved suggestion.");
+    expect(operations).toEqual(mode==="edit"?["open"]:[]);
+    if (mode!=="edit") expect(restore).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    expect(JSON.stringify(page.getJSON())).toEqual(captured.editorJson);
+    send("Why a copper lamp?");
+    await screen.findByText("Reply saved.");
+    expect(opens).toHaveLength(1);
+    expect(requests).toHaveLength(1);
+  }finally{
+    release();
+    view.unmount();
+    page.destroy();
+    page.view.dom.remove();
+  }
+});
+
+function SavedBuild({revision,documentId="bridge",bridge}:{revision:number;documentId?:string;bridge?:BuildComposeBridge}) {
   const worldId=scope.world;
   const source=useMemo(()=>({worldId,documentId,revision,contentSha256:"a".repeat(64),
     surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,documentId,revision]);
-  usePublishWorldBuildConversation(source);
+  usePublishWorldBuildConversation(source,undefined,bridge);
   return null;
 }
 

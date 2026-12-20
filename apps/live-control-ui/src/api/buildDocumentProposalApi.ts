@@ -78,6 +78,27 @@ export async function getBuildProposal(world: string, action: string): Promise<B
   const reply = await request<{ record: BuildProposalRecord }>(`${root(world)}/${encodeURIComponent(action)}`);
   return checked(reply.record, world, action);
 }
+export async function readBuildSuggestion(scope:{
+  world:string; conversation:string; turn:string; revision:number; action:string;
+  documentId:string; pointer:number; pageRevision:string|null; contentSha256:string|null;
+},signal:AbortSignal){
+  const {world,conversation,turn,revision,action,documentId,pointer,pageRevision,contentSha256}=scope;
+  const query=new URLSearchParams({conversation_id:conversation,turn_id:turn,revision:String(revision),
+    document_id:documentId,pointer_revision:String(pointer)});
+  const result=await request<{record:BuildProposalRecord;review_state:null|'editing'|'applying'|'applied'|'discarded'}>(
+    `${root(world)}/${encodeURIComponent(action)}/suggestion?${query}`,{signal,cache:'no-store'});
+  const record=checked(result.record,world,action,conversation);
+  const {origin,basis,idempotency_key,expected_pointer_revision}=record.reservation;
+  if (idempotency_key!==action || origin?.durable_turn_id!==turn || expected_pointer_revision!==pointer
+    || basis.document_id!==documentId || String(basis.registry_revision)!==pageRevision
+    || basis.content_sha256!==contentSha256 || !basis.editor_sha256 || record.state!=='proposed'
+    || !record.proposal?.replacement_markdown.trim() || typeof record.inserted_in_draft!=='boolean'
+    || ![null,'editing','applying','applied','discarded'].includes(result.review_state)) {
+    throw new Error('Build suggestion origin changed.');
+  }
+  return result;
+}
+
 export async function listBuildProposals(world: string, conversation: string, signal?: AbortSignal): Promise<BuildProposalRecord[]> {
   const reply = await request<{ schema: string; world_id: string; conversation_id: string; records: BuildProposalRecord[] }>(
     `${root(world)}?conversation_id=${encodeURIComponent(conversation)}`, { signal });
