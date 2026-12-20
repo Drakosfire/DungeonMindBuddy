@@ -120,3 +120,9 @@
   background:transparent;
   color:var(--ui-text-secondary);
 }
+
+/* Keep the encounter visible beside the reader at desktop widths. */
+.surface-projection-host:not(.surface-projection-host--peek)
+  .surface-projection-drawer--wide:has(> .surface-projection-body:not([hidden]) > .lawyer) {
+  max-width:46rem;
+}
