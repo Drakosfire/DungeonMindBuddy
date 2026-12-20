@@ -73,6 +73,8 @@ type Props = {account:string; world:string; workspace:WorkspaceBinding};
 // The parent keys this lifetime by principal and World, never by the active editor.
 export function WorldConversationSession(props:Props) {
   const {account,world} = props;
+  // Retire unsaved alternative edits with this account and World, not a thread switch.
+  const edits=useMemo<import("./ConversationDraftEditor").DraftEdits>(()=>new Map(),[account,world]);
   const drafts = useConversationComposerDrafts(JSON.stringify([account,world]));
   const [unsent,setUnsent] = useState<string[]>([]);
   const retain=useRetainUnsent();
@@ -154,7 +156,7 @@ export function WorldConversationSession(props:Props) {
   }
   return <>
     {active && <Conversation key={active.selection?.key ?? "initial"} {...props} {...active}
-      drafts={drafts} select={select}/>}
+      edits={edits} drafts={drafts} select={select}/>}
     {unsent.length > 0 && <details>
       <summary>Unsent text from earlier conversations ({unsent.length})</summary>
       <p>Kept in this tab until reload.</p>
@@ -163,9 +165,9 @@ export function WorldConversationSession(props:Props) {
   </>;
 }
 
-type SelectedProps = Props & {selection?:Destination;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Destination,staged?:string[])=>void};
+type SelectedProps = Props & {edits:import("./ConversationDraftEditor").DraftEdits;selection?:Destination;drafts:ReturnType<typeof useConversationComposerDrafts>;select:(next?:Destination,staged?:string[])=>void};
 
-function Conversation({world,workspace,owner,selection,select,drafts}:SelectedProps & {owner:Session}) {
+function Conversation({world,workspace,owner,selection,select,drafts,edits}:SelectedProps & {owner:Session}) {
   const handoff=useWorldHandoff();
   const rows = useSyncExternalStore(owner.subscribe,owner.snapshot);
   // A closed dock needs no history until the first open or a pending delivery.
@@ -461,7 +463,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             onTerminal={state=>recordOutcome(id+":"+item.suggestion?.plan_suggestion_id,state)}/>}
         {item.status==="completed" && item.review && item.conversation &&
           <DraftReview key={`review-${id}`} scope={{worldId:world,conversationId:item.conversation,turnId:id}}
-            review={item.review} placement={workspace.placement} onDraft={onDraft}/>}
+            edits={edits} review={item.review} placement={workspace.placement} onDraft={onDraft}/>}
         {item.status === "completed" && item.result.saved_statblocks?.map((sheet,index)=>
           <div key={`${sheet.draft_id}:${sheet.revision_id}:${index}`}>
             <a href={savedStatblockHref({worldId:sheet.world_id,draftId:sheet.draft_id,revisionId:sheet.revision_id})}>

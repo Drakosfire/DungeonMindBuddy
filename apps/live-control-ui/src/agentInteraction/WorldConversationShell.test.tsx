@@ -445,6 +445,7 @@ it.each(placements)("keeps the saved conversation draft bound to its turn throug
 });
 
 it.each([false,true])("keeps alternatives independent across navigation, stale saves and reload (lost terminal %s)",async lost=>{
+  const peer=peerChannel();
   const view=render(shell("plan"));
   effect="drafts";
   loseTerminal=lost;
@@ -459,7 +460,12 @@ it.each([false,true])("keeps alternatives independent across navigation, stale s
   const normal=history.getMockImplementation()!;
   const bodies=["","The singing gate.","The rusted latch."];
   const writes:unknown[]=[];
+  let returning=false;
   history.mockImplementation(async (path,init,...rest)=>{
+    if (returning && String(path).includes("/active/messages")) {
+      return respond({schema:"dmb_active_conversation_messages_v5",world_id:"world",conversation_state:"active",
+        active_conversation_id:thread,conversation_id:thread,pointer_revision:5,messages:saved,next_before_sequence:null});
+    }
     if (!String(path).includes("/drafts/")) return normal(path,init,...rest);
     const n=path===url+"1"?1:path===url+"2"?2:0;
     if(!n) return respond({},404);
@@ -469,7 +475,7 @@ it.each([false,true])("keeps alternatives independent across navigation, stale s
       if(n===1) return respond({detail:"internal stale marker"},409);
       bodies[n]=data.markdown;
     }
-    return respond({revision:n===2 && writes.length?3:n,markdown:bodies[n],variant_review_ids:[choiceKey]});
+    return respond({revision:returning&&n===1?4:n===2 && writes.length?3:n,markdown:bodies[n],variant_review_ids:[choiceKey]});
   });
   fireEvent.click(first);
   fireEvent.click(await open(2));
@@ -491,6 +497,25 @@ it.each([false,true])("keeps alternatives independent across navigation, stale s
   expect(JSON.stringify(requests[1])).not.toContain("A private bell.");
   expect(await editor(1)).toHaveValue("A private bell.");
   expect(save(2)).toBeDisabled();
+  const original=saved.slice();
+  fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+  await waitFor(()=>expect(screen.queryByText("Reply 1")).toBeNull());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  expect(screen.queryByDisplayValue("A private bell.")).toBeNull();
+  saved.push(...original);
+  returning=true;
+  await peer.hint();
+  const held=await screen.findByRole("button",{name:"Open draft 1 (unsaved edits)"});
+  history.mockImplementationOnce(async()=>respond({},403));
+  fireEvent.click(held);
+  await screen.findByText("Couldn’t open draft 1. Try again.");
+  expect(screen.queryByDisplayValue("A private bell.")).toBeNull();
+  fireEvent.click(held);
+  expect(await editor(1)).toHaveValue("A private bell.");
+  expect(screen.getByText("Draft 1 changed elsewhere. Your edits are still here.")).toBeVisible();
+  fireEvent.click(save(1));
+  await waitFor(()=>expect(writes).toHaveLength(3));
+  expect(writes[2]).toEqual([1,{expected_revision:1,markdown:"A private bell."}]);
   view.unmount();
   render(shell("play"));
   fireEvent.click(await open(2));

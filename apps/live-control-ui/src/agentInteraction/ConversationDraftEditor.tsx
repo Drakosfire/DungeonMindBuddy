@@ -124,7 +124,10 @@ function VariantCorrectionFields({ name, rules, busy, onStage, onDirty }: {
   </details>;
 }
 
-export function ConversationDraftEditor({ scope, placement, initialReview, onDraft }: {
+export type DraftEdits = Map<string, { base: ConversationDraft; text: string }>;
+
+export function ConversationDraftEditor({ scope, placement, initialReview, onDraft, edits }: {
+  edits?: DraftEdits;
   onDraft?: DraftActivity;
   scope: ConversationDraftScope;
   placement?: VariantPagePlacement;
@@ -134,6 +137,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState(initialReview?.target);
   const number = scope.draftNumber;
+  const editKey = JSON.stringify([scope.worldId, scope.conversationId, scope.turnId, number]);
   const suffix = number === undefined ? "" : ` ${number}`;
   const [confirmed, setConfirmed] = useState(false);
   const [draft, setDraft] = useState<ConversationDraft | null>(initialReview?.draft ?? null);
@@ -253,10 +257,22 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
         setReview(latest.review);
         setSavedVariant(latest.review.data.saved === true);
       } else {
+        const opening = edits?.get(editKey);
         const latest = await openConversationDraft(scope);
         if (reopenProducer) setApprovalTarget(undefined);
-        setDraft(latest);
-        setMarkdown(latest.markdown);
+        // Reauthorize on return. Never rebase a local edit onto unseen changes.
+        const held = edits?.get(editKey);
+        if (held && !reopenProducer && held.text !== latest.markdown) {
+          setDraft(held.base);
+          setMarkdown(held.text);
+          if (held.base.revision !== latest.revision) {
+            setError(`Draft ${number} changed elsewhere. Your edits are still here.`);
+          }
+        } else {
+          if (opening === held) edits?.delete(editKey);
+          setDraft(latest);
+          setMarkdown(latest.markdown);
+        }
       }
     } catch (failure) {
       setError(number ? `Couldn’t open draft ${number}. Try again.`
@@ -273,7 +289,10 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
     setBusy(true);
     setError("");
     try {
+      const saving = edits?.get(editKey);
       const saved = await saveConversationDraft(scope, draft.revision, markdown);
+      // A late acknowledgement must not erase a later edit in a reopened view.
+      if (saving && saving === edits?.get(editKey)) edits.delete(editKey);
       setDraft(saved);
       setMarkdown(saved.markdown);
       setConfirmed(true);
@@ -297,7 +316,10 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
           <label htmlFor={id}>Draft{suffix} Markdown</label>
           <textarea id={id} value={markdown} disabled={busy} onChange={event => {
             setConfirmed(false);
-            setMarkdown(event.target.value);
+            const text = event.target.value;
+            if (text === draft.markdown) edits?.delete(editKey);
+            else edits?.set(editKey, {base:draft,text});
+            setMarkdown(text);
           }} />
           <button type="button" disabled={busy || markdown === draft.markdown} onClick={() => void save()}>
             Save draft{suffix}
@@ -334,14 +356,14 @@ export function ConversationDraftEditor({ scope, placement, initialReview, onDra
             </section>
           )}
           {error && (
-            <button type="button" disabled={busy} onClick={() => void open(Boolean(approvalTarget))}>
+            <button type="button" disabled={busy} onClick={() => void open(Boolean(approvalTarget || number))}>
               {approvalTarget ? "Open latest draft for review" : "Discard local edits and reopen"}
             </button>
           )}
         </>
       ) : (
         <button type="button" disabled={busy} onClick={() => void open()}>
-          Open draft{suffix}
+          Open draft{suffix}{edits?.has(editKey) && " (unsaved edits)"}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
