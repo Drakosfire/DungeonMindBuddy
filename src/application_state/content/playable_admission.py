@@ -169,6 +169,23 @@ def resolve_pinned_playable_revision(
     return _check_revision(obj, revision, pin, expected_world_id)
 
 
+def read_pinned_playable_revision(
+    conn: psycopg.Connection,
+    work_object_id: UUID | str,
+    revision_n: int,
+    work_revision_id: UUID | str,
+    expected_sha256: str,
+    *,
+    expected_world_id: str,
+) -> PinnedPlayableRevision:
+    """Verify a retained source inside a read-only snapshot. Grants no mutation authority."""
+    pin = _canonical_pin(work_object_id, revision_n, work_revision_id, expected_sha256, expected_world_id)
+    obj = repo.get_work_object(conn, pin[0])
+    _check_object(obj, pin[0], expected_world_id)
+    revision = repo.get_work_revision_by_n(conn, pin[0], revision_n)
+    return _check_revision(obj, revision, pin, expected_world_id)
+
+
 def _canonical_pin(work_object_id, revision_n, work_revision_id, expected_sha256, expected_world_id):
     if not isinstance(revision_n, int) or isinstance(revision_n, bool) or revision_n <= 0:
         raise ApplicationStateValidationError("revision_n must be a positive integer")
