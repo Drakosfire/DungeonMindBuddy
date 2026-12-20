@@ -86,8 +86,14 @@ def journal_root_select(owner: str) -> str:
 
 
 def graph_write_select(owner: str) -> str:
-    return f"""(SELECT c.capability FROM agent.capability_claim c
-                 WHERE c.turn_id = {owner}.turn_id) AS capability_key,
+    # One lookup per turn. A capability holds its own submitted input, never
+    # that of the earlier turn it answers or the root of a journaled write.
+    return f"""(SELECT jsonb_build_object('key', c.capability, 'inputs',
+                   jsonb_path_query_array(c.opening, '$.execution.policy.action ? (
+                       @.surface_id == "world" && @.intent.schema == "dmb_world_question_intent_v1"
+                   ).intent.authored_references'))
+                 FROM agent.capability_claim c
+                 WHERE c.turn_id = {owner}.turn_id) AS capability_projection,
                {journal_root_select(owner)} AS graph_write_root_turn_id,
                (SELECT g.receipt FROM agent.turn_graph_write g
                  WHERE g.turn_id = {owner}.turn_id) AS graph_write_receipt"""
@@ -695,6 +701,10 @@ def load_action_receipts(conn, rows):
 
     batches = {}
     for row in rows:
+        claim = row.pop("capability_projection", None)
+        if claim:
+            row["capability_key"] = claim["key"]
+            row["authored_reference_inputs"] = claim["inputs"]
         key = row.get("capability_key")
         if not key or row["status"] != "completed":
             continue
@@ -808,6 +818,7 @@ def _turn_from_row(
             "surface_id",
             "surface_instance_id",
             "capability_key",
+            "authored_reference_inputs",
             "graph_write_root_turn_id",
             "answer_composition_kind",
             "rules_summary",
@@ -925,6 +936,9 @@ def _turn_from_row(
         from .build_authoring import validate_stored_proposal
 
         validate_stored_proposal(conn, turn, turn.completion, proposal_payloads=proposal_payloads)
+        if row.get("authored_reference_inputs") and turn.graph_context_execution is None:
+            from .authored_reference_preview import transferred_input
+            turn._transferred_references = transferred_input(row["authored_reference_inputs"], turn.world_id)
         return turn
     if marker!='rules_mixed_v1':
         raise ApplicationStateIntegrityError('mixed turn has missing or invalid accepted Rules summary')
@@ -2246,7 +2260,7 @@ def insert_turn(
                 submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
                 completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
-                answer_composition_kind='base', rules_summary=None, capability_key=None, graph_write_root_turn_id=None,
+                answer_composition_kind='base', rules_summary=None, capability_projection=None, graph_write_root_turn_id=None,
                 graph_write_receipt=None, **payloads,
             )
             if row != expected:

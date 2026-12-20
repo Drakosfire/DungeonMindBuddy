@@ -15,6 +15,7 @@ from application_state.agent_conversation.authored_graph_references import (
 )
 from application_state.agent_conversation.native_execution import NativeWorldActionV1
 from tests.test_authored_graph_references import ref
+from tests.application_state.test_conversation_passage import WORLD, chat as chat
 
 
 def choices():
@@ -115,3 +116,29 @@ def test_lightweight_projection_keeps_world_input_separate_from_legacy_capture(a
         assert project(action, captured) == selected
         assert project(NativeWorldActionV1(intent=question()), []) is None
         assert project(action.model_copy(update={"surface_id": "build"}), captured) == legacy
+
+
+def test_passage_transfer_preserves_only_the_original_selection(chat, monkeypatch):
+    from uuid import UUID
+    from application_state.agent_conversation import library
+    from apps.live_control_server.services import agent_turn_service
+
+    # Exercise the real transfer before HTTP admission of new references.
+    original = agent_turn_service._submitted_turn_intent
+    selected = AuthoredReferencesV2(references=tuple(
+        item.model_copy(update={"managed_world_id": WORLD}) for item in choices().references))
+    expected = selected.model_dump(mode="json", by_alias=True)
+
+    def with_selection(*args, **kwargs):
+        return original(*args, **kwargs).model_copy(update={"authored_references": selected})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent_turn_service, "_submitted_turn_intent", with_selection)
+        first = chat.post()
+        assert chat.post(repeat=True)["turn_id"] == first["turn_id"]
+        assert [a["value"] for a in first["attachments"] if a["kind"] == "authored_references"] == [expected]
+    chat.discuss(first)
+    active = library.read_active_messages(WORLD)["messages"]
+    full = library.read_turns(WORLD, UUID(first["conversation_id"]))["turns"]
+    for rows in (active, full):
+        assert [row.get("authored_references") for row in rows] == [expected, None]

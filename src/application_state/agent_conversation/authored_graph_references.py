@@ -463,6 +463,8 @@ def reference_input(turn):
     action = getattr(getattr(execution, 'policy', None), 'action', None)
     if type(action) is NativeWorldActionV1:
         return action.intent.authored_references
+    if execution is None:
+        return getattr(actual, '_transferred_references', None)
     rows = [event for event in getattr(execution, 'events', ())
             if getattr(event, 'kind', None) == 'build_authored_references_captured_v1']
     if len(rows) > 1:
