@@ -254,6 +254,7 @@ it('resolves a turn prompt and undoes the resource and pending decision together
   expect(screen.queryByRole('alert')?.textContent).toBeUndefined();expect(screen.getByText('End Drain')).toBeTruthy();
   click('Close effects');
   click('Start turns');
+  expect(screen.getByRole('button',{name:'Next turn'})).toBeDisabled();
   click('1 due');
   fireEvent.change(screen.getByLabelText('Resource'),{target:{value:'stress'}});
   click('Apply');
@@ -264,6 +265,7 @@ it('resolves a turn prompt and undoes the resource and pending decision together
   expect(current()).toBe('2');
   click('1 due');
   click('Skip');
+  expect(screen.getByRole('button',{name:'Next turn'})).toBeEnabled();
   expect(current()).toBe('2');
 });
 

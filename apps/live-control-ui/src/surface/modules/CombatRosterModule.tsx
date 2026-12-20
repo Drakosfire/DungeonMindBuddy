@@ -656,6 +656,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function advance(direction: "next" | "previous") {
+    if (direction==='next' && visibleDraft) {
+      effects.advance(stepCombatTurn(visibleDraft,direction));
+      return;
+    }
     updateDraft(current => effectBoundary(current,stepCombatTurn(current,direction),direction));
   }
 
@@ -837,7 +841,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           </span>
           {effects.rail}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
-          <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0}>Next turn</button>
+          <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || !!effects.pending || livingOrder.length === 0} title={effects.pending?"Resolve due effects first":undefined}>Next turn</button>
         </div>
       </>}
       {toolbar && manualRecord && <div className="combat-manual-actions" ref={setManualActions} />}

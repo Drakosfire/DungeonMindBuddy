@@ -41,7 +41,8 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
   </fieldset>;
 }
 
-export function EffectPanel({draft,source,commit,close,editor}:{
+export function EffectPanel({draft,source,commit,close,editor,turn}:{
+  turn?:boolean;
   editor?:{condition?:string};
   draft:AnyCombatDraft;source:string|null;commit:(next:AnyCombatDraft)=>boolean;close:()=>void;
 }) {
@@ -69,7 +70,7 @@ export function EffectPanel({draft,source,commit,close,editor}:{
   },[]);
   return createPortal(<dialog ref={ref} className="combat-effects" aria-label="Ongoing effects"
     onCancel={e=>{e.preventDefault();close();}}>
-    <header><strong>{source?name(source):'Ongoing effects'}</strong>
+    <header><strong>{turn?'Resolve before advancing':source?name(source):'Ongoing effects'}</strong>
       <button aria-label="Close effects" onClick={close}>×</button></header>
     {error&&<div role="alert">{error}</div>}
     {source&&adding&&<EffectAuthor draft={draft} source={source} condition={editor?.condition}
@@ -78,6 +79,7 @@ export function EffectPanel({draft,source,commit,close,editor}:{
     {!editor&&<>
     {state?.pending.filter(row=>!source||row.actor_id===source||active.some(a=>a.id===row.effect_id&&a.source_id===source))
       .map(row=><Decision key={row.id} draft={draft} row={row} change={change}/>)}
+    {!turn&&<>
     {!!state?.review_summons.length&&<p>Review summons · {state.review_summons.map(name).join(', ')}. Creatures remain on the roster.
       <button onClick={()=>change(()=>withEffects(draft,{...state,review_summons:[]}))}>Reviewed</button></p>}
     {shown.map(item=><article key={item.id}>
@@ -101,6 +103,7 @@ export function EffectPanel({draft,source,commit,close,editor}:{
     </article>)}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}
+    </>}
     </>}
   </dialog>,document.body);
 }

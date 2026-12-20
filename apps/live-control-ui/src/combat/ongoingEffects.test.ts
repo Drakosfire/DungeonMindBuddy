@@ -165,7 +165,7 @@ it('rejects conversion of numeric HP text outside the negative storage limit',()
   expect(()=>resolvePrompt(draft,'once',{result:'applied',value:2})).toThrow(/HP exceeds/);
 });
 
-import {effectBoundary} from './effectTiming';
+import {effectBoundary,prepareTurn} from './effectTiming';
 import {stepCombatTurn} from './combatTurn';
 
 function step(draft: CombatEncounterDraft, direction:'next'|'previous'='next') {
@@ -253,4 +253,31 @@ it('consumes replay distance while the roster has no effects',()=>{
   const back=step(step(beginEffect(encounter(),focus)),'previous');
   const forward=step(endEffect(back,focus.id));
   expect(step(beginEffect(forward,{...burn,target_ids:['target'],instructions:[damage]})).effects?.pending).toHaveLength(1);
+});
+
+it('holds the outgoing actor through saves, follow-up concentration and round close, once across reload',()=>{
+  const draft=beginEffect(beginEffect(encounter(),focus),{...burn,rounds_left:2,instructions:[
+    {...damage,timing:'end'}, {...damage,whose:'round',timing:'round',action:'reminder'},
+  ]});
+  draft.active_turn_entity_id='caster';
+  draft.round_start_entity_id='wolf';
+  const next=(d:CombatEncounterDraft)=>stepCombatTurn(d,'next');
+  const held=prepareTurn(draft,next(draft))!;
+  expect(held).toMatchObject({round:1,active_turn_entity_id:'caster'});
+  expect(held.effects!.pending).toHaveLength(2);
+  expect(prepareTurn(held,next(held))).toBe(held);
+  const [hit,reminder]=held.effects!.pending;
+  const damaged=resolvePrompt(held,hit.id,{result:'applied',value:4});
+  const checking=resolvePrompt(damaged,reminder.id,{result:'skipped'});
+  expect(checking.effects!.pending[0].instruction_index).toBeNull();
+  expect(prepareTurn(checking,next(checking))).toBe(checking);
+  const done=resolvePrompt(checking,checking.effects!.pending[0].id,{result:'success'});
+  const restored:CombatEncounterDraft=JSON.parse(JSON.stringify(done));
+  expect(prepareTurn(restored,next(restored))).toBeNull();
+  const moved=step(restored);
+  expect(moved).toMatchObject({round:2,active_turn_entity_id:'wolf'});
+  expect(moved.effects!.pending).toEqual([]);
+  expect(moved.effects!.active[1].rounds_left).toBe(1);
+  const back=step(step(moved));
+  expect(prepareTurn(back,next(back))!.effects!.pending).toHaveLength(2);
 });

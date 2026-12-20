@@ -1,5 +1,4 @@
 import {guardLinks,useEffectControls} from './useEffectControls';
-import {effectBoundary} from './effectTiming';
 import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -156,7 +155,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     try {
       const same=(draft.turn.kind==='side'||draft.turn.kind==='spotlight')
         &&draft.turn.active_actor_id===next.turn.active_actor_id;
-      return update(same?next:effectBoundary(draft,next));
+      return same?update(next):effects.advance(next);
     } catch(caught){setError(String(caught));return false;}
   }
   const quiet = !state.current.pending || saving;
@@ -183,7 +182,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
         :draft.turn.kind==='spotlight'?<ManualSpotlightRail draft={draft} disabled={disabled} onChange={turnChange}/>:<>
       {draft.turn.kind==='ordered_rounds'&&<strong>Round {draft.turn.round}</strong>}
       <span>Current: {active?.name??'Not started'}</span><span>Next: {next?.name??'No participants'}</span>
-      <button disabled={disabled||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
+      <button disabled={disabled||!!effects.pending||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
       </>}
       {effects.rail}
     </section>
