@@ -73,18 +73,18 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     @field_validator("world_action")
     @classmethod
     def registered_world_action(cls, value):
-        from .surface_action_catalog import ADVENTURE_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
+        from .surface_action_catalog import WORLD_SUGGESTIONS, CANCEL_CONNECT, CAPABILITIES, EDITABLE_CHAT
         if (value is not None and value not in (CANCEL_CONNECT, EDITABLE_CHAT) and value not in CAPABILITIES
-                and value not in ADVENTURE_SUGGESTIONS):
+                and value not in WORLD_SUGGESTIONS):
             raise ValueError("Unknown World action")
         return value
 
     @model_validator(mode="after")
     def separate_suggestion(self):
-        from .surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE, ADVENTURE_SUGGESTIONS, EDITABLE_CHAT
+        from .surface_action_catalog import SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
-        if self.world_action == EDITABLE_CHAT or self.world_action in ADVENTURE_SUGGESTIONS:
-            operation = "discover_more" if self.world_action == ADVENTURE_EDIT_WITH_SOURCE else "finish_retrieval"
+        if self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS:
+            operation = "discover_more" if self.world_action in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
             if (type(self) is not NativeRetrievalSelectedV1 or self.operation != operation
                     or self.draft_origin or self.saved_origin or self.preview_capability or self.graph_guidance
                     or self.revision_destination or self.revision_response and self.revision_response.relation != "new_topic"):

@@ -232,7 +232,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in CAPABILITIES or choice in ADVENTURE_SUGGESTIONS or choice in (CANCEL_CONNECT, EDITABLE_CHAT):
+    if choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in (CANCEL_CONNECT, EDITABLE_CHAT):
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -261,6 +261,22 @@ ADVENTURE_SUGGESTIONS = MappingProxyType({
     ),
 })
 
+BUILD_EDIT = "propose_build_edit"
+BUILD_EDIT_WITH_SOURCE = "propose_build_edit_with_source"
+BUILD_SUGGESTIONS = MappingProxyType({
+    BUILD_EDIT: (
+        "The GM requests a specific text change for review on the open Build page. Use the editor and "
+        "conversation. Advice, possibilities and writing just for chat stay in discussion."
+    ),
+    BUILD_EDIT_WITH_SOURCE: (
+        "The GM requests a text change for review on the open Build page that also requires "
+        "independent World records or rules."
+    ),
+})
+SUGGESTIONS_BY_ORIGIN = MappingProxyType({"plan": ADVENTURE_SUGGESTIONS, "build": BUILD_SUGGESTIONS})
+WORLD_SUGGESTIONS = frozenset(ADVENTURE_SUGGESTIONS) | frozenset(BUILD_SUGGESTIONS)
+SUGGESTIONS_WITH_SOURCE = frozenset((ADVENTURE_EDIT_WITH_SOURCE, BUILD_EDIT_WITH_SOURCE))
+
 
 def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
                         suggestion_origin=None, editable_chat=False):
@@ -268,8 +284,9 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
     if suggestion_origin is not None and (
-            surface != "world" or suggestion_origin != "plan" or saved_origin != "plan" or draft_origin != "plan"):
-        raise ValueError("Adventure suggestions require the saved document and its editor registration")
+            surface != "world" or suggestion_origin not in SUGGESTIONS_BY_ORIGIN
+            or saved_origin != suggestion_origin or draft_origin != suggestion_origin):
+        raise ValueError("Suggestions require the saved document and its editor registration")
     if surface == "build":
         from .build_intentional_response import build_menu, _menu_work, question
 
@@ -315,7 +332,7 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
             "Use dialogue alone. No page change, research or statblock operation."
         )
     if suggestion_origin:
-        menu.update(ADVENTURE_SUGGESTIONS)
+        menu.update(SUGGESTIONS_BY_ORIGIN[suggestion_origin])
     if capabilities and plan_operation is None:
         menu.update(capability_choices(capabilities))
     return menu
