@@ -629,6 +629,7 @@
       "apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.test.tsx",
       "apps/live-control-ui/src/workspaceLifecycle/workspaceInventoryChange.test.tsx",
       "apps/live-control-ui/src/workspaceLifecycle/workspaceTrashApi.test.ts",
+      "apps/live-control-ui/src/workspaceLifecycle/worldDeletion.test.ts",
       "apps/live-control-ui/src/worldGraph/graphObjectSearch.test.ts",
       "apps/live-control-ui/src/worldGraph/verifyManagedWorldGraphProjectionResponse.test.ts",
       "apps/live-control-ui/src/worldGraph/verifyWorldGraphProjectionResponse.test.ts",
