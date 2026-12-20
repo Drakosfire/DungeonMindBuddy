@@ -14,7 +14,7 @@ def read_packets(path, digest=None):
     raw = path.read_bytes()
     actual = hashlib.sha256(raw).hexdigest()
     if digest and digest != actual:
-        raise ValueError("Wrong B packet digest")
+        raise ValueError("Wrong reference packet digest")
     return [json.loads(line) for line in raw.splitlines()], actual
 
 

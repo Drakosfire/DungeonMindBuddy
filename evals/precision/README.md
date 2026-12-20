@@ -2,6 +2,10 @@
 
 Offline diagnostic, frozen before automatic substitution. The control has access to reviewed knowledge. Never qualify automatic ingestion from this result. No Writer, live service, extraction or archived Python execution.
 
+## Shared reader
+
+[Reader modules](../../src/rules_precision/) run in one isolated process per verified corpus. The snapshot loads once at import. Set the offline model paths and route selection before importing the pipeline. Keep benchmark data, evaluation and admission in this package. No runtime edition is approved by this move.
+
 ## Reproduce
 
 Use a fresh process in Buddy. Set DUNGEON_RESEARCH_ROOT to the trusted DungeonOverMind checkout. Set FIXTURE to the historical server-bundle directory containing inputs.json, both NPY files, mpnet and ettin. BENCHMARK is the saved 3B-full-srd folder. EVIDENCE is precision-integrated-candidate-local.json. OUT must be new. Keep private mounts, receipts and packets under Projects.
@@ -9,6 +13,7 @@ Use a fresh process in Buddy. Set DUNGEON_RESEARCH_ROOT to the trusted DungeonOv
 Copy reproduction.json to PLAN and supply a substantive repeat_reason for any repeat. The shared research gate checks all nine inherited capabilities, evidence, queries, scoring and physical crosswalk. A control replay needs no automatic graph. The CPU environment needs the archived torch, transformers, numpy, safetensors, tokenizers and ONNX Runtime dependencies. Run the separate evaluator with tiktoken and its cached o200k_base encoding.
 
 ```sh
+export PYTHONPATH=src:.
 export PYTHONHASHSEED=0 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
 python -m unittest evals.precision.test_verify
@@ -135,3 +140,12 @@ preflight receipt together. Reject changed shortlists or reranker picks.
 The paired report compares complete citation alternatives, page-labelled
 tokens and local retrieval times before serialization. It measures the
 bundle as a whole. It cannot qualify automatic construction or transfer.
+
+For parity after a package change, compare the gated replay with the pinned
+3F L packets. Supply the private archived packet file as L_PACKETS. Run the
+following only in the evaluator environment and verify the corresponding
+completed preflight receipt separately. Only elapsed and scorer times may differ.
+
+```sh
+python -m evals.precision.verify_l "$BENCHMARK" "$L_PACKETS" "$OUT"
+```

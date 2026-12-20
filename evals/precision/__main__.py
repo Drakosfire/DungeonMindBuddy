@@ -97,7 +97,7 @@ def main():
 
     def construct():
         nonlocal setup, init, search
-        if "evals.precision.snapshot" in sys.modules:
+        if "rules_precision.snapshot" in sys.modules:
             raise RuntimeError("Run each arm in a fresh process")
         args.output.mkdir()
         start = time.perf_counter()
@@ -117,11 +117,12 @@ def main():
         )
         start = time.perf_counter()
         if args.without_srd_routes:
-            from .snapshot import bundle
+            from rules_precision.snapshot import bundle
 
             bundle["without_srd_routes"] = True
 
-        from . import pipeline, probes
+        from rules_precision import pipeline
+        from . import probes
 
         search = pipeline.search
 
