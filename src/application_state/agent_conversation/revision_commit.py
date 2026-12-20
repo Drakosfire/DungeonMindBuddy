@@ -250,11 +250,15 @@ def passage_location(service, world_id: str, turn_id: UUID):
     turn = service.inspect_turn(world_id=world_id, turn_id=turn_id)
     if not isinstance(turn, Turn) or turn.world_id != world_id or turn.turn_id != turn_id:
         raise ValueError("Saved passage belongs to another turn")
-    saved = receipt(turn)
-    if saved is None:
-        raise ApplicationStateNotFoundError("No saved passage for this turn")
-    target = saved.after
     with pages.page_read_snapshot() as conn:
+        if turn.saved_passage is not None:
+            from .passage_action import saved_target
+            target = saved_target(conn, turn)
+        else:
+            saved = receipt(turn)
+            if saved is None:
+                raise ApplicationStateNotFoundError("No saved passage for this turn")
+            target = saved.after
         snapshot = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id)
         if snapshot is None:
             raise ApplicationStateNotFoundError("Saved page unavailable")

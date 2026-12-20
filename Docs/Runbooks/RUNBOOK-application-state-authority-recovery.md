@@ -6,6 +6,17 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Conversation passage receipts
+
+APP 0292 grants the existing runtime role read and append access to
+`agent.passage_receipt`. Verify the database, owner and backup before migration.
+After migration or role recreation, run the [passage receipt grant](../../deploy/production/grant-passage-receipt.sql)
+as the table owner with psql error stopping enabled. Check inherited privileges if
+the grant reports broader access. Verify runtime access to the parent turn IDs
+and World IDs, the existing World claim check and its backing purge operation.
+Keep receipts during rollback. Downgrade refuses to discard a saved change.
+Exercise Save and repeated Undo in a disposable World before activating the action.
+
 ### Adventure combat receipt permissions
 
 After App migration 0259, verify the target host, database, table owner and
