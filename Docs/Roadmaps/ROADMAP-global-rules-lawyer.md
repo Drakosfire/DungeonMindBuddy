@@ -1,10 +1,10 @@
 # Global Rules Lawyer
 
-**Toolbox shipped · Precision integration open · December 19, 2026**
+**Shipped and parked · December 19, 2026**
 
-[The deployed Toolbox](https://github.com/Drakosfire/DungeonMindBuddy/pull/7935) supports book selection, streaming, citations, follow-ups and browser-local saves. Its published books use DungeonMindServer hybrid passage search. They have no qualified Precision graph in this path. The concentration hint described below is a temporary workaround.
+[Precision L](https://github.com/Drakosfire/DungeonMindBuddy/pull/7991) serves SRD 5.2.1. Five other books retain published hybrid search. [Cited table scenes](https://github.com/Drakosfire/DungeonMindBuddy/pull/8020) are live. Revisit contextual follow-ups such as “What about magic?” after a Core Rules turn-order question when this work resumes.
 
-**Next in Combat polish** — qualify Buddy’s Precision reader on SRD 5.2.1 before [concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684). Keep the current reader available during qualification. Combat state, automatic awareness and rules execution stay outside this work.
+Combat continues with [Ongoing Effects](ROADMAP-combat-ongoing-effects.md). Previous qualification notes below describe earlier release gates. Automatic promotion and rules execution remain on hold.
 
 ## Local qualification checkpoint
 
