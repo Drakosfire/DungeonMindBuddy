@@ -1465,6 +1465,8 @@ describe("CombatRosterModule", () => {
     const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
     click('Open');
     const toggle=await screen.findByRole('button',{name:'Concentration for Mage'});
+    expect(screen.getByLabelText('Defeated: Mage').nextElementSibling).toBe(toggle);
+    expect(toggle).toHaveTextContent('');
     expect(toggle).toHaveAttribute('aria-pressed','false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed','true');
@@ -1480,6 +1482,7 @@ describe("CombatRosterModule", () => {
     fireEvent.change(screen.getByLabelText('Damage for Mage'),{target:{value:'7'}});
     click('Damage');
     click('Done');
+    expect(toggle).toHaveTextContent('!');
     click('1 due');
     click('Failure');
     click('Close effects');

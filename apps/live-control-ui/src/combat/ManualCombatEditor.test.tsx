@@ -270,6 +270,8 @@ it('resolves a turn prompt and undoes the resource and pending decision together
 it('toggles concentration directly for one participant and restores it with undo',async()=>{
   await open(sideCombatRecord());
   const toggle=screen.getByRole('button',{name:'Concentration for Crew'});
+  expect(toggle.previousElementSibling).toHaveAccessibleName('Take out of action');
+  expect(toggle.textContent).toBe('');
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-pressed','true');
   expect(screen.getByLabelText('Concentration for Watcher')).toHaveAttribute('aria-pressed','false');

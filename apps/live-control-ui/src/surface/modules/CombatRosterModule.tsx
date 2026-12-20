@@ -78,7 +78,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,effectButton,
+  onChange,effectButton,concentrationButton,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -92,6 +92,7 @@ function RosterRow({
   active: boolean;
   disabled: boolean;
   effectButton?:React.ReactNode;
+  concentrationButton?:React.ReactNode;
   onChange: (entity: CombatEntity, damage?:number) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
@@ -230,6 +231,7 @@ function RosterRow({
         <button type="button" className="combat-icon" aria-label={entity.defeated ? `Restore ${entity.name}` : `Defeated: ${entity.name}`} aria-pressed={entity.defeated}
           title={entity.defeated ? "Return to action" : "Mark defeated"} disabled={disabled}
           onClick={() => update({defeated: !entity.defeated})}>{entity.defeated ? 'Restore' : '☠︎'}</button>
+        {concentrationButton}
         <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
           title="Remove from encounter" disabled={disabled} onClick={onRemove}>×</button>
         {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
@@ -956,7 +958,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
                           canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
-                          effectButton={effects.row(entity.id)}
+                          effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
