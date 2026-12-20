@@ -869,3 +869,17 @@ Paired disposable APP and native PG16 qualification with DungeonMind
 ce5a9eb2 and WorldKeeper 082332bc passed 13 cases, including a repeated
 read-only preview, wrong owner, stale provisioning ID, provider target
 round trip and rejection after a graph appeared. No production change.
+
+D4 · APP 0288 checks the owner, managed and native IDs, provisioning ID
+and both versions before a reservation claim can freeze publication. The
+same binding rule applies to the ten existing cleanup and acknowledgment
+functions. Keep the original function owners, grants and search paths.
+Once a reservation is journaled, use forward recovery.
+
+49 focused cases passed on disposable PG16. These included rejection of
+stale, foreign and mixed-mode claims, rollback followed by successful
+catalog removal, preservation of an unrelated World, migration privilege
+checks and a publication race. The race deliberately injects a claim
+after genesis. Publication stops while Core separately refuses absence.
+Storage alone cannot establish native absence. Host confirmation, recovery,
+batch eligibility and live rollout remain separate gates.
