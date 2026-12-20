@@ -1,3 +1,5 @@
+import {CardCombatLink} from "../combat/CardCombatLink";
+import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
 import {composerDraftStorageKey} from "./conversationComposerDrafts";
@@ -73,7 +75,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
@@ -125,6 +127,10 @@ beforeEach(()=>{
       Object.assign(row.provenance,{direct_graph_write:true,graph_write_root_turn_id:turn_id});
       Object.assign(row,{graph_write_receipt:{node_id:"person",assertion_id:"fact",
         change:{before:null,after:"Elira watches the tower."}}});
+    } else if (effect==="roster") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{prepared_roster:{turn_id,document_id:thread,scene_id:"scene:gate",
+        encounter_id:choiceKey,revision:1,roster_count:8,outcome:"created"}});
     } else if (effect==="passage") {
       Object.assign(row.provenance,{capability_reply:true});
       Object.assign(row,{saved_passage:{turn_id,document_id:thread,title:"Watch",
@@ -1014,6 +1020,47 @@ it("keeps the reply and next Send when source metadata belongs to another surfac
   send("What could replace it?");
   await screen.findByText("Reply 2");
   expect(getAgentNativeBodyExcerpt).not.toHaveBeenCalled();
+});
+
+it.each([false,true])("refreshes only the confirmed card and keeps its historical count after reload (lost terminal %s)",async lost=>{
+  const card={worldId:"world",documentId:thread,sceneId:"scene:gate",sceneTitle:"Gate",
+    canCreate:false,objectRevision:null,contentSha256:null};
+  const read=vi.spyOn(templates,"getSceneTemplate").mockResolvedValue(null);
+  try {
+    render(<><CardCombatLink context={card}/><CardCombatLink context={{...card,sceneId:"scene:sibling"}}/></>);
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockClear();
+    effect="roster";
+    loseTerminal=lost;
+    let release!:()=>void;
+    barrier=new Promise(resolve=>{release=resolve;});
+    const view=render(shell("plan"));
+    send("Prepare the combat.",lost);
+    await screen.findByText("Reply 1");
+    view.rerender(shell("build"));
+    expect(read).not.toHaveBeenCalled();
+    // A subsequent manual addition belongs on the live card only.
+    read.mockResolvedValue({scene_present:true,
+      binding:{schema_version:"dmb_scene_template_binding_v1",world_id:"world",encounter_id:choiceKey,
+        origin:{document_id:thread,scene_id:"scene:gate"}},
+      encounter:{world_id:"world",encounter_id:choiceKey,draft:{entities:Array(9).fill({})}},
+    } as templates.SceneTemplateView);
+    await act(async()=>release());
+    const summary="Created a roster with 8 combatants.";
+    await screen.findByText(summary);
+    expect(await screen.findByRole("link",{name:"Open combat (9)"})).toHaveAttribute("href","/combat?world=world&encounter="+choiceKey);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+    expect(read).toHaveBeenCalledWith({worldId:"world",documentId:thread,sceneId:"scene:gate"});
+    view.unmount();
+    render(fourth());
+    await screen.findByText(summary);
+    expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+    effect=undefined;
+    send("What might they do?",!lost);
+    await screen.findByText("Reply 2");
+    expect(requests).toHaveLength(2);
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally { read.mockRestore(); }
 });
 
 it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{

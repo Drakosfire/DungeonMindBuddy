@@ -2,7 +2,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {isConversationGraphWriteReceipt,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
@@ -57,6 +57,9 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
   const graph = saved.graph_write_receipt;
   const passage = saved.saved_passage;
+  const roster = saved.prepared_roster;
+  if (roster !== undefined && !isPreparedRoster(roster,saved))
+    throw new Error("Invalid saved combat preparation.");
   if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
     throw new Error("Unexpected operation identity.");
   if (graph !== undefined && (saved.status !== "completed" || direct !== true || passage !== undefined
@@ -68,7 +71,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
       || !validQuestion(question,saved.turn_id)))
     throw new Error("Invalid saved question.");
-  if (baseline.question_answer && (graph || question || passage) && previous === undefined)
+  if (baseline.question_answer && (graph || question || passage || roster) && previous === undefined)
     throw new Error("Missing question transition.");
   if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
       || !uuid(previous) || previous === saved.turn_id
@@ -82,6 +85,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     ...(previous && {previous_question:previous}),
     ...(graph && {graph_write_receipt:graph}),
     ...(passage && {saved_passage:passage}),
+    ...(roster && {prepared_roster:roster}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
     sequence:saved.sequence, revision:saved.revision, status:saved.status,
     origin:message.origin, text:saved.user_text, answer:saved.status === "completed" ? saved.assistant_text : null,

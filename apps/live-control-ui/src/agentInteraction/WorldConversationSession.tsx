@@ -5,6 +5,7 @@ import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
 import {questionState} from "./conversationController";
 import {deferredComponent} from "../ui/deferredComponent";
+import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRosterResult";
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {bindPendingDraft,composerSlots,useConversationComposerDrafts} from "./conversationComposerDrafts";
@@ -77,7 +78,7 @@ export function WorldConversationSession(props:Props) {
     command.current?.retire?.();
     command.current=selection && "verify" in selection ? selection : undefined;
     const owner:Session = createRecoveringConversation(account,world,
-      (a,w) => sessions.has(owner) && account === a && world === w, 60_000);
+      (a,w) => sessions.has(owner) && account === a && world === w, 60_000, undefined, refreshPreparedRoster);
     sessions.add(owner);
     setActive({owner,selection});
   }
@@ -264,7 +265,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"saved_passage"|"user_question">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -362,6 +363,8 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
               <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
             </div>
           : <p data-conversation-reply="">{item.answer ?? item.row?.preview}</p>}
+        {item.status === "completed" && item.result.prepared_roster &&
+          <PreparedRosterResult receipt={item.result.prepared_roster}/>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
             graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}

@@ -56,6 +56,31 @@ export function isSavedPassage(value: unknown, turn: Record<string, unknown>): v
   return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
+export interface PreparedRoster {
+  turn_id:string
+  document_id:string
+  scene_id:string
+  encounter_id:string
+  revision:number
+  roster_count:number
+  outcome:'created'|'updated'|'reused'
+}
+
+export function isPreparedRoster(value:unknown, turn:Record<string,unknown>):value is PreparedRoster {
+  if (!exactObject(value,['turn_id','document_id','scene_id','encounter_id','revision','roster_count','outcome'])) return false;
+  const receipt = value as PreparedRoster;
+  const provenance = turn.provenance as Record<string,unknown> | undefined;
+  return turn.status === 'completed' && provenance?.capability_reply === true
+    && provenance.direct_graph_write == null && provenance.graph_write_root_turn_id == null
+    && !('graph_write_receipt' in turn || 'saved_passage' in turn || 'user_question' in turn)
+    && uuid(receipt.turn_id) && receipt.turn_id === turn.turn_id
+    && uuid(receipt.document_id) && uuid(receipt.encounter_id)
+    && typeof receipt.scene_id === 'string' && /^scene:[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(receipt.scene_id)
+    && Number.isSafeInteger(receipt.revision) && receipt.revision > 0
+    && Number.isSafeInteger(receipt.roster_count) && receipt.roster_count >= 1 && receipt.roster_count <= 100
+    && ['created','updated','reused'].includes(receipt.outcome);
+}
+
 export interface UserQuestion {
   surfaces: string[]
   question_turn: string
@@ -287,7 +312,7 @@ export async function readConversationMessages(world:string,id:string,before?:nu
 export interface ActiveConversationMessages {
   schema: 'dmb_active_conversation_messages_v4' | 'dmb_active_conversation_messages_v5'; world_id: string; conversation_state: 'active' | 'absent';
   conversation_id: string | null; active_conversation_id: string | null; pointer_revision: number;
-  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; user_question?: UserQuestion; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
+  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
 // A tab can outlive the worker that validated its active history. A focus hint
@@ -383,12 +408,14 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
     || (v.conversation_state === 'active' ? !uuid(v.conversation_id) || v.active_conversation_id !== v.conversation_id
       : v.conversation_id !== null || v.active_conversation_id !== null || v.messages.length !== 0 || v.next_before_sequence !== null)) throw new Error('Active message page has a different owner.');
   let last = 0; for (const t of v.messages) {
-if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
+if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
       || before !== undefined && t.sequence >= before || !isConversationLifecycle(t.status)
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');
+    if ('prepared_roster' in t && !isPreparedRoster(t.prepared_roster,t))
+      throw new Error('Saved combat preparation is invalid.');
     if ('saved_passage' in t && (t.status !== 'completed' || !isSavedPassage(t.saved_passage, t)))
       throw new Error('Saved passage is invalid.');
     if ('user_question' in t && (t.status !== 'completed' || 'graph_write_receipt' in t
