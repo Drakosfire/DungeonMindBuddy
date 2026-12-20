@@ -88,11 +88,15 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
                           selection.body_sha256, (), (gap,), True)
     pending = PendingRoster(origin_turn=first.turn_id, question_turn=first.turn_id,
                             revision_id=selection.body_sha256, review=review)
-    chat.service.complete_objective_turn(TurnResult(
+    result = TurnResult(
         world_id=WORLD, conversation_id=chat.conversation, turn_id=first.turn_id,
-        expected_revision=first.revision, assistant_text="I found two possible sheets."),
-        Transition(capability=roster_commit.KEY, actor_key=actor_key(SUBJECT),
-                   previous_question=None, outcome="question", pending=pending))
+        expected_revision=first.revision, assistant_text="I found two possible sheets.")
+    transition = Transition(capability=roster_commit.KEY, actor_key=actor_key(SUBJECT),
+                            previous_question=None, outcome="question", pending=pending)
+    with pytest.raises(ApplicationStateConflictError, match="Invalid saved question"):
+        chat.service.complete_objective_turn(result, transition.model_copy(update={
+            "pending": pending.model_copy(update={"picks": (0,)})}))
+    chat.service.complete_objective_turn(result, transition)
     question = library.read_active_messages(WORLD)["messages"][0]["user_question"]
     assert question == {**pending.card(), "surfaces": ["plan", "workspace"]}
     assert read(chat.card).json() is None

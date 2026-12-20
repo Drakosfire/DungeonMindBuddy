@@ -252,9 +252,27 @@ def test_each_sheet_pick_retains_previous_matches_and_rotates_the_answer_key(mon
         dict(creatures=["creature_4"], quote="One Rat", count=1)])
     first = review.operation_id
     pending = PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    from dataclasses import replace
+    with pytest.raises(ValueError, match="initial question"):
+        PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256, picks=(0,))
+    group, second_group = review.gaps
+    a, b = group.choices
+    for changed in ({"count": 7}, {"start": b.row.start+1, "end": b.row.end+1},
+                    {"quote": "Two Invaders"}, {"quote": second_group.quote, "start": second_group.choices[0].row.start,
+                                                "end": second_group.choices[0].row.end}):
+        swapped = replace(b, row=b.row.model_copy(update=changed))
+        altered = replace(review, gaps=(replace(group, choices=(a, swapped)), second_group))
+        with pytest.raises(ValueError, match="displayed card passage"):
+            PendingRoster(review=altered, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
     card = pending.card()
     assert card["preview"] == "Two Wardens"
     assert "sb_" not in str(card) and str(review.pin.document_id) not in str(card)
+    raw = f"Two [Wardens](/build?documentId={uuid4()})"
+    linked = tuple(replace(option, row=option.row.model_copy(update={
+        "quote": raw, "end": option.row.start + len(raw)})) for option in group.choices)
+    markdown = replace(review, gaps=(replace(group, choices=linked),))
+    assert PendingRoster(review=markdown, origin_turn=first, question_turn=first,
+                         revision_id=review.body_sha256).card()["preview"] == "Two Wardens"
     chosen = card["choices"][1]["key"]
     second = uuid4()
     reply = pending.selection(question_turn=first, turn_id=second, key=chosen)

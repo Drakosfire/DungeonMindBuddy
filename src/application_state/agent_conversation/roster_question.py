@@ -4,7 +4,7 @@ from typing import Literal
 from unicodedata import normalize
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, StrictInt, model_validator
 
 from application_state.combat_encounters.scene_roster import (
     ExpectedEncounter, PlanScenePin, PrepareSceneRosterRequest, SceneRosterRow,
@@ -81,11 +81,15 @@ class PendingRoster(ObjectiveGap):
     """Retain the original offer and preceding choices across World navigation."""
 
     review: RosterReview
-    picks: tuple[int, ...] = ()
+    picks: tuple[StrictInt, ...] = ()
 
     @model_validator(mode="after")
     def check_offer(self):
+        from .model_markdown import retained_quote_locator
+
         review = self.review
+        if self.question_turn == self.origin_turn and self.picks:
+            raise ValueError("An initial question cannot contain prior selections")
         if (self.origin_turn != review.operation_id or self.revision_id != review.body_sha256
                 or self.searches or not review.composition_supported
                 or len(self.picks) >= len(review.gaps)
@@ -97,6 +101,14 @@ class PendingRoster(ObjectiveGap):
                     or len(set(labels)) != len(labels)
                     or len({choice.row.locator.statblock_id for choice in gap.choices}) != len(labels)):
                 raise ValueError("No distinguishable set of saved sheets")
+            first = gap.choices[0].row
+            _, locate = retained_quote_locator(first.quote, saved_citations=True)
+            if (first.end - first.start != len(first.quote)
+                    or locate(gap.quote) != (0, len(first.quote))
+                    or any((row.start, row.end, row.quote, row.count) !=
+                           (first.start, first.end, first.quote, gap.count)
+                           for row in (choice.row for choice in gap.choices))):
+                raise ValueError("Sheet choices must identify the displayed card passage and count")
             if index < len(self.picks) and not 0 <= self.picks[index] < len(labels):
                 raise ValueError("Invalid preceding sheet choice")
         return self
