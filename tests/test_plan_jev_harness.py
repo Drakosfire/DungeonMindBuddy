@@ -311,6 +311,26 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
                       message_override=message, legacy_excerpt=excerpt)
 
 
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
+def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    from apps.live_control_server.services import conversation_graph_write, pi_graph_connect
+    from tests.hosted_world_discussion import hosted_discussion
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Discussion cannot enter Graph command extraction or execution")
+
+    monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected)
+    monkeypatch.setattr(conversation_graph_write, "execute", unexpected)
+    monkeypatch.setattr(pi_graph_connect, "bounded_arguments", unexpected)
+    idea = "The bell keeper muffles every clapper. Will you help her silence the tower?"
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+            message_override="Create an NPC who fears bells.", hosted=boundary,
+            writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
+    assert turn.assistant_text == idea
+    assert not turn.provenance.owner_reply and not turn.graph_write_receipt
+
+
 @pytest.mark.parametrize("surface,origin", [
     ("build", dict(work=dict(kind="build", object_id="private-page", expected_revision=3,
                             expected_content_sha256="a" * 64))),
@@ -1842,6 +1862,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"revise_passage", "preview_revise_passage"} if hosted else set()) |
+            ({"graph_connect", "preview_graph_connect", "inspect_relationship", "how_to_connect",
+              "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if session_kind == "review":

@@ -23,7 +23,8 @@ ADD = "Create Corvin Vale without any connections"
 
 
 class Wire(httpx2.AsyncBaseTransport):
-    def __init__(self, selected="graph_connect"):
+    def __init__(self, selected="graph_connect", *, opening=None):
+        self.opening = opening
         self.selected = selected
         self.calls = 0
 
@@ -31,7 +32,9 @@ class Wire(httpx2.AsyncBaseTransport):
         self.calls += 1
         body = json.loads(request.content)
         if "action" not in body["questions"]:
-            work = self.selected if self.selected == "preview_graph_connect" else "graph_connect"
+            work = self.opening or (self.selected if self.selected in {
+                "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
+            assert work in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             choices = {"operation": work, "requested_work": work,
                        "source_use": "conversation_only", "source_need": "anchored"}
@@ -1005,10 +1008,9 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         def stale(*args, **kwargs):
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
-    chat.app.state.native_statement_writer_transport = wire = Wire(choice)
-    if message != ADD:
-        from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
-        chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening="graph_add" if message == ADD else None)
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
     payload = {
         **chat.payload, "turn_id": key, "client_thread_id": key,
@@ -1032,7 +1034,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 1 + int(message == SAVE)
+        assert wire.calls == 1 + int(message in (SAVE, ADD))
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -1647,9 +1649,10 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
     if interruption in {"first", "second"}:
         with pytest.raises(chat.GraphWriteUnverified):
             chat.execute(request, **turn, **context)
-        first = chat.recover_committed(request, **turn)
+        recovery = connect.CreationRecovery(request.tool, request.kind, request.step)
+        first = chat.recover_committed(recovery, **turn)
         monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound names on recovery"))
-        result = chat.execute(request, **turn, **context, verified=first)
+        result = chat.execute(recovery, **turn, **context, verified=first)
     else:
         result = chat.execute(request, **turn, **context)
     assert isinstance(result, chat.CommittedGraphWrite), result
@@ -1746,7 +1749,8 @@ def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
             state = graph.operation(identity, explorer.principal, resume=True)
             assert state["status"] == "unknown" and "recovery_action" not in state
     monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound endpoints"))
-    result = chat.execute(request, **turn, **context)
+    recovery = connect.CreationRecovery(request.tool, request.kind, request.step)
+    result = chat.execute(recovery, **turn, **context)
     assert result.receipt.additional_assertion_id
     assert chat.execute(request, **turn, **context) == result
     assert wire.calls == 1

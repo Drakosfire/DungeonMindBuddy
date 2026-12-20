@@ -14,10 +14,10 @@ from application_state.agent_conversation.surface_action_catalog import Capabili
 class Binding:
     capability: Capability
     eligible: Callable
-    resolve: Callable
+    resolve: Callable | None
     execute: Callable
     recover: Callable
-    undo: Callable
+    undo: Callable | None
     can_start: Callable | None = None
 
     def allows(self, request, principal, *, start=None):
@@ -79,6 +79,8 @@ def undo_action(world, conversation, turn, principal):
             raise ApplicationStateConflictError("The original saved turn is unavailable")
         owner = effect_owner(conn, world, turn)
         binding = _registered_owner(owner, principal)
+        if binding.undo is None:
+            raise ApplicationStateConflictError("This operation has no inverse")
         key = uuid5(owner.root, f"undo:{owner.capability}")
         receipt = binding.undo(conn, world, turn, owner.root, principal, key)
         if receipt.operation_id != key:
@@ -100,12 +102,12 @@ def recovery(owner, request, principal):
 
 
 def bindings():
-    from .conversation_graph_write import CONNECT_BINDING
+    from .conversation_graph_write import CONNECT_BINDING, CREATION_BINDINGS
     from .conversation_roster_action import PREPARE_BINDING
 
     from .conversation_passage import PASSAGE_BINDING
 
-    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING)
+    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING, *CREATION_BINDINGS)
 
 
 def available(adapter):

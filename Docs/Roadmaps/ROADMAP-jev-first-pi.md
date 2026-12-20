@@ -69,6 +69,8 @@ Use focused samples per slice, the full Connect panel at S5 and both owners’ A
 
 Before closing, publish the removal inventory and S5-to-S6 diff review. Verify both owners through signed-in Send, reload, actual receipt links and independent owner readback. Verify owned test cleanup. Update the action catalog and both benchmark records. A correct effect through a duplicate decision or legacy route fails. **J02 remains blocked until all slices including S4a and S4b pass, the evidence is merged and the GM explicitly approves expansion.** No automatic start.
 
+**GM exception, December 20, 2026.** [Conversation First](ROADMAP-conversation-first.md#production-conflicts-to-remove-together) may move the existing Add and atomic create-and-connect commands behind the shared opening now. “Create an NPC who fears bells” previously entered Graph handling before the opening on Build and Adventure. Only routing and its required receipt recovery move forward. Keep existing surfaces, authority, argument constraints and operation keys. No new behavior is authorized for Index. The rest of J02 stays deferred, including replacing argument templates and expanding operations. This earns no J02 qualification credit.
+
 ## J01 experiment
 
 **J01 closed on December 16, 2026.** Buddy can connect two existing World objects from saved or blank Build and from Adventure with or without a Plan. One durable objective carries clarification, authorized corrections and recovery through to a verified Graph receipt.
@@ -258,7 +260,7 @@ If expansion is approved, deliver serially in table order from fetched main. Eac
 
 Every row starts **planned**. On merge update the row with PR, deleted path, evidence and remaining gaps. Mark **qualified** only after release and signed-in readback. Update the [live matrix and CSV](../Reports/agent-actions.csv), [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) and [owning benchmark](../../evals/README.md) as evidence changes. Count an ID once, only after all its named outcomes pass. Preserve this baseline even as the live matrix changes.
 
-**Cutover rule.** J01 proved Connect. J01.5 must demonstrate shared dispatch, clarification and recovery with a second owner before J02 can migrate the remaining Graph writes. J03 adds dependencies across commands. From then on, each slice migrates the related opening choice, result handling and recovery together. Remove the final old caller as soon as it loses its last operation. A failed new call must never fall back to an old writer. J31 and J32 verify what remains.
+**Cutover rule.** J01 proved Connect. Beyond the approved Conversation First routing exception, J01.5 must demonstrate shared dispatch, clarification and recovery with a second owner before J02 proceeds. J03 adds dependencies across commands. From then on, each slice migrates the related opening choice, result handling and recovery together. Remove the final old caller as soon as it loses its last operation. A failed new call must never fall back to an old writer. J31 and J32 verify what remains.
 
 ### Conversational access is a release gate
 

@@ -1,7 +1,7 @@
 """Bind a finite Graph offer to the current user's words and the authorized projection."""
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import re
 from uuid import UUID
 
@@ -9,7 +9,7 @@ from application_state.agent_conversation.conversation_objective import Dispatch
 from application_state.agent_conversation.connect_objective import ConnectionProposal, Continuation, Participant, PendingIdentity
 
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
-from application_state.agent_conversation.surface_action_catalog import CONNECT
+from application_state.agent_conversation.surface_action_catalog import ADD, CONNECT, CREATE_CONNECTED
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest,
     NativeGraphExplorerCreateAndConnectRequest, NativeGraphExplorerOperationRequest,
@@ -50,7 +50,8 @@ class AddRequest(GraphRequest):
     name: str
     object_kind: str | None
     shared_ending_kinds: tuple[str, ...] = ()
-    tool = "graph_add"
+    dispatch: Dispatch | None = field(default=None, kw_only=True)
+    tool = ADD.key
     kind = "create_object"
     step = "add:1"
 
@@ -64,9 +65,19 @@ class ConnectedRequest(GraphRequest):
     predicate: str
     kinship: bool = False
     link: tuple[str, str] | None = None
-    tool = "graph_create_and_connect"
+    dispatch: Dispatch | None = field(default=None, kw_only=True)
+    tool = CREATE_CONNECTED.key
     kind = "create_and_connect"
     step = None  # This single native operation already owns the turn's root key.
+
+
+@dataclass(frozen=True)
+class CreationRecovery:
+    """Only the journal may supply arguments, including a possible second link."""
+    tool: str
+    kind: str
+    step: str | None
+    message = ""
 
 
 def connected_offer(message):
@@ -195,20 +206,18 @@ def standalone(message):
     return AddRequest(message, rest, {"person": "person", "npc": "person", "location": "location"}.get(kind))
 
 
+def bounded_arguments(message, parser):
+    text = message.strip().rstrip(".").strip()
+    if len(text) <= 512 and "\n" not in text and "\r" not in text:
+        return parser(message)
+
+
 def discover(request):
     """Only explicit, self-contained saves enter the effectful decision."""
     if (request.surface.surface_id not in {"plan", "build", "index"} or request.reviewed_step
             or request.clarification_choice or request.native_statement_selection or request.plan_requested_operation):
         return None
-    message = request.message.strip().rstrip(".").strip()
-    if len(message) <= 512 and "\n" not in message and "\r" not in message:
-        atomic = connected_offer(request.message)
-        if atomic:
-            return atomic
-        add = standalone(request.message)
-        if add:
-            return add
-    return None
+    return bounded_arguments(request.message, connected_offer) or bounded_arguments(request.message, standalone)
 
 
 @dataclass(frozen=True)
@@ -286,7 +295,7 @@ class GraphAction:
         self.renew()
         record_action(self.observe, self.identity, "invoked", tool=self.name)
         command = getattr(self, "command", None)
-        dispatch = command.dispatch if isinstance(command, ConnectRequest) else None
+        dispatch = getattr(command, "dispatch", None)
         prepared = explorer.prepare(request, self.principal, **({"dispatch": dispatch} if dispatch else {}))
         status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
         record_action(self.observe, self.identity, status, reply, tool=self.name)
@@ -650,13 +659,13 @@ def bind_add(command, graph):
 
 
 class GraphAdd(GraphAction):
-    name = "graph_add"
+    name = ADD.key
     declined = "Should I add a person or a location to Graph? Nothing changed."
 
     @property
     def offer(self):
         kinds = self.envelope["graph"]["capabilities"]["object_kinds"]
-        return dict(name=self.name, description="Create one standalone Graph object.",
+        return dict(name=self.name, description=ADD.tool_description,
                     choices=dict(name=["requested"], kind=[self.binding.object_kind] if self.binding.object_kind else kinds))
 
     def decision(self, message):
@@ -729,7 +738,7 @@ def bind_connected(command, graph):
 
 class GraphCreateConnected(GraphAction):
     name = ConnectedRequest.tool
-    description = "Create a new object and connect it to one existing object in one Graph commit."
+    description = CREATE_CONNECTED.tool_description
     declined = "Which new object and relationship should I save together? Nothing changed."
 
     @property
@@ -893,12 +902,15 @@ def finish(result, identity, principal, renew, observe, tool):
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
     result = explorer.operation(identity, principal, resume=True, **checks)
+    chained = result.get("has_dependent_connection") is True
     if result.get("recovery_action") == "retry_prepare":
         renew()
         result = explorer.retry_prepare(identity, principal, kind=kind)
     if result["status"] == "not_found":
         return None
     status, reply = finish(result, identity, principal, renew, observe, tool)
+    if chained and status == "committed" and getattr(reply, "receipt", None):
+        reply = replace(reply, has_dependent_connection=True)
     record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=tool)
     return status, reply
 
@@ -907,16 +919,17 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     from generationengine import GenerationEngineError
     from .conversation_graph_write import GraphWriteUnverified
     context = principal, renew, trace, calls, transport, observe
+    recovery = isinstance(command, (ConnectRecovery, CreationRecovery))
     if isinstance(command, ConnectRequest) and command.preview:
         if verified is not None:
             raise ValueError("A preview cannot receive a write receipt")
     elif verified is None:
-        checks = {"expected_kind": command.kind} if isinstance(command, ConnectRecovery) else {}
+        checks = {"expected_kind": command.kind} if recovery else {}
         recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe, **checks)
         if recovered is not None:
             _, verified = recovered
     if verified is not None:
-        if not isinstance(command, ConnectedRequest) or not command.link:
+        if not (getattr(command, "link", None) or getattr(verified, "has_dependent_connection", False)):
             return verified
         action = following(identity, principal, verified, renew, trace, calls, transport, observe)
         if action is None:
@@ -932,7 +945,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         prior = tuple(row["content"] for row in command.dialogue if row["role"] == "user")
         action = GraphConnect({}, None, identity, *context, previous_user_messages=prior)
         action.command = command
-    elif isinstance(command, ConnectRecovery):
+    elif recovery:
         raise GraphWriteUnverified("No frozen relationship was found for this request. Nothing was resubmitted.")
     else:
         envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
@@ -946,6 +959,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding
         action = action_type(envelope, binding, identity, *context)
+        action.command = command
     try:
         return asyncio.run(pi_world_loop.run_loop(dialogue=getattr(command, "dialogue", ()), question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
