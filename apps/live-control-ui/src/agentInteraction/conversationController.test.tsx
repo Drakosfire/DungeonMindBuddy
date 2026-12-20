@@ -108,6 +108,35 @@ it.each([build, prep, play])("accepts before binding on $surface and preserves e
   expect(controller.bind({...bound,expected_active_conversation_id:"other"})).toBe(false);
 });
 
+vi.mock("../api/liveApi",async original=>({
+  ...await original<typeof import("../api/liveApi")>(),
+  getNativeGraphObjects:()=>new Promise(()=>{}),
+}));
+let finishPicker:()=>void;
+vi.mock("../surface/SurfaceGraphReferenceInput",async original=>{
+  await new Promise<void>(resolve=>{finishPicker=resolve;});
+  return original();
+});
+
+it("keeps typing in the message if the picker loads after focus moved",async()=>{
+  const {controller}=deferred();
+  const picker={world:"world",draftKey:"build:page",open:false,setOpen:vi.fn(),change:vi.fn()};
+  const composer=(open:boolean)=><ConversationComposer owner={controller} origin={build} text="Writing"
+    setText={vi.fn()} picker={{...picker,open}}/>;
+  const view=render(composer(false));
+  const trigger=screen.getByRole("button",{name:"@ Reference"});
+  trigger.focus();
+  fireEvent.click(trigger);
+  view.rerender(composer(true));
+  const input=screen.getByRole("textbox");
+  input.focus();
+  await vi.waitFor(()=>expect(finishPicker).toBeTypeOf("function"));
+  await act(async()=>finishPicker());
+  await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("Writing");
+});
+
 it.each(["Send","Enter"])("freezes selected references at %s before the thread resolves", async activation => {
   const {controller,calls} = deferred();
   const selected = [{schema:"dmb_authored_graph_reference_v1" as const,managed_world_id:"world",native_world_id:"native",

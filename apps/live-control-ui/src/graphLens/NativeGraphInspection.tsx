@@ -1,7 +1,7 @@
 import './NativeGraphInspection.css';
 import { createGraphObjectSearch } from '../worldGraph/graphObjectSearch';
 import {sameInspectionPin,isObjectIndexForWorld} from '../api/nativeGraphInspection';
-import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {getNativeGraphObjects,inspectNativeGraph} from '../api/liveApi';
 import type {NativeGraphObjectIndex,NativeGraphEntity,InspectionPin} from '../api/nativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
@@ -16,9 +16,13 @@ function errorText(error: unknown) {
 const INITIAL_OBJECT_LIMIT = 50;
 
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false,unavailableText}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean;unavailableText?:string}) {
+export function NativeGraphInspection({worldId,onPageOpen,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false,focusFrom,unavailableText}:{worldId:string;onPageOpen?:()=>void;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean;focusFrom?:import("react").RefObject<HTMLButtonElement|null>;unavailableText?:string}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
+ useLayoutEffect(()=>{
+  // Lazy loading can finish after the user has resumed typing elsewhere.
+  if(focusFrom?.current===document.activeElement)queryInput.current?.focus({preventScroll:true});
+ },[focusFrom]);
  const [catalog,setCatalog]=useState<NativeGraphObjectIndex|null>(null);
  const [failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0);

@@ -10,7 +10,7 @@ import {SavedStatblockInlineHost} from '../statblocks/SavedStatblockSession';
 import {NativeGraphObjectPreview} from '../graphLens/NativeGraphObjectPreview';
 
 /** One input renderer for composer, plan roots and pending steps. Selection is unread. */
-export function SurfaceGraphReferenceInput({worldId,value,onChange,disabled=false,readOnly=false,label='References',triggerHost,picker,sourceOnly=false}:{worldId:string;value:AuthoredReference[];onChange:(next:AuthoredReference[])=>void;disabled?:boolean;readOnly?:boolean;label?:string;triggerHost?:HTMLElement|null;picker?:{id:string;open:boolean;setOpen:(open:boolean)=>void};sourceOnly?:boolean}) {
+export function SurfaceGraphReferenceInput({worldId,value,onChange,disabled=false,readOnly=false,label='References',triggerHost,picker,sourceOnly=false}:{worldId:string;value:AuthoredReference[];onChange:(next:AuthoredReference[])=>void;disabled?:boolean;readOnly?:boolean;label?:string;triggerHost?:HTMLElement|null;picker?:{id:string;trigger:import("react").RefObject<HTMLButtonElement|null>;open:boolean;setOpen:(open:boolean)=>void};sourceOnly?:boolean}) {
  const localId=useId();
  const pickerId=picker?.id??localId;
  const [inlineHost,setInlineHost]=useState<HTMLElement|null>(null);
@@ -44,7 +44,7 @@ export function SurfaceGraphReferenceInput({worldId,value,onChange,disabled=fals
   {!readOnly&&<div id={pickerId} hidden={!open} className="surface-graph-reference-input__picker">
    <div role="group" aria-label="Reference type">{!sourceOnly&&<button type="button" aria-pressed={kind==='objects'} onClick={()=>setKind('objects')}>Objects</button>}<button type="button" aria-pressed={kind==='sources'} onClick={()=>setKind('sources')}>Sources</button></div>
    {!sourceOnly&&(objectsActive||(!picker&&objectsLoadedWorld===worldId))&&<div hidden={kind!=='objects'}><NativeGraphInspection key={worldId} worldId={worldId} onChoose={choose} disabled={disabled}
-      compactPicker={!!picker} autoFocusSearch={!!picker} unavailableText={picker && "World objects are unavailable right now."}/></div>}
+      compactPicker={!!picker} focusFrom={picker?.trigger} unavailableText={picker && "World objects are unavailable right now."}/></div>}
    {open&&kind==='sources'&&<NativeSourceInspection unavailableText={picker && "This source is unavailable right now."} key={worldId} worldId={worldId} disabled={disabled} onChoose={ref=>{if(disabled||readOnly||ref.managed_world_id!==worldId)return;try{onChange(mergeAuthoredReferences(value,[ref]));setError(null);setOpen(false);}catch(e){setError(String(e));}}}/>}
   </div>}
  </section>;

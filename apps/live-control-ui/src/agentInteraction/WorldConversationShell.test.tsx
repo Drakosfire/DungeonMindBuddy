@@ -1061,6 +1061,28 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(textBetween).not.toHaveBeenCalled();
 });
 
+it("defers a peer refresh until the reference search closes",async()=>{
+  const peer=peerChannel();
+  render(fourth());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  vi.mocked(getNativeGraphObjects).mockImplementation(()=>new Promise(()=>{}));
+  const trigger=screen.getByRole("button",{name:"@ Reference"});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const search=await screen.findByRole("searchbox",{name:"Find an object"});
+  expect(search).toHaveFocus();
+  fireEvent.change(search,{target:{value:"Gate"}});
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(search).toHaveValue("Gate");
+  expect(search).toHaveFocus();
+  fireEvent.keyDown(search,{key:"Escape"});
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(requests).toHaveLength(0);
+});
+
 it("keeps a draft and its submission on the original selection when a peer read arrives late",async()=>{
   const peer=peerChannel();
   render(fourth());

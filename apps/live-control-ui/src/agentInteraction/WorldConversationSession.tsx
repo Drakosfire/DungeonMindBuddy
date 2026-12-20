@@ -434,8 +434,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       return next;
     });
   },[]);
+  const [pickerOpen,setPickerOpen]=useState(false);
+  useLayoutEffect(()=>{setPickerOpen(false);},[draftKey,expanded]);
   const conflict=rows.some(row=>row.refused);
-  const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
+  const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
     // A refused send can displace a stale view even when old history is
     // still running. select() keeps exact lookups with the retired owner.
@@ -547,7 +549,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
       inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
       observedReply={observedReply} text={text} references={references}
-      picker={{world,draftKey,change:next=>updateDraft(worldDraft(text,next))}}
+      picker={{world,draftKey,open:pickerOpen,setOpen:setPickerOpen,change:next=>updateDraft(worldDraft(text,next))}}
       setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>updateDraft("")}/>
   </section>;
 }
