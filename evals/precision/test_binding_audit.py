@@ -66,3 +66,20 @@ class BindingAudit(TestCase):
         ):
             with self.assertRaises(ValueError):
                 check(rows)
+
+    def test_scope_probe_requires_distinct_matching_pair(self):
+        self.records["b"]["scope"] = "elsewhere"
+        self.assertEqual(Context(self.data, self.records).probe(), 0)
+
+    def test_empty_subject_preserves_field_availability(self):
+        self.records["b"].update(subject="", conditions="wet")
+        flags = Context(self.data, self.records).inspect({"a", "b"}, "q")
+        self.assertTrue(
+            {"already_supported", "explicit_scope", "has_conditions"} <= flags
+        )
+        self.assertNotIn("subject_same", flags)
+
+    def test_each_owner_must_support_unit(self):
+        self.data["owners"]["p"].append("b")
+        with self.assertRaisesRegex(ValueError, "Mismatched owner"):
+            Context(self.data, self.records)

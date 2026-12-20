@@ -39,15 +39,22 @@ class Context:
             if subject:
                 self.subjects[subject].add(key)
 
+        for unit, keys in self.owners.items():
+            if any(
+                k not in self.nodes or unit not in snapshot["supports"][k] for k in keys
+            ):
+                raise ValueError("Mismatched owner")
+
     def probe(self):
         # Require both equal and contrasting explicit scopes for one real subject.
         for keys in self.subjects.values():
             rows = [self.records[k] for k in keys if literal(self.records[k]["scope"])]
-            if rows and {scope_status(rows[0], r) for r in rows} == {
-                "same",
-                "different",
-            }:
-                return 1
+            for i, left in enumerate(rows):
+                if {scope_status(left, r) for j, r in enumerate(rows) if j != i} == {
+                    "same",
+                    "different",
+                }:
+                    return 1
         return 0
 
     def inspect(self, packet, unit):
@@ -58,11 +65,9 @@ class Context:
         for target in keys:
             row = self.records[target]
             subject = literal(row["subject"])
-            if not subject:
-                continue
             if target in packet:
                 flags.add("already_supported")
-            for other in (self.subjects[subject] & packet) - {target}:
+            for other in (self.subjects.get(subject, set()) & packet) - {target}:
                 status = scope_status(self.records[other], row)
                 flags.add("subject_" + status)
             scope = literal(row["scope"])
@@ -147,10 +152,7 @@ def run(plan, archive, output):
             snap["chunks"],
         )
         state.update(context=context, cases=cases, ledger=ledger)
-        linked = sum(
-            any(k in context.nodes and unit in snap["supports"][k] for k in owners)
-            for unit, owners in context.owners.items()
-        )
+        linked = sum(bool(keys) for keys in context.owners.values())
         return dict(
             joined_questions=len(cases),
             linked_units=linked,

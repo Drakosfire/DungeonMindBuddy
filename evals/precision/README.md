@@ -154,7 +154,7 @@ python -m evals.precision.verify_l "$BENCHMARK" "$L_PACKETS" "$OUT"
 
 [OverMind #151](https://github.com/Drakosfire/DungeonOverMind/pull/151)
 registers the frozen ledger, H, proposals and evaluation. The local receipt
-d9c4f2f6c05f6a1f5df72b5b verified 113 joins, 440 groups, 13,305 linked
+793419fb9deab809919d32db verified 113 joins, 440 groups, 13,305 linked
 units, 7,343 nonempty normalized subjects and a live scope probe. No new
 retrieval, extraction, inference or candidate graph. Keep the report local.
 
