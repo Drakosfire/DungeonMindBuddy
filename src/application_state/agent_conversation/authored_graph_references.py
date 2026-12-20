@@ -456,9 +456,13 @@ def native_writer_context(execution):
 
 def reference_input(turn):
     """Read-only projection of the existing captured author input, never evidence."""
+    from .native_execution import NativeWorldActionV1
     from .rules_authority_reads import MixedCompletedTurnV1
     actual = getattr(turn.base_projection, 'turn', None) if isinstance(turn, MixedCompletedTurnV1) else turn
     execution = getattr(actual, 'graph_context_execution', None)
+    action = getattr(getattr(execution, 'policy', None), 'action', None)
+    if type(action) is NativeWorldActionV1:
+        return action.intent.authored_references
     rows = [event for event in getattr(execution, 'events', ())
             if getattr(event, 'kind', None) == 'build_authored_references_captured_v1']
     if len(rows) > 1:

@@ -252,7 +252,7 @@ def test_source_gap_retains_failed_receipt_without_granting_source_authority(mut
         with pytest.raises(ValueError,match='complete exact source support'):validate_execution(execution)
 
 
-@pytest.mark.parametrize('surface', ['build','plan','play'])
+@pytest.mark.parametrize('surface', ['build','plan','play','workspace'])
 def test_saved_reference_history_accepts_supported_authoring_surfaces(surface):
     from apps.live_control_server.models.agent_turn import AgentConversationHistoryTurn
     from tests.test_play_graph_records import retained

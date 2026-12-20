@@ -996,6 +996,7 @@ class SavedSceneReply(StrictModel):
 
 
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    authored_references: AuthoredReferencesV2 | None = Field(default=None, exclude_if=lambda value: value is None)
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1011,6 +1012,10 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.authored_references is not None:
+            if not self.authored_references.references:
+                raise ValueError("Omit an empty World reference selection")
+            self.authored_references.require_world(self.world_id)
         if self.pending_scene and (self.surface_id != "plan" or self.client_work_state != "none"
                                    or not self.pending_scene.compatible(self.origin_work) or self.working_text):
             raise ValueError("Pending card identity requires an independent Adventure turn")

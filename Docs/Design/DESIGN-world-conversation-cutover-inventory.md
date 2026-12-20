@@ -489,7 +489,9 @@ The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConv
 
 In local Chromium on December 20, a synthetic history response in the mounted host showed a Graph object and a section under the original message. Keyboard focus was distinct. The long section label wrapped at 390 px and stayed on one line at 1420 px. Both fit with the reply and composer. No object inspection ran until activation. The first injected 409 exposed raw diagnostic text. After repair, inspection and Retry requested the same object and revision, showed the unavailable revision and hid the diagnostic. Closing the dialog left Send usable. No model calls, saved turns or World changes in this display check. The [host test](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercises reload, switching to the fourth registration and the next Send.
 
-This covers existing input display. New World reference selection, exact acquisition, loss of access, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
+The [World request](../../src/application_state/agent_conversation/types.py) can retain an ordered selection of objects, sections and documents before the first decision. Its fingerprint and retry comparison include the complete selection. Both history readers use this original input even if acquisition never starts. Legacy requests retain their capture events. [Identity checks](../../tests/application_state/test_world_reference_identity.py) cover each origin and the PostgreSQL projection.
+
+New World selection at the composer and HTTP boundary, exact acquisition, loss of access, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
 
 ### C3 · Browser accent preview
 
