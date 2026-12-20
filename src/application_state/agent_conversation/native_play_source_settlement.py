@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import AwareDatetime, Field, model_validator
 
 from .build_related_pages import PagePointer
 from .native_corpus import NativeCorpusAuthorityV1
@@ -23,6 +23,25 @@ class NativePlaySourceStartedV1(Strict):
     pending_sha256: Digest
 
 
+class WorldSessionPointer(Strict):
+    run_id: UUID
+    review_revision: int = Field(strict=True, ge=1)
+    title: str = Field(min_length=1, max_length=240)
+    ended_at: AwareDatetime
+    source_count: int = Field(strict=True, ge=0)
+
+
+class WorldSessionCatalog(Strict):
+    world_id: str = Field(min_length=1)
+    sessions: tuple[WorldSessionPointer, ...] = Field(max_length=20)
+
+    @model_validator(mode="after")
+    def distinct_runs(self):
+        if len({row.run_id for row in self.sessions}) != len(self.sessions):
+            raise ValueError("Completed sessions must identify distinct Runs")
+        return self
+
+
 class NativePlaySourceSettledV1(Strict):
     kind: Literal["native_play_source_settled_v1"] = "native_play_source_settled_v1"
     event_id: UUID
@@ -31,6 +50,7 @@ class NativePlaySourceSettledV1(Strict):
     authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
     query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
     # Host-only offer captured once after a World evidence decision.
+    world_sessions: WorldSessionCatalog | None = Field(default=None, exclude_if=lambda value: value is None)
     world_pages: tuple[PagePointer, ...] = Field(default=(), exclude_if=lambda pages: not pages)
 
 

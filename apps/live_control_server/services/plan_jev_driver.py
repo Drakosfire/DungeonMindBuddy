@@ -349,10 +349,10 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'native_retrieval'})
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
-        from .build_related_pages import discover_world_pages
-        pages = discover_world_pages(adapter) if adapter.request.world_question else ()
+        from .world_conversation_catalog import discover_world_catalogs
+        pages, sessions = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
-            world_pages=pages,
+            world_pages=pages, world_sessions=sessions,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
