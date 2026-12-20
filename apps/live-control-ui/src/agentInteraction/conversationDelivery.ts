@@ -6,7 +6,8 @@ import {isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQue
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
-import {QuestionUnavailable} from "./conversationController";
+import {decodeRetryContext} from "../api/conversationRetryApi";
+import {QuestionUnavailable, RetryUnavailable} from "./conversationController";
 import type {Delivery, SavedReply, Submit} from "./conversationController";
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -78,7 +79,30 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       || !uuid(previous) || previous === saved.turn_id
       || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
     throw new Error("Invalid question transition.");
+  let retryDetails:Pick<SavedReply,"retry_context"|"retry_lineage"> = {};
+  const retry=baseline.retry_discussion;
+  try {
+    const context=decodeRetryContext(saved.retry_context ?? null,world,saved.conversation_id,saved.turn_id);
+    if (context && context.revision!==saved.revision) throw new Error("Retry revision differs from this reply.");
+    if (retry && (!context || context.predecessor_id!==retry.turn_id || direct || capability))
+      throw new Error("Unexpected retry predecessor.");
+    const edge=saved.retry_lineage;
+    if (edge != null || context?.predecessor_id || context?.successor_id) {
+      if (!record(edge) || !context || (!context.predecessor_id && !context.successor_id)
+        || edge.root_id!==context.root_id || edge.ordinal!==context.ordinal
+        || edge.predecessor_id!==context.predecessor_id || edge.successor_id!==context.successor_id)
+        throw new Error("Inconsistent retry lineage.");
+      const {root_id,ordinal,predecessor_id,successor_id}=context;
+      retryDetails={retry_lineage:{root_id,ordinal,predecessor_id,successor_id}};
+    }
+    if (context && !direct && !capability) retryDetails={...retryDetails,retry_context:context};
+  } catch (error) {
+    // Optional history metadata cannot veto a separately verified ordinary answer.
+    if (retry) throw error;
+    retryDetails={};
+  }
   return {
+    ...retryDetails,
     ...(saved.status === "completed" && saved.citation_preview != null && {
       citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
     }),
@@ -201,6 +225,9 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
     } catch (error) {
       verify();
       // Only an explicit admission refusal rules out dispatch. Lost replies still use exact recovery.
+      if (!text && delivery.baseline.retry_discussion && error instanceof LiveApiError
+          && [403,404,409].includes(error.status) && error.code==="discussion_retry_unavailable")
+        throw new RetryUnavailable();
       if (delivery.baseline.question_answer && error instanceof LiveApiError) {
         if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
         if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");

@@ -1,4 +1,5 @@
 import {isConversationLifecycle} from "../api/types";
+import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
 import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
@@ -67,7 +68,7 @@ export function WorldConversationSession(props:Props) {
   // under observation. Retain its text once, including across World teardown.
   const retainedKeys=useRef(new Set<string>()).current;
   function takeRefusal(row:Row) {
-    if (!row.refused || retainedKeys.has(row.key)) return false;
+    if (row.retryDiscussion || !row.refused || retainedKeys.has(row.key)) return false;
     retainedKeys.add(row.key);
     return true;
   }
@@ -93,7 +94,7 @@ export function WorldConversationSession(props:Props) {
         // Queued and explicitly refused messages have no saved turn.
         // Retain their text in the original World, never as a new submission.
         retain?.(world,session.snapshot()
-          .filter(row=>takeRefusal(row) || row.observation==="queued" || row.observation==="held")
+          .filter(row=>!row.retryDiscussion && (takeRefusal(row) || row.observation==="queued" || row.observation==="held"))
           .map(row=>row.text));
         session.dispose();
       }
@@ -121,7 +122,7 @@ export function WorldConversationSession(props:Props) {
     // Unsubmitted messages have no durable identity yet. Preserve their text
     // in this World, without sending to either side of the pointer change.
     const held = previous.snapshot().filter(row => takeRefusal(row) || previous.cancel(row.key));
-    const retained = [...held.map(row => row.text),...staged.filter(Boolean)];
+    const retained = [...held.filter(row=>!row.retryDiscussion).map(row => row.text),...staged.filter(Boolean)];
     keep(retained);
     // A switch retires the view. Finish observing dispatched requests against
     // their captured thread until they settle or exhaust the recovery budget.
@@ -267,12 +268,13 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const transcript = useMemo(() => {
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
-      conversation:string|null;
+      conversation:string|null; revision:number; source?:Origin;
       result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
       saved.set(turn.turn_id,{sequence:turn.sequence,text:turn.user_text,
+        source:discussionOrigin(turn.provenance),revision:turn.revision,
         answer:turn.assistant_text,status:turn.status,conversation:page?.conversation_id ?? null,result:turn});
     }
     for (const row of rows) {
@@ -280,7 +282,22 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       const prior = saved.get(row.saved.turn);
       if (prior && (terminal(prior.status) || prior.sequence !== row.saved.sequence || prior.text !== row.text)) continue;
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
+        source:row.saved.retry_context ? row.saved.origin : undefined,revision:row.saved.revision,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
+    }
+    // A live retry can postdate the page. Join its exact receipt to the
+    // original, still-visible revision before considering it for grouping.
+    for (const [id,child] of saved) {
+      const request=child.row?.retryDiscussion;
+      const link=child.result.retry_lineage;
+      if (!request || link?.predecessor_id!==request.turn_id) continue;
+      const parent=saved.get(request.turn_id);
+      const edge=parent?.result.retry_lineage;
+      if (!parent?.source || parent.revision!==request.revision || parent.text!==child.text
+        || parent.source.surface!==child.source?.surface || parent.source.instance!==child.source.instance
+        || edge?.successor_id) continue;
+      parent.result={...parent.result,retry_lineage:{root_id:edge?.root_id ?? request.turn_id,
+        ordinal:edge?.ordinal ?? 0,predecessor_id:edge?.predecessor_id ?? null,successor_id:id}};
     }
     // Collapse only an observed, reciprocal retry edge. An unseen successor
     // (for example in another tab) cannot displace a message in this view.
@@ -293,6 +310,23 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         || link.predecessor_id !== id || link.root_id !== edge.root_id || link.ordinal !== edge.ordinal + 1;
     }).sort(([,a],[,b]) => a.sequence - b.sequence);
   },[earlier.messages,rows,page?.conversation_id]);
+  const thread=expanded ? owner.pointer()?.expected_active_conversation_id ?? null : null;
+  const candidates=transcript.filter(([,item])=>thread && thread===item.conversation && item.source
+    && (item.status==="failed" || item.status==="interrupted") && !item.result.retry_lineage?.successor_id);
+  const eligible=useDiscussionRetries(world,thread,candidates.filter(([,item])=>!item.row).map(([id])=>id));
+  function retryButton(id:string,item:typeof transcript[number][1]) {
+    const {source}=item;
+    const context=item.row?.saved?.retry_context ?? eligible?.get(id);
+    if (!source || thread!==item.conversation || !context?.eligible || context.revision!==item.revision
+      || context.conversation_id!==thread || context.turn_id!==id || context.world_id!==world
+      || (item.status!=="failed" && item.status!=="interrupted") || item.result.retry_lineage?.successor_id
+      || rows.some(row=>row.retryDiscussion?.turn_id===id && row.observation!=="cancelled")) return null;
+    const {surface,instance}=source;
+    return <button type="button" onClick={()=>{
+      if (owner.accept(item.text,{surface,instance},observedReply,undefined,undefined,{turn_id:id,revision:item.revision}))
+        input.current?.focus({preventScroll:true});
+    }}>Retry answer</button>;
+  }
   // Only latest history and verified receipts can establish conversational
   // context. Scrolling cannot add or suppress an independently observed reply.
   const observedReply = useMemo(() => {
@@ -391,6 +425,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
             : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
+        {retryButton(id,item)}
         {expanded && item.conversation && item.result.retry_lineage && item.result.retry_lineage.ordinal > 0 &&
           <ConversationRetryAttempts key={`attempts-${id}`} context={{world_id:world,conversation_id:item.conversation,
             turn_id:id,...item.result.retry_lineage}}/>}
@@ -399,7 +434,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
       </li>)}
       {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
-        <p data-conversation-request="">{row.text}</p>
+        {!row.retryDiscussion && <p data-conversation-request="">{row.text}</p>}
         <p data-conversation-reply="">{row.preview}</p>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}

@@ -933,6 +933,90 @@ it("keeps the previous first message in place when older rows arrive",async () =
   expect(viewport.scrollTop).toBe(200);
 });
 
+function failedDiscussion(status="interrupted",surface="plan") {
+  const row=saved(status);
+  row.provenance.surface_id=surface;
+  const context={world_id:world,conversation_id:id,turn_id:row.turn_id,revision:row.revision,
+    root_id:row.turn_id,ordinal:0,predecessor_id:null,successor_id:null,eligible:true,reason:"ready"};
+  const reads:string[]=[];
+  history.mockImplementation(async path=>{
+    if (!String(path).includes("/retry-context?")) return payload({...page,messages:[row]});
+    reads.push(String(path));
+    return payload({schema:"dmb_turn_retry_context_v1",world_id:world,conversation_id:id,
+      turns:[{turn_id:row.turn_id,context}]});
+  });
+  return {row,context,reads};
+}
+
+it.each(["plan","build","play","workspace"])("retries a saved %s discussion once at its original instance",async surface=>{
+  const {row,context,reads}=failedDiscussion("failed",surface);
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  post.mockImplementationOnce(async request=>{
+    await gate;
+    const result=response(request,2);
+    const edge={root_id:row.turn_id,ordinal:1,predecessor_id:row.turn_id,successor_id:null};
+    const child={...context,...edge,turn_id:result.saved_turn.turn_id,revision:2,eligible:false,reason:"existing_result"};
+    return {...result,saved_turn:{...result.saved_turn,retry_context:child,retry_lineage:edge}};
+  });
+  post.mockImplementationOnce(async request=>response(request,3));
+  render(host("build"));
+  const button=await screen.findByRole("button",{name:"Retry answer"});
+  const input=screen.getByRole("textbox");
+  fireEvent.change(input,{target:{value:"Next idea"}});
+  fireEvent.click(button);
+  fireEvent.click(button);
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const [request,,,,draft]=post.mock.calls[0];
+  expect(request.surface).toEqual({surface_id:surface,instance_id:"prep"});
+  expect(request.message).toBe(row.user_text);
+  expect(request.conversation_baseline).toEqual({expected_active_conversation_id:id,expected_pointer_revision:3,
+    observed_reply_id:null,retry_discussion:{turn_id:row.turn_id,revision:1}});
+  expect(request.origin_work).toBeUndefined();
+  expect(draft).toBeUndefined();
+  expect(input).toHaveValue("Next idea");
+  expect(input).toHaveFocus();
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  send("What about rain?",true);
+  await act(async()=>release());
+  await screen.findByText("Answer 3");
+  expect(screen.getByText("Previous attempts · 1")).toBeVisible();
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1][0].conversation_baseline.retry_discussion).toBeUndefined();
+  expect(post.mock.calls[1][0].surface.surface_id).toBe("build");
+  expect(reads).toHaveLength(1);
+});
+
+it.each(["unknown","revision","action","authoring"])("withholds %s retry without blocking a follow-up",async mode=>{
+  const {row,context,reads}=failedDiscussion();
+  if (mode==="unknown") Object.assign(context,{eligible:false,reason:"unknown_outcome"});
+  if (mode==="revision") context.revision++;
+  if (mode==="action") Object.assign(row.provenance,{capability_reply:true});
+  if (mode==="authoring") Object.assign(row.provenance,{surface_id:"build",primary_work:{kind:"build"}});
+  post.mockImplementationOnce(async request=>response(request,2));
+  render(host("play"));
+  await screen.findByText("Buddy’s reply was interrupted.");
+  send("Could a dragon swim?");
+  await screen.findByText("Answer 2");
+  expect(reads).toHaveLength(["unknown","revision"].includes(mode)?1:0);
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("retires a stale retry without pausing the next message or polling a refused key",async()=>{
+  const {row}=failedDiscussion();
+  post.mockRejectedValueOnce(new LiveApiError("Unavailable",409,{code:"discussion_retry_unavailable"}));
+  render(host("plan"));
+  fireEvent.click(await screen.findByRole("button",{name:"Retry answer"}));
+  await screen.findByText("That reply is no longer available to retry.");
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  send("Another question");
+  await screen.findByText("Answer 2");
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+});
+
 function retryHistory() {
   const seed=saved("failed");
   const provenance={...seed.provenance,surface_id:"build",primary_work:{kind:"build"}};

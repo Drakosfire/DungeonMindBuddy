@@ -80,6 +80,27 @@ it.each(["lost","wrong terminal","wrong text"])("recovers a %s response only by 
   expect(apiFetch).toHaveBeenCalledTimes(1);
 });
 
+it("checks the exact retry parent after a lost stream without another submission",async()=>{
+  const parent=crypto.randomUUID();
+  const d={...delivery,baseline:{...baseline,retry_discussion:{turn_id:parent,revision:2}}};
+  const {saved_turn}=fixture(d);
+  const edge={root_id:parent,ordinal:1,predecessor_id:parent,successor_id:null};
+  const context={world_id:"w",conversation_id:conversation,turn_id:turn,revision:3,eligible:false,reason:"existing_result",...edge};
+  const child={...saved_turn,retry_lineage:edge,retry_context:context};
+  vi.mocked(apiFetch).mockRejectedValue(new Error("lost"));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:child});
+  const reply=await discussionTransport(current)(d,new AbortController().signal,vi.fn());
+  expect(reply.retry_lineage).toEqual(edge);
+  expect(getWorldTurnOutcome).toHaveBeenCalledOnce();
+  expect(apiFetch).toHaveBeenCalledOnce();
+  for (const bad of [{retry_context:null},{retry_context:{...context,revision:9}},
+    {retry_lineage:{...edge,predecessor_id:key}},{retry_lineage:null}]) {
+    expect(()=>decodeDiscussion(d,{...child,...bad})).toThrow();
+    expect(decodeDiscussion(delivery,{...child,...bad}).answer).toEqual(child.assistant_text);
+  }
+  expect(()=>decodeDiscussion({...d,baseline:{...baseline,retry_discussion:{turn_id:key,revision:2}}},child)).toThrow();
+});
+
 it("refuses mismatched or incomplete receipts", () => {
   const {saved_turn:s} = fixture();
   for (const change of [{world_id:"other"},{conversation_id:turn},{client_thread_id:turn},{client_turn_id:turn},

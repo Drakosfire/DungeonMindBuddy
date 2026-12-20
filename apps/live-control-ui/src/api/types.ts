@@ -775,6 +775,7 @@ export interface WorldConversationSubmission {
     expected_pointer_revision: number;
     observed_reply_id: string | null;
     question_answer?: QuestionAnswer;
+    retry_discussion?: {turn_id:string; revision:number};
   };
 }
 

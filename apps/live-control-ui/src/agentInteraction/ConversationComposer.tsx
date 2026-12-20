@@ -47,10 +47,11 @@ function status(row:Row) {
   switch (row.observation) {
     case "queued": return "Waiting to send.";
     case "held": return "Kept in this tab while Buddy checks the conversation.";
-    case "sending": return "Sending…";
+    case "sending": return row.retryDiscussion ? "Retrying reply…" : "Sending…";
     case "cancelled": return "Cancelled before sending.";
     case "settled":
       if (row.refused) return "The conversation changed before this message could be sent.";
+      if (row.retryFailure) return "That reply is no longer available to retry.";
       if (row.questionFailure === "stale") return "That question has already changed. No action was taken.";
       if (row.questionFailure === "denied") return "Buddy couldn’t use that answer here. No action was taken.";
       if (row.saved?.status === "failed") return "Buddy couldn’t finish this reply.";
