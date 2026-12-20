@@ -19,7 +19,7 @@ import type {ConnectedPageOperation} from "../api/connectedPageApi";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
-import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../../tests/ConversationHostEntry";
@@ -3171,21 +3171,32 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
   let finish!:()=>void;
   barrier=new Promise(resolve=>{finish=resolve;});
+  // The workspace may report editor state on the page, never as a chat prerequisite.
+  const expectDeliveryOnly=(...statuses:string[])=>{
+    const log=within(screen.getByRole("log",{name:"Conversation messages"}));
+    expect(log.queryAllByRole("alert")).toHaveLength(0);
+    expect(log.queryAllByRole("status").map(node=>node.textContent)).toEqual(statuses);
+  };
   send("What could complicate a watchtower climb?");
   await screen.findByText("Reply 1");
+  expectDeliveryOnly("Sending…");
   view.rerender(app("/adventure?world=world"));
   await screen.findByText("Locked Adventure document");
   expect(composer()).toBe(original);
+  expectDeliveryOnly("Sending…");
   send("Correction. The tower itself fears heights.",true);
+  expectDeliveryOnly("Sending…","Waiting to send.");
   expect(requests).toHaveLength(1);
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expectDeliveryOnly("Reply saved.","Reply saved.");
 
   view.rerender(app("/adventure?world=world&mode=run"));
   await screen.findByText("Active Adventure session");
   expect(composer()).toBe(original);
   send("What could the party try?");
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(3));
+  expectDeliveryOnly("Reply saved.","Reply saved.","Reply saved.");
   view.rerender(app(build));
   await screen.findByText("App Build page");
   expect(composer()).toBe(original);
@@ -3197,14 +3208,17 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   await screen.findByText("Reply 3");
   expect(screen.getByText("Correction. The tower itself fears heights.")).toBeVisible();
   expect(requests).toHaveLength(3);
+  expectDeliveryOnly();
   const reloaded=composer();
   send("How could that change the climb?",true);
   await screen.findByText("Reply saved.");
+  expectDeliveryOnly("Reply saved.");
   restored.rerender(app("/?world=world"));
   expect(composer()).toBe(reloaded);
   send("Give me a gentler option.");
   await waitFor(()=>expect(saved).toHaveLength(5));
   expect(await screen.findByText("Reply 5")).toBeVisible();
+  await waitFor(()=>expectDeliveryOnly("Reply saved.","Reply saved."));
 
   expect(requests.map(r=>r.surface.surface_id)).toEqual(["build","plan","play","build","workspace"]);
   expect(requests.map(r=>r.origin_work?.work.object_id)).toEqual(["bridge",undefined,"journey","bridge",undefined]);
