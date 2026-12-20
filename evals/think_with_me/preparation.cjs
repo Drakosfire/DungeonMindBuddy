@@ -169,7 +169,7 @@ function checkSceneSave(step, { world, create, repeat, firstPin }) {
     return;
   }
   assert.notEqual(step, repeat);
-  assert.equal(origin?.scene_saved ?? false, false);
+  assert.equal(origin?.scene_saved, undefined);
   const { generation } = expected;
   assert(Number.isSafeInteger(generation) && generation >= 0);
   const target = { document_id, scene_id, generation };

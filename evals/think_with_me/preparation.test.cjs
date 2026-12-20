@@ -388,10 +388,13 @@ test('only the committed edit can authorize preparation before autosave', () => 
   const { checkConversationPreparation: check } = require('./preparation.cjs');
   const p = conversation();
   pending(p.update);
-  p.update.capture.request.origin_work = {
-    ...structuredClone(p.repeat.capture.request.origin_work),
-    scene_saved: false,
-  };
+  const earlier = structuredClone(p.repeat.capture.request.origin_work);
+  p.update.capture.request.origin_work = earlier;
+  for (const flag of [true, false]) {
+    earlier.scene_saved = flag;
+    assert.throws(() => check(p));
+  }
+  delete earlier.scene_saved;
   check(p);
   p.update.capture.draftReplies[0].body.saved_scene.revision = 7;
   assert.throws(() => check(p));
