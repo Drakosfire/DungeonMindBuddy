@@ -56,9 +56,9 @@ def offer():
                     for i, name in enumerate(("Warden", "Shade"))])
 
 
-def exercise(monkeypatch, inputs, rows):
+def exercise(monkeypatch, inputs, rows, *, visible=None, labels=None):
     async def capture(action, state, *, instructions, schema, name, effort, validate):
-        assert state == {"card": inputs["body"], "creatures": {
+        assert state == {"card": visible if visible is not None else inputs["body"], "creatures": labels or {
             f"creature_{i}": entry[0] for i, entry in enumerate(inputs["mechanics"])}}
         assert name == "scene_roster"
         assert schema["properties"]["rows"]["items"]["properties"]["creatures"]["items"].get("enum", []) == list(state["creatures"])
@@ -66,6 +66,45 @@ def exercise(monkeypatch, inputs, rows):
 
     monkeypatch.setattr(selection, "resolve_arguments", capture)
     return asyncio.run(selection.select_roster(None, **inputs))
+
+
+def test_both_calls_see_labels_while_saved_rows_keep_exact_unicode_spans(monkeypatch, grounding):
+    inputs = offer()
+    path = "/build?documentId=" + str(uuid4())
+    link = f"[Wardens]({path})"
+    inputs["body"] = f"![Chart](dmb-media:private) 🐉 Two {link} guard the gate. A Shade waits below.\n"
+    _, draft, locator = inputs["mechanics"][0]
+    inputs["mechanics"][0] = (f"[Warden]({path})", draft, locator)
+    visible = "[Image: Chart] 🐉 Two Wardens guard the gate. A Shade waits below.\n"
+    names = {"creature_0": "Warden", "creature_1": "Shade"}
+    rows = [dict(creatures=["creature_0"], quote="Two Wardens", count=2),
+            dict(creatures=["creature_1"], quote="A Shade", count=1)]
+    result = exercise(monkeypatch, inputs, rows, visible=visible, labels=names)
+    assert grounding == [{"card": visible, "creatures": names, "proposed_roster": rows}]
+    assert result.body_sha256 == sha256(inputs["body"].encode()).hexdigest()
+    for row, raw in zip(result.rows, [f"Two {link}", "A Shade"], strict=True):
+        assert inputs["body"][row.start:row.end] == row.quote == raw
+
+
+@pytest.mark.parametrize("case", ["hidden", "repeated", "shared_link"])
+def test_hidden_repeated_or_overlapping_card_sources_stop_before_check(monkeypatch, grounding, case):
+    inputs = offer()
+    path = "/build?documentId=" + str(uuid4())
+    rows = [dict(creatures=["creature_0"], quote="Two Wardens", count=2)]
+    visible = "Two Wardens"
+    inputs["body"] = f"[{visible}]({path})"
+    if case == "hidden":
+        rows[0]["quote"] = path
+    elif case == "repeated":
+        inputs["body"] += " Two Wardens"
+        visible += " Two Wardens"
+    else:
+        visible += " and A Shade"
+        inputs["body"] = f"[{visible}]({path})"
+        rows.append(dict(creatures=["creature_1"], quote="A Shade", count=1))
+    with pytest.raises(ValueError):
+        exercise(monkeypatch, inputs, rows, visible=visible)
+    assert not grounding
 
 
 @pytest.mark.parametrize("support", [0.5, 0.95])
