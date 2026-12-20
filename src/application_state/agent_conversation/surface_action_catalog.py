@@ -232,7 +232,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in CAPABILITIES or choice == CANCEL_CONNECT:  # Preserve historical majority checks.
+    if choice in CAPABILITIES or choice in ADVENTURE_SUGGESTIONS or choice == CANCEL_CONNECT:
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -245,10 +245,30 @@ DRAFT_ONLY = "read_current_draft"
 DRAFT_WITH_SOURCE = "read_draft_and_source"
 
 
-def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None):
+# A reviewable suggestion uses the current writer. It cannot transfer an effect
+# claim, save an edit or accept an earlier suggestion.
+ADVENTURE_EDIT = "propose_adventure_edit"
+ADVENTURE_EDIT_WITH_SOURCE = "propose_adventure_edit_with_source"
+ADVENTURE_SUGGESTIONS = MappingProxyType({
+    ADVENTURE_EDIT: (
+        "The GM wants a specific change to the current Adventure document or card for review. "
+        "Use the conversation and editor. Ideas, questions and writing just for chat stay in discussion."
+    ),
+    ADVENTURE_EDIT_WITH_SOURCE: (
+        "The GM wants a change to the current Adventure document or card for review "
+        "that also requires independent World records or rules."
+    ),
+})
+
+
+def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
+                        suggestion_origin=None):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
+    if suggestion_origin is not None and (
+            surface != "world" or suggestion_origin != "plan" or saved_origin != "plan" or draft_origin != "plan"):
+        raise ValueError("Adventure suggestions require the saved document and its editor registration")
     if surface == "build":
         from .build_intentional_response import build_menu, _menu_work, question
 
@@ -286,19 +306,22 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
             f"The reply needs both the current {subject}'s unsaved text and independent World evidence. "
             "Neither read authorizes an edit."
         )
+    if suggestion_origin:
+        menu.update(ADVENTURE_SUGGESTIONS)
     if capabilities and plan_operation is None:
         menu.update(capability_choices(capabilities))
     return menu
 
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
-                           capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None):
+                           capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
+                           suggestion_origin=None):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
-                               draft_origin=draft_origin, saved_origin=saved_origin)
+                               draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin)
     # V2 changes only the meaning presented to Jev. The same optional reads
     # and actions are admitted and decoded for both versions.
     if world_opening_version == "v2":

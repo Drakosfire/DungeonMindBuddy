@@ -45,6 +45,84 @@ def test_saved_work_is_a_distinct_optional_world_read(surface, version):
             NativeRetrievalDecisionInputV2.model_validate({**offered.model_dump(by_alias=True), **update})
 
 
+@pytest.mark.parametrize("capabilities", [(), ("graph_connect",)])
+def test_adventure_suggestions_require_an_explicit_world_offer(capabilities):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import (
+        ADVENTURE_EDIT, ADVENTURE_EDIT_WITH_SOURCE, ADVENTURE_SUGGESTIONS, CAPABILITIES,
+    )
+
+    prior = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Put that on this card.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin="plan", draft_origin="plan",
+        capabilities=capabilities, world_opening_version="v2",
+        allowed_operations=("discover_more", "finish_retrieval"))
+    raw = prior.model_dump(mode="json", by_alias=True)
+    assert "suggestion_origin" not in raw
+    offered = dict(raw, suggestion_origin="plan")
+    current = c.parse_native_retrieval_input(offered, surface_id="world")
+    assert current.digest != prior.digest
+    assert current.model_dump(mode="json", by_alias=True) == offered
+    with pytest.raises(ValueError, match="World discussion"):
+        c.parse_native_retrieval_input(offered, surface_id="plan")
+    for patch in (dict(world_opening_version="v1"), dict(draft_origin=None), dict(saved_origin=None),
+                  dict(saved_origin="play", draft_origin="play"), dict(suggestion_origin="build")):
+        with pytest.raises(ValidationError):
+            c.parse_native_retrieval_input(offered | patch, surface_id="world")
+    old, new = map(prepare_decision, (prior, current))
+    assert old.state == new.state == {"surface":"world", "user_utterance":prior.question}
+    first, = old.questions
+    second, = new.questions
+    assert first.name == second.name == "requested_work"
+    assert second.option_descriptions == {**first.option_descriptions, **ADVENTURE_SUGGESTIONS}
+    assert not ADVENTURE_SUGGESTIONS.keys() & (set(first.options) | CAPABILITIES.keys())
+    for parent, question, other in ((prior, first, current), (current, second, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": new.state, "questions": {
+            question.name: {"type": "choice", "instructions": question.question,
+                            "criteria": dict(question.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
+    for key, operation in ((ADVENTURE_EDIT, "finish_retrieval"), (ADVENTURE_EDIT_WITH_SOURCE, "discover_more")):
+        for share in (None, 0.5, 0.9):
+            args = {} if share is None else {"probabilities": {key:share, "discuss":1-share}}
+            vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, **args)})
+            with pytest.raises(ValueError, match="did not offer"):
+                decode_selection(prior, vote)
+            assert c.selected_world_action(prior, vote) is None
+            assert decode_selection(current, vote).operation == operation
+            assert c.selected_world_action(current, vote) == (key if share == 0.9 else None)
+            assert c.selected_draft_origin(current, vote) is None
+            assert c.selected_saved_origin(current, vote) is None
+    for key in ("discuss", "read_source", "read_current_draft", "read_saved_work"):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=key, probabilities={key:1.})})
+        assert decode_selection(current, vote) == decode_selection(prior, vote)
+        assert c.selected_world_action(current, vote) is None
+
+
+@pytest.mark.parametrize("grounded", [False, True])
+def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(grounded):
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import (
+        ADVENTURE_EDIT, ADVENTURE_EDIT_WITH_SOURCE, opening_choice,
+    )
+    from apps.live_control_server.services.conversation_opening import selected
+
+    key = ADVENTURE_EDIT_WITH_SOURCE if grounded else ADVENTURE_EDIT
+    raw = dict(world_action=key, event_id=uuid4(), sequence=2, decision_request_id=uuid4(),
+        controller_attempt_id=uuid4(), controller_envelope_sha256="a"*64, controller_response_sha256="b"*64,
+        context_receipt_sha256="c"*64, execution_policy_sha256="d"*64, parent_request_sha256="e"*64,
+        selected_handles=[], operation="discover_more" if grounded else "finish_retrieval")
+    event = NativeRetrievalSelectedV1.model_validate(raw)
+    assert opening_choice(event) == key
+    assert selected(event) is None
+    for patch in (dict(operation="finish_retrieval" if grounded else "discover_more"),
+                  dict(saved_origin="plan"), dict(draft_origin="plan"), dict(graph_guidance=True),
+                  dict(preview_capability="graph_connect"), dict(world_action="save_adventure")):
+        with pytest.raises(ValidationError):
+            NativeRetrievalSelectedV1.model_validate(raw | patch)
+
+
 def request():
     return RetrievalDecisionInput(request_id=uuid4(), parent_attempt_id=uuid4(),
         scope_sha256="a" * 64, revision="graph:1", question="Ground an image of the swamp road near Edge.",
