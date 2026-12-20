@@ -62,6 +62,7 @@ export type WorkspaceBinding = Readonly<{
   origin: Origin;
   draftKey: string;
   admissionDraftKey?: string;
+  alternateDraft?: Readonly<{key:string;open:string;back:string}>;
   draftReader?: DraftReader;
   placement?: import("./ConversationDraftEditor").VariantPagePlacement;
   adventure?:AdventureReviewTarget;
@@ -198,8 +199,20 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
   const [staged,stage] = useState<WorldDrafts>({});
-  const {draftKey:destination}=workspace;
-  const {current:draftKey,available}=composerSlots({...drafts.composerDrafts,...staged},destination);
+  const {draftKey:destination,alternateDraft}=workspace;
+  const slots={...drafts.composerDrafts,...staged};
+  const {current:primary,available}=composerSlots(slots,destination);
+  const alternate=alternateDraft && composerSlots(slots,alternateDraft.key).current;
+  const alternateKey=alternateDraft?.key;
+  const [choice,setChoice]=useState({destination,alternateKey,showingAlternate:false});
+  // A mounted session may acquire its parent while the GM is typing. Keep
+  // that same slot active before the textarea or picker can see other work.
+  const changed=choice.destination!==destination || choice.alternateKey!==alternateKey;
+  const showingAlternate=changed
+    ? choice.destination===alternateKey && !!alternate && !!slots[alternate]
+    : choice.showingAlternate;
+  if (changed) setChoice({destination,alternateKey,showingAlternate});
+  const draftKey=showingAlternate && alternate ? alternate : primary;
   useLayoutEffect(() => {
     const bind=(messages:WorldDrafts)=>admissionDraftKey && admissionDraftKey!==destination
       ? bindPendingDraft(messages,admissionDraftKey,available) : messages;
@@ -550,6 +563,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     {drafts.composerDraftWarning && <p role="status">{drafts.composerDraftWarning}</p>}
     <ConversationComposer owner={owner} origin={origin} draftReader={draftReader}
       inputRef={input} restoreFocus={peer?.restoreFocus || handoff?.pending.focused}
+      draftSwitch={alternateDraft && alternate && (showingAlternate || !!slots[alternate]) ? {
+        label:showingAlternate ? alternateDraft.back : alternateDraft.open,
+        activate:()=>{setChoice({...choice,showingAlternate:!showingAlternate});input.current?.focus({preventScroll:true});},
+      } : undefined}
       observedReply={observedReply} text={text} references={references}
       picker={{world,draftKey,open:pickerOpen,setOpen:setPickerOpen,change:next=>updateDraft(worldDraft(text,next))}}
       setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>updateDraft("")}/>

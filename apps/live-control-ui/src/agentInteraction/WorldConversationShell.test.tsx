@@ -549,6 +549,100 @@ it("keeps a selection-only draft on the Adventure through active play and reload
   expect(requests[0]).not.toHaveProperty("authored_references");
 });
 
+function SessionRegistration({id,world,unavailable,parent}:{id:string;world:string;unavailable:boolean;parent:boolean}){
+  usePublishWorldPlayConversation({worldId:world,runId:id,parentPlanId:parent?thread:undefined,runRevision:2,
+    beatId:"beat",sceneId:"scene",surfaceInstanceId:"session-"+id},unavailable?"unavailable":null);
+  return null;
+}
+function admittedSession(id="run",world="world",unavailable=false,parent=true){
+  return <WorldWorkspaceLayout route="play" pageAdmitted Conversation={RegisteredWorldConversation}>
+    <SessionRegistration id={id} world={world} unavailable={unavailable} parent={parent}/>
+  </WorldWorkspaceLayout>;
+}
+
+it("preserves the active session draft when its parent arrives between typing and Enter",async()=>{
+  const view=render(admittedSession());
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"Keep this Adventure draft"}});
+  view.rerender(admittedSession("run","world",false,false));
+  expect(input).toHaveValue("");
+  await chooseGate();
+  fireEvent.change(input,{target:{value:"Send only this session draft"}});
+  view.rerender(admittedSession());
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("Send only this session draft");
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply 1");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].message).toBe("Send only this session draft");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input).toHaveValue("Keep this Adventure draft");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+});
+
+it.each([true,false])("keeps both Adventure and session drafts and sends only the chosen one (text %s)",async hasText=>{
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const open=()=>screen.getByRole("button",{name:"Open session draft"});
+  const session=render(shell("play"));
+  await chooseGate();
+  if (hasText) fireEvent.change(input(),{target:{value:"Question from play"}});
+  session.unmount();
+  const first=render(admittedSession());
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Question about the Adventure"}});
+  fireEvent.click(open());
+  expect(input()).toHaveFocus();
+  expect(input()).toHaveValue(hasText?"Question from play":"");
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  first.unmount();
+  const view=render(admittedSession());
+  expect(input()).toHaveValue("Question about the Adventure");
+  fireEvent.click(open());
+  expect(input()).toHaveValue(hasText?"Question from play":"");
+  view.rerender(admittedSession("other"));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  view.rerender(admittedSession());
+  expect(input()).toHaveValue("Question about the Adventure");
+  fireEvent.click(open());
+  expect(requests).toHaveLength(0);
+  send("What did they notice?",true);
+  await screen.findByText("Reply 1");
+  expect(requests[0].surface.surface_id).toBe("play");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(input()).toHaveValue("Question about the Adventure");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  await screen.findByText("Reply 2");
+  expect(requests[1].message).toBe("Question about the Adventure");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+});
+
+it.each(["unavailable","foreign"])("keeps Send independent of a %s session registration",async mode=>{
+  const view=render(admittedSession());
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Private Adventure draft"}});
+  view.rerender(shell("play"));
+  await chooseGate();
+  view.rerender(admittedSession("run",mode==="foreign"?"elsewhere":"world",mode==="unavailable"));
+  expect(input()).toHaveValue("");
+  expect(screen.queryByRole("button",{name:"Open session draft"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  send("Imagine an island.");
+  await screen.findByText("Reply 1");
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  expect(requests[0]).not.toHaveProperty("origin_work");
+  view.rerender(admittedSession());
+  expect(input()).toHaveValue("Private Adventure draft");
+  expect(screen.getByRole("button",{name:"Open session draft"})).toBeEnabled();
+});
+
 it("keeps typing and Send available through object and source outages",async()=>{
   vi.mocked(getNativeGraphObjects).mockRejectedValue(new Error("internal graph diagnostic"));
   vi.mocked(getNativeSourceCatalog).mockRejectedValue(new Error("internal source diagnostic"));
