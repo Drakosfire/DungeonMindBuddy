@@ -178,6 +178,7 @@ function conversation() {
   const world = p.world;
   const surface = { surface_id: 'plan', instance_id: 'original' };
   const history = {
+    schema: 'dmb_active_conversation_messages_v5',
     world_id: world,
     active_conversation_id: thread,
     conversation_id: thread,
@@ -212,6 +213,7 @@ function conversation() {
       conversation_id: thread,
       sequence,
       status: 'completed',
+      retry_lineage: null,
       trace_ref: { turn_id },
       client_thread_id: client,
       client_turn_id: client,
@@ -274,7 +276,21 @@ function conversation() {
       expected_content_sha256: pin.content_sha256,
     });
     request.origin_work.scene_saved = true;
+    delete history.messages.at(-1).retry_lineage;
     step.capture = {
+      attemptRows: [
+        {
+          world_id: world,
+          conversation_id: thread,
+          turn_id: saved.turn_id,
+          client_turn_id: client,
+          sequence,
+          status: 'completed',
+          attempt: 1,
+          predecessor_id: null,
+          successor_id: null,
+        },
+      ],
       draftEvents: [],
       draftReplies: [],
       expected,
