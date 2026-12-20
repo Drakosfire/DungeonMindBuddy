@@ -54,6 +54,10 @@ class _Discussion(GovernedConversationRuntime):
                         raise ApplicationStateConflictError("An unstarted writer requires its original reservation")
                     rules.authoring = (action, target)
                     proof["adventure"] = last.adventure
+            elif adapter.request.world_question:
+                from .conversation_adventure import prepare
+                await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
+                              api_key=self.decision_api_key)
             writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 

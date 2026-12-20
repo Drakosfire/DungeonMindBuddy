@@ -144,7 +144,8 @@ async def decide_arguments(action, request, project):
                 runtime_api_request_id=f"generationengine:{admitted.attempt_id}", usage=dict(status="unavailable")))
         return True
 
-    client = decision_client(authorize=authorize, record=record, transport=action.transport, trace=action.trace)
+    client = decision_client(authorize=authorize, record=record, transport=action.transport, trace=action.trace,
+                             api_key=getattr(action, "api_key", None))
     start = perf_counter()
     try:
         result = await client.decide(request)

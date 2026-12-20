@@ -1533,7 +1533,7 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-it.each(["text","composed","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
+it.each(["text","composed","visible scene","wrong scene","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
   "different revision","different thread","different pointer","different key","unavailable"])(
   "requests Adventure placement only for this original editor and turn (%s)",async mode=>{
     vi.stubGlobal("crypto",webcrypto);
@@ -1550,7 +1550,9 @@ it.each(["text","composed","ordinary","locked","unmounted","remounted","edited",
         pointer_revision:mode==="different pointer"?4:3},
         ...(mode==="different key" && {idempotency_key:crypto.randomUUID()})};
     }
-    const sourceMarkdown="Original.\n\nSecond.\n";
+    const card=mode==="visible scene" || mode==="wrong scene";
+    const sourceMarkdown=card ? "<!-- dmb-playable-element:v1 kind=scene id=scene:arrival -->\n## Arrival\n\nOriginal.\n"
+      : "Original.\n\nSecond.\n";
     const doc=markdownToTiptapDoc(sourceMarkdown).doc;
     const layout=mode==="composed" ? projectPresentation({type:"doc",content:[
       {type:"pageRow",attrs:{id:"row-a",min_height:0,line_mode:"guide"},content:[
@@ -1560,6 +1562,7 @@ it.each(["text","composed","ordinary","locked","unmounted","remounted","edited",
       :DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:layout?hydratePresentation(sourceMarkdown,layout):doc});
     const state={editor,worldId:world,documentId,baseRevision:7,baseContentSha256:digest,sourceMarkdown,
       draftGeneration:2,selectionGeneration:3,canEdit:true,
+      ...(card && {currentSceneTarget:{kind:"scene" as const,id:"scene:arrival"}}),
       ...(layout && {composedAuthoring:{saved:layout,draft:layout}})};
     let generation=2;
     const bridge:WorldPlanEditBridge={
@@ -1582,7 +1585,8 @@ it.each(["text","composed","ordinary","locked","unmounted","remounted","edited",
           worldId={world} worldName="Test World" documentId={documentId} revision={7} surfaceInstanceId="private"
           snapshotPin={{worldId:world,documentId,objectRevision:7,workRevisionId:choiceKey,revisionN:4,contentSha256:digest}}
           currentGeneration={()=>generation} editBridge={bridge} selectionGeneration={changed && mode==="moved"?4:3}
-          draftGeneration={2} pageReady savedDirty saveInFlight={changed && mode==="saving"}/>
+          draftGeneration={2} pageReady savedDirty={!card} saveInFlight={changed && mode==="saving"}
+          displayedSavedScene={card ? mode==="wrong scene"?"scene:next":"scene:arrival" : undefined}/>
       </WorldWorkspaceLayout></StrictMode>;
     try {
       const view=render(page());
@@ -1597,9 +1601,10 @@ it.each(["text","composed","ordinary","locked","unmounted","remounted","edited",
         await act(async()=>ask());
         await waitFor(()=>expect(receipts).toHaveLength(1));
         expect(receipts[0]).toMatchObject({purpose:"plan_authoring",draft:null,
-          authoring:mode==="text"||mode==="composed"?{
+          authoring:mode==="text"||mode==="composed"||mode==="visible scene"?{
             capture:{world_id:world,document_id:documentId,conversation_id:thread,expected_pointer_revision:3,
               draft_generation:2,selection_generation:3,draft_markdown:sourceMarkdown,
+              ...(card && {target_kind:"replace_playable_body",playable_target:{id:"scene:arrival"}}),
               idempotency_key:await worldTurnIdempotencyKey(world,requests[0].turn_id)},
             catalog:layout?null:{schema:"dmb_plan_placement_catalog_v2"}}:null});
         await act(async()=>finish());
@@ -1609,9 +1614,9 @@ it.each(["text","composed","ordinary","locked","unmounted","remounted","edited",
       send("One more idea?");
       await screen.findByText("Reply 2");
       expect(bridge.captureAuthoring).toHaveBeenCalledTimes(
-        ["text","unavailable","changed during capture"].includes(mode)?1:0);
+        ["text","visible scene","wrong scene","unavailable","changed during capture"].includes(mode)?1:0);
       expect(bridge.freezeComposedAuthoring).toHaveBeenCalledTimes(
-        ["text","composed","unavailable","changed during capture"].includes(mode)?1:0);
+        ["text","visible scene","wrong scene","composed","unavailable","changed during capture"].includes(mode)?1:0);
       expect(bridge.apply).not.toHaveBeenCalled();
       expect(JSON.stringify([requests,sessionStorage,localStorage])).not.toContain("Original.");
     } finally {editor.destroy();}

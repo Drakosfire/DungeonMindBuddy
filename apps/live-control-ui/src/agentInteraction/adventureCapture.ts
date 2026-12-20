@@ -33,13 +33,17 @@ export function adventureReader(bridge:WorldPlanEditBridge,world:string,document
       if (locations?.schema!=="dmb_plan_placement_catalog_v2") return null;
       catalog=locations;
     }
+    // The editor can use the current Scene without an explicit edit selection.
+    // Both the saved Send coordinates and any manual target must agree.
+    const target=bound.saved && "playable_target" in bound.saved ? bound.saved.playable_target : undefined;
     if (!ready() || capture.saved_reply || capture.world_id!==world || capture.document_id!==document
         || capture.base_revision!==revision || bound.saved?.work.kind!=="plan"
         || capture.base_content_sha256!==bound.saved.work.expected_content_sha256
         || capture.draft_generation!==draft || capture.selection_generation!==selection
         || capture.idempotency_key!==identity.idempotencyKey || capture.conversation_id!==identity.conversationId
         || capture.expected_pointer_revision!==identity.pointerRevision
-        || capture.playable_target?.kind!==playable?.kind || capture.playable_target?.id!==playable?.id) return null;
+        || capture.playable_target?.kind!==target?.kind || capture.playable_target?.id!==target?.id
+        || (playable && (playable.kind!==target?.kind || playable.id!==target?.id))) return null;
     return {capture,catalog};
   }};
 }

@@ -22,6 +22,12 @@ def suggestion_opening(execution):
     return None
 
 
+def require_card_origin(intent, editor):
+    origin = intent.origin_work
+    if not origin or _focus(editor.capture.playable_target) != _focus(origin.playable_target):
+        raise ApplicationStateValidationError("Adventure placement differs from its submitted origin")
+
+
 class AdventureReservation(Frozen):
     """Host proof for a reviewable change. This carries no permission to Save."""
     opening_id: UUID
@@ -42,6 +48,7 @@ class AdventureReservation(Frozen):
         if opening is None or opening.event_id != self.opening_id:
             raise ApplicationStateValidationError("Missing original Adventure suggestion choice")
         intent = execution.policy.action.intent
+        require_card_origin(intent, self.editor)
         origin, basis, original = intent.origin_work, self.basis, self.editor.capture
         if (intent.surface_id != "plan" or not origin or intent.working_text or intent.pending_scene
                 or self.baseline.question_answer or self.baseline.retry_discussion
@@ -50,7 +57,6 @@ class AdventureReservation(Frozen):
                     basis.world_id, basis.document_id, basis.object_revision, basis.revision_n, basis.content_sha256)
                 or (original.world_id, original.document_id, original.base_revision, original.base_content_sha256)
                 != (basis.world_id, basis.document_id, basis.object_revision, basis.content_sha256)
-                or _focus(original.playable_target) != _focus(origin.playable_target)
                 or _recent_pairs(self.dialogue) != [row.model_dump() for row in self.dialogue]):
             raise ApplicationStateValidationError("Adventure placement differs from its submitted origin")
         placement = Placement(opening, self.editor, question=intent.message, dialogue=self.dialogue)
