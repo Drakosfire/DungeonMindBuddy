@@ -9180,6 +9180,9 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
     path = COLLECTION + "/deletion"
     post = hosted.client.request
+    oversized = json.dumps(dict(action="preview", world_ids=["managed"])).ljust(16385)
+    assert post("POST", path, content=oversized, headers={"Content-Type": "application/json"}).status_code == 403
+    assert not calls
     response = post("POST", path, json=dict(action="preview", world_ids=["managed", "not-allowlisted"]))
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
