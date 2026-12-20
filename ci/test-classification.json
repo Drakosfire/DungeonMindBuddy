@@ -656,7 +656,8 @@
       "tests/test_rules_pilot_source_branches.py",
       "tests/test_rules_pilot_provider.py",
       "tests/test_rules_pilot_spend.py",
-      "tests/test_writer_assessment.py"
+      "tests/test_writer_assessment.py",
+      "apps/live-control-ui/src/workspaceLifecycle/worldDeletion.test.ts"
     ],
     "domain-integration": [
       "tests/test_guest_release_assertions.py",
@@ -832,7 +833,15 @@
       "tests/test_world_admission_without_corpus_directory.py",
       "tests/test_world_container_registry.py",
       "tests/test_world_graph_binding.py",
-      "tests/test_world_mechanics_associations.py"
+      "tests/test_world_mechanics_associations.py",
+      "tests/application_state/test_world_batch_confirmation.py",
+      "tests/application_state/test_world_cancellation.py",
+      "tests/application_state/test_world_conversation_cleanup.py",
+      "tests/application_state/test_world_image_erasure.py",
+      "tests/application_state/test_world_native_deletion.py",
+      "tests/application_state/test_world_saved_work_cleanup.py",
+      "tests/application_state/test_world_statblock_erasure.py",
+      "tests/application_state/test_world_session_cleanup.py"
     ],
     "qualification": [
       "tests/test_corpus_benchmark_questions.py",
@@ -1730,7 +1739,8 @@
       "tests/test_worldbuilding_source_catalog_admission.py",
       "tests/test_worldbuilding_source_observations.py",
       "tests/test_worldbuilding_source_sections.py",
-      "tests/test_worldbuilding_typed_extraction_evidence.py"
+      "tests/test_worldbuilding_typed_extraction_evidence.py",
+      "tests/test_world_statblock_inventory.py"
     ]
   }
 }
