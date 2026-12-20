@@ -54,7 +54,8 @@ def test_exact_passages_and_stale_selection(server):
             rules.retrieve(selection, "Check?")
 
 
-def test_published_rules_stream_uses_fast_writer_and_bound_refs():
+@pytest.mark.parametrize("use_index", [False, True])
+def test_published_rules_stream_uses_fast_writer_and_bound_refs(tmp_path, use_index):
     import asyncio
     from apps.live_control_server.services import rules_lawyer as lawyer
     from apps.live_control_server.services.build_jev_writer import MODEL
@@ -63,7 +64,14 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs():
         {"question": "Leaving reach?", "answer": "Check movement."}])
     passage = rules.Passage(id="c"*64, page="III", section="Movement", text="Example")
     sources = {"R1": passage}
-    text = json.dumps({"answer_segments": [{"text": "First line.", "sources": ["R1"]}]})
+    alias = "R1"
+    if use_index:
+        index, result, _ = precision_fixture(tmp_path, 276)
+        sources = index.resolve(result)
+        ask = ask.model_copy(update=dict(book=result.book, edition=result.edition))
+        alias = "R276"
+        passage = sources[alias]
+    text = json.dumps({"answer_segments": [{"text": "First line.", "sources": [alias]}]})
     seen = []
     calls = []
 
@@ -95,11 +103,15 @@ def test_published_rules_stream_uses_fast_writer_and_bound_refs():
     wire, = calls
     assert wire["service_tier"] == "fast" and wire["stream"]
     assert "Leaving reach?" in str(wire["input"])
-    assert passage.id not in str(wire) and selection.edition not in str(wire)
+    assert passage.id not in str(wire) and ask.edition not in str(wire)
+    if use_index:
+        body = json.loads(wire["input"][0]["content"])
+        assert len(body["passages"]) == 276
+        assert "<th>Heading</th>" in body["passages"]["R1"]["text"]
     assert answer["passages"] == [passage.model_dump()]
     assert answer["segments"][0]["sources"] == [passage.id]
     with pytest.raises(KeyError):
-        lawyer.resolve(text.replace("R1", "R2"), sources)
+        lawyer.resolve(text.replace(alias, "R999"), sources)
 
 
 def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup(monkeypatch):
@@ -128,3 +140,57 @@ def test_published_rules_search_keeps_new_subject_separate_and_recovers_followup
         assert [p.text for p in sources.values()] == [scenario, "concentration"]
     short = lawyer.Ask(**selection.model_dump(), question="Am I concentrating?", history=[])
     assert len(asyncio.run(lawyer.search(short))) == 1
+
+
+def precision_fixture(tmp_path, count=2):
+    from apps.live_control_server.services.precision_evidence import EvidenceIndex, ReaderSelection
+    chunks = {str(i): dict(id=str(i), content="Full source", section="Movement", pages=[3, 4],
+                           unit_type="") for i in range(count)}
+    chunks["0"].update(content="<table><tr><th>Heading</th><td>Value</td></tr></table>",
+                       unit_type="table", pages=[7])
+    path = tmp_path / "inputs.json"
+    path.write_text(json.dumps({"chunks": chunks}))
+    selected = rules.Selection(book="test", edition=sha256(path.read_bytes()).hexdigest())
+    index = EvidenceIndex(selected, path)
+    return index, ReaderSelection(**selected.model_dump(), ids=list(chunks)), path
+
+
+def test_published_rules_precision_full_index_and_cited_subset(tmp_path):
+    from apps.live_control_server.services import rules_lawyer as lawyer
+    index, result, _ = precision_fixture(tmp_path, 276)
+    sources = index.resolve(result)
+    assert len(sources) == 276
+    assert sources["R1"].section == "PDF p. 7 · Movement"
+    assert sources["R1"].page is None and "<th>Heading</th>" in sources["R1"].text
+    assert sources["R276"].section == "PDF pp. 3, 4 · Movement"
+    assert sources["R276"].id != sources["R275"].id
+    raw = json.dumps({"answer_segments": [{"text":"Ruling", "sources":["R276"]}]})
+    assert lawyer.resolve(raw, sources)["passages"] == [sources["R276"].model_dump()]
+
+
+def test_published_rules_precision_binding_fails_closed(tmp_path):
+    from apps.live_control_server.services.precision_evidence import EvidenceIndex, ReaderSelection
+    index, result, path = precision_fixture(tmp_path)
+    for invalid in (dict(edition="0"*64), dict(book="different")):
+        with pytest.raises(rules.EditionChanged):
+            index.resolve(result.model_copy(update=invalid))
+    for ids in (["0","0"], ["0","missing"]):
+        with pytest.raises(rules.Unavailable):
+            index.resolve(result.model_copy(update=dict(ids=ids)))
+    assert index.resolve(result.model_copy(update=dict(ids=[]))) == {}
+    with pytest.raises(ValueError):
+        ReaderSelection(**result.model_dump(), text="worker-supplied")
+    path.write_text("{}")
+    with pytest.raises(rules.EditionChanged):
+        EvidenceIndex(result, path)
+
+
+def test_published_rules_precision_rejects_ambiguous_pinned_artifact(tmp_path):
+    from apps.live_control_server.services.precision_evidence import EvidenceIndex
+    _, result, path = precision_fixture(tmp_path)
+    unit = json.loads(path.read_text())["chunks"]["0"]
+    path.write_text('{"chunks":{"0":' + json.dumps(unit) + ',"0":'
+                    + json.dumps(dict(unit, content="Conflicting text")) + '}}')
+    edition = rules.Selection(book=result.book, edition=sha256(path.read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match="Duplicate"):
+        EvidenceIndex(edition, path)

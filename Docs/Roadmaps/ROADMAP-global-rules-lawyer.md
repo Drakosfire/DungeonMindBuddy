@@ -54,3 +54,19 @@ Toolbox Send explicitly requests a rulebook search. This read-only operation has
 POST `/api/live/rules/worlds/{world_id}/ask` uses the existing owner check, fast discussion writer, stream observer and final SDK response verification. It returns newline-delimited progress, provisional prose and one terminal answer or failure. The writer sees short passage aliases. Buddy attaches only verified source identities to the accepted segments. A missing match yields an empty answer. An interruption discards provisional prose and leaves the question for deliberate retry. Never apply edits or append these tool lookups to the GM's World transcript.
 
 For long scenarios Buddy can use the supplemental search for a possible rule heading (for example, concentrating → concentration). Keep the complete question first and retain the same passage budget and one writer call. Short follow-ups still use earlier questions.
+
+## Precision evidence transport under qualification
+
+The offline [shared reader](../../src/rules_precision/) reproduced all 113
+reviewed L packets including cell selections and routes, excluding timings.
+The [automatic audit](../../evals/precision/README.md#saved-h-binding-audit)
+remains diagnostic. Neither result enables an edition in the catalog.
+
+The [source resolver](../../apps/live_control_server/services/precision_evidence.py)
+takes ordered unit IDs for an exact book and artifact digest. Resolve from
+the locally verified snapshot, retaining whole tables and PDF page labels.
+Reject stale editions and unknown or duplicate IDs before submission.
+Keep the legacy 12-passage search limit separate. The writer receives local
+aliases. Return only cited passages to the browser. An oversized request
+must fail closed at the existing dispatch limit. Measure real packet sizes
+and verify follow-up capacity before connecting the reader.
