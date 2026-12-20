@@ -70,15 +70,14 @@ def control_display(path, restored):
         for token in MarkdownIt().parse(text)
         if token.children or token.type in {"code_block", "fence"}
     )
-    if not set(display).intersection(
+    accepted = (
         {
             space(text),
             space(rendered),
             space(rendered.replace("[!READ-ALOUD]", "Read aloud")),
         }
-    ):
-        raise ValueError("Neither control display matches saved prose")
-    return display[0] != display[1]
+    )
+    return display[0] != display[1] or any(value not in accepted for value in display)
 
 
 def retain(path, arm, before, after, saved, changed):

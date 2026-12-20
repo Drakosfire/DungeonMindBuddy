@@ -442,8 +442,8 @@ function checkTurn(
       text === rendered(saved.assistant_text));
   }
   const changed = space(before.text) !== space(after.text);
-  assert(matchesSaved.some(Boolean));
-  if (!recordReload) assert(!changed);
+  const discrepancy = changed || !matchesSaved.every(Boolean);
+  if (!recordReload) assert(!discrepancy);
   else assert(first && completion);
   if (first) {
     assert.equal(first.request, message);
@@ -458,7 +458,7 @@ function checkTurn(
     assert.equal(space(completion.text), space(before.text));
   }
   return {
-    ...(recordReload ? { reloadMismatch: changed } : {}),
+    ...(recordReload ? { reloadMismatch: discrepancy } : {}),
     first_prose_ms: first?.ms ?? null,
     visible_ms: completion?.ms ?? null,
     turn: saved.turn_id,
