@@ -565,6 +565,13 @@ test("C3 records a verified prose change but rejects incomplete evidence", () =>
   packet.after.text = "An entirely different display";
   assert.throws(() => checkTurn(packet));
   assert.equal(verify(packet).reloadMismatch, true);
+  for (const value of [packet.after.text, "another projection", text]) {
+    const copy = structuredClone(packet);
+    copy.before.text = copy.completion.text = "another projection";
+    copy.after.text = value;
+    assert.equal(verify(copy).reloadMismatch, true);
+    assert.throws(() => checkTurn(copy));
+  }
   for (const change of [
     x => x.after.message = "another prompt",
     x => x.after.text = "",
@@ -573,7 +580,7 @@ test("C3 records a verified prose change but rejects incomplete evidence", () =>
     x => x.history.messages[0].assistant_text = "other",
     x => x.attemptRows[0].attempt = 2,
     x => x.completion = null,
-    x => { x.before.text = x.completion.text = "unverified"; },
+    x => { x.before.text = "unverified"; },
   ]) {
     const other = structuredClone(packet);
     change(other);

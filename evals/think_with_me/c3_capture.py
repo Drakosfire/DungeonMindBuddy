@@ -371,10 +371,30 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         )
 
 
-def verify_reload(session, folders, browser):
+def verify_reload(session, folders, browser, directory, effect_name):
     mount, client, route, process = session
     from .reload_evidence import control_display, load, retain
 
+    # Retain every World projection and drain the browser before any verdict.
+    try:
+        if mount.arm == "candidate":
+            capture_world_reload(client, route, process, folders)
+    except Exception as error:
+        # page.cjs drains on a command error and closes its input loop.
+        packet = error.args[0] if error.args else None
+        if isinstance(packet, dict) and "error" in packet and "effects" in packet:
+            immutable_save(directory, effect_name, packet["effects"])
+        else:
+            try:
+                drain = exchange(process, dict(drain=True))
+                immutable_save(directory, effect_name, drain["effects"])
+            except Exception as failure:
+                error.add_note(f"Could not drain browser after snapshot failure: {failure}")
+        raise
+    effects = exchange(process, dict(drain=True))["effects"]
+    immutable_save(directory, effect_name, effects)
+    if effects != {"complete": True, "events": []}:
+        raise ValueError("Incomplete final effect evidence")
     if browser["priorEffects"] != {"complete": True, "events": []}:
         raise ValueError("Incomplete reload effect evidence")
     if mount.arm == "control":
@@ -385,6 +405,15 @@ def verify_reload(session, folders, browser):
             saved, = [r for r in load(path, "history-after")["turns"] if r["turn_id"] == tid]
             retain(path, mount.arm, prior["turns"], browser["turns"], saved, changed)
         return
+    for path in folders:
+        packet = load(path, "reloaded-world")
+        measurement = exchange(process, dict(verify=packet))["measurement"]
+        immutable_save(path, "verified-display", measurement)
+        retain(path, mount.arm, packet["before"], packet["after"], packet["saved"],
+               measurement["reloadMismatch"])
+
+
+def capture_world_reload(client, route, process, folders):
     packets = [
         json.loads((path / "world-capture.json").read_bytes()) for path in folders
     ]
@@ -399,10 +428,6 @@ def verify_reload(session, folders, browser):
     for path, packet, display in zip(folders, packets, displays, strict=True):
         packet.update(after=display, history=active)
         immutable_save(path, "reloaded-world", packet)
-        measurement = exchange(process, dict(verify=packet))["measurement"]
-        immutable_save(path, "verified-display", measurement)
-        retain(path, mount.arm, packet["before"], display, packet["saved"],
-               measurement["reloadMismatch"])
 
 
 def bind_browser(browser, history):

@@ -7,7 +7,7 @@ from evals.think_with_me import c3_capture as capture, reload_evidence as delive
 from evals.buddy_benchmark.artifacts import immutable_save
 
 
-def fixture(directory, arm, monkeypatch):
+def fixture(directory, arm, monkeypatch, before="Notice", after="Prose"):
     case = directory / "B01"
     prompt = delivery.messages()["B01"]
     binding = dict(turn_id="saved", conversation_id="thread", world_id="world")
@@ -106,7 +106,7 @@ def fixture(directory, arm, monkeypatch):
         "history-after": history,
         "request": request,
         "answer-http": dict(status=200, body=answer),
-        "browser": dict(visibleTurn="saved", turns=[display("Notice")]),
+        "browser": dict(visibleTurn="saved", turns=[display(before)]),
         "attempt-rows": [
             dict(
                 **binding,
@@ -124,11 +124,10 @@ def fixture(directory, arm, monkeypatch):
         "app-after": tables,
         "browser-effects": clean,
         "db-effects": dict(before=start, after=end, changes=changes),
-        "world-capture": dict(saved=row, before={"text": "Notice"}),
+        "world-capture": dict(saved=row, before={"text": before}),
     }.items():
         immutable_save(case, name, data)
     immutable_save(directory, "final-history", history)
-    immutable_save(directory, "final-effects", clean)
     immutable_save(
         directory / "final-reload",
         "db-effects",
@@ -142,16 +141,18 @@ def fixture(directory, arm, monkeypatch):
             )
 
     def exchange(process, cmd):
+        if "drain" in cmd:
+            return {"effects": clean}
         if "snapshot" in cmd:
-            return {"displays": [{"text": "Prose"}]}
+            return {"displays": [{"text": after}]}
         packet = cmd["verify"]
-        assert packet["after"]["text"] == packet["saved"]["assistant_text"]
-        return {"measurement": {"reloadMismatch": True}}
+        assert delivery.load(directory, "final-effects") == clean
+        return {"measurement": {"reloadMismatch": (before, after) != ("Prose", "Prose")}}
 
     monkeypatch.setattr(capture, "exchange", exchange)
-    browser = dict(priorEffects=clean, turns=[display("Prose")])
+    browser = dict(priorEffects=clean, turns=[display(after)])
     session = (SimpleNamespace(arm=arm), Client(), "route", None)
-    capture.verify_reload(session, [case], browser)
+    capture.verify_reload(session, [case], browser, directory, "final-effects")
     return [("B01", prompt)]
 
 
@@ -203,8 +204,7 @@ def test_stable_control_checks_saved_prose_and_ignores_buttons(
     if same:
         assert not delivery.control_display(case, prior)
     else:
-        with pytest.raises(ValueError, match="Neither"):
-            delivery.control_display(case, prior)
+        assert delivery.control_display(case, prior)
 
 
 def test_delivery_veto_cannot_be_averaged_away(tmp_path, monkeypatch):
@@ -253,5 +253,32 @@ def test_code_block_cannot_disappear(tmp_path, monkeypatch, block):
     shown["turns"][0]["reply"] = "Prose Move"
     assert delivery.control_display(case, shown)
     shown["turns"][0]["reply"] = "Prose"
-    with pytest.raises(ValueError, match="Neither"):
-        delivery.control_display(case, shown)
+    assert delivery.control_display(case, shown)
+
+
+@pytest.mark.parametrize("arm", ["control", "candidate"])
+@pytest.mark.parametrize("before,after", [
+    ("Prose", "Prose"), ("Notice", "Prose"), ("Prose", "Notice"),
+    ("Notice", "Notice"), ("Notice", "Other"),
+])
+def test_group_closes_with_separate_delivery_verdict(tmp_path, monkeypatch, arm, before, after):
+    group = fixture(tmp_path, arm, monkeypatch, before, after)
+    delivery.finish_group(tmp_path, group, arm)
+    expected = [] if before == after == "Prose" else ["reload_mismatch"]
+    assert delivery.load(tmp_path, "delivery")[0]["hard"] == expected
+
+
+def test_failed_snapshot_preserves_terminal_drain(tmp_path, monkeypatch):
+    effects = {"complete": False, "events": [{"kind": "review"}]}
+    failure = ValueError({"error": "missing prose", "effects": effects})
+
+    def failed(*args):
+        raise failure
+
+    monkeypatch.setattr(capture, "capture_world_reload", failed)
+    monkeypatch.setattr(capture, "exchange", lambda *_: pytest.fail("second drain"))
+    session = (SimpleNamespace(arm="candidate"), None, None, None)
+    with pytest.raises(ValueError) as raised:
+        capture.verify_reload(session, [], {}, tmp_path, "final-effects")
+    assert raised.value is failure
+    assert delivery.load(tmp_path, "final-effects") == effects
