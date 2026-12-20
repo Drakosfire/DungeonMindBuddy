@@ -413,7 +413,9 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
     assert calls == ([] if evidence == "direct" else ["managed"])
 
 
-def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("interrupted,with_source", [(False, False), (True, False), (False, True)])
+def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn, monkeypatch, tmp_path, request,
+                                                        interrupted, with_source):
     """Exercise placement against a real claimed World turn before the writer starts."""
     from unittest.mock import Mock
     from uuid import uuid4
@@ -440,10 +442,13 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
 
     def offer(self, *args, **kwargs):
         dispatch(self, *args, **kwargs)
-        self.parent = self.parent.model_copy(update={"suggestion_origin":"plan", "draft_origin":"plan"})
+        if getattr(self.parent, "world_opening_version", None):
+            self.parent = self.parent.model_copy(update={"suggestion_origin":"plan", "draft_origin":"plan"})
 
     async def choose(self, req):
         reply = (await finish(self, req)).json()
+        if "requested_work" not in reply["answers"]:
+            return httpx2.Response(200, request=req, json=reply)
         criteria = json.loads(req.content)["questions"]["requested_work"]["criteria"]
         assert ADVENTURE_EDIT in criteria
         reply["answers"]["requested_work"].update(choice=ADVENTURE_EDIT,
@@ -451,6 +456,9 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
         return httpx2.Response(200, request=req, json=reply)
 
     def reserve(adapter, proof, rules):
+        if rules.authoring:
+            assert interrupted and observed == [rules.authoring[0].action_id]
+            return writer(adapter, proof, rules)
         turn = adapter.fence.turn
         opening = suggestion_opening(turn.graph_context_execution)
         original, catalog = captured_catalog(selected=True)
@@ -486,22 +494,12 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
         with pytest.raises(ApplicationStateValidationError, match="access changed"):
             claim(authorize=denied)
         assert denied.call_count == 2
-        from contextlib import contextmanager
         from application_state.agent_conversation.plan_authoring import validate_authoring_transaction
         from application_state.errors import ApplicationStateIntegrityError
 
-        # Until the producer is enabled, roll back the positive control so the
-        # ordinary writer can finish this very turn without an orphan action.
-        transaction = adapter.service._transaction
-        with transaction() as conn, conn.transaction(force_rollback=True), monkeypatch.context() as scoped:
-            @contextmanager
-            def nested(*args, **kwargs):
-                with conn.transaction():
-                    yield conn
-
-            scoped.setattr(adapter.service, "_transaction", nested)
-            action, fresh = claim()
-            repeated, again = claim()
+        action, fresh = claim()
+        repeated, again = claim()
+        with adapter.service._transaction() as conn:
             with pytest.raises(ApplicationStateIntegrityError, match="both completion owners"):
                 validate_authoring_transaction(conn, None, None, turn, None, None)
         assert fresh and not again and repeated.action_id == action.action_id
@@ -509,19 +507,24 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
         assert action.authoring_origin.capture_sha256 == capture.sha256
         assert action.authoring_origin.basis == basis
         observed.append(action.action_id)
-        return writer(adapter, proof, rules)
+        rules.authoring = action, capture
+        return writer(adapter, dict(proof, adventure=witness), rules)
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(Finish, "handle_async_request", choose)
     monkeypatch.setattr(play_jev_harness, "PlanJevWriter", reserve)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "reservation", request,
-        message_override="Rewrite this selection.", saved_origin=origin)
+        lose_reservation_worker=interrupted, reservation_source=with_source,
+        message_override="Rewrite this selection from the account." if with_source else "Rewrite this selection.",
+        saved_origin=origin, writer_segments=None if with_source else [
+            dict(kind="proposal", label="invented_idea", text="The harbor wakes.")])
     assert len(observed) == 1
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None):
+                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
+                      lose_reservation_worker=False, reservation_source=False):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -542,7 +545,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     empty_first = evidence.startswith("empty_")
     evidence = evidence.removeprefix("empty_")
     wording_inputs = []
-    reclaim = evidence in {"reclaim", "draft_reclaim", "saved_reclaim"}
+    reclaim = lose_reservation_worker or evidence in {"reclaim", "draft_reclaim", "saved_reclaim"}
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim", "reclaim"}
     run_accept = evidence in {"run_accept", "run_compare", "run_stale", "run_revoke"}
     adventure_stale = evidence in {"prep_stale", "run_stale"}
@@ -576,7 +579,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     revocations = []
     if accepting and not adventure_offer:
         evidence = "offer"
-    source = adventure_offer or evidence in {"source", "note", "reordered", "offer"}
+    source = reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -735,6 +738,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
                 read = "read_saved_work_and_source" if compare_saved else "read_source"
+                if reservation_source:
+                    from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE
+                    read = ADVENTURE_EDIT_WITH_SOURCE
                 answer["answers"]["requested_work"].update(choice=read,
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
@@ -1085,7 +1091,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
     async def post(*, stream=False, continuation=None, overrides=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
-        if hosted or evidence in {"direct", "source"}:
+        if hosted or evidence in {"direct", "source", "reservation"}:
             headers["Prefer"] = "return=saved-turn"
         if evidence == "draft_stream":
             headers["X-Buddy-Draft-Stream"] = "1"
@@ -1329,7 +1335,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    assert kinds.index("reply_context_ready") < kinds.index("reply_text") < kinds.index("result")
+    if evidence == "reservation":
+        assert kinds.index("reply_context_ready") < kinds.index("result")
+        assert "reply_text" not in kinds  # Proposed copy must be validated before display.
+    else:
+        assert kinds.index("reply_context_ready") < kinds.index("reply_text") < kinds.index("result")
     recorded = getattr(wire.adapter.native_query, "discovery_hops", ())
     if published:
         assert recorded
@@ -1350,7 +1360,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         fragments = [event for event in events if event["kind"] == "reply_text"]
         assert [event["sequence"] for event in fragments] == list(range(1, len(fragments) + 1))
         assert "".join(event["text"] for event in fragments) == saved["assistant_text"]
-    if hosted or evidence in {"direct", "source"}:
+    if hosted or evidence in {"direct", "source", "reservation"}:
         assert result["saved_turn"] == saved
         assert result["turn_id"] == request.turn_id
         assert result["client_thread_id"] == request.client_thread_id
@@ -1547,13 +1557,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 with pytest.raises(ValueError, match="changed its World"):
                     type(turn.graph_context_execution).model_validate(forged)
         assert retained.work.object_id == saved_origin["work"]["object_id"]
-        assert bool(preparations) == bool(queries) == compare_saved
+        assert bool(preparations) == bool(queries) == (compare_saved or reservation_source)
         for call in [*decisions.calls, *wire.calls]:
             assert retained.work.object_id.encode() not in call.content
             assert b"scene:bell" not in call.content
         changed = dict(saved_origin, work=dict(saved_origin["work"], expected_revision=41))
         assert asyncio.run(post(overrides={"origin_work": changed})).status_code == 409
-        assert len(decisions.calls) == (3 if compare_saved else 1) and len(wire.calls) == 1
+        assert len(decisions.calls) == (3 if compare_saved or reservation_source else 1) and len(wire.calls) == 1
         wrong_surface = dict(surface_id="workspace", instance_id="empty")
         with pytest.raises(ValueError, match="another surface"):
             AgentTurnRequest.model_validate(dict(request.model_dump(by_alias=True), surface=wrong_surface))
@@ -1623,7 +1633,43 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     instructions = json.loads(wire.calls[0].content)["instructions"]
     opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
     assert "possible complications" in opening["criteria"]["discuss"]
-    assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
+    if evidence == "reservation":
+        from application_state.agent_conversation.plan_authoring import validate_stored_authoring_result
+        from application_state.plan_action_dialogue.repository import get_authoring_for_turn
+        assert "Adventure fragment for review" in instructions
+        for public in (saved, result["saved_turn"], replay["saved_turn"]):
+            assert "editor_json" not in str(public) and "selection_json" not in str(public)
+        work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+        assert work["focused_edit_target"]["selected_text"] == "Alpha."
+        assert "current_page_draft" not in work and "editor_json" not in str(work)
+        with service._transaction(read_only=True) as conn:
+            record = get_authoring_for_turn(conn, world_id=world, turn_id=turn.turn_id, attempt=turn.attempt)
+            proposal = validate_stored_authoring_result(record, turn)
+            if reservation_source:
+                assert proposal.origin.evidence_event_ids and "Éphanna heard" in proposal.replacement_markdown
+            else:
+                assert proposal.replacement_markdown == "The harbor wakes."
+            assert proposal.capture.selected_text == "Alpha."
+            assert record.status == "completed" and record.authoring_review is None
+            from application_state.content import repository as content
+            from uuid import UUID
+            saved_page = content.get_work_object(conn, UUID(proposal.capture.document_id))
+            assert saved_page.current_revision_id == proposal.origin.basis.work_revision_id
+            assert saved_page.object_revision == proposal.capture.base_revision
+        from application_state.agent_conversation.native_execution import _join_request_identity
+        writer = execution.events[start]
+        assert writer.adventure and writer.adventure.target_capture_sha256 == proposal.capture.sha256
+        for change in (dict(turn_id=uuid4()), dict(attempt=turn.attempt + 1)):
+            copied = writer.model_copy(update={"adventure":writer.adventure.model_copy(update=change)})
+            forged = execution.model_copy(update={"events":(*execution.events[:start], copied)})
+            with pytest.raises(ValueError, match="different World turn"):
+                _join_request_identity(turn.graph_context_receipt, forged, turn)
+        altered = execution.model_dump(mode="json", by_alias=True)
+        altered["events"][start]["adventure"]["answers"]["target"] = "unresolved"
+        with pytest.raises(ValueError, match="Invalid Adventure placement"):
+            type(execution).model_validate(altered)
+    else:
+        assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
     if draft and draft.get("requested_change"):
         assert "A question about story possibilities" not in instructions
         assert "Buddy prints each entry" not in instructions

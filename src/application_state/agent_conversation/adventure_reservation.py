@@ -59,6 +59,16 @@ class AdventureReservation(Frozen):
             raise ApplicationStateValidationError("Adventure placement requires one exact target")
         return opening, target
 
+    def writer_work(self, execution, *, turn_id, attempt, conversation_id, idempotency_key, dialogue):
+        """Only the selected prose and operation reach the writer. No editor JSON or pins."""
+        _, target = self.resolve(execution)
+        if ((turn_id, attempt, conversation_id, idempotency_key)
+                != (self.turn_id, self.attempt, target.conversation_id, target.idempotency_key)
+                or _recent_pairs(tuple(RetrievalDialogue.model_validate(row) for row in dialogue))
+                != [row.model_dump() for row in self.dialogue]):
+            raise ValueError("Adventure writer differs from its original request")
+        return _fragment_work(self.editor, target)
+
     def require_turn(self, conn, turn, capture):
         from .native_context import SurfaceNativeContextReceiptV1
         from .native_execution import SurfaceNativeExecutionV1
@@ -78,6 +88,27 @@ class AdventureReservation(Frozen):
         if target != capture:
             raise ApplicationStateValidationError("Adventure placement cannot transfer to a different editor")
         return opening
+
+
+def _fragment_work(editor, target):
+    focus = {"kind": target.target_kind}
+    if target.playable_target:
+        focus.update(playable_body=target.playable_target.body_markdown,
+                     instruction="Return the complete edited card body once. Preserve unchanged blocks in order.")
+    elif target.target_kind == "replace_selection":
+        focus.update(selected_text=target.selected_text,
+                     instruction="Return only the replacement text. Preserve everything outside the selection.")
+    else:
+        focus["instruction"] = "Insert only new material. Leave the surrounding passages intact."
+        if target.target_kind == "insert_at_slot_boundary":
+            from .plan_composed_targeting import ComposedPlanPlacementCatalogV1
+            catalog = ComposedPlanPlacementCatalogV1.freeze(editor.capture)
+            focus.update(existing_paragraph_text=catalog.paragraph_for(target.slot_address).text,
+                         instruction="Insert only new prose paragraphs. Leave the existing paragraph and layout intact.")
+    work = {"requested_work": "write_current_page", "focused_edit_target": focus}
+    if target.target_kind.startswith("insert_"):
+        work["current_page_draft"] = {"markdown": target.draft_markdown}
+    return work
 
 
 def _focus(target):

@@ -337,11 +337,20 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         keys = {"dialogue", "discussion_draft"} if origin else {"dialogue"}
         if saved:
             keys.add("discussion_saved")
+        if isinstance(work_proof, dict) and "adventure" in work_proof:
+            keys.add("adventure")
         if (not isinstance(work_proof, dict) or set(work_proof) != keys
                 or not isinstance(work_proof["dialogue"], (tuple, list))):
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if "adventure" in keys:
+            from .adventure_reservation import AdventureReservation
+            placement = work_proof["adventure"]
+            if type(placement) is not AdventureReservation or saved or origin:
+                raise ValueError("Adventure writing requires its own placement proof")
+            frame.update(placement.writer_work(execution, turn_id=turn_id, attempt=attempt,
+                conversation_id=conversation_id, idempotency_key=idempotency_key, dialogue=dialogue))
         if action.intent.working_text is not None:
             frame["current_draft"] = action.intent.working_text.model_dump()
         if saved:
@@ -528,6 +537,10 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if isinstance(work, dict) and work.get("requested_work") == "write_current_page":
+                keys.add("focused_edit_target")
+                if "current_page_draft" in work:
+                    keys.add("current_page_draft")
             from .native_execution import requested_draft_origin, requested_saved_origin
             from .build_related_pages import records
             if records(execution):
@@ -623,6 +636,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         receipt,evidence_prefix(prefix),provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
+    if prefix.policy.action.surface_id == "world" and authorization.adventure != work_proof.get("adventure"):
+        raise ValueError("Writer authorization lost its Adventure placement")
     if prefix.policy.action.surface_id == "world" and authorization.discussion_draft != work_proof.get("discussion_draft"):
         raise ValueError("Writer authorization lost the requested discussion draft")
     if prefix.policy.action.surface_id == "world" and authorization.discussion_saved != work_proof.get("discussion_saved"):

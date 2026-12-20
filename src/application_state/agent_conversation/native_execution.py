@@ -31,6 +31,7 @@ from .native_context import (
 from .native_statement_input import Strict
 from .native_corpus import prior_conversation_work
 from .plan_authoring import PlanAuthoringComposedSnapshotV1, PlanAuthoringOpeningCapture
+from .adventure_reservation import AdventureReservation
 from .plan_composed_targeting import ComposedColumn, ComposedPlanNominationV1, ComposedPlanPlacementCatalogV1
 from .plan_placement import PlanPlacementCatalog
 
@@ -380,6 +381,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     not the enclosing SDK HTTP response object.
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
+    adventure: AdventureReservation | None = Field(default=None, exclude_if=lambda value: value is None)
     discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     discussion_draft: t.WorkingText | Literal["unavailable"] | None = Field(
@@ -1254,6 +1256,12 @@ class SurfaceNativeExecutionV1(Strict):
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
                     prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    if event.adventure is not None:
+                        from application_state.errors import ApplicationStateValidationError
+                        try:
+                            event.adventure.resolve(prefix)
+                        except ApplicationStateValidationError as exc:
+                            raise ValueError("Invalid Adventure placement on writer") from exc
                     saved_origin = requested_saved_origin(prefix)
                     if bool(saved_origin) != (event.discussion_saved is not None):
                         raise ValueError("Saved discussion text must match the preceding World choice")
@@ -1615,6 +1623,14 @@ def _join_request_identity(receipt, execution, envelope):
     binding=getattr(intent,'reviewed_step',None)
     if binding is not None and binding.reference.conversation_id!=envelope.conversation_id:
         raise ValueError('Reviewed native action belongs to a different conversation')
+    if type(action) is NativeWorldActionV1:
+        for event in execution.events:
+            if type(event) is NativeWriterAuthorizedV1 and event.adventure:
+                proof = event.adventure
+                editor = proof.editor.capture
+                if (proof.turn_id, proof.attempt, editor.conversation_id, editor.idempotency_key) != (
+                        envelope.turn_id, envelope.attempt, envelope.conversation_id, envelope.idempotency_key):
+                    raise ValueError("Adventure suggestion belongs to a different World turn")
     capture=getattr(action,'authoring_capture',None)
     if capture is not None and capture.conversation_id!=envelope.conversation_id:
         raise ValueError('Native Plan capture belongs to a different conversation')
