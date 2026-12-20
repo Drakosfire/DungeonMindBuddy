@@ -215,7 +215,9 @@ class PlanJevDriver:
                 return kind
             return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
 
-        return tuple(RetrievalCandidate(handle=handle, label=page.title,
+        from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+        return tuple(RetrievalCandidate(handle=handle,
+            label=(project_retained_source_markdown(page.title).strip() or "Untitled page") if world else page.title,
             kind=description(page))
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
@@ -348,7 +350,7 @@ class PlanJevDriver:
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
         from .build_related_pages import discover_world_pages
-        pages = discover_world_pages(adapter.request) if adapter.request.world_question else ()
+        pages = discover_world_pages(adapter) if adapter.request.world_question else ()
         settlement = NativePlaySourceSettledV1(
             world_pages=pages,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
@@ -457,15 +459,22 @@ class PlanJevDriver:
                 elif handle in self.related_saved_pages:
                     if self.shared_build_pages or handle in combined_pages:
                         return
+                    from .build_related_pages import WorldPageUnavailable
                     if (following and admitted_source_selection is not None
+                            and (not self.adapter.request.world_question or len(page_handles) == 1)
                             and tuple(handles) == (*page_handles, *following)
                             and set(following) <= native_handles
                             and not self.attempted_related_pages.intersection(page_handles)):
                         from .build_related_pages import acquire_plan_pages_with_passages
 
-                        grants = acquire_plan_pages_with_passages(self.adapter,
-                            (self.related_saved_pages[page] for page in page_handles),
-                            dispatch.selection_event, following)
+                        try:
+                            grants = acquire_plan_pages_with_passages(self.adapter,
+                                (self.related_saved_pages[page] for page in page_handles),
+                                dispatch.selection_event, following)
+                        except WorldPageUnavailable:
+                            self.attempted_related_pages.update(page_handles)
+                            self.gaps.append("saved_page_unavailable")
+                            return
                         combined_pages = page_handles
                         self.attempted_related_pages.update(combined_pages)
                         return grants
@@ -474,7 +483,10 @@ class PlanJevDriver:
                     self.attempted_related_pages.add(handle)
                     from .build_related_pages import acquire_plan_page
 
-                    acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    try:
+                        acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    except WorldPageUnavailable:
+                        self.gaps.append("saved_page_unavailable")
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')

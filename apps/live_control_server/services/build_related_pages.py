@@ -53,12 +53,16 @@ def discover(request):
     ]
 
 
-def discover_world_pages(request):
+def discover_world_pages(adapter):
     """Inventory failure cannot stop independent reads or the reply."""
     import logging
     import psycopg
     from .workspace_document_registry import WorkspaceDocumentRegistryError
 
+    request = adapter.request
+    authorize = getattr(adapter, "authorize_saved_context", None)
+    if not callable(authorize) or authorize(request.owner_scope.world_id) is not None:
+        return ()
     try:
         return tuple(PagePointer.model_validate(row) for row in discover(request))
     except (WorkspaceDocumentRegistryError, psycopg.Error):
@@ -307,6 +311,10 @@ def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
     }
 
 
+class WorldPageUnavailable(Exception):
+    """The selected revision could not be read. No claim or substitute is authorized."""
+
+
 def acquire_plan_page(adapter, pointer, selection):
     """The current selection grants only its frozen exact saved-page read."""
     from application_state.agent_conversation.native_retrieval import current_selection
@@ -319,13 +327,24 @@ def acquire_plan_page(adapter, pointer, selection):
             or pointer not in (effective_catalog(adapter._broker_execution()) or ())
             or any(read.page.document_id == pointer.document_id for read in records(adapter._broker_execution()))):
         raise ValueError('Saved-page acquisition requires its current native selection')
-    actual = materialize(pointer)
+    def snapshot():
+        import psycopg
+        if adapter.request.world_question and adapter.authorize_saved_context(pointer.world_id) is not None:
+            raise ValueError("World read authorization expired")
+        try:
+            return materialize(pointer)
+        except (ValueError, psycopg.Error) as exc:
+            if adapter.request.world_question:
+                raise WorldPageUnavailable() from exc
+            raise
+
+    actual = snapshot()
     markdown = actual.pop('markdown')
     read = RelatedPageRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
         read_id=uuid4(), selection_event_id=current.event_id,
         page=PageReference.model_validate(actual), markdown=markdown)
     adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
-        'event', read, materializer=lambda: materialize(pointer)))
+        'event', read, materializer=snapshot))
     return read
 
 
@@ -340,6 +359,10 @@ def acquire_plan_pages_with_passages(adapter, pointers, selection, following_pas
     if failure is not None:
         if fresh:
             adapter.turn = updated
+        # The claim owner returned a stale page. No following grants were
+        # issued. World discussion may still read independent corpus evidence.
+        if adapter.request.world_question:
+            raise WorldPageUnavailable() from failure
         raise failure
     adapter.turn = _require_fresh_execution_append((updated, fresh))
     events = updated.graph_context_execution.events

@@ -357,13 +357,39 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
 @pytest.mark.parametrize("surface", ["plan", "workspace", "play", "build"])
 def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request):
     from tests.page_fixtures import create_page_fixture, save_page
-    for title, text in [("Canals", "Névé hid the silver bell."), ("Forest", "A private red herring.")]:
+    title = "Canals ![Bridge](dmb-media:private-cover)"
+    text = ("Névé hid the silver bell.\n\n![Plan](dmb-media:private-map) "
+            "[Tower](/build?documentId=22222222-2222-4222-8222-222222222222)")
+    for title, text in [(title, text), ("Forest", "A private red herring.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
             authority_state="draft", visibility_state="internal")
         save_page(tmp_path, page.document_id, text)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
                       message_override="What did Névé hide?")
+
+
+def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
+    from apps.live_control_server.services import build_related_pages
+    from tests.page_fixtures import create_page_fixture, save_page
+    for title, text in [("Canals", "Névé hid the silver bell."), ("Harbor", "Névé took the early ferry.")]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, text)
+    materialize = build_related_pages.materialize
+    changed = []
+
+    def change_once(pointer):
+        if pointer.title == "Harbor" and not changed:
+            changed.append(pointer.document_id)
+            save_page(tmp_path, str(pointer.document_id), "Névé went somewhere else.")
+        return materialize(pointer)
+
+    monkeypatch.setattr(build_related_pages, "materialize", change_once)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
+                      message_override="What did Névé hide?")
+    assert len(changed) == 1
 
 
 @pytest.mark.parametrize("evidence", ["unavailable", "direct"])
@@ -501,7 +527,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
-    world_page = evidence == "world_page"
+    world_page = evidence in {"world_page", "world_page_stale"}
     research = published or source or evidence == "unavailable" or world_page
     reply_relation = None
     class SelectEvidence(Finish):
@@ -608,7 +634,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
                                 else "Unrelated" not in candidate["label"])
                     if world_page:
-                        if candidate["label"] == "Canals":
+                        if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
                             assert "névé" in candidate["kind"]
                             item.update(choice="include", probabilities={"include": 1., "exclude": 0.})
                         else:
@@ -673,8 +699,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif world_page:
                 work = json.loads(packet["input"][0]["content"])
                 page, = work["related_authored_pages"]["pages"]
-                assert set(page) == {"title", "read_id", "markdown"} and page["title"] == "Canals"
+                assert set(page) == {"title", "read_id", "markdown"} and page["title"].startswith("Canals")
                 assert "private red herring" not in req.content.decode()
+                assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
                 segment = dict(kind="related_page_claim", text="Névé hid the silver bell.",
                                read_id=page["read_id"], supporting_quotes=["Névé hid the silver bell."])
             elif source:
@@ -1162,7 +1189,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if source else 1)
+    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -1175,7 +1202,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
         claim, = turn.completion.answer_segments
-        assert claim.kind == "related_page_claim" and claim.page.title == "Canals"
+        assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
+        for call in [*decisions.calls, *wire.calls]:
+            assert b"dmb-media:" not in call.content and b"22222222-2222-4222-8222-222222222222" not in call.content
         assert all(b"silver bell" not in call.content for call in decisions.calls)
         from application_state.agent_conversation.build_related_pages import records, validate_claims
         from apps.live_control_server.services.build_related_pages import open_page
@@ -1198,7 +1227,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         for mutation in ("foreign", "revision", "duplicate"):
             data = execution.model_dump(mode="json", by_alias=True)
             pages = next(e["world_pages"] for e in data["events"] if e.get("world_pages"))
-            pointer = next(row for row in pages if row["title"] == "Canals")
+            pointer = next(row for row in pages if row["title"].startswith("Canals"))
             if mutation == "foreign":
                 pointer["world_id"] = "elsewhere"
             elif mutation == "revision":

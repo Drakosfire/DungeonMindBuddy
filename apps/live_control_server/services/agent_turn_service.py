@@ -9219,11 +9219,11 @@ def execute_agent_turn(
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if governed:
-            if (request.world_question and request.origin_work and not request.working_text
-                    and native_principal is not None and native_principal.role == "gm"
+            if (request.world_question and native_principal is not None and native_principal.role == "gm"
                     and native_principal.auth_method != "hosted_guest" and callable(authorize_build_world)):
                 adapter.authorize_saved_context = authorize_build_world
-                adapter.resolve_saved_context = work_resolver
+                if request.origin_work and not request.working_text:
+                    adapter.resolve_saved_context = work_resolver
             adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             # Read the canonical conversation

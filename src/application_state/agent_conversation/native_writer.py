@@ -369,8 +369,10 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         from .build_related_pages import ROLE, records
         reads = records(execution)
         if reads:
+            from .model_markdown import project_retained_source_markdown
             frame["related_authored_pages"] = {"role": ROLE, "pages": [
-                {"read_id": f"page{i}", "title": read.page.title, "markdown": read.markdown}
+                {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
+                 "markdown": project_retained_source_markdown(read.markdown)}
                 for i, read in enumerate(reads)
             ]}
         return frame
