@@ -19,6 +19,10 @@ _BOTH = """AND (
                AND c.opening#>>'{execution,policy,action,surface_id}'='play')
               OR
               (NEW.play_context_receipt IS NULL
+               AND c.opening#>>'{receipt,schema}'='dmb_surface_native_context_receipt_v1'
+               AND c.opening#>>'{receipt,assembled_input,assembler_version}'='surface_native_initial_v1'
+               AND c.opening#>>'{receipt,context_receipt_sha256}'=c.opening#>>'{execution,context_receipt_sha256}'
+               AND c.opening#>'{receipt,source_authority}'=c.opening#>'{receipt,native_query}'
                AND c.opening#>'{receipt,work_context}'=jsonb_build_object(
                    'surface_id','world','origin_surface_id','play','world_id',NEW.world_id)
                AND c.opening#>'{receipt,native_query}'=jsonb_build_object(
@@ -32,6 +36,10 @@ _BOTH = """AND (
                AND c.opening#>>'{execution,policy,action,intent,message}'=NEW.user_text
                AND c.opening#>>'{execution,policy,action,intent,client_work_state}'='none'
                AND c.opening#>>'{execution,policy,action,intent,primary_work}' IS NULL
+               AND c.opening#>>'{execution,policy,action,intent,working_text}' IS NULL
+               AND c.opening#>>'{execution,policy,action,intent,graph_request,focus,kind}'='none'
+               AND c.opening#>>'{execution,policy,action,intent,graph_request,campaign_id}' IS NULL
+               AND c.opening#>>'{execution,policy,action,intent,graph_request,revision_pin}' IS NULL
                AND c.opening#>>'{execution,policy,action,intent,graph_request,mode}'='world'
                AND c.opening#>>'{execution,policy,action,intent,graph_request,world_id}'=NEW.world_id)
           )"""
