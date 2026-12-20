@@ -11,7 +11,7 @@ from application_state.mechanics_revisions.purge import PurgeTarget, world_statb
 from apps.live_control_server.integrations.dungeonmind_statblocks.client import build_statblock_v1_client
 from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
 from application_state.errors import ApplicationStateConflictError
-from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
+from application_state.world_catalog.purge import ProvisioningReservation, PurgeBinding, locked_purge_binding
 from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services import (
     statblock_acceptance_reconciliation as acceptance,
@@ -25,7 +25,8 @@ from apps.live_control_server.services.world_statblock_inventory import (
 )
 
 
-def statblock_manifest(binding: PurgeBinding, review: WorldStatblockInventory,
+def statblock_manifest(binding: PurgeBinding | ProvisioningReservation,
+                       review: WorldStatblockInventory,
                        targets: tuple[PurgeTarget, ...] = ()) -> dict:
     """Persist in owner_preview.statblock_files when the confirmed operation is claimed."""
     if review.drafts.world_id != binding.managed_world_id or review.blockers or review.drafts.blockers:

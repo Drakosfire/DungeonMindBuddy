@@ -434,3 +434,47 @@ def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, 
         _admit(tmp_path, record.document_id)
     assert blocked.value.code == "world_removal_pending"
     assert heads == [repo.get_head(space)] and heads[0] is not None
+
+
+def test_reserved_world_review_requires_native_absence_and_exact_owner(owned, stamp_dsn):
+    from dataclasses import replace
+
+    from dungeonmind.application.vnext.deletion import DeletionRefused
+    from worldkeeper import ReservedWorldPurgeTarget
+
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+    from apps.live_control_server.integrations.dungeonmind.world_purge_preview import _provider_wire
+    from apps.live_control_server.services.world_local_review import confirm_local_world
+
+    _, database, repo = owned
+    record = _catalog().records[3].model_copy(update={"access_grants": []})
+    save_world(record, expected_revision=0)
+    actor, world = record.owner_subject, record.world_id
+    binding = record.native_graph_binding
+    space = binding.native_world_id
+    local = review_local_world(actor_subject=actor, world_id=world)
+    operation = uuid4()
+    review = partial(preview_native_world, database, operation_id=operation)
+    with pytest.raises(ApplicationStateNotFoundError):
+        review(actor_subject="other", local=local)
+    stale = replace(local, binding=replace(local.binding, provisioning_id="provision:" + "f" * 32))
+    assert review(actor_subject=actor, local=stale) is None
+    native, provider = review(actor_subject=actor, local=local)
+    assert native["request"]["absent_provisioning_id"] == binding.provisioning_id
+    assert "expected_revision_id" not in native["request"]
+    assert not any(native["counts"].values())
+    assert _provider_wire().validate_python(provider).target == ReservedWorldPurgeTarget(
+        space, binding.provisioning_id)
+    assert review(actor_subject=actor, local=local) == (native, provider)
+    with pytest.raises(ApplicationStateConflictError):
+        with confirm_local_world(actor_subject=actor, world_id=world, expected=local):
+            pytest.fail("Reservation reached active World confirmation")
+    with psycopg.connect(stamp_dsn) as conn:
+        assert not conn.execute("SELECT FROM workspace.purge_operation").fetchone()
+    with database.transaction() as conn:
+        assert not conn.execute("SELECT FROM dungeonmind.knowledge_spaces WHERE space_id=%s", (space,)).fetchone()
+    initialize(repo, space)
+    head = repo.get_head(space)
+    with pytest.raises(DeletionRefused):
+        review(actor_subject=actor, local=local)
+    assert repo.get_head(space) == head
