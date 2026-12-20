@@ -1,5 +1,5 @@
 import type { LibraryTurns } from '../api/conversationLibraryApi';
-import {act,fireEvent,render,screen} from '@testing-library/react';
+import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {it,expect,vi,beforeEach} from 'vitest';
 import {ConversationRetryAttempts} from './ConversationRetryAttempts';
 import {readRetryAttempts,type TurnRetryContext} from '../api/conversationRetryApi';
@@ -22,7 +22,19 @@ it('rejects foreign chain content',async()=>{
  const value=page('bad',0,null);value.turns[0].retry_context.root_id='foreign';
  vi.mocked(readRetryAttempts).mockResolvedValueOnce(value);render(<ConversationRetryAttempts context={context}/>);
  const details=screen.getByText('Previous attempts · 2').closest('details')!;details.open=true;fireEvent(details,new Event('toggle'));
- expect(await screen.findByRole('alert')).toHaveTextContent('differ');expect(screen.queryByText('Attempt 1 · interrupted')).not.toBeInTheDocument();
+ expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t load previous attempts');expect(screen.queryByText('Attempt 1 · interrupted')).not.toBeInTheDocument();
+});
+
+it('keeps private transport details out of the alert and retries only the read',async()=>{
+ vi.mocked(readRetryAttempts).mockRejectedValueOnce(new Error('PRIVATE DETAIL')).mockResolvedValueOnce(page('root',0,null));
+ render(<ConversationRetryAttempts context={context}/>);
+ fireEvent.click(screen.getByText('Previous attempts · 2'));
+ expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t load previous attempts');
+ expect(screen.queryByText(/PRIVATE DETAIL/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Reload previous attempts'}));
+ await screen.findByText('Attempt 1 · interrupted');
+ expect(readRetryAttempts).toHaveBeenCalledTimes(2);
+ expect(screen.queryByRole('alert')).toBeNull();
 });
 
 function traceResponse(conversation='conversation'){
@@ -45,6 +57,24 @@ it.each([true,false])('reads an ancestor trace with its own inspection owner (ne
  expect(screen.queryByText('Trace does not match this conversation turn.')).not.toBeInTheDocument();
  expect(screen.queryByRole('button',{name:'Retry question'})).not.toBeInTheDocument();
 });
+it('stops a pending trace when the GM closes previous attempts',async()=>{
+ vi.mocked(readRetryAttempts).mockResolvedValueOnce(page('root',0,null));
+ vi.mocked(getWorldAgentTurnContextTrace).mockImplementationOnce(()=>new Promise(()=>{}));
+ render(<ConversationRetryAttempts context={context}/>);
+ const summary=screen.getByText('Previous attempts · 2');
+ fireEvent.click(summary);
+ fireEvent.click(await screen.findByText('Trace'));
+ await waitFor(()=>expect(getWorldAgentTurnContextTrace).toHaveBeenCalledTimes(1));
+ const signal=vi.mocked(getWorldAgentTurnContextTrace).mock.calls[0][2]!;
+ expect(signal.aborted).toBe(false);
+ fireEvent.click(summary);
+ await waitFor(()=>expect(signal.aborted).toBe(true));
+ fireEvent.click(summary);
+ await screen.findByText('Trace');
+ expect(readRetryAttempts).toHaveBeenCalledTimes(1);
+ expect(getWorldAgentTurnContextTrace).toHaveBeenCalledTimes(1);
+});
+
 it('still rejects a foreign ancestor trace response',async()=>{
  vi.mocked(readRetryAttempts).mockResolvedValue(page('root',0,null));
  vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValue(traceResponse('foreign'));
