@@ -16,6 +16,28 @@ Every PR must advance the shared conversation, its verification or its productio
 
 Measure progress by the remaining steps to ship. Reuse verified work, qualify one integrated candidate, switch all personal World entry points together and verify production.
 
+## Release assessment
+
+**Hold [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115).** On 2026-12-20 the [registered comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/8155) completed on the local operator account. Both versions answered all 20 requests on the first attempt, including the ten-turn conversation with a reload before A07. Neither required assistance. The earlier stopped comparisons remain separate.
+
+| Observed measure | [Control](https://github.com/Drakosfire/DungeonMindBuddy/commit/cb09613931e876e43a1d717afc23191b38bedd94) | [Candidate](https://github.com/Drakosfire/DungeonMindBuddy/commit/fc8928e533821996445529e584d71b8c8508b840) |
+|---|---:|---:|
+| Continuous turns passed | 3/10 | 7/10 |
+| Independent turns passed | 5/10 | 8/10 |
+| Contrast pairs passed | 1/5 | 4/5 |
+| Unrequested proposals | 5 | 0 |
+| Replies failing the saved text or reload check | 7 | 0 |
+| Provider calls | 50 | 48 |
+| Total tokens | 95,272 | 73,683 |
+| Median visible completion | 2,418 ms | 2,404 ms |
+| Median first readable prose | Unmeasured | 1,234 ms |
+
+Two independent Codex reviewers scored the anonymized replies. A third resolved disputed dimensions. See the [full scorecard](../../evals/think_with_me/release-integration-2026-12-20.md) for the verdicts and retained evidence. The control observer could count a notice as visible completion. The small difference in medians does not establish faster answers. The candidate verified the ledger passage on A04 and B04 and made only the requested proposal. The [B10 scope failure](../../Backlog.md#conversation-capability-gaps) conflicts with the required five contrast passes. Keep the score and defer card-specific work.
+
+**Shared conversation quality also blocks release.** A03 gave the GM no concrete design decision. The hidden rescue motive survived the A07 reload. A08 brought back a floor collapse the GM ruled out. A09 repeated that hazard and left the creature’s behavior after the rescue unexplained. B09 asked for context instead of recommending when to introduce the threat. Checks of the writer inputs for A08 and A09 confirmed that the floor constraint and the corrected rescue motive reached the writer. A09 also received the crawl request. Reload retained the conversation. The replies still failed to follow it consistently.
+
+The signed-in journey, GM review, sealed transfer, production cutover and desktop and mobile verification remain open. The local results do not establish production readiness.
+
 ## G0 · A GM can always talk to Buddy
 
 Every deliberate nonempty Send or Enter appears once immediately. Keep accepting input while another turn runs or recovers. The GM never has to unlock an editor, save, choose a card, fix a session, repair storage or clear history to ask. Buddy owns context acquisition, delivery and recovery.
