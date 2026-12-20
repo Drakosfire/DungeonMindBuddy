@@ -113,6 +113,12 @@ The database already has a World-scoped unique idempotency key derived from the 
 
 The original baseline participates in replay identity. A repeated send with the original payload can recover after a pointer move. A changed baseline conflicts even when the same conversation became active again. To render a mixed Rules answer, apply the saved code-point ranges to the final text; join each Rules claim to its support IDs, then use the saved attempt and support digest to reopen its passage. Session summary citations carry pinned entry locators, and related native recap citations carry the admitted inspection scope and source selectors.
 
+### C3 · Isolate a failed action registration
+
+During a new opening, [eligibility checks](../../apps/live_control_server/services/conversation_opening.py) are independent. If one check raises, Buddy omits that operation and records only its registered key and the error type. A healthy operation can still be offered. Before claiming an operation, recheck the selected registration under the current principal and admission. A failed check grants no authority. Existing replies to pending choices still need their original owner. A refusal after selection remains a distinct recovery case.
+
+**Negative control on ce31cc0501e.** Throwing from the roster eligibility check turned the same creative question into a terminal delivery error on Home, Build and Adventure both with and without play. The [streamed regression](../../tests/test_plan_jev_harness.py) now requires one completed turn with the exact creative answer, no discovery and no repeat calls on replay. The [dispatch checks](../../tests/test_conversation_opening.py) inject errors in eligibility and start checks separately. A healthy Graph claim proceeds and the failed operation never reaches a claim. These checks use controlled provider responses.
+
 ### C3 · One World opening with or without optional tools
 
 A fresh World discussion previously asked Jev for a retrieval operation whenever it had neither an action nor an editor reader. The same message with a reader used `requested_work`. The [dispatcher](../../apps/live_control_server/services/plan_jev_dispatch.py) now records the opening version on the first pending World decision. The [contract](../../src/application_state/agent_conversation/jev_retrieval_contract.py) always offers discussion and a source request there. Optional capabilities add choices to that question. A request for a draft still requires a current reader. The version stays out of the model input.

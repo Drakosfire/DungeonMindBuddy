@@ -177,6 +177,35 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
         assert not executed
 
 
+@pytest.mark.parametrize("failure", ["eligible", "can_start"])
+def test_failed_offer_is_local_and_cannot_be_claimed(monkeypatch, failure, caplog):
+    from dataclasses import replace
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, PREPARE
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    adapter = _adapter("plan", "owner")
+    checks = []
+
+    def broken(*args):
+        checks.append(failure)
+        raise RuntimeError("private registration detail")
+
+    changes = dict(eligible=lambda *_: True, can_start=lambda _: True)
+    changes[failure] = broken
+    bindings = tuple(replace(b, **changes) if b.capability is PREPARE else b for b in opening.bindings())
+    monkeypatch.setattr(opening, "bindings", lambda: bindings)
+    claimed = []
+    monkeypatch.setattr(opening, "_claim_and_dispatch", lambda b, *_: claimed.append(b.capability.key))
+    assert opening.available(adapter) == (CONNECT.key,)
+    assert PREPARE.key in caplog.text and "private registration detail" not in caplog.text
+    opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=CONNECT.key), [], [], None)
+    with pytest.raises(AgentTurnServiceError):
+        opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=PREPARE.key), [], [], None)
+    assert claimed == [CONNECT.key]
+    assert checks == [failure, failure]  # Offer and its own claim only.
+
+
 def test_preview_never_grants_an_effect_and_run_has_no_connect():
     from application_state.agent_conversation.surface_action_catalog import CONNECT, conversation_work
     assert CONNECT.key not in opening.available(_adapter("play", "owner"))

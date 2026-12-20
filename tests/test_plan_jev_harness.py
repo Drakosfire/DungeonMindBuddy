@@ -262,6 +262,28 @@ def test_world_draft_opening(application_state_dsn, monkeypatch, tmp_path, surfa
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request)
 
 
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_world_discussion_with_failed_offer(application_state_dsn, monkeypatch, tmp_path, request, surface, caplog):
+    from dataclasses import replace
+    from application_state.agent_conversation.surface_action_catalog import PREPARE
+    from apps.live_control_server.services import conversation_opening
+
+    calls = []
+    def broken(request, principal):
+        calls.append(request.surface.surface_id)
+        raise RuntimeError("private registration detail")
+
+    bindings = tuple(replace(b, eligible=broken) if b.capability is PREPARE else b
+                     for b in conversation_opening.bindings())
+    monkeypatch.setattr(conversation_opening, "bindings", lambda: bindings)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+                             message_override="Imagine a strange complication at the pier.",
+                             writer_segments=[dict(kind="proposal", label="invented_idea", text="A bell rings underwater.")])
+    assert turn.assistant_text == "A bell rings underwater."
+    assert calls and set(calls) == {surface}
+    assert "prepare_combat" in caplog.text and "private registration detail" not in caplog.text
+
+
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
