@@ -775,3 +775,32 @@ it("finds owner cleanup without a local record or catalog row and never submits 
   await click("Done");
   expect(screen.queryByText(/Check pending deletions/)).toBeNull();
 });
+
+it("finishes catalog removal when browser request cleanup is denied", async () => {
+  enableDeletion();
+  vi.mocked(deletion.discoverDeletions).mockResolvedValue([{world_id:"w", operation_id:crypto.randomUUID()}]);
+  vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse({w:"complete"}));
+  const key = "dmb:world-question:v1:user%3Aowner:w";
+  localStorage.setItem(key, "saved");
+  const refresh = vi.fn();
+  window.addEventListener("dmb:world-catalog-changed", refresh);
+  const remove = Storage.prototype.removeItem;
+  const denied = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(this: Storage, name) {
+    if (this === localStorage && name === key) throw new DOMException("Denied", "SecurityError");
+    remove.call(this, name);
+  });
+  try {
+    render(<WorldLibrary close={vi.fn()} />);
+    await click("Check pending deletions (1)");
+    await click("Check pending deletions");
+    await click("Done");
+    expect(denied).toHaveBeenCalledWith(key);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("checkbox", {name:"Select Alpine"})).toBeVisible();
+    expect(screen.queryByRole("checkbox", {name:"Select Willow"})).toBeNull();
+  } finally {
+    denied.mockRestore();
+    localStorage.removeItem(key);
+    window.removeEventListener("dmb:world-catalog-changed", refresh);
+  }
+});

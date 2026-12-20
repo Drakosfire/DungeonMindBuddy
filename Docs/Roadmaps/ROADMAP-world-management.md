@@ -710,6 +710,7 @@ retained copies. Use the delivery writers' key builders and one key
 snapshot per group. Storage failure must leave catalog refresh and exit
 usable. In the paired Chromium fixture, the completed request disappeared
 while the interrupted one remained until fresh-tab recovery. A different
-account and the excluded World kept their keys. 171 focused tests passed.
+account and the excluded World kept their keys. 172 focused tests passed,
+including catalog refresh and exit from the result panel on storage denial.
 This does not retire unscoped drafts, session copies or live writers in
 other tabs. No production registration.
