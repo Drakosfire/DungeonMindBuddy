@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
-import {RulesLawyer} from './RulesLawyer';
+import {RulesLawyer, Ruling} from './RulesLawyer';
 import {askBook,booksFor,readRuling,StaleBook} from './lawyerApi';
 import * as auth from '../auth/HostedAuthGate';
 import * as worlds from '../selectedWorld/SelectedWorldContext';
@@ -121,4 +121,23 @@ it('opens a longer native question only in a local review Toolbox with the editi
     expect(await screen.findByRole('textbox')).toHaveAttribute('maxlength','1600');
     expect(screen.getAllByRole('option')).toHaveLength(1);
   } finally {vi.unstubAllEnvs()}
+});
+
+it.each([false,true])('uses physical pages without inferred Precision headings (saved=%s)',saved=>{
+  const book={...books[0],book:'precision_srd_521'};
+  const source={id,page:null,section:'PDF pp. 5, 6 · Adjacent column',text:'Original passage'};
+  const turn={question:'What applies?',answer:{...answer,passages:[source]}};
+  render(<Ruling book={book} turn={turn} saved={saved}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Source 1 · PDF pp. 5, 6'}));
+  expect(screen.getByText('PDF pp. 5, 6')).toBeVisible();
+  expect(screen.queryByText(/Adjacent column/)).toBeNull();
+  expect(screen.getByText('Original passage')).toBeVisible();
+});
+
+it('preserves a published section even when its text resembles a native location',()=>{
+  const section='PDF p. 5 · Published label';
+  const turn={question:'What applies?',answer:{...answer,passages:[{...answer.passages[0],section}]}};
+  render(<Ruling book={books[0]} turn={turn}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Source 1 · page III'}));
+  expect(screen.getByText(section)).toBeVisible();
 });

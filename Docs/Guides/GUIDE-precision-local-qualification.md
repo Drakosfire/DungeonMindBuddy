@@ -55,6 +55,9 @@ Versatile definition. One heading was misleading. Page 5 contains the
 rounding rule under Round Down, while the index associated it with Ability
 Modifiers. The page and quoted rule were correct. Do not present inferred
 section metadata as verified source headings.
+The local reader now shows only the physical page locator alongside the
+source body for new and saved Precision citations. Existing search metadata
+and the Writer payload are unchanged. The upstream label still needs review.
 
 ## Usage
 
