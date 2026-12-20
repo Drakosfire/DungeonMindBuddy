@@ -4,7 +4,7 @@ import { agentSurfaceLabel, surfaceContextSubtitle } from "./surfaceContextDispl
 import { useAskPluginSlot, useOwnedAskHostRef } from "./AskPluginSlot";
 import { createPortal } from "react-dom";
 import { useAgentInteraction } from "./useAgentInteraction";
-import dungeonBuddyAgentImage from "../assets/dungeonbuddy-agent-launcher.webp";
+import {AgentLauncher} from "./AgentLauncher";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Document workspaces own the dock. Chrome supplies their launcher and hosts Run. */
@@ -45,24 +45,10 @@ export function AgentInteractionChrome() {
   }, []);
   const effectivePlayLayout = narrowPlay && placement === "side" ? "bottom" : placement;
 
-  const launcher = (
-    <div className="plan-agent-bar agent-interaction-bar" data-testid="agent-interaction-bar">
-      <button
-        ref={launcherButton}
-        type="button"
-        onClick={() => {
-          if (surfaceId === "play" || surfaceId === "build") launcherFocus.current = surfaceId;
-          setPaneOpen(true);
-        }}
-        aria-expanded={open}
-        aria-label="Open"
-        title={title}
-        data-testid="agent-interaction-open" data-guided-control={open ? undefined : "memory"}
-      >
-        <img src={dungeonBuddyAgentImage} alt="" aria-hidden="true" />
-      </button>
-    </div>
-  );
+  const launcher = <AgentLauncher buttonRef={launcherButton} open={open} label="Open" title={title} onOpen={()=>{
+    if (surfaceId === "play" || surfaceId === "build") launcherFocus.current = surfaceId;
+    setPaneOpen(true);
+  }}/>;
 
   // A document workspace owns an available conversation dock even before a
   // saved object is ready for agent execution. Readiness stays with the composer.

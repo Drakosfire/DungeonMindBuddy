@@ -119,7 +119,7 @@ class PlanJevDriver:
         self.shared_build_pages = shared_explicit_page_work(execution) is not None
         if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
             self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
-        if self.shared_build_pages:
+        if self.shared_build_pages or execution.policy.action.surface_id == "world":
             self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
@@ -188,18 +188,24 @@ class PlanJevDriver:
                    for event in self.adapter._broker_execution().events)
 
     def _related_saved_page_candidates(self):
-        kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
-                "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
-                "New connected-page review needs a relevant saved page origin.")
+        pages = self.related_saved_pages
+        if not pages:
+            return ()
         from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
 
-        pages = self.related_saved_pages
-        if (pages and not self.shared_build_pages and self.adapter.request.surface.surface_id == "plan"
-                and self.page_matches is None and any(
-                    type(event) is NativePlanAuthorScopeObservedV1
-                    and event.scope_observation.requested_work == "discuss"
-                    and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
-                    for event in self.adapter._broker_execution().events)):
+        world = getattr(self.adapter.request, "world_question", False)
+        kind = "Saved authored Worldbuilding page"
+        if world:
+            kind += ". Read for authored facts. This cannot prove what happened in play."
+        elif not self.shared_build_pages:
+            kind += ("; read its exact current saved text, not played truth. "
+                     "New connected-page review needs a relevant saved page origin.")
+        plan_lookup = not world and self.adapter.request.surface.surface_id == "plan" and any(
+            type(event) is NativePlanAuthorScopeObservedV1
+            and event.scope_observation.requested_work == "discuss"
+            and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
+            for event in self.adapter._broker_execution().events)
+        if self.page_matches is None and (world or plan_lookup):
             from .build_related_pages import navigation_matches
             self.page_matches = navigation_matches(self.adapter.request, pages.values())
 
@@ -209,7 +215,9 @@ class PlanJevDriver:
                 return kind
             return kind + " Request terms in one saved paragraph (navigation only): " + ", ".join(hits)
 
-        return tuple(RetrievalCandidate(handle=handle, label=page.title,
+        from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+        return tuple(RetrievalCandidate(handle=handle,
+            label=(project_retained_source_markdown(page.title).strip() or "Untitled page") if world else page.title,
             kind=description(page))
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
@@ -250,6 +258,9 @@ class PlanJevDriver:
                 for match in query.assertion_matches if match.assertion_id not in self.native_assertion_attempts)
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
+        if getattr(self.adapter.request, "world_question", False):
+            from application_state.agent_conversation.world_session_selection import candidates
+            result.extend(candidates(self.adapter._broker_execution().events))
         result.extend(self._saved_statblock_candidates())
         result.extend(self.native_sources.offered(view=source_view) if source_view is not None
                       else self.native_sources.offered())
@@ -341,12 +352,17 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'native_retrieval'})
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
+        from .world_conversation_catalog import discover_world_catalogs
+        pages, sessions = discover_world_catalogs(adapter)
         settlement = NativePlaySourceSettledV1(
+            world_pages=pages, world_sessions=sessions,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
+        if pages:
+            self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
 
@@ -441,20 +457,37 @@ class PlanJevDriver:
 
             def acquire_other(handle, following):
                 nonlocal combined_pages
-                if handle in self.saved_statblocks:
+                from application_state.agent_conversation.world_session_selection import PREFIX, WorldSessionRead
+                if handle.startswith(PREFIX):
+                    from uuid import uuid4
+                    from .agent_turn_service import _require_fresh_execution_append
+
+                    adapter = self.adapter
+                    read = WorldSessionRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+                        handle=handle, selection_event_id=admitted.event_id, record=None)
+                    adapter.turn = _require_fresh_execution_append(adapter.fence.append(
+                        "record_world_session_read", "event", read, authorize=adapter.authorize_saved_context))
+                elif handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
                     if self.shared_build_pages or handle in combined_pages:
                         return
+                    from .build_related_pages import WorldPageUnavailable
                     if (following and admitted_source_selection is not None
+                            and (not self.adapter.request.world_question or len(page_handles) == 1)
                             and tuple(handles) == (*page_handles, *following)
                             and set(following) <= native_handles
                             and not self.attempted_related_pages.intersection(page_handles)):
                         from .build_related_pages import acquire_plan_pages_with_passages
 
-                        grants = acquire_plan_pages_with_passages(self.adapter,
-                            (self.related_saved_pages[page] for page in page_handles),
-                            dispatch.selection_event, following)
+                        try:
+                            grants = acquire_plan_pages_with_passages(self.adapter,
+                                (self.related_saved_pages[page] for page in page_handles),
+                                dispatch.selection_event, following)
+                        except WorldPageUnavailable:
+                            self.attempted_related_pages.update(page_handles)
+                            self.gaps.append("saved_page_unavailable")
+                            return
                         combined_pages = page_handles
                         self.attempted_related_pages.update(combined_pages)
                         return grants
@@ -463,7 +496,10 @@ class PlanJevDriver:
                     self.attempted_related_pages.add(handle)
                     from .build_related_pages import acquire_plan_page
 
-                    acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    try:
+                        acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    except WorldPageUnavailable:
+                        self.gaps.append("saved_page_unavailable")
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')

@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest import TestCase
 
-from .probes import reviewed_counts
+from rules_precision.probes import reviewed_counts
 from .score_routes import paired
 
 

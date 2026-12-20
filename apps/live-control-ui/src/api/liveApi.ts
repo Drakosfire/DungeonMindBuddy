@@ -715,11 +715,13 @@ export async function getWorldAgentNewConversationStatus(
 export async function postWorldAgentNewConversation(
   worldId: string,
   request: WorldAgentNewConversationRequestV1,
+  signal?: AbortSignal,
 ): Promise<WorldAgentNewConversationResponseV1> {
   return apiFetch<WorldAgentNewConversationResponseV1>(
     `/api/live/agent/worlds/${encodeURIComponent(worldId)}/conversation/new`,
     {
       method: "POST",
+      ...(signal && {signal}),
       body: JSON.stringify(request),
     },
   );

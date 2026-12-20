@@ -2,7 +2,11 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
+import {isConversationGraphWriteReceipt,isSavedPassage,validQuestion} from "../api/conversationLibraryApi";
+import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
+import {LiveApiError} from "../api/liveTransport";
+import {QuestionUnavailable} from "./conversationController";
 import type {Delivery, SavedReply, Submit} from "./conversationController";
 
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -16,6 +20,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     schema:"dmb_agent_turn_request_v1", turn_id:message.key, client_thread_id:message.key,
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
+    ...(message.origin.saved && {origin_work:message.origin.saved}),
     primary_work:null, client_work_state:"none", message:message.text,
     graph_request:{mode:"world", world_id:world, campaign_id:null, revision_pin:null,
       focus:{kind:"none", campaign_id:null, session_id:null}},
@@ -46,12 +51,37 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       || saved.provenance.surface_instance_id !== message.origin.instance
       || saved.provenance.surface_resolution !== "resolved"
       || !record(saved.provenance.primary_work) || saved.provenance.primary_work.resolution !== "absent"
-      || saved.provenance.direct_graph_write || saved.provenance.graph_write_root_turn_id
-      || saved.graph_write_receipt != null
       || !(saved.assistant_text === null || typeof saved.assistant_text === "string")
       || (saved.status === "completed" && !saved.assistant_text?.trim()))
     throw new Error("Saved discussion identity or content mismatch.");
+  const {direct_graph_write:direct,graph_write_root_turn_id:root,capability_reply:capability} = saved.provenance;
+  const graph = saved.graph_write_receipt;
+  const passage = saved.saved_passage;
+  if ((direct != null || root != null) && (direct !== true || root !== saved.turn_id || capability != null))
+    throw new Error("Unexpected operation identity.");
+  if (graph !== undefined && (saved.status !== "completed" || direct !== true || passage !== undefined
+      || !isConversationGraphWriteReceipt(graph,saved.provenance)))
+    throw new Error("Invalid saved Graph receipt.");
+  if (passage !== undefined && (saved.status !== "completed" || direct != null || !isSavedPassage(passage,saved)))
+    throw new Error("Invalid saved passage.");
+  const {user_question:question,previous_question:previous} = saved;
+  if (question !== undefined && (saved.status !== "completed" || capability !== true || passage !== undefined
+      || !validQuestion(question,saved.turn_id)))
+    throw new Error("Invalid saved question.");
+  if (baseline.question_answer && (graph || question || passage) && previous === undefined)
+    throw new Error("Missing question transition.");
+  if (previous !== undefined && (saved.status !== "completed" || (direct !== true && capability !== true)
+      || !uuid(previous) || previous === saved.turn_id
+      || (baseline.question_answer && previous !== baseline.question_answer.question_turn)))
+    throw new Error("Invalid question transition.");
   return {
+    ...(saved.status === "completed" && saved.citation_preview != null && {
+      citation_preview:readSavedCitationPreview(saved.citation_preview,world,message.origin.surface,saved.assistant_text),
+    }),
+    ...(question && {user_question:question}),
+    ...(previous && {previous_question:previous}),
+    ...(graph && {graph_write_receipt:graph}),
+    ...(passage && {saved_passage:passage}),
     world, conversation:saved.conversation_id, key:message.key, turn:saved.turn_id,
     sequence:saved.sequence, revision:saved.revision, status:saved.status,
     origin:message.origin, text:saved.user_text, answer:saved.status === "completed" ? saved.assistant_text : null,
@@ -73,7 +103,7 @@ export async function readDiscussion(delivery: DiscussionLookup, current: ScopeC
   const result = await getWorldTurnOutcome(delivery.world, delivery.message.key,
     delivery.baseline.expected_active_conversation_id, {signal});
   check(delivery, current, signal);
-  if (record(result) && result.status === "unseen") return null;
+  if (record(result) && result.status === "unseen" && Object.keys(result).length===1) return null;
   if (!record(result) || result.status !== "found") throw new Error("Invalid discussion outcome.");
   return decodeDiscussion(delivery, result.saved_turn);
 }
@@ -136,6 +166,11 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
       return saved;
     } catch (error) {
       verify();
+      // Only an explicit admission refusal rules out dispatch. Lost replies still use exact recovery.
+      if (delivery.baseline.question_answer && error instanceof LiveApiError) {
+        if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
+        if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");
+      }
       const found = await readDiscussion(delivery, current, signal);
       if (!found) throw error;
       return found;

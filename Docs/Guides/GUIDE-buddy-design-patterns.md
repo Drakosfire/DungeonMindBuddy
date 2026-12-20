@@ -79,7 +79,7 @@ Allow larger text and recovery messages to expand the rows when necessary.
 - In Build, open New page for Blank page or Import a document. The folder beside Toolbox in the main navbar opens the Build picker (Alt+Shift+O).
   Use this same folder on narrow screens. Choose a World first if needed.
   Outside Build, load the catalog on demand and navigate only on selection.
-  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lookup, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
+  Keep destructive controls in Build and inline reference links in the reader. Group Rules Lawyer, Statblocks, Link node and Images in Toolbox. Retain owner admission checks and restore focus on Escape.
 - In compact Build, use a continuous chrome surface with a fine divider.
   Underline the active route and selected document type. Let the title
   share the document's serif character. Reserve the filled accent for
@@ -435,3 +435,21 @@ Use Select shown for loaded pages and Select all matching only for a complete
 result set. Show the selected total and the number outside the current view.
 Review every target before a permanent World deletion. Preserve existing
 conversation lifecycle rules. See the [shared selection contract](../Design/ARCHITECTURE-surface-interaction-layer.md#library-selection).
+
+Keep Review deletion with the selection actions in the shared Library
+drawer. Hide it until the signed-in owner has a selection and the service
+advertises deletion. Replace the list with a focused review in the drawer.
+Name all included and excluded Worlds, disambiguate identical names with
+IDs, and keep shared counts per World. Show one permanent action with the
+eligible count. Keep Cancel beside it, wrapping when space runs out. Escape
+returns to search outside submission. Closing the Library restores the
+launcher. Show pending receipt checks above search even if the original
+World no longer appears.
+
+### Rules Lawyer
+
+Use the navbar Toolbox on every signed-in surface. Show the current rulebook and editable starters in the same panel. Enter sends, Shift+Enter adds a line. The original gavel accompanies real work only, with a text alternative for reduced motion. Treat streaming text as provisional. Numbered citations open complete retrieved passages inline. Escape closes the focused passage before dismissing the Toolbox.
+
+Keep up to twelve recent exchanges per account, World and published edition in this tab. Clear chat removes that thread. Closing mid-request retains the question for deliberate resubmission. Send at most three supported exchanges for context. A new edition begins a separate discussion. The local operator pilot reader remains available without hosted books.
+
+**Saved Rules** follows the selected edition. Only a cited ruling offers ☆ Save rule. Keep its question, answer and passage snapshots on this browser, scoped to the admitted account, World and edition. Reopening requires the current catalog. Clearing chat leaves saved references intact. Remove saved rule affects only the selected reference. The standalone app's saved collection is separate.

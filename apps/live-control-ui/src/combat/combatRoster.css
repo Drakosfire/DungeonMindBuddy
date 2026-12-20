@@ -484,3 +484,34 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
   text-align:center;
 }
 .combat-command-row > details > summary[aria-label="Encounter options"]::after { content:none; }
+
+:is(.combat-statblock-projection, .combat-mechanics-dialog):has(> .combat-sheet-nav:not([hidden])) { padding-top: 0; }
+.combat-sheet-nav:not([hidden]) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  background: var(--ui-background-app);
+  padding: .5rem 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.combat-sheet-nav button { text-transform: capitalize; font-size: .82rem; }
+.combat-sheet-nav button[aria-current] { text-decoration: underline; text-underline-offset: .25em; }
+.combat-statblock-projection .statblock-renderer--campaign .statblock-campaign-grid { grid-template-columns: minmax(0, 1fr); }
+.combat-sheet-controls { display:flex; gap:.25rem; padding-right:.4rem; border-right:1px solid var(--ui-border-subtle); }
+.combat-roster-workspace .combat-roster-table tr.combat-defeated-heading td {
+  grid-column: 1 / -1;
+  padding: .35rem;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.combat-defeated-heading button { margin-right: .5rem; }
+.combat-roster-defeated-row .combat-roster-row-actions button[aria-pressed=true]:first-child { width:auto; }
+
+/* Play scrolls inside a drawer. Size the sheet against that scrollport so
+   the bottom of the grid cannot push its controls behind the turn rail. */
+.surface-projection-body:has(.combat-statblock-projection) { container-type: size; }
+.surface-projection-body .combat-statblock-projection {
+  max-height: min(70dvh, max(12rem, calc(100cqh - var(--combat-turn-rail-height, 0px) - .5rem)));
+}

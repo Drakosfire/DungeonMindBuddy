@@ -97,7 +97,7 @@ def main():
 
     def construct():
         nonlocal setup, init, search
-        if "evals.precision.snapshot" in sys.modules:
+        if "rules_precision.snapshot" in sys.modules:
             raise RuntimeError("Run each arm in a fresh process")
         args.output.mkdir()
         start = time.perf_counter()
@@ -107,28 +107,25 @@ def main():
             else root
         )
         setup = time.perf_counter() - start
-        os.environ.update(
-            PRECISION_INPUT=str(corpus),
-            PRECISION_MPNET=str(root / "mpnet"),
-            PRECISION_ETTIN=str(root / "ettin"),
-            HF_HUB_OFFLINE="1",
-            TRANSFORMERS_OFFLINE="1",
-            CUDA_VISIBLE_DEVICES="",
-        )
         start = time.perf_counter()
         if args.without_srd_routes:
-            from .snapshot import bundle
+            from rules_precision.reader import open_reviewed
 
-            bundle["without_srd_routes"] = True
+            search, observed = open_reviewed(corpus, CONTROL, MODELS)
+        else:
+            os.environ.update(
+                PRECISION_INPUT=str(corpus),
+                PRECISION_MPNET=str(root / "mpnet"),
+                PRECISION_ETTIN=str(root / "ettin"),
+                HF_HUB_OFFLINE="1",
+                TRANSFORMERS_OFFLINE="1",
+                CUDA_VISIBLE_DEVICES="",
+            )
+            from rules_precision import pipeline, probes
 
-        from . import pipeline, probes
-
-        search = pipeline.search
-
+            search = pipeline.search
+            observed = probes.measure()
         init = time.perf_counter() - start
-        observed = probes.measure()
-        if args.without_srd_routes:
-            observed.update(probes.route_counts(pipeline))
         print(json.dumps(observed), flush=True)
         return observed
 

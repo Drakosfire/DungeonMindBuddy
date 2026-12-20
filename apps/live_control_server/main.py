@@ -149,6 +149,8 @@ from apps.live_control_server.services.hosted_native_graph_access import (
     WORLD_LOOKUP_PATH,
     WORLD_INITIALIZE_GRAPH_PATH,
     hosted_owner_collection,
+    hosted_owner_inventory,
+    hosted_owner_deletion,
     hosted_owner_creation,
     resolve_hosted_build_pdf_world,
     resolve_hosted_saved_artwork,
@@ -247,6 +249,8 @@ def _load_graph_preview_router():
 
 HOSTED_WORLD_COLLECTION_AUTHORIZERS = {
     ("GET", WORLD_COLLECTION_PATH): hosted_owner_collection,
+    ("POST", f"{WORLD_COLLECTION_PATH}/inventory"): hosted_owner_inventory,
+    ("POST", f"{WORLD_COLLECTION_PATH}/deletion"): hosted_owner_deletion,
     ("POST", WORLD_COLLECTION_PATH): hosted_owner_creation,
 }
 
@@ -344,6 +348,8 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/graph-preview/automatic-markdown-reader"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/media/images/preparations/list"): resolve_hosted_image_history,
     ("GET", "/api/live/rules/catalog"): resolve_hosted_rules_lookup,
+    ("GET", "/api/live/rules/books"): resolve_hosted_rules_lookup,
+    ("POST", "/api/live/rules/worlds/{world_id}/ask"): resolve_hosted_conversation_world,
     ("GET", "/api/live/rules/query"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/passages/{citation_id}"): resolve_hosted_rules_lookup,
 
@@ -377,6 +383,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/prompt"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}"): resolve_hosted_conversation_world,
+    ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): resolve_hosted_context_trace_world,

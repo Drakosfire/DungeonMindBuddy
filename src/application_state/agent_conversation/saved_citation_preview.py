@@ -1,5 +1,7 @@
 """Stored answer presentation only; exact source reads retain admission ownership."""
 
+from hashlib import sha256
+
 from pydantic import ValidationError
 from application_state.errors import ApplicationStateIntegrityError
 from .rules_authority_reads import validate_base_composition_summary
@@ -31,6 +33,7 @@ _SEGMENTS = {
     "draft_reference_claim",
     "related_page_claim",
     "session_summary",
+    "session_record_claim",
 }
 
 
@@ -57,6 +60,29 @@ def project(row):
         return details_required("unsupported_completion")
     try:
         completion = codec.model_validate(raw)
+    except (ValidationError, ValueError, TypeError, AttributeError, KeyError):
+        return details_required("invalid_presentation")
+    return _present(row, completion)
+
+
+def delivery_preview(turn):
+    """Reuse the already validated base Turn. Never load a source or a current page."""
+    completion = getattr(turn, "completion", None)
+    if (not isinstance(completion, SurfaceNativeCompletionV1)
+            or not (any(getattr(completion, name, ()) for name in _FAMILIES)
+                    or completion.saved_source_citations
+                    or any(s.kind in {"session_summary", "related_page_claim", "session_record_claim"} for s in completion.answer_segments))):
+        return None
+    context = getattr(turn.graph_context_receipt, "work_context", None)
+    preview = _present({
+        "surface_id": turn.provenance.surface_id, "world_id": turn.world_id,
+        "assistant_text": turn.assistant_text, "citation_source_basis": getattr(context, "source_basis", None),
+    }, completion)
+    return preview if preview["status"] == "ready" else None
+
+
+def _present(row, completion):
+    try:
         if (
             completion.surface_id != row["surface_id"]
             or "\n".join(s.text for s in completion.answer_segments)
@@ -89,6 +115,9 @@ def project(row):
                 return details_required("invalid_presentation")
         if completion.surface_id != "plan" and any(s.kind == "session_summary" for s in completion.answer_segments):
             return details_required("unsupported_sources")
+        if any(s.kind == "session_record_claim" and s.world_id != row["world_id"]
+               for s in completion.answer_segments):
+            return details_required("invalid_presentation")
         related = [s for s in completion.answer_segments if s.kind == "related_page_claim"]
         if any(s.page.world_id != row["world_id"] for s in related):
             return details_required("invalid_presentation")
@@ -110,6 +139,10 @@ def project(row):
             "status": "ready",
             "surface_id": completion.surface_id,
             "answer_segments": [
+                dict(kind=s.kind, text=s.text, world_id=s.world_id, read_id=str(s.read_event_id),
+                     title=s.title, source=s.source, ended_at=s.ended_at, record_sha256=s.support.record_sha256,
+                     quote_sha256=sha256(s.support.quote.encode()).hexdigest())
+                if s.kind == "session_record_claim" else
                 s.model_dump(mode="json", by_alias=True) if s.kind in {"session_summary", "related_page_claim"} else {
                     "kind": s.kind,
                     "text": s.text,

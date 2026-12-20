@@ -2,6 +2,10 @@
 
 Offline diagnostic, frozen before automatic substitution. The control has access to reviewed knowledge. Never qualify automatic ingestion from this result. No Writer, live service, extraction or archived Python execution.
 
+## Shared reader
+
+[Reader modules](../../src/rules_precision/) run in one isolated process per verified corpus. The snapshot loads once at import. Set the offline model paths and route selection before importing the pipeline. Keep benchmark data, evaluation and admission in this package. No runtime edition is approved by this move.
+
 ## Reproduce
 
 Use a fresh process in Buddy. Set DUNGEON_RESEARCH_ROOT to the trusted DungeonOverMind checkout. Set FIXTURE to the historical server-bundle directory containing inputs.json, both NPY files, mpnet and ettin. BENCHMARK is the saved 3B-full-srd folder. EVIDENCE is precision-integrated-candidate-local.json. OUT must be new. Keep private mounts, receipts and packets under Projects.
@@ -9,6 +13,7 @@ Use a fresh process in Buddy. Set DUNGEON_RESEARCH_ROOT to the trusted DungeonOv
 Copy reproduction.json to PLAN and supply a substantive repeat_reason for any repeat. The shared research gate checks all nine inherited capabilities, evidence, queries, scoring and physical crosswalk. A control replay needs no automatic graph. The CPU environment needs the archived torch, transformers, numpy, safetensors, tokenizers and ONNX Runtime dependencies. Run the separate evaluator with tiktoken and its cached o200k_base encoding.
 
 ```sh
+export PYTHONPATH=src:.
 export PYTHONHASHSEED=0 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
 python -m unittest evals.precision.test_verify
@@ -135,3 +140,197 @@ preflight receipt together. Reject changed shortlists or reranker picks.
 The paired report compares complete citation alternatives, page-labelled
 tokens and local retrieval times before serialization. It measures the
 bundle as a whole. It cannot qualify automatic construction or transfer.
+
+For parity after a package change, compare the gated replay with the pinned
+3F L packets. Supply the private archived packet file as L_PACKETS. Run the
+following only in the evaluator environment and verify the corresponding
+completed preflight receipt separately. Only elapsed and scorer times may differ.
+
+```sh
+python -m evals.precision.verify_l "$BENCHMARK" "$L_PACKETS" "$OUT"
+```
+
+## Same-edition comparison with the server evidence endpoint
+
+[OverMind #155](https://github.com/Drakosfire/DungeonOverMind/pull/155)
+pins the loader, hybrid search, encoder and evidence projection at
+[server #58](https://github.com/Drakosfire/DungeonMindServer/pull/58).
+Use the reviewed L bundle's 7,040 ordered chunks and MPNet vectors.
+Project the same bodies, section, physical pages and table type to
+the server loader. Do not supply reviewed relations or fabricate related
+links. Invoke the local endpoint function directly without conversation
+hints, network requests, generation or any production book changes.
+
+Receipt 9047a18e917b8d1cc03b4ba9 verified active dense and lexical scoring,
+1,074 table aliases and a 12-passage probe. The first attempt stopped on
+an ambiguous identity. The corrected run withheld two ambiguous passages
+on two questions from scoring. Missing identities still abort the run.
+Three questions exceeded the server's 800-character limit.
+
+| Admitted by both | Groups | Complete | Median credited passages |
+| --- | ---: | ---: | ---: |
+| Reviewed L | 412/420 | 103/110 | 210 |
+| Server hybrid | 220/420 | 30/110 | 12 |
+
+All 220 groups credited to hybrid were also recovered by L. Counting
+rejected inputs as empty, L recovered 429/440 and completed 104/113.
+Hybrid recovered 220/440 and completed 30/113. The difference includes
+passage budget and reviewed knowledge. It cannot establish the effect
+of a specific graph operation, speed to ruling, answer quality or automatic
+readiness. The server does not thereby publish this edition.
+
+For a justified repeat only, copy server.json with repeat_reason. Use a
+fresh process in the offline server Python environment, a private output
+path, a server Git checkout containing the pinned commit, the ingestion
+archive and the verified L bundle. Keep scores and traces local.
+
+```sh
+python -m evals.precision.server_compare "$PLAN" "$ARCHIVE" "$BUNDLE" "$SERVER" "$OUT"
+```
+
+## Saved H binding audit
+
+[OverMind #151](https://github.com/Drakosfire/DungeonOverMind/pull/151)
+registers the frozen ledger, H, proposals and evaluation. The local receipt
+793419fb9deab809919d32db verified 113 joins, 440 groups, 13,305 linked
+units, 7,343 nonempty normalized subjects and a live scope probe. No new
+retrieval, extraction, inference or candidate graph. Keep the report local.
+
+For each of 74 H misses the 3D ledger picks one alternative. Each flag must
+hold for every missing unit of that alternative. Different flags may have
+different witnesses and overlap. The 104 missing unit occurrences span
+71 fully bound groups. In 40 groups each missing unit has a proposal with
+explicit scope. In 39 each has one with conditions. For 13 each missing
+unit shares a proposal with a passage in the final packet, even when an
+earlier ledger category took priority. This is a support assembly lead.
+Final membership cannot establish visibility during ranking.
+
+Only two groups had another proposal on a returned passage with the same
+literal subject and nonempty matching scope for each missing unit. None
+of the 31 wide-only groups did. Reject literal subject and scope equality
+as a standalone repair for these selected alternatives. This result does
+not score other alternatives, imply semantic identity or recover K overlaps.
+Hold automatic promotion. Keep L as the reviewed reference.
+
+For an admitted repeat only, supply a copy of binding-audit.json with
+repeat_reason and a new report path. ARCHIVE contains 3B-full-srd and
+3D-precision. The evaluator reads private records only after hash checks.
+
+```sh
+python -m evals.precision.binding_audit "$PLAN" "$ARCHIVE" "$REPORT"
+```
+
+## Verify the local delivery boundary
+
+Use [OverMind #152](https://github.com/Drakosfire/DungeonOverMind/pull/152)
+and Buddy's locked application environment. The evaluator reads the approved
+SRD source artifact and saved L selections. No gold or archive ID enters
+the message. It checks the actual prepared request, calls the real authorizer
+and always denies transport. Require a known-not-sent event. The HTTP client
+has a mock transport and a dummy credential. There is no provider inference.
+
+For an authorized repeat, copy delivery.json and supply repeat_reason.
+ARCHIVE contains 3B-full-srd and 3F-precision. ARTIFACT is the pinned
+server-bundle inputs.json. Use a fresh private output path.
+
+```sh
+python -m evals.precision.delivery "$PLAN" "$ARCHIVE" "$ARTIFACT" "$REPORT"
+```
+
+Receipt e4ab1049f4658d6d37cf026f. Initial construction exposed an intake
+limit and stopped. Corrected accounting kept 113 questions and reported
+three over 800 characters separately. For the 110 admitted questions, all
+questions, histories, source texts and headings survived and the last alias resolved. Zero
+dispatch rejections. Largest serialized body 99,372 bytes with no history
+and 125,890 with three maximum-length ASCII exchanges. This uses one
+selection per question. It does not measure combined follow-up retrieval,
+Unicode worst cases, answer quality or production latency. Full delivery
+remains unqualified while intake excludes questions.
+
+## Final support completion on H
+
+[OverMind #153](https://github.com/Drakosfire/DungeonOverMind/pull/153)
+pins the automatic H packets, original grades, automatic snapshot, physical
+crosswalk, passages and evaluation. The assembly function sees only the
+original IDs, owners and their cited supports. It never follows a second
+hop. A support trace gives a reason to inspect another passage, without
+establishing a rule dependency.
+
+Receipt 38867449988305aae71c9bbf reproduced the original H group flags on
+113 questions. Completing those supports reached 379/440 groups and 76/113
+complete, up 13 groups and six complete questions with no losses.
+It added 12,234 passage occurrences, median 101 per question. Median
+page-labelled volume rose from 8,916 to 13,208 o200k_base tokens, maximum
+21,311. Keep this as a candidate only. It passes the planned volume and
+gain checks but falls short of reviewed L. A fresh blind test and source
+review are still necessary. No retrieval, writer or paid inference ran.
+
+For an admitted repeat, copy support-audit.json and supply repeat_reason.
+Use the local o200k_base cache, ARCHIVE containing 3B-full-srd and
+3D-precision and a fresh private output directory for the trace and summary.
+
+```sh
+python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT"
+```
+
+## Qualifier mentions after support completion
+
+[OverMind #154](https://github.com/Drakosfire/DungeonOverMind/pull/154)
+registered the single forward step from a bound condition, exception,
+timing or scope field. Match a whole heading in both the proposal field
+and the physical unit. Prefer the longest heading at a word boundary and
+require a unique destination unit in H. Exclude self links. These text
+matches cannot establish semantic dependencies.
+
+The first run (13019a6ad2eba13848e4fe98) dropped punctuation-ending
+headings before matching. This could select a shorter prefix. The corrected
+run retains those headings and matches names beginning with a letter or
+digit. The correction reduced additions from 371 to 360 with no score change.
+Receipt f5a8d60be03d26751f972c70 reproduced 12,234 support additions and
+379/440 groups, 76/113 complete. Construction found 152 unique headings,
+156 condition and 18 exception match occurrences. The extra step traced
+360 added passages across packets. All 440 group flags were unchanged.
+**Reject this expansion.** It gives no recovery and increases volume.
+This says nothing about ambiguous or multi-unit destinations. Hold automatic
+promotion. Keep reviewed L as the reference.
+
+The prior support audit joined bodies with literal backslash-n pairs.
+Reproducing that convention gives median tokens 13,208 and 13,262.
+Using two actual newlines gives 12,754 and 12,777 respectively. Neither
+is a provider cost measurement. The summary reports both conventions.
+Nested gains compare to raw H. Incremental gains compare to H with support
+completion. Keep the per-question traces private.
+
+Only for a justified repeat, copy mentions.json with repeat_reason, use
+the same archive and tokenizer cache as the support audit and a fresh OUT.
+
+```sh
+python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT" --mentions
+```
+
+## Reviewed reader startup
+
+The L runner and future serving process use the same
+[reader bootstrap](../../src/rules_precision/reader.py). Start a dedicated
+process with hash seed zero and a trusted read-only artifact mount. The
+caller must supply reviewed digests independently of that mount. The worker
+validates both vector files, the source snapshot and the complete model
+inventory before loading indexes. It requires positive live capability
+measurements and disables the five specialized routes before construction.
+Startup failure retires that process. Serialize calls within one worker.
+The bootstrap imports no evaluator and grants no publication authority.
+
+Use PYTHONPATH=src:. for the bare checkout, including the 3B preflight
+CLI. The L replay now includes live probes and the worker's independent
+verification in startup time. Compare per-question timings separately.
+
+### Local review admission
+
+Receipt `0ed6725dd17006bc2bbb705d` supersedes the 800-character admission
+result for the local Precision book only. The original 113 L selections
+passed serialization with both empty history and three exchanges of
+1,600 question and 8,000 answer ASCII characters. Maximum request sizes
+were 99,372 and 128,290 bytes respectively. All 226 requests preserved
+the question, history, headings, passages and final alias. Transport was
+blocked. This replay measures neither fresh contextual retrieval nor
+provider acceptance, ruling quality, cost or latency.

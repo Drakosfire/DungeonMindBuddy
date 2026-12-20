@@ -1,3 +1,4 @@
+import {isSessionRecordClaim} from "./sessionRecordClaim";
 import {isContextualChoiceRequests} from './sourcePassageProtocol';
 import {isBuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
 import {MEDIA_ASSET_ID} from '../media/mediaReferences';
@@ -203,7 +204,11 @@ export function isSurfaceNativeCompletion(
     }
     else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion||runDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
-    else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {
+    else if(work.surface_id==='world'&&s.kind==='session_record_claim') {
+      if(!isSessionRecordClaim(s,nativeWorkWorld(work)))return false;
+      buildAuthored=true;
+    }
+    else if((work.surface_id==='build'||work.surface_id==='plan'||work.surface_id==='world')&&s.kind==='related_page_claim') {
       if(!isRelatedPageClaim(s,nativeWorkWorld(work)))return false;buildAuthored=true;
     } else if(work.surface_id==='build'&&s.kind==='saved_source_claim') {if(!isSavedSourceClaim(s,work.source_basis.content_sha256))return false;saved.add(i);}
     else return false;

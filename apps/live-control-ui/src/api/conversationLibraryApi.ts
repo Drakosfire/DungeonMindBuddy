@@ -67,7 +67,8 @@ export interface UserQuestion {
   choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string}}[]
 }
 
-function validQuestion(question: UserQuestion, turn: string): boolean {
+export function validQuestion(value: unknown, turn: string): value is UserQuestion {
+  const question = value as UserQuestion
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
   return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
@@ -121,11 +122,24 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
+ // An access refusal is final at headers. A delayed error body must never
+ // turn it into a timeout that permits an optimistic command.
+ if (response.status===401 || response.status===403) {
+  void response.body?.cancel().catch(()=>{});
+  throw new LiveApiError('Conversation library is unavailable.',response.status);
+ }
+ // Only an actual library response can establish an outage here. Session
+ // bootstrap and renewal can fail with the same HTTP status before this read.
+ const outage=response.status>=500 ? {code:"conversation_library_unavailable"} : undefined;
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }
+ catch (error) {
+  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status,outage);
+  throw error;
+ }
  finally { finishJson?.(); }
- if(!response.ok)throw new LiveApiError(typeof value.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
+ if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status,outage);
  return value;
 }
 function summary(value:any,world:string):ConversationSummary{
@@ -291,6 +305,59 @@ export function warmIdleConversation(page: ActiveConversationMessages, lastRead:
   }).catch(() => { /* Send always validates current history independently. */ });
 }
 
+export type ActiveSelection = Pick<ActiveConversationMessages,"active_conversation_id"|"pointer_revision">
+  & {next_turn_sequence:number;reserved_by?:string};
+
+export async function readActiveSelection(world:string,signal:AbortSignal,firstTurn?:string):Promise<ActiveSelection> {
+  const query = new URLSearchParams({view:"selection"});
+  if (firstTurn) query.set("first_turn_id",firstTurn);
+  const value = await read(path(world) + "/active/messages?"+query,{signal});
+  const reserved = value && Object.hasOwn(value,"reserved_by");
+  if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence",
+        ...(reserved ? ["reserved_by"] : [])])
+      || (reserved && (!firstTurn || value.reserved_by!==firstTurn
+        || value.active_conversation_id===null || value.next_turn_sequence!==1))
+      || value.schema !== "dmb_active_conversation_selection_v1" || value.world_id !== world
+      || !Number.isSafeInteger(value.pointer_revision) || value.pointer_revision < 0
+      || !Number.isSafeInteger(value.next_turn_sequence) || value.next_turn_sequence < 1
+      || (value.active_conversation_id === null ? value.next_turn_sequence !== 1
+        : !uuid(value.active_conversation_id) || value.pointer_revision === 0))
+    throw new Error("Invalid active conversation selection.");
+  return value;
+}
+
+// Healthy history already resolves the destination. If projection fails or stalls,
+// the authorized owner can establish it without returning any messages.
+export async function openConversation(world:string,signal:AbortSignal):Promise<ActiveConversationMessages|ActiveSelection> {
+  signal.throwIfAborted();
+  const lifetime = new AbortController();
+  const scope = AbortSignal.any([signal,lifetime.signal]);
+  let pending:Promise<ActiveSelection>|undefined;
+  const selection = () => pending ??= readActiveSelection(world,scope);
+  const denied = (error:unknown) => error instanceof LiveApiError && [401,403].includes(error.status);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    const page = readActiveConversationMessages(world,undefined,scope);
+    const delayed = new Promise<ActiveSelection>((resolve,reject)=>{
+      timer = setTimeout(()=>selection().then(resolve,reject),1500);
+    });
+    return await Promise.race([
+      page.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return selection();
+      }),
+      delayed.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return page;
+      }),
+      new Promise<never>((_,reject)=>scope.addEventListener("abort",()=>reject(scope.reason),{once:true})),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    lifetime.abort();
+  }
+}
+
 export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal,
   observe?: ObserveHistoryStep): Promise<ActiveConversationMessages> {
   const q = new URLSearchParams({ limit: '50', retry_lineage: 'true' }); if (before !== undefined) q.set('before_sequence', String(before));
@@ -370,9 +437,15 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
     t.citation_preview=t.status==='completed'?readSavedCitationPreview(t.citation_preview,world,t.provenance.surface_id,t.assistant_text):null;
     last = t.sequence;
 }
-  const byId=new Map<string,typeof v.messages[number]>(v.messages.map((row:typeof v.messages[number])=>[row.turn_id,row]));
-  if (byId.size!==v.messages.length) throw new Error('Saved message identities are duplicated.');
-  for (const row of v.messages) {
+  validateMessageLinks(v.messages);
+  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
+  return v;
+}
+
+export function validateMessageLinks(messages:ActiveConversationMessages["messages"]) {
+  const byId=new Map<string,typeof messages[number]>(messages.map((row:typeof messages[number])=>[row.turn_id,row]));
+  if (byId.size!==messages.length) throw new Error('Saved message identities are duplicated.');
+  for (const row of messages) {
     const r=row.retry_lineage;
     if (!r) continue;
     const predecessor=r.predecessor_id ? byId.get(r.predecessor_id) : null;
@@ -384,8 +457,6 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || successor.retry_lineage.predecessor_id!==row.turn_id || successor.retry_lineage.ordinal!==r.ordinal+1
       || successor.sequence<=row.sequence)) throw new Error('Saved retry lineage does not match its successor.');
   }
-  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
-  return v;
 }
 
 function validSavedStatblockPdfSources(value: unknown, world: string): boolean {

@@ -1011,7 +1011,7 @@ describe("BuildSurfacePage", () => {
   });
 
   it.each([
-    ["Rules Lookup", "rules-lookup"],
+    ["Rules Lawyer", "rules-lookup"],
     ["Statblocks", "statblock-workbench"],
   ])("opens %s directly from blank Build", async (label, projection) => {
     const user = userEvent.setup();

@@ -3,7 +3,7 @@
 import unittest
 from .adapter import passages, project
 from .comparison import profile, PROFILE
-from .table_grid import grid
+from rules_precision.table_grid import grid
 
 
 class Adapter(unittest.TestCase):
@@ -103,7 +103,7 @@ class Adapter(unittest.TestCase):
             require_parent(summary | dict(arm="B"), arm)
 
     def test_colliding_terms(self):
-        from .srd_dependency_index import DependencyIndex
+        from rules_precision.srd_dependency_index import DependencyIndex
 
         def links(count):
             claims = [

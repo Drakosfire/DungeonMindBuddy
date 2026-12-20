@@ -6045,7 +6045,7 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common, working_text=request.working_text)
+        return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -7808,7 +7808,13 @@ def execute_agent_turn(
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
-    if request.retry_of is None and not answer and retained is None:
+    # An admitted GM can discuss work without a Graph write grant. Keep the
+    # optional effect out of the opening entirely, including legacy discovery.
+    # Explicit continuations and retries still verify their original authority.
+    if (request.retry_of is None and not answer and retained is None
+            and (not _governed_graph_turn(request)
+                 or getattr(native_principal, "role", None) != "gm"
+                 or conversation_graph_write.has_write_authority(request, native_principal))):
         graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
@@ -9213,6 +9219,11 @@ def execute_agent_turn(
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if governed:
+            if (request.world_question and native_principal is not None and native_principal.role == "gm"
+                    and native_principal.auth_method != "hosted_guest" and callable(authorize_build_world)):
+                adapter.authorize_saved_context = authorize_build_world
+                if request.origin_work and not request.working_text:
+                    adapter.resolve_saved_context = work_resolver
             adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             # Read the canonical conversation

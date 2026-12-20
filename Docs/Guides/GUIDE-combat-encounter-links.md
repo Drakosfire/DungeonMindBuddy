@@ -21,3 +21,48 @@ A future map can derive its display from each committed snapshot and key
 its own token bindings by encounter and participant ID. Keep private notes
 and exact mechanics within the current Combat audience. Map positions and
 player-facing disclosure belong to the future map or VTT owner.
+
+## Reading a saved statblock during combat
+
+Use the section buttons above the sheet to jump to the creature’s available
+actions or traits. Overview returns to the top. Switching actors or docking
+the expanded sheet keeps your place for each actor while the encounter stays
+open. Reading an action never spends it or changes the turn. Imported original
+documents retain their own layout.
+
+## Defeated combatants
+
+In standard encounters, use the skull to mark a participant defeated. Zero HP
+alone leaves the participant in play. Defeating the current actor advances the
+turn, including a round change when appropriate. Undo reverses that change
+until the next edit. Expand Defeated below the roster to inspect or restore a
+participant later without healing them or rewinding play. This browser remembers
+the expanded or collapsed view for the encounter.
+
+## Check a rule without leaving a turn
+
+Open Toolbox on Combat or choose Rules Lawyer from a Play encounter. While
+checking a rule in Play, Escape or the drawer close button returns to the
+encounter. The last question and matching passages stay in memory within
+the same surface and access session. Reopening checks source availability
+before showing them again.
+
+Choose **Rules source** to switch collections. Check the coverage below its
+name. Select an example or type a question and press Enter. Shift+Enter
+adds a line. The first match shows the source text and page. Open the citation
+to verify the full passage, or expand additional matches. Edit the question
+to refine a lookup. Each lookup searches the selected collection independently.
+
+Changing sources keeps your question and clears the previous passages.
+Only the selected source identifier is saved as a preference for this World
+and account in the browser. Newly admitted catalog entries supply their own
+title, coverage and examples. The direct reader never combines editions.
+
+### Check docked controls in Play
+
+At 1280 × 720, open a scene encounter with eleven rows and a long boss
+statblock. Dock the sheet and scroll the outer drawer to the final row.
+The section strip must remain below the turn controls. Select Legendary,
+open Rules Lawyer, and dismiss it. Check the same roster position, actor and
+section. At 390 px wide the sheet stacks above the roster and scrolls
+independently while in view.

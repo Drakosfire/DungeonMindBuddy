@@ -1,15 +1,19 @@
-import {getWorldAgentConversationHistory} from "../api/liveApi";
+import {readActiveSelection} from "../api/conversationLibraryApi";
 import {createConversation, type Thread, type Submit} from "./conversationController";
 import {discussionTransport, readDiscussion, type DiscussionLookup, type ScopeCheck} from "./conversationDelivery";
-import {saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
+import {discussionPrefix, saveConversationRequest, removeConversationRequest} from "./conversationRequestStorage";
+import {discussionSurfaces} from "../api/types";
 import {observeRecovery} from "./recoverySchedule";
 
 type Pending = {
   lookup: DiscussionLookup;
   bytes?: string;
   verifyFirst?: boolean;
+  unassigned?: boolean;
   candidate?: string;
   stop?: () => void;
+  wake?: () => void;
+  paused?: boolean;
   read?: AbortController;
 };
 
@@ -19,7 +23,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 // No retained record is a submission or permission to change the active pointer.
 export function createRecoveringConversation(account:string, world:string, current:ScopeCheck,
   timeoutMs:number, submit:Submit = discussionTransport(current)) {
-  const prefix = "buddy.discussion.v1:" + JSON.stringify([account,world]) + ":";
+  const prefix = discussionPrefix(account,world);
   const pending = new Map<string,Pending>();
   let disposed = false;
   const live = () => !disposed && current(account,world);
@@ -30,7 +34,7 @@ export function createRecoveringConversation(account:string, world:string, curre
     const record: Pending = {lookup:{account,world,message:delivery.message,baseline:delivery.baseline}};
     pending.set(key,record);
     try {
-      const bytes = JSON.stringify({origin,conversation:delivery.baseline.expected_active_conversation_id,
+      const bytes = JSON.stringify({origin:{surface:origin.surface,instance:origin.instance},conversation:delivery.baseline.expected_active_conversation_id,
         revision:delivery.baseline.expected_pointer_revision});
       saveConversationRequest(localStorage,prefix+key,bytes);
       record.bytes = bytes;
@@ -57,15 +61,29 @@ export function createRecoveringConversation(account:string, world:string, curre
     record.read = abort;
     const timer = setTimeout(() => abort.abort(),timeoutMs);
     try {
+      let destination:string|null|undefined;
       const reply = await Promise.race([
         (async () => {
           const found = await readDiscussion(record.lookup,current,abort.signal);
+          if (!found && record.lookup.baseline.expected_active_conversation_id===null
+              && owner.pointer()?.expected_active_conversation_id===null
+              && (!record.unassigned || owner.snapshot().some(row=>
+                row.observation==="queued" || row.observation==="held"
+                || (row.observation==="uncertain" && !pending.get(row.key)?.unassigned)))) {
+            // An unseen outcome says nothing about reservations. Check the
+            // exact empty destination too. Admission still compares its revision
+            // under lock if a delayed first send or another tab wins the race.
+            const revision=record.lookup.baseline.expected_pointer_revision;
+            const selection=await readActiveSelection(world,abort.signal,key);
+            if (selection.active_conversation_id===null && selection.pointer_revision===revision) destination=null;
+            else if (selection.reserved_by===key && selection.pointer_revision===revision+1)
+              destination=selection.active_conversation_id;
+          }
           if (found && record.verifyFirst) {
             // Local storage cannot assign a thread. Check the new pointer before
             // letting queued follow-ups inherit a recovered first response.
-            const page = await getWorldAgentConversationHistory(world,{limit:1,signal:abort.signal});
-            if (page.world_id !== world || page.active_conversation_id !== found.conversation
-                || page.conversation_id !== found.conversation
+            const page = await readActiveSelection(world,abort.signal);
+            if (page.active_conversation_id !== found.conversation || page.next_turn_sequence <= found.sequence
                 || page.pointer_revision !== record.lookup.baseline.expected_pointer_revision + 1)
               throw new Error("First assignment could not be verified.");
           }
@@ -75,6 +93,10 @@ export function createRecoveringConversation(account:string, world:string, curre
       ]);
       if (!live() || pending.get(key) !== record || abort.signal.aborted) return;
       if (!reply) {
+        if (destination!==undefined && (!record.unassigned || destination!==null)) {
+          const confirmed=owner.confirmFirstDestination(key,record.lookup.baseline.expected_pointer_revision,destination);
+          record.unassigned=confirmed && destination===null;
+        }
         owner.note(key,{recovery:"unseen"});
         return;
       }
@@ -104,8 +126,14 @@ export function createRecoveringConversation(account:string, world:string, curre
     if (record.stop) return;
     // observeRecovery may announce offline synchronously.
     record.stop = () => {};
-    record.stop = observeRecovery(() => inspect(key,record),
-      paused => owner.note(key,{recovery:paused ? "paused" : undefined}));
+    const schedule = observeRecovery(() => inspect(key,record),
+      paused => {
+        // A manual check changes the visible result without restarting the clock.
+        record.paused=paused;
+        owner.note(key,{recovery:paused ? "paused" : undefined});
+      });
+    record.stop=schedule;
+    record.wake=schedule.resume;
   }
 
   owner.subscribe(() => {
@@ -136,7 +164,7 @@ export function createRecoveringConversation(account:string, world:string, curre
             || (conversation === null
               ? data.conversation !== null || revision !== thread.expected_pointer_revision
               : data.conversation !== conversation && !(data.conversation === null && revision < thread.expected_pointer_revision))
-            || !["build","plan","play"].includes(origin.surface)
+            || !discussionSurfaces.includes(origin.surface)
             || typeof origin.instance !== "string" || !origin.instance.trim()) continue;
         // A lost first acknowledgement may belong to another thread. Probe
         // off transcript until the server identifies its conversation.
@@ -153,6 +181,18 @@ export function createRecoveringConversation(account:string, world:string, curre
 
   return {
     ...owner,
+    accept(...args:Parameters<typeof owner.accept>) {
+      const key=owner.accept(...args);
+      // A new send can need the first assignment after background checks
+      // stopped. Resume exact reads without waiting for focus or manual retry.
+      if (key && owner.pointer()?.expected_active_conversation_id===null && live()) {
+        for (const row of owner.snapshot()) {
+          const record=pending.get(row.key);
+          if (row.observation==="uncertain" && record?.paused) record.wake?.();
+        }
+      }
+      return key;
+    },
     bind(thread:Thread) {
       if (!owner.bind(thread)) return false;
       resume(thread);

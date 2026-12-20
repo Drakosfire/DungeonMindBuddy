@@ -27,9 +27,9 @@ def root():
 
 
 def discover(request):
-    """Build and Plan share the actual World/primary-work request identity."""
+    """Use the admitted World and exclude a primary document only where one is required."""
     world_id = request.owner_scope.world_id
-    primary = request.primary_work.object_id
+    primary = request.primary_work.object_id if request.primary_work else None
     return [
         PagePointer(
             world_id=world_id,
@@ -53,8 +53,21 @@ def discover(request):
     ]
 
 
+def discover_world_pages(request):
+    """Inventory failure cannot stop independent reads or the reply."""
+    import logging
+    import psycopg
+    from .workspace_document_registry import WorkspaceDocumentRegistryError
+
+    try:
+        return tuple(PagePointer.model_validate(row) for row in discover(request))
+    except (WorkspaceDocumentRegistryError, psycopg.Error):
+        logging.getLogger(__name__).warning("Saved World page inventory unavailable")
+        return ()
+
+
 def navigation_matches(request, catalog):
-    """Optional metadata for an already authorized Plan offer, once per turn."""
+    """Optional metadata for an already authorized offer, once per turn."""
     import logging
     import re
     from application_state.content.pages import saved_paragraph_matches
@@ -294,25 +307,40 @@ def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
     }
 
 
+class WorldPageUnavailable(Exception):
+    """The selected revision could not be read. No claim or substitute is authorized."""
+
+
 def acquire_plan_page(adapter, pointer, selection):
-    """A Plan selection grants only its frozen exact saved-page read."""
+    """The current selection grants only its frozen exact saved-page read."""
     from application_state.agent_conversation.native_retrieval import current_selection
-    from application_state.agent_conversation.build_related_pages import effective_catalog, plan_handle, plan_read_enabled, records
+    from application_state.agent_conversation.build_related_pages import effective_catalog, plan_handle, discussion_page_read_enabled, records
     from .agent_turn_service import _require_fresh_execution_append
     current = current_selection(adapter.fence.turn)
-    if (not plan_read_enabled(adapter._broker_execution())
+    if (not discussion_page_read_enabled(adapter._broker_execution())
             or current != selection or current.operation != 'select_candidates'
             or plan_handle(pointer) not in current.selected_handles
             or pointer not in (effective_catalog(adapter._broker_execution()) or ())
             or any(read.page.document_id == pointer.document_id for read in records(adapter._broker_execution()))):
         raise ValueError('Saved-page acquisition requires its current native selection')
-    actual = materialize(pointer)
+    def snapshot():
+        import psycopg
+        if adapter.request.world_question and adapter.authorize_saved_context(pointer.world_id) is not None:
+            raise ValueError("World read authorization expired")
+        try:
+            return materialize(pointer)
+        except (ValueError, psycopg.Error) as exc:
+            if adapter.request.world_question:
+                raise WorldPageUnavailable() from exc
+            raise
+
+    actual = snapshot()
     markdown = actual.pop('markdown')
     read = RelatedPageRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
         read_id=uuid4(), selection_event_id=current.event_id,
         page=PageReference.model_validate(actual), markdown=markdown)
     adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
-        'event', read, materializer=lambda: materialize(pointer)))
+        'event', read, materializer=snapshot))
     return read
 
 
@@ -327,6 +355,10 @@ def acquire_plan_pages_with_passages(adapter, pointers, selection, following_pas
     if failure is not None:
         if fresh:
             adapter.turn = updated
+        # The claim owner returned a stale page. No following grants were
+        # issued. World discussion may still read independent corpus evidence.
+        if adapter.request.world_question:
+            raise WorldPageUnavailable() from failure
         raise failure
     adapter.turn = _require_fresh_execution_append((updated, fresh))
     events = updated.graph_context_execution.events

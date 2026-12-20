@@ -1,3 +1,4 @@
+import { watchWorldCatalog } from "../selectedWorld/worldCatalogChange";
 import { useEffect, useState } from "react";
 import { listWorldContainers } from "../api/liveApi";
 import type { WorldContainerRecord } from "../api/types";
@@ -12,6 +13,7 @@ export function SurfaceWorldPicker({ surface, onSelect }: WorldPickerProps) {
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => watchWorldCatalog(() => setAttempt(value => value + 1)), []);
   useEffect(() => {
     let cancelled = false;
     setStatus("loading");

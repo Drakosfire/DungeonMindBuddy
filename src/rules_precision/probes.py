@@ -72,7 +72,7 @@ def term_probe(graph):
 
 def measure():
     import numpy as np
-    from . import core, discovery, pipeline
+    from rules_precision import core, discovery, pipeline
 
     index = core.loader.retriever
     query = next(iter(index._idf))
@@ -122,7 +122,7 @@ def measure():
 
 def route_counts(pipeline):
     """Check the live lookup indexes and follow-ups, including their data."""
-    from . import core, shared_concept_rules, rule_family_dependencies
+    from rules_precision import core, shared_concept_rules, rule_family_dependencies
 
     condition = pipeline.condition_dependencies
     return reviewed_counts(

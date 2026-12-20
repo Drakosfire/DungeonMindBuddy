@@ -1,13 +1,18 @@
 # Product surfaces: contributor map
 
-Buddy's Build, Plan and Play surfaces share a UI shell while retaining different
-product responsibilities. This map identifies starting points in the repository;
-individual routes and deployed releases may support only a subset of the
-intended experience. For setup and commands use the [frontend guide](../../apps/live-control-ui/README.md).
+Build and Adventure share a UI shell. Adventure covers preparing a session and
+playing it. Code and stored turns use `plan` for the document and `play` for
+the active session. These origins preserve the intended target when the GM
+moves between activities. This map identifies starting points in the repository.
+Individual routes and releases may support a subset of this experience. For setup and commands use the [frontend guide](../../apps/live-control-ui/README.md).
 
 ## Registering conversation capabilities
 
 [G0](../Design/GOALS-conversation-experience.md) applies to every composer. Register optional origin, context and action capabilities with the shared World host. Keep Send, delivery, recovery and history in the shared owner. Never veto intake from an adapter. Exercise [focused failure checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory) with the adapter missing, stale and throwing.
+
+A generic `workspace` may offer a reader with `X-Buddy-Draft-Stream` on a World discussion. Omit the header when there is no reader. The offer carries no text or edit permission. Only an authorized initial decision can request the excerpt. Match the one-shot reply to the account, World, client key, turn, attempt, origin and instance. Return unavailable if the reader has retired.
+
+For the replacement host, pass `registerWorkspace(account, world, instance)` as the `workspace` prop of `WorldWorkspaceLayout`. Use a stable opaque instance per context. An optional `draftReader` must be specific to the current revision. Replace it when the revision changes. The layout retires it on navigation. The Atlas example lives entirely in `WorldConversationShell.test.tsx` and uses the same slot as Build and Adventure, including during play. Production switches slots at C4.
 
 ## What Buddy brings together
 
@@ -15,12 +20,12 @@ Buddy is a campaign workspace for tabletop GMs: a place to create and organize
 material, explore a World in conversation, prepare a session, and use that
 preparation at the table. Its capabilities connect across surfaces:
 
-- **Documents and composition:** Build supports campaign sources and authored
-  Pages; Plan supports World-owned session preparation, including composed
-  layouts. Work is saved through its owning document workflow.
+- **Documents and composition.** Build supports campaign sources and authored
+  pages. Adventure supports preparing sessions and composing layouts.
+  Each document keeps its own save workflow.
 - **Conversation and assisted authoring:** the Agent can discuss ideas,
-  acquire relevant context and propose supported edits. In bounded Build and
-  Plan paths, a proposal targets a particular document or slot and is reviewed
+  acquire relevant context and propose supported edits. In supported Build and
+  Adventure workflows, a proposal targets a particular document or slot and is reviewed
   before the user applies or saves it. A conversation does not itself publish
   a World fact. See the [Agent context guide](GUIDE-agent-context-and-runtime.md).
 - **World knowledge and evidence:** the World Graph provides scoped object,
@@ -32,7 +37,7 @@ preparation at the table. Its capabilities connect across surfaces:
   authored Pages can use managed images. Build also supports reviewed
   statblock variants. The available editing and Agent actions depend on the
   specific surface and current workflow.
-- **Play and Combat:** Play brings prepared session material to the table.
+- **Adventure and Combat.** Adventure brings prepared session material to the table.
   Combat provides an encounter workspace with a roster, turn controls, HP,
   conditions, notes and access to saved sheets. See the
   [local Play runbook](../Runbooks/RUNBOOK-local-play-dogfood.md).
@@ -44,7 +49,7 @@ inference execution. A model's suggestion is not automatically a published World
 change.
 
 Recent retrieval work batches some graph and provenance reads and reduces
-unnecessary work in bounded Plan paths. Component benchmarks and serving
+unnecessary work in supported Adventure document workflows. Component benchmarks and serving
 qualification have different scopes: see
 [Core neighborhood batching](https://github.com/Drakosfire/DungeonMind/pull/283),
 [Buddy batch integration](https://github.com/Drakosfire/DungeonMindBuddy/pull/4353)
@@ -62,8 +67,8 @@ Consult the deployed revision, relevant evidence and the
 | Work area | Product intent | Frontend entry point | Focused tests |
 | --- | --- | --- | --- |
 | Build | Work with source documents and review material | [BuildSurfacePage](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx) | [Build surface tests](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.test.tsx) |
-| Plan | Prepare session material with campaign context | [PlanSurfacePage](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx) | [Plan surface tests](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx) |
-| Play | Work with prepared material during a session | [PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx) | [Play surface tests](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.test.tsx) |
+| Adventure document | Prepare session material with campaign context | [PlanSurfacePage](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx) | [Adventure document tests](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx) |
+| Adventure during play | Work with prepared material during a session | [PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx) | [Adventure session tests](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.test.tsx) |
 | Shared hosts | Compose chrome, surface context and document work | [AppChrome](../../apps/live-control-ui/src/chrome/AppChrome.tsx), [SurfaceContextHost](../../apps/live-control-ui/src/surfaceInteraction/contextHost/SurfaceContextHost.tsx), [MarkdownCanvasSession](../../apps/live-control-ui/src/markdownCanvas/MarkdownCanvasSession.tsx) | [Chrome](../../apps/live-control-ui/src/chrome/AppChrome.test.tsx), [context host](../../apps/live-control-ui/src/surfaceInteraction/contextHost/SurfaceContextHost.test.tsx), [canvas](../../apps/live-control-ui/src/markdownCanvas/MarkdownCanvasSession.test.tsx) |
 
 The [surface interaction architecture](../Design/ARCHITECTURE-surface-interaction-layer.md)

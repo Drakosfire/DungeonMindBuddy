@@ -324,6 +324,25 @@ _VARIANT_APPROVAL_PREVIEW_SELECT = """(
 ) AS variant_approval_requested"""
 
 
+_PENDING_QUESTION = """(SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending, 'preview', c.grant_basis='preview')
+           FROM agent.objective_transition q JOIN agent.capability_claim c USING (turn_id)
+           WHERE t.turn_id=q.turn_id AND q.outcome='question'
+             AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
+        )"""
+
+
+def _question_card(question, turn_id):
+    from .surface_action_catalog import CAPABILITIES
+
+    owner = CAPABILITIES.get(question["capability"])
+    if owner is None:
+        return None
+    pending = owner.restore(question["payload"])
+    if pending.question_turn != turn_id:
+        raise ApplicationStateIntegrityError("Question belongs to a different turn")
+    return {**pending.card(preview=question["preview"]), "surfaces": list(owner.surfaces)}
+
+
 def _message_page(conn, world, conversation, limit, before_sequence, *, metadata=False, retry_lineage=False):
     """Bounded message display; never load execution or a full context receipt."""
     from . import repository as repo
@@ -333,11 +352,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
-        (SELECT jsonb_build_object('capability', q.capability, 'payload', q.pending, 'preview', c.grant_basis='preview')
-           FROM agent.objective_transition q JOIN agent.capability_claim c USING (turn_id)
-           WHERE t.turn_id=q.turn_id AND q.outcome='question'
-             AND NOT EXISTS (SELECT 1 FROM agent.objective_transition n WHERE n.previous_question=q.turn_id)
-        ) AS pending_question,
+        """ + _PENDING_QUESTION + """ AS pending_question,
         CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
             THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,
         CASE WHEN t.status='completed' AND t.assistant_text=%s
@@ -434,14 +449,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":
-                from .surface_action_catalog import CAPABILITIES
-                question = row["pending_question"]
-                owner = CAPABILITIES.get(question["capability"])
-                if owner is not None:
-                    message["user_question"] = {
-                        **owner.restore(question["payload"]).card(preview=question["preview"]),
-                        "surfaces": list(owner.surfaces),
-                    }
+                if card := _question_card(row["pending_question"], row["turn_id"]):
+                    message["user_question"] = card
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])
@@ -511,28 +520,72 @@ def read_messages(
     }
 
 
+def _active_owner(conn, world):
+    from . import repository as repo
+    from application_state.errors import ApplicationStateIntegrityError
+
+    conn.row_factory = dict_row
+    with storage_phase("history_active_pointer"):
+        pointer, active = repo.get_active_conversation_snapshot(conn, world)
+    ident = pointer.active_conversation_id if pointer else None
+    if (
+        (active.conversation_id if active else None) != ident
+        or active
+        and active.status != "active"
+    ):
+        raise ApplicationStateIntegrityError(
+            "Active conversation pointer has no matching owner"
+        )
+    return pointer, active
+
+
+def _reserved_first_send(conn, world, key, pointer, active):
+    from .repository import get_command_receipt
+    from .types import ConversationBaseline, request_fingerprint
+
+    if not pointer or pointer.revision < 1 or not active or active.next_turn_sequence != 1:
+        return False
+    command = ConversationBaseline(
+        expected_active_conversation_id=None, expected_pointer_revision=pointer.revision - 1,
+    ).first_send_command(world, key)
+    stored = get_command_receipt(conn, world, command.command_id)
+    if stored is None:
+        return False
+    receipt, fingerprint = stored
+    return (
+        receipt.command_kind == "new"
+        and receipt.pointer_revision == pointer.revision
+        and receipt.conversation_id == receipt.active_conversation_id == active.conversation_id
+        and fingerprint == request_fingerprint(command)
+    )
+
+
+def read_active_selection(world: str, *, first_turn_id: str | None = None):
+    """Resolve Send independently of transcript decoding, with a fixed history boundary."""
+    with _history_snapshot(active=True) as conn:
+        pointer, active = _active_owner(conn, world)
+        # Match the creation receipt, active thread and revision in one snapshot.
+        # Only attest the caller's key. Never disclose another tab's command.
+        reserved = first_turn_id and _reserved_first_send(conn, world, first_turn_id, pointer, active)
+        return {
+            **({"reserved_by": first_turn_id} if reserved else {}),
+            "schema": "dmb_active_conversation_selection_v1",
+            "world_id": world,
+            "active_conversation_id": str(active.conversation_id) if active else None,
+            "pointer_revision": pointer.revision if pointer else 0,
+            "next_turn_sequence": active.next_turn_sequence if active else 1,
+        }
+
+
 def read_active_messages(
     world: str, *, limit: int = 50, before_sequence: int | None = None,
     retry_lineage: bool = False,
 ):
     """Pointer and message metadata share one APP snapshot, never a replay authority."""
-    from . import repository as repo
-    from application_state.errors import ApplicationStateIntegrityError
-
     _message_selector(limit, before_sequence)
     with _history_snapshot(active=True) as conn:
-        conn.row_factory = dict_row
-        with storage_phase("history_active_pointer"):
-            pointer, active = repo.get_active_conversation_snapshot(conn, world)
-        ident = pointer.active_conversation_id if pointer else None
-        if (
-            (active.conversation_id if active else None) != ident
-            or active
-            and active.status != "active"
-        ):
-            raise ApplicationStateIntegrityError(
-                "Active conversation pointer has no matching owner"
-            )
+        pointer, active = _active_owner(conn, world)
+        ident = active.conversation_id if active else None
         messages, cursor = (
             _message_page(conn, world, ident, limit, before_sequence, metadata=True, retry_lineage=retry_lineage)
             if ident
@@ -616,14 +669,33 @@ def _project_saved_turns(conn, world, owner, turns):
         and pointer.active_conversation_id == conversation
     )
     metadata = [getattr(turn, "envelope", turn) for turn in turns]
-    client_turn_ids = dict(conn.execute(
-        """SELECT turn_id, client_turn_id FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
+    identities = conn.execute(
+        """SELECT turn_id, client_turn_id, client_thread_id
+             FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
         ([turn.turn_id for turn in metadata],),
-    ).fetchall())
+    ).fetchall()
+    client_turn_ids = {turn: key for turn, key, _ in identities}
+    threads = {turn: thread for turn, _, thread in identities if thread}
     for meta in metadata:
         client_key = client_turn_ids.get(meta.turn_id)
         if client_key is not None and world_turn_key(world, client_key) != meta.idempotency_key:
             raise ApplicationStateIntegrityError("Stored client identity differs from its World turn")
+    # Ordinary discussion incurs no question lookup. Project live controls
+    # only for completed owner turns in the same history snapshot.
+    owner_turns = [m.turn_id for m in metadata if m.status == "completed" and m.provenance.owner_reply]
+    questions = {}
+    if owner_turns:
+        for turn_id, previous, pending in conn.execute(
+            """SELECT t.turn_id, t.previous_question, """ + _PENDING_QUESTION + """
+                 FROM agent.objective_transition t WHERE t.turn_id = ANY(%s)""",
+            (owner_turns,),
+        ).fetchall():
+            question = {}
+            if previous is not None:
+                question["previous_question"] = str(previous)
+            if pending and (card := _question_card(pending, turn_id)):
+                question["user_question"] = card
+            questions[turn_id] = question
     draft_candidates = [
         turn.turn_id for turn in metadata
         if turn.status == "completed" and turn.provenance.surface_id == "build"
@@ -645,6 +717,8 @@ def _project_saved_turns(conn, world, owner, turns):
             turn,
             delivery_status=delivery.get(meta.turn_id),
             client_turn_id=client_turn_ids.get(meta.turn_id),
+            client_thread_id=threads.get(meta.turn_id),
+            **questions.get(meta.turn_id, {}),
             retry_context=retry_context,
             retry_lineage=lineage,
             plan_action_id=plan_authoring_action_id(conn, turn),

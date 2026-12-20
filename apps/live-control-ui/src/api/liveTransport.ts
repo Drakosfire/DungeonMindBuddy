@@ -1,3 +1,4 @@
+import { deletionPath, deletionRequest } from "./worldDeletionContract";
 import { guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
 import type {
   WorldPlanGraphContextFailureV1,
@@ -278,7 +279,8 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   if (/^\/api\/live\/connected-pages\/(?:prepare|confirm|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(pathname)) return true;
   if (/^\/api\/live\/world-plan-edit\/actions\/[^/]+\/terminal-diagnostic$/.test(pathname)) return true;
   if (/^\/api\/live\/world-plan-edit\/actions\/[^/]+\/prompts(?:\/[^/]+)?$/.test(pathname)) return true;
-  if (/^\/api\/live\/rules\/(?:catalog|query|passages\/[a-f0-9]{64})$/.test(pathname)) return true;
+  if (/^\/api\/live\/rules\/worlds\/[^/]+\/ask$/.test(pathname)) return true;
+  if (/^\/api\/live\/rules\/(?:catalog|books|query|passages\/[a-f0-9]{64})$/.test(pathname)) return true;
   if (pathname.startsWith("/api/live/media/images/")) return true;
   if (pathname.startsWith("/api/live/world-workspace/")) return true;
   if (pathname.startsWith("/api/live/combat/encounters")) return true;
@@ -323,7 +325,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/(?:native-source-sections|native-source-clauses|native-body-excerpts)\/\d+$/.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/connected-page-origin$/.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/related-pages\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(pathname)
-    || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/saved-sections\/\d+\/[a-f0-9-]+$/i.test(pathname)
+    || /^\/api\/live\/agent\/worlds\/[^/]+\/conversation\/turns\/[^/]+\/(?:saved-sections|session-records)\/\d+\/[a-f0-9-]+$/i.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/build-proposals(?:\/[^/]+(?:\/(?:prompt|inserted|review))?)?$/.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/build-image-moves\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/review$/i.test(pathname)
     || /^\/api\/live\/agent\/worlds\/[^/]+\/plan-proposals\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/review$/i.test(pathname)
@@ -914,10 +916,15 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "GET" && init?.body == null && !!worldId
       && path === trashInventory + "world_id=" + encodeURIComponent(worldId);
   }
-  const rules = /^\/api\/live\/rules\/(catalog|query|passages\/[a-f0-9]{64})\?([^#]+)$/.exec(path);
+  if (/^\/api\/live\/rules\/worlds\/[A-Za-z0-9_-]+\/ask$/.test(path)) {
+    const body = requestBodyRecord(init?.body);
+    return method === "POST" && !!body && typeof body.question === "string"
+      && typeof body.book === "string" && typeof body.edition === "string" && Array.isArray(body.history);
+  }
+  const rules = /^\/api\/live\/rules\/(catalog|books|query|passages\/[a-f0-9]{64})\?([^#]+)$/.exec(path);
   if (rules) {
     const query = new URLSearchParams(rules[2]);
-    const keys = rules[1] === "catalog" ? ["world_id"]
+    const keys = ["catalog","books"].includes(rules[1]) ? ["world_id"]
       : rules[1] === "query" ? ["world_id", "corpus", "question", "limit"] : ["world_id", "corpus"];
     return method === "GET" && init?.body == null && query.size === keys.length
       && keys.every(key => query.getAll(key).length === 1 && !!query.get(key));
@@ -993,7 +1000,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "GET" && init?.body == null
       && (relatedPage[1] === undefined || Number(relatedPage[1]) <= 16383);
   }
-  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/saved-sections\/\d+\/[0-9a-f-]+$/.test(path)) {
+  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/(?:saved-sections|session-records)\/\d+\/[0-9a-f-]+$/.test(path)) {
     return method === "GET" && init?.body == null;
   }
   const conversationLifecycle = /^\/api\/live\/agent\/worlds\/([a-z0-9][a-z0-9_-]{0,62})\/conversations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:resume|archive|trash|restore|delete)$/.exec(path);
@@ -1246,6 +1253,14 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     const expected = new URLSearchParams({ world_id: worldId });
     if (entryScene) expected.set("entry_scene_id", entryScene);
     return path === `${preparationPath}?${expected}`;
+  }
+  if (path === deletionPath) return method === "POST" && deletionRequest(requestBodyRecord(init?.body));
+  if (path === "/api/live/world-containers/inventory") {
+    const body = requestBodyRecord(init?.body);
+    const ids = body?.world_ids;
+    return method === "POST" && !!body && Object.keys(body).length === 1
+      && Array.isArray(ids) && ids.length > 0 && ids.length <= 64 && new Set(ids).size === ids.length
+      && ids.every(id => typeof id === "string" && id && id.trim() === id && !id.includes("\0"));
   }
   if (path === "/api/live/world-containers") {
     if (method === "GET") return init?.body == null;
@@ -1737,7 +1752,7 @@ function isShareableRead(path: string, init?: RequestInit): boolean {
     || /^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/recap-inspection$/.test(pathname)
     || /^\/api\/live\/graph-preview\/extraction-runs\/[^/]+\/candidate-projection$/.test(pathname)
     || /^\/api\/live\/media\/images\/[^/]+\/metadata$/.test(pathname)
-    || /^\/api\/live\/rules\/(?:catalog|query|passages\/[a-f0-9]{64})$/.test(pathname);
+    || /^\/api\/live\/rules\/(?:catalog|books|query|passages\/[a-f0-9]{64})$/.test(pathname);
   if (method !== "POST" || typeof init?.body !== "string") return false;
   const payload = requestBodyRecord(init.body);
   if (pathname === "/api/live/native-graph-explorer/graph") {
@@ -1804,12 +1819,14 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
     && path === "/api/live/world-containers" && (init?.method ?? "GET").toUpperCase() === "GET";
   const method = (init?.method ?? "GET").toUpperCase();
   const inspectionRead = method === "POST" && nativeGraphQueries.has(path);
+  // Library discovery is passive. Keep peer Home and drawer reads in one wave.
+  const pendingRead = method === "POST" && path === deletionPath && init?.body === JSON.stringify({action:"pending"});
   const shareInspection = inspectionRead && typeof init?.body === "string" && !onDispatch
     && (target.hostedGraphRequest ? hostedGraphSubject !== null : target.localGraphRequest)
     && guestBuildRequestEpoch(path, method) === null;
   if (!localCatalogRead && !hostedCatalogRead && !shareInspection && !isShareableRead(path, init)) {
     // Even an unshared inspection is passive. Keep other readers in the same wave.
-    if (["GET", "HEAD"].includes(method) || inspectionRead) {
+    if (["GET", "HEAD"].includes(method) || inspectionRead || pendingRead) {
       return authenticatedApiFetchOnce(path, init, onDispatch);
     }
     startReadWave();

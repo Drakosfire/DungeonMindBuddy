@@ -1,3 +1,4 @@
+import { watchPeerCatalog } from "../selectedWorld/worldCatalogChange";
 import { createElement, StrictMode, useEffect, type ReactNode } from "react";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -356,4 +357,49 @@ describe("protected read acquisition",()=>{
    await api.connectNativeGraphSession();
   }
  });
+});
+
+it("starts a fresh catalog read on peer removal before earlier reads settle", async () => {
+  const channel = {onmessage: (_event: {data: unknown}) => {}, close: vi.fn()};
+  vi.stubGlobal("BroadcastChannel", class { constructor() { return channel; } });
+  const gate = deferred<Response>();
+  const catalog = {schema_version:"dmb_world_container_registry_v1",records:[]};
+  const fetch = vi.spyOn(globalThis,"fetch").mockReturnValueOnce(gate.promise)
+    .mockResolvedValueOnce(Response.json(catalog));
+  let latest: ReturnType<typeof api.listWorldContainers> | undefined;
+  const stop = watchPeerCatalog(() => { latest = api.listWorldContainers(); });
+  try {
+    const stale = api.listWorldContainers();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    channel.onmessage({data:"refresh"});
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await expect(latest).resolves.toMatchObject(catalog);
+    gate.resolve(Response.json(catalog));
+    await stale;
+  } finally {
+    gate.resolve(Response.json(catalog));
+    stop?.();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(["pending", "confirm", "recover"])("shares catalog reads only across passive discovery (%s)", async action => {
+  const gate = deferred<Response>();
+  const catalog = {schema_version:"dmb_world_container_registry_v1",records:[]};
+  const fetch = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(gate.promise)
+    .mockResolvedValueOnce(Response.json({operations:[]}))
+    .mockResolvedValueOnce(Response.json(catalog));
+  const first = api.listWorldContainers();
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  const body = action === "pending" ? {action} : {
+    action, world_ids:["w"], operation_ids:["ecad2519-497d-41f7-b665-0566aa5870c9"],
+    ...(action === "confirm" ? {confirmation:"a".repeat(64)} : {}),
+  };
+  await api.authenticatedApiFetch("/api/live/world-containers/deletion", {
+    method:"POST", body:JSON.stringify(body),
+  });
+  const second = api.listWorldContainers();
+  gate.resolve(Response.json(catalog));
+  await Promise.all([first,second]);
+  expect(fetch).toHaveBeenCalledTimes(action === "pending" ? 2 : 3);
 });

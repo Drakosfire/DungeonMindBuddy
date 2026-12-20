@@ -1,9 +1,13 @@
 """Identifier-only purge receipts sharing the saved revision write lock."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
+
+from psycopg import Connection
+from psycopg.errors import LockNotAvailable, ObjectNotInPrerequisiteState
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.unit_of_work import checked_unit_of_work
@@ -28,26 +32,34 @@ def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] |
     """Read the exact retry target after the draft has left the store."""
     with checked_unit_of_work() as conn:
         row = conn.execute(
-            """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete
+            """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete, world_operation_id
                FROM mechanics_revision.purge WHERE world_id=%s AND draft_id=%s""",
             (world_id, draft_id),
         ).fetchone()
     if row is None:
         return None
-    statblock_id, bound_world, bound_draft, draft_version, revision_id, complete = row
+    statblock_id, bound_world, bound_draft, draft_version, revision_id, complete, operation = row
+    if operation is not None:
+        raise ApplicationStateConflictError("Statblock belongs to a World deletion")
     return PurgeTarget(statblock_id, bound_world, bound_draft, draft_version, revision_id), complete
 
 
-def assert_draft_writable(*, draft_id: UUID, statblock_id: str | None) -> None:
-    """Use the durable receipt to exclude draft updates and new claims of its mechanics."""
+@contextmanager
+def draft_write(*, world_id: str, draft_id: UUID, statblock_id: str | None) -> Iterator[Connection]:
+    """Hold shared World admission through the file and index writes under the store lock."""
     with checked_unit_of_work() as conn:
-        blocked = conn.execute(
-            """SELECT 1 FROM mechanics_revision.purge
-               WHERE draft_id=%s OR statblock_id=%s LIMIT 1""",
-            (draft_id, statblock_id),
-        ).fetchone()
-    if blocked:
-        raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
+        try:
+            blocked, = conn.execute(
+                """SELECT EXISTS (SELECT FROM mechanics_revision.purge
+                                  WHERE draft_id=%s OR statblock_id=%s)
+                   FROM workspace.check_world_write(%s, false)""",
+                (draft_id, statblock_id, world_id),
+            ).fetchone()
+        except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+            raise ApplicationStateConflictError("World is being removed.") from exc
+        if blocked:
+            raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
+        yield conn
 
 
 def _lock(conn, statblock_id: str) -> None:
@@ -59,25 +71,29 @@ def _lock(conn, statblock_id: str) -> None:
 
 def _receipt(conn, target: PurgeTarget):
     rows = conn.execute(
-        """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete
+        """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete, world_operation_id
            FROM mechanics_revision.purge WHERE statblock_id=%s OR draft_id=%s""",
         (target.statblock_id, target.draft_id),
     ).fetchall()
     if not rows:
         return None
-    if len(rows) != 1 or tuple(rows[0][:-1]) != target.key():
+    if len(rows) != 1 or rows[0][-1] is not None or tuple(rows[0][:-2]) != target.key():
         raise ApplicationStateConflictError("Deletion already belongs to a different saved statblock")
-    return rows[0][-1]
+    return rows[0][-2]
 
 
 def claim(target: PurgeTarget, *, authorize) -> bool:
     """Return whether this exact deletion has already completed.
 
     The caller pins the draft before claiming and holds its filesystem lock
-    through the claim. Authorization runs before acquiring APP locks.
+    through the claim. Exclude World removal before the callback persists a file fence.
     """
-    authorize()
     with checked_unit_of_work() as conn:
+        try:
+            conn.execute("SELECT workspace.check_world_write(%s, false)", (target.world_id,))
+        except (LockNotAvailable, ObjectNotInPrerequisiteState) as exc:
+            raise ApplicationStateConflictError("World is being removed.") from exc
+        authorize()
         _lock(conn, target.statblock_id)
         complete = _receipt(conn, target)
         if complete is not None:
@@ -108,7 +124,8 @@ def claim(target: PurgeTarget, *, authorize) -> bool:
         return _receipt(conn, target) is True
 
 
-def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bool = True) -> None:
+def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bool = True,
+                                 retry: str = "Retry opening the encounter.") -> None:
     """Fence snapshot admission against a concurrently claimed deletion."""
     ids = sorted(set(statblock_ids))
     if not ids:
@@ -122,7 +139,7 @@ def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bo
         (ids,),
     )
     if not wait and not all(row[0] for row in acquired):
-        raise ApplicationStateConflictError("Statblock mechanics are changing. Retry opening the encounter.")
+        raise ApplicationStateConflictError(f"Statblock mechanics are changing. {retry}")
     # A separate statement sees claims committed while we waited for the locks.
     if conn.execute(
         "SELECT 1 FROM mechanics_revision.purge WHERE statblock_id = ANY(%s::text[]) LIMIT 1",
@@ -187,3 +204,35 @@ def settle_after_cleanup(target: PurgeTarget, *, authorize) -> None:
         ).fetchone()[0]
         if not completed:
             raise ApplicationStateConflictError("Deletion receipt changed")
+
+
+def lock_world_statblocks(conn: Connection, statblock_ids: Iterable[str]) -> None:
+    """Exclude saves and new associations until the World claim commits."""
+    from psycopg.pq import TransactionStatus
+
+    if conn.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("Statblock confirmation requires an open World transaction")
+    if conn.execute("SHOW transaction_isolation").fetchone()[0] != "read committed":
+        raise RuntimeError("Statblock confirmation requires READ COMMITTED")
+    ids = sorted(set(statblock_ids))
+    if not ids:
+        return
+    rows = conn.execute(
+        """SELECT pg_try_advisory_xact_lock(hashtextextended('mechanics-revision:' || id, 0))
+           FROM unnest(%s::text[]) WITH ORDINALITY AS batch(id, position)
+           ORDER BY position""",
+        (ids,),
+    )
+    if not all(row[0] for row in rows):
+        raise ApplicationStateConflictError("Statblock mechanics are changing. Retry World deletion.")
+
+
+def world_statblock_manifest(world_id: str, targets: Iterable[PurgeTarget]) -> list[dict]:
+    """Identifier-only statblock_targets for the immutable World owner preview."""
+    result = []
+    for target in sorted(targets, key=lambda item: item.draft_id):
+        if target.world_id != world_id:
+            raise ApplicationStateConflictError("Statblock belongs to another World")
+        result.append(dict(statblock_id=target.statblock_id, draft_id=str(target.draft_id),
+                           draft_version=target.draft_version, expected_revision_id=target.expected_revision_id))
+    return result

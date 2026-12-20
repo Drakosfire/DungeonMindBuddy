@@ -331,9 +331,12 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         raise ValueError('Native work projection requires the prefix before its writer')
     if action.surface_id == "world":
         from .jev_retrieval_contract import RetrievalDialogue
-        from .native_execution import requested_draft_origin
+        from .native_execution import SavedDiscussionExcerpt, requested_draft_origin, requested_saved_origin
         origin = requested_draft_origin(execution)
+        saved = requested_saved_origin(execution)
         keys = {"dialogue", "discussion_draft"} if origin else {"dialogue"}
+        if saved:
+            keys.add("discussion_saved")
         if (not isinstance(work_proof, dict) or set(work_proof) != keys
                 or not isinstance(work_proof["dialogue"], (tuple, list))):
             raise ValueError("World discussion only accepts conversation history")
@@ -341,6 +344,18 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
         if action.intent.working_text is not None:
             frame["current_draft"] = action.intent.working_text.model_dump()
+        if saved:
+            if saved != provenance.surface_id or not action.intent.origin_work or origin or action.intent.working_text:
+                raise ValueError("Unexpected saved discussion origin")
+            excerpt = work_proof["discussion_saved"]
+            if excerpt == "unavailable":
+                frame["saved_work"] = {"status": "unavailable"}
+            elif isinstance(excerpt, SavedDiscussionExcerpt):
+                excerpt.require_target(action.intent)
+                frame["saved_work"] = dict(kind=excerpt.target.work.kind, title=excerpt.title,
+                                           text=excerpt.text, truncated=excerpt.truncated)
+            else:
+                raise ValueError("Saved discussion requires a verified excerpt")
         if origin:
             if origin != provenance.surface_id or action.intent.working_text is not None:
                 raise ValueError("Unexpected discussion draft origin")
@@ -351,6 +366,18 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 frame["current_draft"] = draft.model_dump()
             else:
                 raise ValueError("Discussion draft must be read-only")
+        from .build_related_pages import ROLE, records
+        from .world_session_answers import selected_records, writer_records
+        if selected_records(execution):
+            frame["completed_sessions"] = writer_records(execution)
+        reads = records(execution)
+        if reads:
+            from .model_markdown import project_retained_source_markdown
+            frame["related_authored_pages"] = {"role": ROLE, "pages": [
+                {"read_id": f"page{i}", "title": project_retained_source_markdown(read.page.title),
+                 "markdown": project_retained_source_markdown(read.markdown)}
+                for i, read in enumerate(reads)
+            ]}
         return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
@@ -498,7 +525,15 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
-            from .native_execution import requested_draft_origin
+            from .native_execution import requested_draft_origin, requested_saved_origin
+            from .build_related_pages import records
+            if records(execution):
+                keys.add("related_authored_pages")
+            from .world_session_answers import selected_records
+            if selected_records(execution):
+                keys.add("completed_sessions")
+            if requested_saved_origin(execution):
+                keys.add("saved_work")
             if execution.policy.action.intent.working_text is not None or requested_draft_origin(execution):
                 keys.add("current_draft")
             if not isinstance(work, dict) or set(work) != keys:
@@ -584,6 +619,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         play_context_receipt=play_context_receipt)
     if prefix.policy.action.surface_id == "world" and authorization.discussion_draft != work_proof.get("discussion_draft"):
         raise ValueError("Writer authorization lost the requested discussion draft")
+    if prefix.policy.action.surface_id == "world" and authorization.discussion_saved != work_proof.get("discussion_saved"):
+        raise ValueError("Writer authorization lost the requested saved excerpt")
     from .build_proposal_input import proposal_packet_text
     from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, plan_frame_for_prose
     body = strict_json(raw)

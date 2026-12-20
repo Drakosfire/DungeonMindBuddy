@@ -130,6 +130,46 @@ def test_duplicate_replays_winner_after_switch_between_reconciliation_and_admiss
     assert not chat.service.list_turns(chat.world, chat.service.get_world_pointer(chat.world).active_conversation_id)
 
 
+def test_selection_proves_only_the_active_unused_first_send_reservation(world_chat):
+    from application_state.agent_conversation.types import ConversationBaseline
+
+    chat = world_chat
+    key = chat.payload["turn_id"]
+    baseline = ConversationBaseline.model_validate(chat.payload["conversation_baseline"])
+    url = f"{_conversation_url(chat.world)}/active/messages?view=selection"
+
+    def selection(turn):
+        result = chat.client.get(url + "&first_turn_id=" + turn)
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "no-store"
+        return result.json()
+
+    assert selection(key)["active_conversation_id"] is None
+    for invalid in ("", "x&first_turn_id=y", "a" * 129, "%20"):
+        assert chat.client.get(url + "&first_turn_id=" + invalid).status_code == 422
+    assert chat.client.get(url.split("?")[0] + "?first_turn_id=x").status_code == 422
+    # Lose the process after the new-thread receipt commits, before accepting a turn.
+    created = chat.service.new_conversation(baseline.first_send_command(chat.world, key))
+    assert _outcome(chat.client, chat.world, key).json() == {"status": "unseen"}
+    current = chat.client.get(url).json()
+    assert current["active_conversation_id"] == str(created.conversation_id)
+    assert current["pointer_revision"] == 1
+    assert "reserved_by" not in current
+    assert selection(str(uuid4())) == current
+    assert selection(key) == {**current, "reserved_by": key}
+    assert chat.runtime.invocations == []
+    assert not chat.service.list_turns(chat.world, created.conversation_id)
+
+    next_message = {**chat.payload, "turn_id": str(uuid4()), "message": "What about the crossing?",
+                    "conversation_baseline": {"expected_active_conversation_id": str(created.conversation_id),
+                                              "expected_pointer_revision": 1, "observed_reply_id": None}}
+    result = chat.client.post(TURN_URL, json=next_message, headers=PREFER_SAVED)
+    assert result.status_code == 200, result.text
+    assert result.json()["saved_turn"]["conversation_id"] == str(created.conversation_id)
+    assert "reserved_by" not in selection(key)
+    assert len(chat.runtime.invocations) == 1
+
+
 def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch(world_chat):
     chat = world_chat
     key = chat.payload["turn_id"]
@@ -156,6 +196,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert saved["world_id"] == chat.world
     assert saved["conversation_id"] == str(original.active_conversation_id)
     assert saved["client_turn_id"] == key
+    assert saved["client_thread_id"] == chat.payload["client_thread_id"]
     assert saved["user_text"] == chat.payload["message"]
     assert saved["assistant_text"] == "A simple answer."
     assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
@@ -414,6 +455,7 @@ def test_historical_turn_preserves_fingerprint_and_reads_without_raw_client_id(
 
         saved, = _saved_history(chat.client, chat.world, conversation_id)
         assert saved["client_turn_id"] is None
+        assert "client_thread_id" not in saved
         assert saved["turn_id"] == str(turn_id)
         assert saved["user_text"] == "A historically saved question."
         assert saved["failure_code"] == "legacy_unanswered"
@@ -598,8 +640,14 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
             node_id="witness", assertion_id="witness-at-tower"))
 
     monkeypatch.setattr(commands, "execute", execute)
-    assert chat.client.post(TURN_URL, json=payload).status_code == 403
-    assert not writes
+    # A local GM has conversation access without the hosted write grant.
+    # Exercise that identity through the governed harness, not this injected FakeRuntime.
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="player", subject="fixture", auth_method="hosted_owner"))
+    denied = chat.client.post(TURN_URL, json=payload)
+    assert denied.status_code == 403, denied.text[:300]
+    assert not writes and not chat.runtime.invocations
+    assert _status(chat.client, chat.world, key).json() == {"status": "unseen"}
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
         role="gm", subject="fixture", auth_method="hosted_owner"))
     if interrupted:

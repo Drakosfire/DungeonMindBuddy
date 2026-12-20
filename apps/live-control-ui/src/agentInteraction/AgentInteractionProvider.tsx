@@ -1,4 +1,5 @@
 import { ConversationComposerDraftProvider } from "./conversationComposerDrafts";
+import {WorldDockControls} from "./WorldDockControls";
 import {
   createContext,
   useCallback,
@@ -166,6 +167,10 @@ function revalidateLeasedToolProjection(
   );
   if (!descriptor) return null;
 
+  const prior = leased.projection.retained;
+  const retained = prior && revalidateLeasedToolProjection(publication, {
+    surfaceToken: leased.surfaceToken, launchingToolId: prior.toolId, projection: prior.projection,
+  });
   return {
     surfaceToken: leased.surfaceToken,
     launchingToolId: tool.id,
@@ -174,6 +179,7 @@ function revalidateLeasedToolProjection(
       key: projectionId,
       size: descriptor.preferredSize,
       title: tool.label,
+      ...(prior && retained ? {retained:{toolId:prior.toolId, projection:retained.projection}} : {}),
     },
   };
 }
@@ -257,6 +263,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
   const [scope, setScope] = useState<AgentInteractionScope | null>(null);
   const [activeThread, setActiveThread] = useState<AgentInteractionThread | null>(null);
   const [threadSummaries, setThreadSummaries] = useState<AgentInteractionContextValue["threadSummaries"]>([]);
+  const dock=useContext(WorldDockControls);
   const [paneState, setPaneState] = useState<AgentInteractionPaneState>({ isOpen: false, mode: "bar" });
   const [activeSurfaceContext, setActiveSurfaceContext] = useState<AgentInteractionSurfaceContext | null>(null);
   const [selectedSource, setSelectedSource] = useState<AgentInteractionSelectedSource | null>(null);
@@ -547,13 +554,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
 
   const currentSurfaceToken = leaseBundle?.snapshot.token ?? null;
 
-  const close = useCallback(() => {
-    const capturedToken = currentSurfaceToken;
-    const bundle = leaseBundleRef.current;
-    if (!surfaceTokenGuard(capturedToken, bundle)) return;
-    clearSelectedProjection();
-  }, [clearSelectedProjection, currentSurfaceToken]);
-
   const openToolFromEffectivePublication = useCallback(
     (toolId: string): boolean => {
       const capturedToken = currentSurfaceToken;
@@ -573,6 +573,15 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
       if (!descriptor) return false;
 
       const activeToken = bundle!.snapshot.token;
+      const previous = leasedActiveRef.current;
+      // Only a Play ruling can cover a running encounter. Resolve both tools
+      // through the current lease, including on return after dismissal.
+      const retainToolId = publication.surfaceId === 'play' && toolId === 'rules-lookup' ? 'combat' : null;
+      const retained = previous?.surfaceToken === activeToken && retainToolId
+        ? previous.launchingToolId === retainToolId && previous.projection.kind === "tool"
+          ? {toolId:retainToolId, projection:previous.projection}
+          : previous.launchingToolId === tool.id ? previous.projection.retained : undefined
+        : undefined;
       const next: LeasedActiveProjection = {
         surfaceToken: activeToken,
         launchingToolId: toolId,
@@ -581,6 +590,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
           key: projectionId,
           size: descriptor.preferredSize,
           title: tool.label,
+          ...(retained ? {retained} : {}),
         },
       };
       leasedActiveRef.current = next;
@@ -591,6 +601,15 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     },
     [currentSurfaceToken],
   );
+
+  const close = useCallback(() => {
+    const capturedToken = currentSurfaceToken;
+    const bundle = leaseBundleRef.current;
+    if (!surfaceTokenGuard(capturedToken, bundle)) return;
+    const retained = leasedActiveRef.current?.projection.retained;
+    if (retained && openToolFromEffectivePublication(retained.toolId)) return;
+    clearSelectedProjection();
+  }, [clearSelectedProjection, currentSurfaceToken, openToolFromEffectivePublication]);
 
   const openTool = useCallback(
     (toolId: string): boolean => openToolFromEffectivePublication(toolId),
@@ -1081,7 +1100,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     threadSummaries,
     turns: activeThread?.turns ?? [],
     traceVisible: activeThread?.uiState?.traceVisible ?? false,
-    paneState,
+    paneState: dock ? {isOpen:dock.expanded,mode:dock.expanded ? "pane" : "bar"} : paneState,
     activeSurfaceContext,
     selectedSource,
     projectionSurface,
@@ -1107,7 +1126,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     registerProjectionCatalog,
     resolveProjectionCatalog,
     publishSurfaceContext: setActiveSurfaceContext,
-    setPaneOpen: (isOpen) => setPaneState((current) => ({ ...current, isOpen, mode: isOpen ? "pane" : "bar" })),
+    setPaneOpen: dock?.setOpen ?? ((isOpen) => setPaneState((current) => ({ ...current, isOpen, mode: isOpen ? "pane" : "bar" }))),
     setPaneMode: (mode) => setPaneState((current) => ({ ...current, mode })),
     setSelectedSource,
     rehydrateScope,
@@ -1140,6 +1159,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     openTool,
     activateProjectionTool,
     registerProjectionToolActivator,
+    dock,
     paneState,
     projectionSurface,
     surfaceInteractionPublication,

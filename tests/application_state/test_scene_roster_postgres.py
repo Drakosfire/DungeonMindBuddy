@@ -591,3 +591,75 @@ def test_bath_house_saved_roster_journey(scene_case, tmp_path, monkeypatch):  # 
     assert final.encounter_id == first.encounter_id
     updated = check(final, 3)
     assert updated.draft.entities[:8] == edited.draft.entities
+
+
+def test_runtime_can_read_and_append_but_not_rewrite_receipts(selected):
+    from pathlib import Path
+
+    import psycopg
+
+    grant = (
+        Path(__file__).parents[2] / "deploy/production/grant-scene-roster-receipt.sql"
+    ).read_text()
+    result = prepare(selected.selection)
+    with psycopg.connect(selected.dsn) as conn, conn.transaction(force_rollback=True):
+        if not conn.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'"
+        ).fetchone():
+            conn.execute("CREATE ROLE dmb_app_runtime")
+        # This temporary role did not exist when 0262 installed the World
+        # guard. Reproduce its grant and the existing reads used by 0268.
+        conn.execute("GRANT USAGE ON SCHEMA combat, workspace TO dmb_app_runtime")
+        conn.execute(
+            "GRANT SELECT (world_id, encounter_id) ON combat.scene_template TO dmb_app_runtime"
+        )
+        conn.execute(
+            "GRANT SELECT (world_id, request, cleaned_at, receipt, phase_xid) "
+            "ON workspace.purge_operation TO dmb_app_runtime"
+        )
+        conn.execute(
+            "GRANT EXECUTE ON FUNCTION workspace.check_world_write(text, boolean) "
+            "TO dmb_app_runtime"
+        )
+        conn.execute("REVOKE ALL ON combat.scene_roster_receipt FROM dmb_app_runtime")
+        with (
+            pytest.raises(psycopg.errors.RaiseException, match="read and append"),
+            conn.transaction(),
+        ):
+            conn.execute(
+                "GRANT UPDATE (actors) ON combat.scene_roster_receipt TO dmb_app_runtime"
+            )
+            conn.execute(grant)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+            conn.execute("SET LOCAL ROLE dmb_app_runtime")
+            conn.execute("SELECT actors FROM combat.scene_roster_receipt")
+        conn.execute(grant)
+        conn.execute(grant)
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        append = """
+            INSERT INTO combat.scene_roster_receipt
+                (operation_id, request_digest, encounter_id, revision, roster_count, outcome, actors)
+            SELECT %s, request_digest, encounter_id, revision, roster_count, 'reused', actors
+            FROM combat.scene_roster_receipt WHERE operation_id=%s
+            RETURNING encounter_id, revision, roster_count
+            """
+        params = (uuid4(), selected.selection.operation_id)
+        with psycopg.connect(selected.dsn) as claimant:
+            claimant.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('buddy-world:' || %s, 0))",
+                (WORLD,),
+            )
+            with pytest.raises(psycopg.errors.LockNotAvailable), conn.transaction():
+                conn.execute(append, params)
+        inserted = conn.execute(append, params).fetchone()
+        assert inserted == (result.encounter_id, result.revision, result.roster_count)
+        for statement in (
+            "UPDATE combat.scene_roster_receipt SET actors=actors WHERE false",
+            "DELETE FROM combat.scene_roster_receipt WHERE false",
+            "TRUNCATE combat.scene_roster_receipt",
+        ):
+            with (
+                pytest.raises(psycopg.errors.InsufficientPrivilege),
+                conn.transaction(),
+            ):
+                conn.execute(statement)

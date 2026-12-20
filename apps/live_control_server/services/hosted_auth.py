@@ -543,10 +543,15 @@ def install_hosted_request_boundary(
         if any(marker in path for marker in ("{candidate_id}", "{world_id}", "{document_id}", "{run_id}", "{asset_id}", "{draft_id}", "{encounter_id}", "{operation_id}", "{action_id}", "{request_id}", "{citation_id}"))
     ]
     collections = dict(collection_authorizers or {})
-    # These exact collection capabilities are code-owned; neither is a prefix
+    # These exact collection capabilities are code-owned; none is a prefix
     # exemption or permission to list arbitrary World data.
     if any(
-        key not in {("GET", "/api/live/world-containers"), ("POST", "/api/live/world-containers")} or not callable(authorizer)
+        key not in {
+            ("GET", "/api/live/world-containers"),
+            ("POST", "/api/live/world-containers"),
+            ("POST", "/api/live/world-containers/inventory"),
+            ("POST", "/api/live/world-containers/deletion"),
+        } or not callable(authorizer)
         for key, authorizer in collections.items()
     ) or set(collections) & set(route_resolvers):
         raise ValueError("hosted_collection_policy_invalid")
@@ -685,9 +690,9 @@ def install_hosted_request_boundary(
         collection = collections.get((request.method, request.url.path))
         if collection is not None:
             try:
-                # Reuse the bounded/strict body parser even for this GET. The
-                # collection policy itself rejects every selector/body/query.
-                await request_world_ids(request, max_bytes=4096 if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
+                # Validate transport before applying each exact collection policy.
+                limit = 16384 if request.url.path == "/api/live/world-containers/deletion" else 4096
+                await request_world_ids(request, max_bytes=limit if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
                 result = collection(request)
                 if inspect.isawaitable(result):
                     result = await result

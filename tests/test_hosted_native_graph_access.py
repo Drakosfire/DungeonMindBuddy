@@ -332,6 +332,7 @@ def hosted(monkeypatch, request):
     replay_path = "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}"
     app.add_api_route(replay_path + "/identities", agent_routes.get_world_replay_identities, methods=["GET"])
     authored_path = "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}"
+    app.add_api_route(authored_path + "/session-records/{segment_index}/{read_id}", agent_routes.get_world_session_quote, methods=["GET"])
     app.add_api_route(authored_path + "/related-pages/{read_id}", agent_routes.get_world_turn_related_page, methods=["GET"])
     from apps.live_control_server.routes import workspace_lifecycle
 
@@ -472,6 +473,8 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/graph-preview/extraction-runs/{run_id}"): access.resolve_hosted_exact_extraction_read,
             ("GET", "/api/live/world-workspace/trash"): HOSTED_WORLD_SCOPE_RESOLVERS[("GET", "/api/live/world-workspace/trash")],
             ("GET", "/api/live/rules/catalog"): access.resolve_hosted_rules_lookup,
+            ("GET", "/api/live/rules/books"): access.resolve_hosted_rules_lookup,
+            ("POST", "/api/live/rules/worlds/{world_id}/ask"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/rules/query"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/rules/passages/{citation_id}"): access.resolve_hosted_rules_lookup,
             ("GET", "/api/live/plan-view"): access.resolve_hosted_plan_world_context,
@@ -636,6 +639,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/prompt"): access.resolve_hosted_conversation_world,
             ("POST", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/inserted"): access.resolve_hosted_build_insertion_ack,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-source-sections/{citation_index}"): access.resolve_hosted_conversation_world,
+            ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): access.resolve_hosted_conversation_world,
@@ -690,7 +694,11 @@ def hosted(monkeypatch, request):
             ("GET", access.WORLD_LOOKUP_PATH): access.resolve_hosted_world_lookup,
             ("POST", access.WORLD_INITIALIZE_GRAPH_PATH): access.resolve_hosted_graph_initialization,
         },
-        collection_authorizers={("GET", COLLECTION): access.hosted_owner_collection},
+        collection_authorizers={
+            ("GET", COLLECTION): access.hosted_owner_collection,
+            ("POST", f"{COLLECTION}/inventory"): access.hosted_owner_inventory,
+            ("POST", f"{COLLECTION}/deletion"): access.hosted_owner_deletion,
+        },
     )
     unrelated_calls = []
 
@@ -735,7 +743,29 @@ def _assert_unchanged(x, before, journal):
     assert InMemoryExplorerStore.rows == journal
 
 
-def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
+@pytest.mark.parametrize("key", ["managed", "native"])
+def test_graph_open_refuses_world_removal_before_native_access(hosted, monkeypatch, application_state_dsn, key):
+    import psycopg
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from tests.application_state.test_purge_journal import _insert
+
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
+    )
+    hosted.records["managed"] = hosted.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, "managed" if key == "managed" else "unrelated",
+                reserved.native_world_id if key == "native" else "other", target_kind="world")
+    monkeypatch.setattr(source, "_repository", lambda: pytest.fail("opened a claimed Graph"))
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    response = hosted.client.request("POST", path)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "graph_initialization_failed"
+    assert hosted.records["managed"].native_graph_binding == reserved
+
+
+def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -746,10 +776,28 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
+
+    def check_exclusion():
+        import psycopg
+        from tests.application_state.test_purge_journal import _insert
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for world, space in (("managed", "other"), ("other", reserved.native_world_id)):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, world, space, target_kind="world")
+            with conn.transaction(force_rollback=True):
+                _insert(conn, "unrelated", "unrelated", target_kind="world")
+
+    def open_repository():
+        check_exclusion()
+        return repository
+
+    monkeypatch.setattr(source, "_repository", open_repository)
+
     def save(record, *, expected_revision):
+        check_exclusion()
         assert expected_revision == 1
         x.records[record.world_id] = record
         return StoredWorld(record, 2)
@@ -810,7 +858,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
                for edge in reopened.json()["graph"]["edges"])
 
 
-def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch):
+def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -843,7 +891,7 @@ def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activatio
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -868,7 +916,7 @@ def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
+def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, application_state_dsn):
     from hashlib import sha256
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
@@ -912,7 +960,7 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
     assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
 
 
-def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch, application_state_dsn):
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
@@ -946,7 +994,7 @@ def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypa
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch):
+def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -969,6 +1017,59 @@ def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeyp
     assert x.records["managed"].native_graph_binding.status == "provisioning"
     assert x.records["managed"].native_graph_binding.provisioning_id == "provision:" + "7" * 32
     assert repository.get_head(reserved.native_world_id) is not None
+
+
+def test_owner_inventory_scopes_one_batch_and_rechecks_access(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    calls = []
+
+    def inventory(*, actor_subject, world_ids):
+        calls.append((actor_subject, world_ids))
+        return {"managed": purge.WorldLibraryImpact(1, 2, 3, 4, 5, 6, 7, 8)} if "managed" in world_ids else {}
+
+    monkeypatch.setattr(purge, "world_library_impacts", inventory)
+    path = f"{COLLECTION}/inventory"
+    body = {"world_ids": ["managed", "foreign", "not-allowlisted"]}
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert list(response.json()) == ["managed"]
+    assert response.json()["managed"]["turns"] == 8
+    assert calls == [(OWNER, ["managed", "foreign"])]
+    monkeypatch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+    assert hosted.client.request("POST", path, json=body).json() == {}
+    assert calls[-1] == (OWNER, ["foreign"])
+
+
+def test_owner_inventory_store_failure_leaves_the_whole_batch_unresolved(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    calls = []
+
+    def unavailable(*, actor_subject, world_ids):
+        calls.append((actor_subject, world_ids))
+        raise RuntimeError("private storage detail")
+
+    monkeypatch.setattr(purge, "world_library_impacts", unavailable)
+    response = hosted.client.request("POST", f"{COLLECTION}/inventory",
+                                     json={"world_ids": ["managed", "not-allowlisted"]})
+    assert calls == [(OWNER, ["managed"])]
+    assert response.status_code == 503
+    assert response.json() == {"detail": {"code": "world_authorization_unavailable"}}
+
+
+def test_owner_inventory_rejects_ambiguous_or_unauthenticated_requests(hosted, monkeypatch):
+    from application_state.world_catalog import purge
+
+    monkeypatch.setattr(purge, "world_library_impacts", lambda **_: pytest.fail("unexpected inventory"))
+    path = f"{COLLECTION}/inventory"
+    for ids in ([], ["managed"] * 2, [" managed"], list(map(str, range(65)))):
+        assert hosted.client.request("POST", path, json={"world_ids": ids}).status_code == 422
+    body = {"world_ids": ["managed"]}
+    assert hosted.client.request("POST", path, json=body, session=None).status_code == 401
+    assert hosted.client.request("POST", path + "?scope=all", json=body).status_code == 403
+    assert hosted.client.request("POST", path, json={**body, "actor": OWNER}).status_code == 422
 
 
 def test_owner_collection_returns_only_allowlisted_owned_sanitized_records(hosted):
@@ -2506,7 +2607,7 @@ def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypat
     ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403, False),
     ("owner-session", FRONTEND_ORIGIN, "/open", 403, False),
 ])
-def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer):
+def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer, application_state_dsn):
     from hashlib import sha256
     from apps.live_control_server.routes import agent
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
@@ -9029,3 +9130,138 @@ def test_conversation_admission_without_world_hydration(monkeypatch, submit, dyn
         verify()
     assert admission.call_count == 2
     assert owner.call_count == (0 if dynamic else 2)
+
+
+def test_published_rules_catalog_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules
+    path = "/api/live/rules/books?world_id=managed"
+    monkeypatch.setattr(published_rules, "catalog", lambda: {"books": []})
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&world_id=foreign").status_code == 403
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {"books": []}
+
+
+def test_published_rules_question_requires_world_owner(hosted, monkeypatch):
+    from apps.live_control_server.services import published_rules as books
+    path = "/api/live/rules/worlds/managed/ask"
+    body = {"book":"new", "edition":"b"*64, "history":[], "question":"Hello?"}
+    monkeypatch.setattr(books, "retrieve", lambda *_: books.Packet(edition="b"*64, passages=[]))
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    response = hosted.client.request("POST", path, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"kind":"answer", "passages":[], "segments":[]}
+
+
+def test_owner_deletion_default_disabled_and_transport(hosted):
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is False
+    path = COLLECTION + "/deletion"
+    body = dict(action="preview", world_ids=["managed"])
+    post = hosted.client.request
+    assert post("POST", path, json=body, session=None).status_code == 401
+    assert post("POST", path, json=body, origin="https://foreign.example.test").status_code == 403
+    assert post("POST", path+"?scope=all", json=body).status_code == 403
+    recovery = dict(body, action="recover", operation_ids=[str(uuid4())])
+    large = dict(action="recover", world_ids=["w"*60 + str(n) for n in range(64)],
+                 operation_ids=[str(uuid4()) for _ in range(64)])
+    for payload in (dict(action="pending"), body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
+        response = post("POST", path, json=payload)
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] == "world_deletion_disabled"
+    for payload in (dict(body, owner=OWNER), dict(body, world_ids=["managed"]*2),
+                    dict(recovery, operation_ids=[]), dict(recovery, operation_ids=["bad"]),
+                    dict(recovery, action="confirm"), dict(recovery, confirmation="a"*64)):
+        assert post("POST", path, json=payload).status_code == 422
+
+
+def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_dsn, monkeypatch, tmp_path):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.world_catalog import service
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+    from apps.live_control_server.services.world_local_review import local_inventory
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
+    service.save_world(_record("managed", OWNER, "native:managed"), expected_revision=0)
+    counts = dict(objects=0, assertions=0, evidence_refs=0, source_records=0, source_bytes=0,
+                  citations=0, publications=0, revisions=0, receipts=0)
+    calls = []
+
+    def preview(*, actor_subject, operation_id, local):
+        from dataclasses import asdict
+        calls.append(("preview", actor_subject, str(operation_id)))
+        request = dict(asdict(local.binding), operation_id=str(operation_id), target_kind="world",
+                       target_id=local.binding.space_id, expected_revision_id="head",
+                       inventory_sha256=canonical_sha256(local_inventory(local)))
+        native = dict(schema_version="dm_deletion_preview_v1", request=request)
+        native["preview_sha256"] = canonical_sha256(native)
+        provider = dict(owner_id=actor_subject, target=dict(space_id=local.binding.space_id), blockers=[],
+                        authority_version=native["preview_sha256"], affected=counts, protected_shared=counts,
+                        confirmation="private-confirmation", purge_id="purge:"+operation_id.hex*2)
+        return native, provider
+
+    def dispatch(*, actor_subject, operation_id):
+        calls.append(("dispatch", actor_subject, str(operation_id)))
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            key, digest, version = conn.execute("""SELECT purge_id,request_sha256,preview_sha256
+                FROM workspace.purge_operation WHERE operation_id=%s""", (operation_id,)).fetchone()
+            receipt = dict(request_sha256=digest, preview_sha256=version, purge_id=key)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (canonical_sha256(receipt), operation_id))
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))
+
+    def unexpected(**kwargs):
+        pytest.fail("unexpected readback")
+
+    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
+    path = COLLECTION + "/deletion"
+    post = hosted.client.request
+    assert post("POST", path, json=dict(action="pending", subject=OWNER)).status_code == 422
+    response = post("POST", path, json=dict(action="pending"))
+    assert response.json() == {"subject": OWNER, "operations": []}
+    assert response.headers["cache-control"] == "no-store"
+    oversized = json.dumps(dict(action="preview", world_ids=["managed"])).ljust(16385)
+    assert post("POST", path, content=oversized, headers={"Content-Type": "application/json"}).status_code == 403
+    assert not calls
+    response = post("POST", path, json=dict(action="preview", world_ids=["managed", "not-allowlisted"]))
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "private-confirmation" not in response.text
+    assert response.json()["unavailable"] == ["not-allowlisted"]
+    summary = response.json()["eligible"]
+    op = summary["worlds"][0]["operation_id"]
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
+    assert post("POST", path, json=dict(confirm, confirmation="0"*64)).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+        assert post("POST", path, json=confirm).status_code == 409
+    assert calls == [("preview", OWNER, op)] * 2
+    assert post("POST", path, json=recovery).json() == {"managed": "not_started"}
+    assert post("POST", path, json=confirm).json() == {"managed": "unavailable"}
+    assert calls == [("preview", OWNER, op)] * 3
+    calls.clear()
+    fresh = post("POST", path, json=dict(action="preview", world_ids=["managed"]))
+    summary = fresh.json()["eligible"]
+    previous, op = op, summary["worlds"][0]["operation_id"]
+    assert previous != op
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
+    assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    # The same response as stale consent can follow a successful first dispatch.
+    replay = post("POST", path, json=confirm)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "world_review_changed"
+    with psycopg.connect(application_state_dsn) as conn:
+        assert not conn.execute("SELECT FROM workspace.expired_world_review WHERE world_id='managed'").fetchall()
+    assert post("POST", path, json=recovery).json() == {"managed": "complete"}
+    assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
+    assert calls == [("preview", OWNER, op)] * 2 + [("dispatch", OWNER, op)]

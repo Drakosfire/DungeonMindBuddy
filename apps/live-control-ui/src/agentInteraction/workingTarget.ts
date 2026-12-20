@@ -1,3 +1,4 @@
+import {conversationAccount} from "./conversationRequestStorage";
 import {admitMarkdownInsertion, insertReviewedMarkdownAtAnchor} from "../documentEditing/markdownInsertion";
 import type {Editor} from "@tiptap/core";
 import type {WorldQuestionRequest} from "../api/types";
@@ -22,11 +23,6 @@ type WorkingCopy = {
   revision: number | null;
   dirty: boolean;
 };
-
-export function conversationAccount(status: string, subject: string | null) {
-  return status === "local_operator" ? "local"
-    : status === "authenticated" && subject ? "user:" + subject : null;
-}
 
 /** Host-only metadata. No editor snapshot or save permission. */
 export function workingTarget(copy: WorkingCopy, account: string | null) {
@@ -118,16 +114,19 @@ export function watchEditorExcerpt(editor:Editor, invalidate:()=>void) {
   };
 }
 
-export function editorExcerpt(editor: Editor, title: string): Excerpt {
+export function editorExcerpt(editor: Editor, title: string, range?: {from:number; to:number}): Excerpt {
   const {doc, selection: {from, to}} = editor.state;
+  const start = range?.from ?? 0;
+  const end = range?.to ?? doc.content.size;
+  const selected = from >= start && to <= end;
   // Bound traversal too. A selection outside the opening excerpt remains available.
   const read = (start: number, end: number, limit: number) =>
     doc.textBetween(start, Math.min(start + limit, end), "\n").slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
   return {
     title: title.slice(0, 512).replace(/[\uD800-\uDBFF]$/, ""),
-    text: read(0, doc.content.size, 8000),
-    selection: read(from, to, 4000),
-    truncated: title.length > 512 || doc.content.size > 8000 || to - from > 4000,
+    text: read(start, end, 8000),
+    selection: selected ? read(from, to, 4000) : "",
+    truncated: title.length > 512 || end - start > 8000 || (selected && to - from > 4000),
   };
 }
 

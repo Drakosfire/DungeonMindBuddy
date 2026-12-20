@@ -56,6 +56,9 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
                 "source": segment.model_dump(mode="json", include={"source_name", "object_id", "revision"}),
                 **context,
             }
+        if getattr(segment, "kind", None) == "session_record_claim":
+            yield {"kind": "citation", "family": "session_record", "segment_index": index,
+                   "read_id": str(segment.read_event_id), "title": segment.title, **context}
         if isinstance(segment, types.RelatedPageClaim):
             yield {
                 "kind": "citation",
@@ -198,13 +201,21 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, draft_available=False, delivery_status=None,
+    plan_action_id=None, draft_available=False, delivery_status=None, client_thread_id=None,
+    user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
     meta, base = turn_parts(turn)
     execution = getattr(base, "graph_context_execution", None)
     action = getattr(getattr(execution, "policy", None), "action", None)
     intent = getattr(action, "intent", None)
+    if client_thread_id is None and isinstance(intent, types.WorldQuestionIntentV1):
+        client_thread_id = intent.client_thread_id
+    from .revision_commit import saved_passage_link
+    from .saved_citation_preview import delivery_preview
+    completed = (delivery_status or meta.status) == "completed"
+    passage = saved_passage_link(meta) if completed else None
+    preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
     return {
         "schema": "dmb_saved_turn_v1",
         "world_id": meta.world_id,
@@ -214,7 +225,10 @@ def project_saved_turn(
         "client_turn_id": client_turn_id,
         **({"graph_write_receipt": meta.graph_write_receipt.model_dump(mode="json")}
            if getattr(meta, "graph_write_receipt", None) else {}),
-        **({"client_thread_id": intent.client_thread_id} if isinstance(intent, types.WorldQuestionIntentV1) else {}),
+        **({"client_thread_id": client_thread_id} if client_thread_id else {}),
+        **({"saved_passage": passage.model_dump(mode="json")} if passage else {}),
+        **({"user_question": user_question} if user_question else {}),
+        **({"previous_question": previous_question} if previous_question else {}),
         "sequence": meta.sequence,
         "revision": meta.revision,
         "status": delivery_status or meta.status,
@@ -222,6 +236,7 @@ def project_saved_turn(
         "assistant_text": turn.assistant_text,
         "failure_code": meta.failure_code,
         "provenance": meta.provenance.model_dump(mode="json"),
+        **({"citation_preview": preview} if preview else {}),
         "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_available)),
         "trace_ref": {"turn_id": str(meta.turn_id)},
         "retry_context": retry_context,

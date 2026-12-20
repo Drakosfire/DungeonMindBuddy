@@ -126,6 +126,19 @@ def lock_map_publication(work: MapRegionWork):
             "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
             ("map-publication:" + work.origin_id,),
         ).fetchone()
+        # Keep this lock across the whole native publication, including
+        # the gap between the native response and its APP receipt.
+        if granted:
+            granted, = conn.execute(
+                "SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s,0))",
+                ("buddy-world:" + work.target.world_id,),
+            ).fetchone()
+        if granted:
+            granted = conn.execute(
+                """SELECT 1 FROM workspace.purge_operation
+                   WHERE world_id=%s AND request->>'target_kind'='world'""",
+                (work.target.world_id,),
+            ).fetchone() is None
         yield granted
 
 

@@ -1,10 +1,12 @@
+import {DockComposer} from "./WorldConversationDock";
 import {useRef} from "react";
 import type {createConversation, DraftReader, Origin, Row} from "./conversationController";
 
 type Owner = ReturnType<typeof createConversation>;
 
 /** The shell supplies its scoped draft. Admission has no editor or history dependency. */
-export function ConversationComposer({owner, origin, text, setText, draftReader, observedReply = null}: {
+export function ConversationComposer({owner, origin, text, setText, draftReader, restoreFocus, observedReply = null}: {
+  restoreFocus?:boolean;
   owner:Pick<Owner,"accept">;
   origin:Origin;
   draftReader?:DraftReader;
@@ -13,7 +15,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
   observedReply?:string|null;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  return <form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
+  return <DockComposer><form className="world-plan-agent-conversation__composer" aria-label="Conversation composer"
     onSubmit={event => {
       event.preventDefault();
       const element = input.current;
@@ -24,8 +26,8 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
       setText("");
       element.focus({preventScroll:true});
     }}>
-    <textarea aria-label="Message DungeonBuddy" rows={1} ref={input} value={text}
-      placeholder="Ask Buddy, or tell it what to change…"
+    <textarea aria-label="Message DungeonBuddy" autoFocus={restoreFocus} rows={1} ref={input} value={text}
+      placeholder="Message Buddy…"
       onChange={event => setText(event.currentTarget.value)}
       onKeyDown={event => {
         if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.ctrlKey
@@ -36,7 +38,7 @@ export function ConversationComposer({owner, origin, text, setText, draftReader,
     <div className="world-plan-agent-conversation__composer-footer">
       <button type="submit" aria-label="Send message" disabled={!text.trim()}>Send</button>
     </div>
-  </form>;
+  </form></DockComposer>;
 }
 
 function status(row:Row) {
@@ -46,6 +48,8 @@ function status(row:Row) {
     case "sending": return "Sending…";
     case "cancelled": return "Cancelled before sending.";
     case "settled":
+      if (row.questionFailure === "stale") return "That question has already changed. No action was taken.";
+      if (row.questionFailure === "denied") return "Buddy couldn’t use that answer here. No action was taken.";
       if (row.saved?.status === "failed") return "Buddy couldn’t finish this reply.";
       if (row.saved?.status === "interrupted") return "Buddy’s reply was interrupted.";
       return "Reply saved.";

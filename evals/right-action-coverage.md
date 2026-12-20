@@ -8,6 +8,8 @@ Tier 3 adds prior state, a competing destination, stale evidence, or interruptio
 Qualify each case on its owning Buddy surface. These are fixture specifications.
 The catalog records which capabilities have verification evidence.
 
+For DISCUSS and SOURCE-READ, repeat the [focused saved-work contrast](plan-authoring-benchmark.md#action-catalog) across Build, Prep and Run. Include a newer revision on screen at delivery, a missing sibling and a conflicting unsaved version. Inspect the original read identity, disclosure to the writer, follow-up and citation destination. This integration check leaves frozen decision cases and scoring unchanged.
+
 | Action ID | 1 · Direct | 2 · Contrast | 3 · Workflow |
 | --- | --- | --- | --- |
 | DISCUSS | Brainstorm from an invented premise in chat with zero reads. | Discuss a supplied excerpt without opening a page proposal. | After page writing, resume Sheep discussion with no new retrieval or proposal. |

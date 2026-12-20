@@ -35,7 +35,17 @@ def guard_asset(conn, asset_id: UUID) -> None:
     ).fetchone()[0]
     if not locked:
         raise ApplicationStateConflictError("This image is being deleted. Retry after deletion finishes.")
-    if not conn.execute("SELECT 1 FROM media.asset WHERE asset_id=%s", (asset_id,)).fetchone():
+    # Use the same transaction as the link write. The volatile guard
+    # reads the claim after taking its shared World lock.
+    try:
+        row = conn.execute("""
+            SELECT CASE WHEN starts_with(owner_id,'hosted_world:')
+                        THEN workspace.check_world_write(substr(owner_id,length('hosted_world:')+1),false)
+                   END FROM media.asset WHERE asset_id=%s
+        """, (asset_id,)).fetchone()
+    except (errors.LockNotAvailable, errors.ObjectNotInPrerequisiteState) as exc:
+        raise ApplicationStateConflictError("The image's World is being removed.") from exc
+    if row is None:
         raise ApplicationStateConflictError("This image was removed. Choose another image.")
 
 
@@ -98,6 +108,17 @@ def removal(asset_id: UUID, owner: str, created: datetime, state: str):
         row = _read(conn, asset_id, owner)
         if row["created_at"] != created or row["state"] != state or state not in ("ready", "staged"):
             raise ApplicationStateConflictError("Image changed or is still saving. Refresh the library and try again.")
+        if owner.startswith("hosted_world:"):
+            # The dedicated connection closes in finally. Hold a session
+            # lock through CDN I/O without an open database transaction.
+            world = owner.removeprefix("hosted_world:")
+            if not conn.execute("SELECT pg_try_advisory_lock_shared(hashtextextended(%s,0))",
+                                ("buddy-world:" + world,)).fetchone()[0]:
+                raise ApplicationStateConflictError("The image's World is being removed.")
+            try:
+                conn.execute("SELECT workspace.check_world_write(%s,false)", (world,))
+            except errors.ObjectNotInPrerequisiteState as exc:
+                raise ApplicationStateConflictError("The image's World is being removed.") from exc
         _check_links(conn, row)
         if not conn.execute("""SELECT bool_and(has_table_privilege(t,'DELETE'))
                 FROM unnest(ARRAY['media.asset','media.storage','media.visual_reading','media.map_original']) t""").fetchone()[0]:
@@ -116,3 +137,51 @@ def removal(asset_id: UUID, owner: str, created: datetime, state: str):
         raise ApplicationStateConflictError("An image link was added. Refresh the library and try again.") from exc
     finally:
         conn.close()
+
+
+def check_foreign_image_links(conn, world: str) -> None:
+    """Check the entire hosted set together, including revisions available for replay."""
+    owned = {row[0] for row in conn.execute(
+        "SELECT asset_id FROM media.asset WHERE owner_id=%s", ("hosted_world:" + world,)
+    )}
+    if not owned:
+        return
+    # Keep identifiers, foreign titles and private content out of error responses.
+    conflict = "A World image is still referenced outside this World."
+    linked = conn.execute("""
+        SELECT 1 FROM (
+            SELECT payload->>'asset_id' AS image FROM agent.build_proposal
+            WHERE world_id IS DISTINCT FROM %(world)s
+              AND payload->>'schema_version'='dmb_build_image_preparation_v2'
+            UNION ALL
+            SELECT p.intent->>'portrait_asset_id' FROM agent.conversation_variant_portrait p
+            JOIN agent.conversation_variant_review USING (review_id)
+            JOIN agent.conversation_draft_revision d USING (turn_id, revision)
+            WHERE d.world_id IS DISTINCT FROM %(world)s AND p.refusal IS NULL
+            UNION ALL
+            SELECT payload#>>'{request_body,accepted_through,buddy_portrait_asset_id}'
+            FROM mechanics_revision.operation
+            WHERE world_id IS DISTINCT FROM %(world)s AND state <> 'refused'
+        ) refs WHERE lower(image)=ANY(%(images)s::text[]) LIMIT 1
+    """, {"world": world, "images": [str(key) for key in owned]}).fetchone()
+    if linked:
+        raise ApplicationStateConflictError(conflict)
+
+    # Scan once regardless of the asset count. Stream candidates in bounded
+    # batches and use the writer's Markdown parser for references and entities.
+    with conn.cursor(name="world_image_links") as cursor:
+        cursor.itersize = 32
+        cursor.execute("""
+            SELECT markdown FROM (
+                SELECT markdown FROM content.work_revision WHERE world_id IS DISTINCT FROM %(world)s
+                UNION ALL
+                SELECT c.markdown FROM content.working_copy c
+                JOIN content.work_object w USING (work_object_id) WHERE w.world_id IS DISTINCT FROM %(world)s
+                UNION ALL
+                SELECT e.markdown FROM play.run_edition_revision e
+                JOIN play.run r USING (run_id) WHERE r.world_id IS DISTINCT FROM %(world)s
+            ) docs WHERE strpos(markdown,'dmb')>0 OR strpos(markdown,'&')>0
+        """, {"world": world})
+        for (markdown,) in cursor:
+            if not owned.isdisjoint(_references(markdown)):
+                raise ApplicationStateConflictError(conflict)

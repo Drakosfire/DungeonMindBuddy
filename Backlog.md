@@ -154,6 +154,8 @@ During combat, mix a played event with a future one-shot idea, an unresolved ite
 
 [Think with me](Docs/Roadmaps/ROADMAP-think-with-me.md) owns the creative session preparation benchmark design captured 2026-12-18.
 
+**Campaign recall from any Buddy page** — [Conversation First](Docs/Roadmaps/ROADMAP-conversation-first.md#definition-of-done) owns shared retrieval and continuity. A GM can ask what they actually ran last session without opening Tracker or supplying the roster. [Think with me R01–R04](evals/think_with_me/campaign-recall.md) checks planned versus prepared versus played threats, supporting references, uncertainty and reuse after a correction.
+
 ### [IDEA] High priority — structured clarification choices
 
 The [retired conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) records the earlier scope. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remained open at retirement. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).

@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from "vitest";
 import {createRecoveringConversation} from "./recoveringConversation";
-import {apiFetch, getWorldAgentConversationHistory, getWorldTurnOutcome} from "../api/liveApi";
+import {apiFetch, authenticatedApiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {decodeDiscussion, discussionTransport, readDiscussion} from "./conversationDelivery";
 import {createConversation, type Delivery} from "./conversationController";
 
-vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), getWorldAgentConversationHistory:vi.fn(), getWorldTurnOutcome:vi.fn()}));
+vi.mock("../api/liveApi", () => ({apiFetch:vi.fn(), authenticatedApiFetch:vi.fn(), getWorldTurnOutcome:vi.fn()}));
 vi.mock("../guestWorld/guestBuildSession", () => ({guestBuildActive:vi.fn()}));
 
 const key = "45511017-e527-49ba-9e1a-906d5dcf691b";
@@ -30,7 +30,7 @@ function fixture({message:m,world}: Delivery = delivery) {
 const current = (account:string,world:string) => account === "a" && world === "w";
 beforeEach(() => vi.resetAllMocks());
 
-it.each(["build","plan","play"] as const)("streams %s and settles from the single POST", async surface => {
+it.each(["build","plan","play","workspace"] as const)("streams %s and settles from the single POST", async surface => {
   const d = {...delivery,message:{...message,origin:{surface, instance:"work"}}};
   const preview = vi.fn();
   const expected = fixture(d);
@@ -87,6 +87,49 @@ it("refuses mismatched or incomplete receipts", () => {
       {provenance:{...s.provenance,surface_id:"build"}},{provenance:{...s.provenance,surface_instance_id:"foreign"}},
       {provenance:{...s.provenance,primary_work:{resolution:"resolved"}}},{graph_write_receipt:{}}])
     expect(() => decodeDiscussion(delivery,{...s,...change})).toThrow();
+});
+
+it("checks question identity, ownership, links and transitions on delivery and recovery",()=>{
+  const {saved_turn:s}=fixture();
+  const question={question_turn:turn,surfaces:["plan"],mode:"choose",prompt:"Who?",preview:"Watcher",
+    consequence:"Link the watcher.",choices:[{name:"Elira",kind:"person",detail:"",key,
+      view:{path:"/graph",parameter:"node",id:"elira"}}]};
+  const reply={...s,user_question:question,provenance:{...s.provenance,capability_reply:true}};
+  expect(decodeDiscussion(delivery,reply).user_question).toEqual(question);
+  for (const change of [{provenance:s.provenance},{previous_question:"other"},{previous_question:turn},
+      {user_question:{...question,question_turn:key}},{status:"failed"},{user_question:null},
+      {user_question:{...question,choices:[{...question.choices[0],view:{path:"//elsewhere",parameter:"node",id:"x"}}]}},
+      {saved_passage:{turn_id:key,document_id:conversation,title:"Watch"}}])
+    expect(()=>decodeDiscussion(delivery,{...reply,...change})).toThrow();
+  const answered={...delivery,baseline:{...baseline,question_answer:{question_turn:key,action:"cancel" as const}}};
+  expect(()=>decodeDiscussion(answered,{...reply,previous_question:conversation})).toThrow();
+});
+
+it.each(["effect","question","passage"])("requires an answer transition on %s delivery and exact lookup",async kind=>{
+  const {saved_turn:s}=fixture();
+  const answered={...delivery,baseline:{...baseline,question_answer:{question_turn:key,action:"apply" as const}}};
+  const receipt=kind==="effect" ? {...s,provenance:{...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn},
+    graph_write_receipt:{node_id:"person",assertion_id:"edge"}} :
+    {...s,provenance:{...s.provenance,capability_reply:true},...(kind==="question" ?
+      {user_question:{question_turn:turn,surfaces:["plan"],mode:"search",prompt:"Who?",preview:"Watcher",consequence:"",choices:[]}} :
+      {saved_passage:{turn_id:turn,document_id:conversation,title:"Watch",change:{before:"Old",after:"New"}}})};
+  expect(decodeDiscussion(answered,{...receipt,previous_question:key}).previous_question).toBe(key);
+  expect(()=>decodeDiscussion(answered,receipt)).toThrow("Missing question transition");
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:receipt});
+  await expect(readDiscussion(answered,current,new AbortController().signal)).rejects.toThrow("Missing question transition");
+  expect(apiFetch).not.toHaveBeenCalled();
+});
+
+it("refuses conflicting action receipts and unrelated operation roots",()=>{
+  const {saved_turn:s}=fixture();
+  const provenance={...s.provenance,direct_graph_write:true,graph_write_root_turn_id:turn};
+  const graph_write_receipt={node_id:"person",assertion_id:"edge",change:{before:null,after:"A fact"}};
+  const saved_passage={turn_id:key,document_id:conversation,title:"Watch",change:{before:"Old",after:"New"}};
+  for(const value of [{graph_write_receipt},{graph_write_receipt,provenance,saved_passage},
+      {graph_write_receipt,provenance:{...provenance,graph_write_root_turn_id:key}},
+      {graph_write_receipt,provenance,status:"interrupted"},
+      {saved_passage,provenance:{...s.provenance,capability_reply:true}}])
+    expect(()=>decodeDiscussion(delivery,{...s,...value})).toThrow();
 });
 
 it("never posts when ownership changed and discards a late read", async () => {
@@ -177,7 +220,7 @@ function found(key:string) {
   return {status:"found",saved_turn:fixture({...delivery,message:{...message,key}}).saved_turn};
 }
 
-it.each(["build","plan","play"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
+it.each(["build","plan","play","workspace"] as const)("keeps %s intake available without persistence or a timely response",async surface => {
   lostSend();
   vi.stubGlobal("localStorage",undefined);
   const owner = session();
@@ -273,17 +316,19 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   const next = tab.accept("Follow up",message.origin);
   tab.bind(empty);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue(found(key));
-  const page = {world_id:"w",conversation_id:conversation,active_conversation_id:conversation,pointer_revision:4};
-  type Page = Awaited<ReturnType<typeof getWorldAgentConversationHistory>>;
+  type Page = Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  const page=(revision:number,sequence=2)=>({response:Response.json({schema:"dmb_active_conversation_selection_v1",
+    world_id:"w",active_conversation_id:conversation,pointer_revision:revision,next_turn_sequence:sequence})}) as Page;
   let late!:(page:Page) => void;
-  vi.mocked(getWorldAgentConversationHistory).mockImplementationOnce(() => new Promise<Page>(resolve => { late = resolve; }))
-    .mockResolvedValueOnce({...page,pointer_revision:8} as Page)
-    .mockResolvedValueOnce(page as Page);
+  vi.mocked(authenticatedApiFetch).mockImplementationOnce(() => new Promise<Page>(resolve => { late = resolve; }))
+    .mockResolvedValueOnce(page(8)).mockResolvedValueOnce(page(4,1)).mockResolvedValueOnce(page(4));
   await vi.advanceTimersByTimeAsync(851);
-  late(page as Page);
+  late(page(4));
   await vi.advanceTimersByTimeAsync(1);
   await tab.check(key);
-  expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(2);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(2);
+  await tab.check(key);
+  expect(authenticatedApiFetch).toHaveBeenCalledTimes(3);
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(tab.snapshot().find(row => row.key === key)).toMatchObject({text:"",lookupOnly:true,recovery:"inaccessible"});
   await tab.check(key);
@@ -292,6 +337,45 @@ it("reserves the empty pointer on reload and verifies the first assignment befor
   expect(JSON.parse(String(vi.mocked(apiFetch).mock.calls[1]![1]?.body))).toMatchObject({
     turn_id:next,conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:4},
   });
+});
+
+it.each(["during polling","after pause","after a failed manual check"])("finds a late first reservation %s when the second send lost the race",async mode=>{
+  lostSend();
+  const owner=session();
+  owner.bind({expected_active_conversation_id:null,expected_pointer_revision:3});
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  const first=owner.accept("First",message.origin)!;
+  let raced=false;
+  let visible=false;
+  vi.mocked(authenticatedApiFetch).mockImplementation(async url=>{
+    const key=new URL(String(url),"https://buddy.test").searchParams.get("first_turn_id");
+    return {response:Response.json({schema:"dmb_active_conversation_selection_v1",world_id:"w",
+      active_conversation_id:raced ? conversation : null,pointer_revision:raced ? 4 : 3,
+      next_turn_sequence:1,...(visible && key===first && {reserved_by:first})})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+  });
+  await vi.advanceTimersByTimeAsync(900);
+  const second=owner.accept("Second",message.origin)!;
+  await vi.advanceTimersByTimeAsync(101);
+  expect(apiFetch).toHaveBeenCalledTimes(2);
+  raced=true;
+  visible=mode==="during polling";
+  await vi.advanceTimersByTimeAsync(200_000);
+  if (!visible) {
+    expect(owner.snapshot().map(row=>row.recovery)).toEqual(["paused","paused"]);
+    expect(owner.pointer()?.expected_active_conversation_id).toBeNull();
+    if (mode==="after a failed manual check") {
+      vi.mocked(getWorldTurnOutcome).mockRejectedValueOnce(new Error("Offline"));
+      await owner.check(first);
+      expect(owner.snapshot()[0]?.recovery).toBe("inaccessible");
+    }
+    visible=true;
+  } else expect(owner.pointer()?.expected_active_conversation_id).toBe(conversation);
+  const third=owner.accept("Third",message.origin)!;
+  await vi.advanceTimersByTimeAsync(1);
+  const requests=vi.mocked(apiFetch).mock.calls.map(([,init])=>JSON.parse(String(init?.body)));
+  expect(requests.map(row=>row.turn_id)).toEqual([first,second,third]);
+  expect(requests[2].conversation_baseline).toMatchObject({
+    expected_active_conversation_id:conversation,expected_pointer_revision:4});
 });
 
 it("keeps an inspectable status after exhausting reload checks and replaces it in place",async () => {

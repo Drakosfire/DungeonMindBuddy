@@ -8,6 +8,10 @@ Proposed evaluation roadmap · Buddy conversation owner · 2026-12-18
 
 [Benchmark](../../evals/think_with_me/README.md) · [Scoring](../../evals/think_with_me/assessment.md) · [Experiment record](../../evals/think_with_me/run.md)
 
+## General campaign recall
+
+[Campaign recall from any Buddy page](../../evals/think_with_me/campaign-recall.md) is a separate general benchmark. Conversation First owns shared access to authorized World records. Think with me evaluates source selection, corrections and useful follow-up from every page, including Home without a document.
+
 ## Evidence we already have
 
 * The [first complete Buddy control and E1 comparison](../../evals/think_with_me/results-2026-12-19.md) recorded three unsolicited proposals. E1 was rejected. E2 is the next diagnostic.

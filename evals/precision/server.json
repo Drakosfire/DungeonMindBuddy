@@ -1,0 +1,30 @@
+{
+  "baseline": "reviewed-l-server-comparison-v1",
+  "evidence_sha256": "92abfed571ea37895c0d329365d88b1552897912dbbaf1aa9ba5a5c198266adf",
+  "freeze": {
+    "artifact": "fa4a8eca6836ff5522c659141be3fc81b7ba65049cf803cd262da8439c74f02c",
+    "vectors": "c0d5074cd32d9a143e3dd6cf1ac14855d59dad71736f12fb289f49fe2818d925",
+    "models": "4b0a326903de2d8ed8574fc4a71997fdfec6a95d2e064fbca8fc5679913b29e6",
+    "queries": "58ab4b09098e4dce64d69ed5451d1f1db8176baa1f01c39c926b04d0c19947cf",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "mpnet": "e54f6700510959abe60f58b448d5a7e7d815ef7d73c09b814ae999e5db17594e",
+    "hybrid_retriever": "af1a0dcf69f78d990df8f92cabf549fc9894abe07ecfac41c09950305cb827ec",
+    "buddy_evidence": "d6b6f31b3a6a4696810488f7e0c3a79207d9ed59c8f66fc3bbef7c4a1bb6bd26",
+    "ruleslawyer_helper": "e80080e37073d0953416454a842f7926db9e4c82ebd195bbb99ed42bd0b0c4c3",
+    "writer": "off"
+  },
+  "inherit": [
+    "edition"
+  ],
+  "changes": {
+    "retrieval": {
+      "to": "server-58",
+      "why": "Measure the actual server hybrid loader, table lookup, query limit and evidence projection together on the same rows and vectors."
+    }
+  },
+  "mode": "comparison",
+  "question": "How much evidence does the server retrieval path return for the same SRD 5.2.1 source and questions?",
+  "prior_work": "3B used an Ettin and graph pipeline, unlike the published server endpoint. L has 429 groups and 104 complete on the same ordered 113 questions. Reuse saved L.",
+  "success": "Verify every reference flag and physical page, measure both directions of difference on jointly admitted questions, complete rates, intake failures and passage counts. Require improved completeness and group count for L to support integration.",
+  "decision": "Report the bundle comparison only. Hold production and automatic admission. No inferred attribution to a single component or response quality."
+}

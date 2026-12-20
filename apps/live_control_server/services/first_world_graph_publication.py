@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import hashlib
 from collections.abc import Callable
+from contextlib import contextmanager
 
 from apps.live_control_server import config as live_config
 from apps.live_control_server.models.extract_promote import (
@@ -462,6 +463,18 @@ def _first_world_confirm_receipt(
     )
 
 
+@contextmanager
+def first_world_publication_guard(world_id: str, native_id: str):
+    from application_state.world_catalog.purge import WorldRemovalPending, world_publication_guard
+
+    try:
+        with world_publication_guard(world_id, native_id):
+            yield
+    except WorldRemovalPending as exc:
+        raise ExtractPromoteError("World removal prevents graph publication.",
+                                  code="world_removal_pending", status_code=409) from exc
+
+
 def confirm_first_world(
     request: FirstWorldGraphConfirmRequest,
     *, authorize_world: Callable[[str], None] | None = None,
@@ -750,6 +763,11 @@ def confirm_first_world(
     if authorize_world is not None:
         authorize_world(resolved_world)
 
+    with first_world_publication_guard(plan.world_id, target.native_world_id):
+        return _initialize_reviewed_world(authority, initialization_request, target, plan, rematerialized)
+
+
+def _initialize_reviewed_world(authority, initialization_request, target, plan, rematerialized):
     # Anything after this point may have reached initialization. No exception from
     # initialize can be converted into a nonapplication proof.
     try:

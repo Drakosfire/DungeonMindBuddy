@@ -925,6 +925,8 @@ def test_proposal_transaction_hooks_authorize_and_roll_back(reservation):
 
 @pytest.mark.parametrize("already_trashed", [False, True])
 def test_conversation_delete_preserves_a_prepared_build_insertion(reservation, already_trashed):
+    from psycopg.errors import CheckViolation
+    from tests.application_state.test_purge_journal import _insert
     from application_state.agent_conversation.types import ConversationDeleteCommand
     from application_state.build_proposal.review import BuildProposalReviewService, BuildReviewCommand
     from tests.application_state.test_conversation_trash import command
@@ -955,6 +957,9 @@ def test_conversation_delete_preserves_a_prepared_build_insertion(reservation, a
         operation="prepare", expected_revision=opened.revision,
         apply_id=uuid4(), after_editor_sha256="f" * 64, after_draft_sha256="d" * 64,
     ))
+    with unit_of_work() as conn:
+        with pytest.raises(CheckViolation, match="reply or save"), conn.transaction():
+            _insert(conn, world, target_kind="world")
     service = AgentConversationService()
 
     with pytest.raises(ApplicationStateConflictError, match="Finish the current Build insertion"):

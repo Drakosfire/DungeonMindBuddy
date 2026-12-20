@@ -1343,7 +1343,7 @@ async def resolve_hosted_rules_lookup(request: Request) -> str:
     keys = {"world_id"}
     if request.url.path.endswith("/query"):
         keys |= {"corpus", "question", "limit"}
-    elif not request.url.path.endswith("/catalog"):
+    elif not request.url.path.endswith(("/catalog", "/books")):
         keys.add("corpus")
     if not world_id or set(query) != keys or len(query.multi_items()) != len(keys) or await request.body():
         raise _denied()
@@ -1542,6 +1542,36 @@ async def hosted_owner_collection(request: Request) -> dict:
     ):
         raise _denied()
     return {"owner_listing": True}
+
+
+async def hosted_owner_deletion(request: Request) -> dict:
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/deletion" or request.query_params:
+        raise _denied()
+    return {"owner_deletion": True}
+
+
+async def hosted_owner_inventory(request: Request) -> dict:
+    """Authenticate the collection. Only the scoped inventory query may resolve IDs."""
+    _hosted_subject(request)
+    if request.method != "POST" or request.url.path != f"{WORLD_COLLECTION_PATH}/inventory" or request.query_params:
+        raise _denied()
+    return {"owner_inventory": True}
+
+
+def read_owner_inventory(request: Request, world_ids: list[str]):
+    from application_state.world_catalog.purge import world_library_impacts
+
+    if getattr(request.state, "hosted_world_collection", None) != {"owner_inventory": True}:
+        raise _denied()
+    subject = _hosted_subject(request)
+    try:
+        allowed = _owner_world_candidates(subject)
+        return world_library_impacts(
+            actor_subject=subject, world_ids=[key for key in world_ids if key in allowed],
+        )
+    except Exception:
+        raise _unavailable() from None
 
 
 async def hosted_owner_creation(request: Request) -> dict:

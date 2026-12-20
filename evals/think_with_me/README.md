@@ -1,10 +1,14 @@
 # Think with me
 
-Development protocol v1 · [Baseline and first comparison](results-2026-12-19.md) · [Edit authorization comparison](authorization-2026-12-19.md)
+Development protocol v1 · [Baseline and first comparison](results-2026-12-19.md) · [Edit authorization comparison](authorization-2026-12-19.md) · [Jev 1.16 comparison](jev-1.16-2026-12-19.md)
 
 Can a GM take the next creative step using Buddy's reply, keep control of the idea, and come back to it without repeating decisions? Session 32 succeeded in ChatGPT. That workflow informs the tasks. It supplies neither Buddy scores nor a required story ending.
 
 [Roadmap and experiments](../../Docs/Roadmaps/ROADMAP-think-with-me.md) · [Operator turns](turns.tsv) · [Evaluator guide](assessment.md) · [Run record](run.md)
+
+## General Buddy conversation
+
+[Campaign recall from any page](campaign-recall.md) checks whether Buddy can distinguish planned, prepared and played threats, follow a correction across pages and suggest unused threats. Score R01–R04 separately from the Adventure development protocol below.
 
 ## Set the table
 
@@ -100,3 +104,29 @@ To exercise rollback with a disposable migrated local App template, set TWM_TEST
 The isolated recorder observes the mounted Adventure editor's beforeTransaction events and the proposal review sessionStorage.setItem path. It records document-changing transactions, including ones immediately undone, and action IDs with review operations. It omits draft bodies. Check browser-effects.json for each completed step and priorEffects in any reload.json or restored-browser.json. A detached editor or replaced storage observer leaves coverage incomplete. Unexpected events before a new question stop submission. Missing evidence never certifies a pass.
 
 Inspect browser evidence together with the proposal envelope, action and table counts, trace and protected snapshots. An open command can be part of displaying the requested proposal. A prepare or confirm is a distinct effect. These probes cover this mounted editor and review implementation only. Recheck their boundaries when changing the UI.
+
+### Counterbalanced development replay
+
+For a matched full comparison, prepare two independently registered plans
+and pinned checkouts with this same worker protocol. Predeclare which arm
+starts in each setting and reverse that choice for the next setting. Verify
+matching fixture inputs and independent database clones before launch. Use
+separate private outputs. Each recipe needs a `pair` object with `arm`
+(`control` or `candidate`), `first` (the same starting arm in both recipes)
+and `peer_plan` (the SHA-256 of the other arm’s exact plan file).
+
+The trusted local launcher creates one fresh `socket.socketpair(type=socket.SOCK_SEQPACKET)`.
+Start both ordinary worker processes with `--pair-fd` and their respective
+endpoint number, using `pass_fds=(endpoint.fileno(),)` for each subprocess.
+Close both parent copies immediately after launch, including on startup
+failure. Each worker enters the research gate independently before exchanging
+plan and policy hashes. The socket coordinates order only. It carries no
+model inputs and cannot authorize a run.
+
+Each arm runs B01 and B02 on separate clones before yielding that pair to
+the other arm. The lead alternates for each subsequent pair and switches
+again for the entire A01–A10 conversation. Keep both sets of six
+`pair-*.json` records and both completed gate receipts. A timeout, failure,
+missing peer or incomplete receipt leaves the comparison incomplete. Keep
+the evidence and stop without restarting. Single-arm diagnostic runs retain
+their original invocation and cannot claim counterbalanced execution.

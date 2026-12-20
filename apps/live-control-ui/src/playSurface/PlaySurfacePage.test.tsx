@@ -1392,7 +1392,7 @@ describe("World session-copy projection", () => {
     render(<PlaySurfacePage />);
     await screen.findByTestId("play-workspace-current");
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    for (const name of ["Scene encounter", "Rules Lookup", "Statblocks", "Prepared tables", "Image Library"]) {
+    for (const name of ["Scene encounter", "Rules Lawyer", "Statblocks", "Prepared tables", "Image Library"]) {
       expect(toolbar.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
     }
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
@@ -1415,7 +1415,7 @@ describe("World session-copy projection", () => {
     await user.click(screen.getByRole("button", { name: "Show scene: Gate", exact: true }));
     expect(screen.queryByLabelText("Image Studio · session copy")).not.toBeInTheDocument();
     await user.click(toolbar.getByRole("button", { name: "Toolbox", exact: true }));
-    expect(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Rules Lookup" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(await screen.findByRole("navigation", { name: "Toolbox tools" })).getByRole("button", { name: "Rules Lawyer" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("play-current-moment-cockpit")).toHaveAttribute("data-current-scene-id", "scene:gate");
     expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
@@ -1429,7 +1429,7 @@ describe("World session-copy projection", () => {
       fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Toolbox", exact: true }));
       const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
       expect(tools.queryByRole("button", { name: "Statblocks" })).not.toBeInTheDocument();
-      expect(tools.getByRole("button", { name: "Rules Lookup" })).toBeInTheDocument();
+      expect(tools.getByRole("button", { name: "Rules Lawyer" })).toBeInTheDocument();
     } finally {
       guest.mockRestore();
     }

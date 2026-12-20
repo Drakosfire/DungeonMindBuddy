@@ -278,6 +278,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
         if policy.action.surface_id == "world":
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
+            work_commitment["discussion_saved"] = proof.get("discussion_saved")
         if composed_build_work is not None or (
                 type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view)):
             turn=adapter.fence.turn
@@ -711,9 +712,11 @@ class PlanJevWriter:
                 graph_save_readback=bool(not rule_frame.lookups and graph_save_readback(turn.graph_context_execution, self.provider_work)),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
+                completed_sessions=bool(self.provider_work.get("completed_sessions")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
+                saved_work=self.provider_work.get("saved_work") if receipt.work_context.surface_id == "world" else None,
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
                 related_page_instructions=_page_response_guidance(self.provider_work),
                 single_variant_base=single_variant_base,
@@ -874,6 +877,10 @@ class PlanJevWriter:
                 code='build_writer_context_over_budget', actual=estimate+self.output_reserve, limit=self.context_limit)
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
+            if getattr(self, "provider_work", None) and self.provider_work.get("completed_sessions"):
+                check = getattr(a, "authorize_saved_context", None)
+                if not callable(check) or check(a.fence.turn.world_id) is not None:
+                    raise ApplicationStateConflictError("World session access changed before writer dispatch")
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,

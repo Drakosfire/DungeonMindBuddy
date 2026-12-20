@@ -81,6 +81,14 @@ def current_document_support_visibility(
     }
 
 
+# A native World purge supersedes per-Page withdrawal. Recheck after
+# locking the World even for work dispatched before the claim.
+_UNCLAIMED = """NOT EXISTS (
+    SELECT FROM workspace.purge_operation p
+    WHERE p.world_id=document_support_work.world_id AND p.request->>'target_kind'='world'
+)"""
+
+
 def pending_document_support_work(
     *, after_generation: int = 0, through_generation: int | None = None,
     limit: int = 100, newest_first: bool = False,
@@ -94,7 +102,7 @@ def pending_document_support_work(
         order = "DESC" if newest_first else "ASC"
         cur.execute(
             f"""SELECT {_WORK_FIELDS} FROM ingest.document_support_work
-                WHERE completed_at IS NULL AND generation > %s
+                WHERE completed_at IS NULL AND {_UNCLAIMED} AND generation > %s
                 AND (%s::bigint IS NULL OR generation <= %s)
                 ORDER BY generation {order} LIMIT %s""",
             (after_generation, through_generation, through_generation, limit),
@@ -127,7 +135,7 @@ def complete_document_support_work(
         cur.execute(
             f"""UPDATE ingest.document_support_work SET completed_at = clock_timestamp()
                 WHERE world_id = %s AND source_id = %s AND generation = %s
-                AND completed_at IS NULL RETURNING {_WORK_FIELDS}""",
+                AND completed_at IS NULL AND {_UNCLAIMED} RETURNING {_WORK_FIELDS}""",
             (work.world_id, work.source_id, work.generation),
         )
         row = cur.fetchone()

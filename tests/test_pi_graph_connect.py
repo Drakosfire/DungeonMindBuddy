@@ -305,7 +305,7 @@ def test_scoped_answer(answer, choice, expected, monkeypatch):
         assert result.pending == pending.model_copy(update={"question_turn": command.turn_id})
 
 
-@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "preview_loss", "question_loss", "restart", "receipt", "lost_cancel", "click", "cancel_click", "hint", "rebind_hint",
+@pytest.mark.parametrize("scenario", ["answer", "rollback", "cancel", "repeat", "upgrade", "supersede", "withheld", "preview_apply", "preview_dismiss", "preview_changed", "preview_reverse", "preview_loss", "question_loss", "restart", "receipt", "lost_cancel", "click", "cross_click", "cancel_click", "hint", "rebind_hint",
                                       "rejected_before", "rejected_during", "hidden", "lost_hidden"])
 def test_question_and_objective_share_transaction(explorer, world_chat, monkeypatch, scenario, application_state_database, application_state_dsn):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
@@ -399,7 +399,7 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
 
         kill_worker_at(send_question)
     else:
-        response = session.client.post(TURN_URL, json=payload)
+        response = session.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
     service = AgentConversationService()
     pointer = service.get_world_pointer(session.world)
     scope = SimpleNamespace(world_id=session.world, conversation_id=pointer.active_conversation_id)
@@ -417,6 +417,9 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
     history = read_active_messages(session.world, limit=10, before_sequence=None)
     preview = scenario.startswith("preview_")
     assert history["messages"][-1]["user_question"] == {**pending.card(preview=preview), "surfaces": ["build", "plan", "index"]}
+    assert saved["user_question"] == history["messages"][-1]["user_question"]
+    if scenario == "click":
+        assert response.json()["saved_turn"] == saved
     if scenario == "upgrade":
         import psycopg
         from alembic import command
@@ -471,6 +474,10 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert proposal.origin_turn == pending.origin_turn and proposal.source == item
         card = read_active_messages(session.world, limit=10, before_sequence=None)["messages"][-1]["user_question"]
         assert card["mode"] == "preview" and card == {**proposal.card(), "surfaces": ["build", "plan", "index"]}
+        updated = _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"]
+        assert updated["user_question"] == card
+        assert updated["previous_question"] == str(pending.question_turn)
+        assert "user_question" not in _outcome(session.client, session.world, key).json()["saved_turn"]
         assert not _outcome(session.client, session.world, payload["turn_id"]).json()["saved_turn"].get("graph_write_receipt")
         if scenario == "preview_reverse":
             next_message("Show the opposite direction instead")
@@ -758,12 +765,19 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         monkeypatch.setattr(graph, "action_candidates", lambda *args: pytest.fail("cancel cannot read Graph"))
     next_message("Never mind." if cancelling else "Elira Vale, not Elira Reed.")
     hidden = scenario in {"hidden", "lost_hidden"}
-    clicked = hidden or scenario in {"click", "cancel_click", "rejected_before", "rejected_during"}
+    clicked = hidden or scenario in {"click", "cross_click", "cancel_click", "rejected_before", "rejected_during"}
     if clicked:
         choice = next(c for c in pending.card()["choices"] if c["view"]["id"] == ids["alice"])
         answer = {"question_turn": str(pending.question_turn), "action": "select", "key": choice["key"]}
         payload["message"] = "Cancel request" if cancelling else " · ".join(filter(None, (choice["name"], choice["kind"], choice["detail"])))
         payload["conversation_baseline"]["question_answer"] = answer
+        if scenario == "cross_click":
+            # An unavailable effect in Run must leave the original Prep choice intact.
+            denied = session.client.post(TURN_URL, json={**payload, "turn_id": str(uuid4()),
+                "surface": {"surface_id": "play", "instance_id": "run"}})
+            assert denied.status_code == 403 and denied.json()["detail"]["code"] == "question_denied"
+            assert service.pending_objective(scope, actor)[0] == pending
+            payload["surface"] = {"surface_id": "build", "instance_id": "page"}
         for patch in ({"key": str(uuid4())}, {"question_turn": str(uuid4())}):
             forged = {**payload, "conversation_baseline": {**payload["conversation_baseline"],
                                                           "question_answer": {**answer, **patch}}}
@@ -870,6 +884,12 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         assert service.pending_objective(scope, actor)[0] is None
         history = read_active_messages(session.world, limit=10, before_sequence=None)
         assert not any("user_question" in m for m in history["messages"])
+        if scenario == "cross_click":
+            assert saved["provenance"]["surface_id"] == "build"
+            assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
+        if clicked:
+            assert saved["previous_question"] == str(pending.question_turn)
+            assert "user_question" not in _outcome(session.client, session.world, key).json()["saved_turn"]
         assert opening_wire.calls == 1 - (scenario == "restart")
         assert len(offers) == 2 + (scenario == "repeat") - (scenario in {"restart", "lost_cancel"}) - clicked
     if clicked:
@@ -998,11 +1018,14 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         "message": message,
     }
+    payload["client_thread_id"] = str(uuid4())
     for _ in range(2):
-        response = chat.client.post(TURN_URL, json=payload)
+        response = chat.client.post(TURN_URL, json=payload, headers={"Prefer": "return=saved-turn"})
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert response.json()["saved_turn"] == saved
         assert "capability_key" not in saved["provenance"]
+        assert saved["client_thread_id"] == payload["client_thread_id"]
         assert response.json().get("capability_reply") == saved["provenance"].get("capability_reply")
         if expected == "clarify" and message != ADD:
             assert response.json()["capability_reply"] is True
@@ -1024,6 +1047,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert attempt["observations"][-1]["node_id"] == node["id"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
+            assert saved["provenance"]["graph_write_root_turn_id"] == saved["turn_id"]
         *providers, decision, invocation, result = attempt["observations"]
         providers = [item for item in providers if item["kind"] == "provider_call" and item["outcome"] == "response_received"]
         assert len({call["provider_attempt_id"] for call in providers}) == wire.calls

@@ -32,6 +32,7 @@ from apps.live_control_server.services.statblock_generation_reconciliation impor
 )
 from apps.live_control_server.services.threat_draft_store import (
     ThreatDraftStoreError,
+    _draft_write,
     _load_draft_unlocked,
     _require_committed_draft_id,
     _store_lock,
@@ -144,7 +145,7 @@ def _read_operation_unlocked(
     # Fail closed on unauthorized applied before generic corrupt 500.
     # SBW06b v1 journal has no digest-bound applied-transition authority in any state.
     materialization = payload.get("materialization") or {}
-    if materialization.get("source_status") == "applied":
+    if isinstance(materialization, dict) and materialization.get("source_status") == "applied":
         raise ReviseReconciliationError(
             "unauthorized source_status=applied",
             status_code=409,
@@ -337,9 +338,10 @@ def claim_revise_operation(
                         created_at=now,
                         updated_at=now,
                     )
-                    _write_operation_unlocked(root, record)
+                    with _draft_write(root, draft):
+                        _write_operation_unlocked(root, record)
                     return "claimed", record
-    except CandidateCapacityError as exc:
+    except (CandidateCapacityError, ThreatDraftStoreError) as exc:
         raise ReviseReconciliationError(str(exc), status_code=exc.status_code) from exc
 
 

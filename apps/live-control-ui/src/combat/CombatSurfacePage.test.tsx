@@ -1,7 +1,9 @@
 import type {ReactNode} from 'react';
 import {act, render, screen} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
-import {CombatSurfacePage} from './CombatSurfacePage';
+import {CombatSurfacePage as Page} from './CombatSurfacePage';
+import {AgentInteractionProvider} from '../agentInteraction/AgentInteractionProvider';
+function CombatSurfacePage() { return <AgentInteractionProvider><Page/></AgentInteractionProvider>; }
 
 const first = '61ad2a39-03be-406f-849c-d6099193a3f9';
 const second = '55f30682-e2a2-49a8-9973-a3d06ffe9470';

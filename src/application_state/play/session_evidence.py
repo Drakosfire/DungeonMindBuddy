@@ -85,12 +85,14 @@ _RECENT_ENDED_REVIEWS = """
 """
 
 
-def _recent_reviews(world_id, limit, projection):
+def _recent_reviews(world_id, limit, projection, *, optional_lookup=False):
     world_id = _require_world_id(world_id)
     if type(limit) is not int or not 1 <= limit <= 20:
         raise ApplicationStateValidationError("Evidence limit must be 1 to 20")
     with checked_unit_of_work() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
+            if optional_lookup:
+                cur.execute("SET LOCAL statement_timeout = '250ms'")
             cur.execute(projection + _RECENT_ENDED_REVIEWS, (world_id, limit))
             return cur.fetchall()
 
@@ -100,7 +102,7 @@ def recent_session_evidence(*, world_id, limit=3):
     return [evidence(row["payload"], world_id, row["run_id"], row["revision_n"]) for row in rows]
 
 
-def recent_session_evidence_index(*, world_id, limit=20):
+def recent_session_evidence_index(*, world_id, limit=20, optional_lookup=False):
     """Return bounded session metadata without reading note/reflection bodies into Python."""
     rows = _recent_reviews(world_id, limit, """
         SELECT heads.run_id, heads.revision_n,
@@ -110,7 +112,7 @@ def recent_session_evidence_index(*, world_id, limit=20):
             COALESCE(heads.payload->'checkpoint'->'progress'->'notes_by_element_id','{}'::jsonb)
           ) AS note(element_id,note_text) WHERE btrim(note.note_text)<>'')
           + CASE WHEN btrim(COALESCE(heads.payload->>'final_thoughts',''))<>'' THEN 1 ELSE 0 END AS source_count
-    """)
+    """, optional_lookup=optional_lookup)
     result = []
     for row in rows:
         run_id = str(row["run_id"])

@@ -1,0 +1,1574 @@
+import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
+import {useAgentInteraction} from "./useAgentInteraction";
+import {composerDraftStorageKey} from "./conversationComposerDrafts";
+import {registerWorkspace} from "./WorldConversationSession";
+import {StrictMode,useMemo} from "react";
+import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
+import {BuddyApp} from "../../tests/ConversationHostEntry";
+import {WorldWorkspaceLayout} from "../LocalWorkspace";
+import type {AppRouteKey} from "../chrome/appChromeConfig";
+import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
+  usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
+import {useWorkingTarget} from "./workingTarget";
+import type {DiscussionRequest} from "../api/buildConstructionStream";
+import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
+import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
+import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
+
+const scope = vi.hoisted(() => ({subject:"gm",world:"world",routing:false,operator:false}));
+vi.mock("../auth/HostedAuthGate",async original => ({
+  ...await original<typeof import("../auth/HostedAuthGate")>(),
+  useHostedAuthStatus:()=>scope.operator ? {status:"local_operator",subject:null} : {status:"authenticated",subject:scope.subject},
+}));
+vi.mock("../selectedWorld/SelectedWorldContext",async original=>{
+  const actual=await original<typeof import("../selectedWorld/SelectedWorldContext")>();
+  const managed=()=>({kind:"managed",worldId:scope.world,name:"Test World",documentId:null,graphStatus:"inactive"});
+  return {...actual,
+    useSelectedWorldAdmission:()=>scope.routing ? actual.useSelectedWorldAdmission() : managed(),
+    useSelectedWorld:()=>scope.routing ? actual.useSelectedWorld() : managed(),
+  };
+});
+vi.mock("../api/liveApi",async original => ({
+  ...await original<typeof import("../api/liveApi")>(),
+  listWorldContainers:vi.fn(),getWorkspaceDocumentAny:vi.fn(),getHostedWorldContainer:vi.fn(),apiFetch:vi.fn(),authenticatedApiFetch:vi.fn(),getAgentNativeBodyExcerpt:vi.fn(),getWorldTurnOutcome:vi.fn(),postWorldAgentNewConversation:vi.fn(),
+}));
+
+let libraryLoad:Promise<void>|undefined;
+vi.mock("./ConversationLibrary",async original=>{
+  await libraryLoad;
+  return original<typeof import("./ConversationLibrary")>();
+});
+
+const thread = "718d230c-1c12-4795-b4ab-8ef21ef13612";
+const textBetween = vi.fn(()=>"Private editor text");
+const editor = {isEditable:true,on:vi.fn(),off:vi.fn(),state:{selection:{from:0,to:1},
+  doc:{content:{size:19},textBetween}}} as unknown as import("@tiptap/core").Editor;
+function Build({target}:{target:ReturnType<typeof useWorkingTarget>}) {
+  usePublishWorldBuildConversation(null,undefined,null,target,"private-build");
+  return null;
+}
+function Run() {
+  usePublishWorldPlayConversation({worldId:scope.world,runId:"run",runRevision:2,beatId:"beat",
+    sceneId:"scene",surfaceInstanceId:"private-run"});
+  return null;
+}
+function Document({surface,editable}:{surface:"build"|"plan";editable:boolean}) {
+  const target = useWorkingTarget({surface,worldId:scope.world,localId:"private-"+surface,
+    generation:1,editable,editor,title:"Secret",populated:true,documentId:null,revision:null,dirty:true});
+  if (surface === "build") return <Build target={target}/>;
+  return <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+    documentId={null} revision={null} surfaceInstanceId="private-plan" readWorkingTarget={target}
+    editBridge={null} draftGeneration={1} selectionGeneration={0}
+    savedDirty={false} pageReady={editable} saveInFlight={false}/>;
+}
+function shell(route:"plan"|"build"|"play",admitted=true,editable=true) {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted={admitted} Conversation={RegisteredWorldConversation}>
+    {admitted && (route === "play" ? <Run/> : <Document surface={route} editable={editable}/>)}
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+const requests:DiscussionRequest[] = [];
+const saved:Record<string,unknown>[] = [];
+const history = vi.mocked(authenticatedApiFetch);
+const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
+let effect:"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
+let loseTerminal = false;
+let barrier:Promise<void> | undefined;
+let requestDraft:Promise<void> | undefined;
+const drafts:unknown[] = [];
+beforeEach(()=>{
+  cited=undefined;
+  loseTerminal=false;
+  effect=undefined;
+  scope.routing=false;
+  scope.operator=false;
+  scope.world="world";
+  scope.subject="gm";
+  barrier=requestDraft=undefined;
+  drafts.length=0;
+  let active=thread, revision=3;
+  vi.mocked(postWorldAgentNewConversation).mockImplementation(async ()=>{
+    active=crypto.randomUUID();
+    revision++;
+    saved.length=0;
+    return {schema:"dmb_agent_new_conversation_response_v1",world_id:scope.world,conversation_id:active,
+      active_conversation_id:active,pointer_revision:revision};
+  });
+  history.mockImplementation(async url => ({response:Response.json(String(url).includes("view=selection")
+    ? {...head,active_conversation_id:active,pointer_revision:revision,next_turn_sequence:saved.length+1}
+    : {
+    schema:"dmb_active_conversation_messages_v5",world_id:scope.world,conversation_state:"active",
+    active_conversation_id:active,conversation_id:active,pointer_revision:revision,messages:saved,next_before_sequence:null,
+  })}) as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+  vi.mocked(apiFetch).mockImplementation(async (url,init,decode,dispatch)=>{
+    if (String(url).endsWith("/conversation/draft-reply")) {
+      dispatch!();
+      drafts.push(JSON.parse(String(init?.body)).draft);
+      return;
+    }
+    if (url !== "/api/live/agent/turn") throw new Error(String(url));
+    const request:DiscussionRequest = JSON.parse(String(init?.body));
+    requests.push(request);
+    dispatch!();
+    const {turn_id:key,surface,message} = request;
+    const thread = active;
+    const turn_id = crypto.randomUUID();
+    const answer = cited?.answer ?? "Reply " + requests.length;
+    const row = {turn_id,citation_preview:cited?.preview ?? null,user_text:message,assistant_text:answer,sequence:requests.length,
+      idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
+        world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
+        surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
+    if (effect==="graph") {
+      Object.assign(row.provenance,{direct_graph_write:true,graph_write_root_turn_id:turn_id});
+      Object.assign(row,{graph_write_receipt:{node_id:"person",assertion_id:"fact",
+        change:{before:null,after:"Elira watches the tower."}}});
+    } else if (effect==="passage") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{saved_passage:{turn_id,document_id:thread,title:"Watch",
+        change:{before:"The watch is gone.",after:"Elira watches the tower."}}});
+    }
+    const answerTo=request.conversation_baseline.question_answer?.question_turn;
+    if (answerTo) {
+      Object.assign(row.provenance,{capability_reply:true});
+      for (const item of saved) if(item.turn_id===answerTo) delete item.user_question;
+    }
+    if(effect==="choice" || effect==="search" || effect==="preview") {
+      Object.assign(row.provenance,{capability_reply:true});
+      Object.assign(row,{user_question:{surfaces:["build","plan","index"],question_turn:turn_id,
+        mode:effect==="choice"?"choose":effect,prompt:"Which watcher?",preview:"Watcher of the tower",
+        consequence:effect==="search"?"":"Save the relationship.",
+        choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
+          view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
+    }
+    const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
+      conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
+        schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
+        conversation_id:thread,trace_ref:{turn_id},attachments:[]}};
+    const stream = new ReadableStream<Uint8Array>({async start(controller) {
+      const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
+        schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
+      if (requestDraft) {
+        await requestDraft;
+        emit({kind:"draft_requested",world_id:request.owner_scope.world_id,turn_id,attempt:1,
+          request_id:crypto.randomUUID(),...surface});
+      }
+      emit({kind:"reply_context_ready"});
+      emit({kind:"reply_text",sequence:1,text:answer});
+      if (barrier) await barrier;
+      saved.push({...row,reply_object:null,authored_references:null});
+      if (loseTerminal) {
+        loseTerminal=false;
+        vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:response.saved_turn});
+      } else emit({kind:"result",response});
+      controller.close();
+    }});
+    return decode!(new Response(stream,{headers:{"Content-Type":"text/event-stream"}}),()=>{});
+  });
+});
+afterEach(()=>{
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+  saved.length=requests.length=0;
+  vi.resetAllMocks();
+});
+function send(text:string,enter=false) {
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:text}});
+  if (enter) fireEvent.keyDown(input,{key:"Enter"});
+  else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+  expect(input).toHaveValue("");
+  expect(screen.getByText(text)).toBeVisible();
+}
+
+
+const atlas = registerWorkspace("user:gm","world","atlas");
+function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat") {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted={admitted}
+    workspace={binding} Conversation={RegisteredWorldConversation}>
+    <div>Atlas fixture</div>
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+const placements = ["build","plan","play","empty","fourth"] as const;
+function placed(place:typeof placements[number]) {
+  return place==="fourth" ? fourth() : place==="empty" ? shell("play",false) : shell(place,true,false);
+}
+
+for (const place of placements) {
+  it.each([true,false])(`answers independent discussion without a workspace notice in ${place} (Enter %s)`,async enter=>{
+    const view=render(placed(place));
+    send("Imagine a traveler.",enter);
+    await screen.findByText("Reply saved.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByRole("status").map(node=>node.textContent)).toEqual(["Reply saved."]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].primary_work).toBeNull();
+    expect(textBetween).not.toHaveBeenCalled();
+    view.rerender(shell("plan",false));
+    send("Where did they come from?",!enter);
+    await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+    expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  });
+
+  it.each([true,false])(`preserves unsent text after access expires in ${place} (Enter %s)`,async enter=>{
+    const normal=history.getMockImplementation()!;
+    history.mockImplementation(async()=>respond({},401));
+    const view=render(placed(place));
+    send("The queen is in exile.",enter);
+    await act(async()=>{});
+    send("Who has the crown?",!enter);
+    expect(requests).toHaveLength(0);
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    scope.subject="new-gm";
+    history.mockImplementation(normal);
+    view.rerender(shell("play"));
+    fireEvent.focus(window);
+    await act(async()=>{});
+    expect(screen.queryByText("The queen is in exile.")).toBeNull();
+    expect(screen.queryByText("Who has the crown?")).toBeNull();
+    send("A different story.",enter);
+    await screen.findByText("Reply saved.");
+    expect(requests.map(r=>r.message)).toEqual(["A different story."]);
+  });
+
+  it.each([true,false])(`survives unavailable browser storage and locks in ${place} (Enter %s)`,async enter=>{
+    const locks=Object.getOwnPropertyDescriptor(navigator,"locks");
+    const denied=()=>{throw new Error("Storage is blocked");};
+    const inspect=vi.fn(denied);
+    Object.defineProperty(navigator,"locks",{get:inspect,configurable:true});
+    const storage=vi.spyOn(Storage.prototype,"getItem").mockImplementation(denied);
+    let release!:()=>void;
+    try {
+      barrier=new Promise(resolve=>{release=resolve;});
+      const view=render(placed(place));
+      send("A silver key.",enter);
+      await screen.findByText(/may lose track of the reply/);
+      expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+      send("Why is it warm?",!enter);
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(requests).toHaveLength(1);
+      await act(async()=>release());
+      await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+      expect(requests).toHaveLength(2);
+      expect(new Set(requests.map(r=>r.turn_id)).size).toBe(2);
+      expect(inspect).not.toHaveBeenCalled();
+      expect(textBetween).not.toHaveBeenCalled();
+      view.unmount();
+      render(placed(place));
+      await screen.findByText("Reply 2");
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+      send("In another town.",enter);
+      await screen.findByText("Reply 3");
+      expect(screen.queryByText("A silver key.")).toBeNull();
+      expect(requests[2].conversation_baseline.expected_active_conversation_id).not.toBe(thread);
+      expect(postWorldAgentNewConversation).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      storage.mockRestore();
+      if (locks) Object.defineProperty(navigator,"locks",locks);
+      else Reflect.deleteProperty(navigator,"locks");
+    }
+  });
+
+  it.each([true,false])(`isolates a lost reply and damaged records in ${place} (Enter %s)`,async enter=>{
+    const record='buddy.discussion.v1:["user:gm","world"]:'+crypto.randomUUID();
+    const draft=composerDraftStorageKey(JSON.stringify(["user:gm","world"]));
+    localStorage.setItem(record,"{damaged");
+    sessionStorage.setItem(draft,"{unreadable");
+    const view=render(placed(place));
+    loseTerminal=true;
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"unseen"});
+    send("Watch the east gate.",enter);
+    const check=await screen.findByRole("button",{name:"Check reply"});
+    send("Which guard sees it?",!enter);
+    await screen.findByText("Reply saved.");
+    fireEvent.click(check);
+    await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+    expect(screen.getAllByText("Reply 1")).toHaveLength(1);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(2);
+    for (const [,key] of vi.mocked(getWorldTurnOutcome).mock.calls) expect(key).toBe(requests[0].turn_id);
+    expect(localStorage.getItem(record)).toBe("{damaged");
+    expect(sessionStorage.getItem(draft)).toBe("{unreadable");
+    view.unmount();
+    render(placed(place));
+    await screen.findByText("Reply 2");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(requests).toHaveLength(2);
+    expect(textBetween).not.toHaveBeenCalled();
+  });
+
+  it.each([true,false])(`resumes after offline admission in ${place} (Enter %s)`,async enter=>{
+    const online=vi.spyOn(navigator,"onLine","get").mockReturnValue(false);
+    const normal=history.getMockImplementation()!;
+    try {
+      history.mockRejectedValue(new TypeError("offline"));
+      render(placed(place));
+      send("The sun is gone.",enter);
+      await screen.findByRole("button",{name:"Check conversation"});
+      expect(requests).toHaveLength(0);
+      send("How do they navigate?",!enter);
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBeEnabled();
+      history.mockImplementation(normal);
+      online.mockReturnValue(true);
+      fireEvent(window,new Event("online"));
+      await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+      expect(requests.map(r=>r.message)).toEqual(["The sun is gone.","How do they navigate?"]);
+      expect(textBetween).not.toHaveBeenCalled();
+    } finally { online.mockRestore(); }
+  });
+
+  it.each([true,false])(`keeps a failed reply separate from the next question in ${place} (Enter %s)`,async enter=>{
+    render(placed(place));
+    loseTerminal=true;
+    vi.mocked(getWorldTurnOutcome).mockImplementationOnce(async (_,key)=>{
+      const item=saved[0];
+      Object.assign(item,{status:"failed",assistant_text:null});
+      return {status:"found",saved_turn:{...item,schema:"dmb_saved_turn_v1",world_id:"world",conversation_id:thread,
+        client_turn_id:key,client_thread_id:key,trace_ref:{turn_id:item.turn_id},attachments:[]}};
+    });
+    send("The sentry is missing.",enter);
+    await screen.findByText("Buddy couldn’t finish this reply.");
+    expect(screen.queryByText("Reply 1")).toBeNull();
+    send("What is on the desk?",!enter);
+    await screen.findByText("Reply saved.");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(requests).toHaveLength(2);
+    expect(requests[1].conversation_baseline.observed_reply_id).toBeNull();
+    expect(textBetween).not.toHaveBeenCalled();
+  });
+}
+
+const head = {schema:"dmb_active_conversation_selection_v1",world_id:"world",active_conversation_id:thread,
+  pointer_revision:3,next_turn_sequence:1};
+function respond(data:unknown,status=200) {
+  return {response:Response.json(data,{status})} as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+}
+it.each([true,false])("keeps sending through broken history with fourth workspace %s",async registered=>{
+  const view=render(registered ? fourth() : shell("play",false));
+  send("The roof is a garden.",registered);
+  await screen.findByText("Reply saved.");
+  expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(false);
+  view.unmount();
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async url=>{
+    if (String(url).includes("view=selection")) return respond({...head,next_turn_sequence:2});
+    if (!String(url).includes("before_sequence=2")) return respond({},503);
+    await wait;
+    return respond({schema:"dmb_active_conversation_messages_v5",world_id:"world",conversation_state:"active",
+      active_conversation_id:thread,conversation_id:thread,pointer_revision:3,
+      messages:saved.slice(0,1),next_before_sequence:null});
+  });
+  render(registered ? fourth() : shell("play",false));
+  send("What grows there?",!registered);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:thread,
+    expected_pointer_revision:3,observed_reply_id:null});
+  send("What would the gardener hide?",registered);
+  await screen.findByText("Reply 3");
+  expect(requests[2].conversation_baseline.observed_reply_id).toBe(saved[1].turn_id);
+  expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled();
+  fireEvent.focus(window);
+  await act(async()=>release());
+  await screen.findByText("Reply 1");
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  expect(requests).toHaveLength(3);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("keeps a competing selection out of New conversation until both identity and revision match",async()=>{
+  render(fourth());
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  let competing=true;
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) return respond({},503);
+    if (!vi.mocked(postWorldAgentNewConversation).mock.calls.length) return respond(head);
+    const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0]!.value;
+    return respond({...head,active_conversation_id:competing ? thread : created.conversation_id,pointer_revision:4});
+  });
+  fireEvent.click(button);
+  send("The birds have gone.");
+  await screen.findByText(/couldn’t confirm the switch/);
+  send("What replaces them?",true);
+  expect(requests).toHaveLength(0);
+  competing=false;
+  fireEvent.focus(window);
+  await screen.findByText("Reply 2");
+  expect(postWorldAgentNewConversation).toHaveBeenCalledOnce();
+  const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0]!.value;
+  expect(requests.map(r=>r.conversation_baseline.expected_active_conversation_id))
+    .toEqual([created.conversation_id,created.conversation_id]);
+});
+
+it("drops a late selection read on account retirement",async()=>{
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) return respond({},503);
+    await pending;
+    return respond(head);
+  });
+  const view=render(shell("plan"));
+  send("The secret is in the tower.");
+  await waitFor(()=>expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(true));
+  scope.subject="someone-else";
+  view.rerender(shell("build"));
+  await act(async()=>release());
+  expect(requests).toHaveLength(0);
+  expect(screen.queryByText("The secret is in the tower.")).toBeNull();
+});
+
+it("isolates a stalled history read from a verified send",async()=>{
+  vi.useFakeTimers();
+  try {
+    history.mockImplementation(async url=>String(url).includes("view=selection") ? respond(head) : new Promise(()=>{}));
+    render(fourth());
+    send("What do the crows want?");
+    await act(async()=>vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Reply saved.")).toBeVisible();
+    expect(requests).toHaveLength(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([401,403,503])("preserves unsent text when scope cannot be verified after HTTP %s",async status=>{
+  history.mockImplementation(async url=>String(url).includes("view=selection")
+    ? respond({...head,world_id:"foreign"}) : respond({},status));
+  render(fourth());
+  send("First idea.");
+  await act(async()=>{});
+  send("Keep the second one.",true);
+  await act(async()=>{});
+  expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(status===503);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(requests).toHaveLength(0);
+});
+
+it.each([true,false])("accepts a fourth workspace through the World layout and restores the thread (Enter %s)",async enter=>{
+  const view=render(fourth());
+  send("A house on stilts.",enter);
+  await screen.findByText("Reply saved.");
+  view.rerender(shell("plan"));
+  send("Correction. It floats.",!enter);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  view.unmount();
+  render(fourth());
+  expect(await screen.findByText("Reply 2")).toBeVisible();
+  send("Where could it land?",enter);
+  await waitFor(()=>expect(requests).toHaveLength(3));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","plan","workspace"]);
+  expect(requests[0].surface.instance_id).toBe("atlas");
+  expect(new Headers(vi.mocked(apiFetch).mock.calls[0][1]?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  expect(requests[2].conversation_baseline.observed_reply_id).toBe(saved[1].turn_id);
+});
+
+it.each(["throws","retired","changed route","current"])("bounds a fourth workspace reader when %s",async mode=>{
+  const excerpt={title:"Map",text:"Secret island",selection:"island",truncated:false};
+  const read=vi.fn(()=>{
+    if(mode==="throws") throw Error("Reader unavailable");
+    return excerpt;
+  });
+  const binding={...atlas,draftReader:{current:()=>true,read}};
+  const view=render(fourth(binding));
+  send("A name for a ship?");
+  await screen.findByText("Reply saved.");
+  expect(read).not.toHaveBeenCalled();
+  expect(new Headers(vi.mocked(apiFetch).mock.calls[0][1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
+  let release!:()=>void;
+  requestDraft=new Promise(resolve=>{release=resolve;});
+  send("Read the map.",true);
+  await waitFor(()=>expect(requests).toHaveLength(2));
+  if(mode==="changed route") view.rerender(fourth(binding,true,"players"));
+  if(mode==="retired") {
+    view.rerender(shell("plan"));
+    view.rerender(fourth(binding));
+  }
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(read).toHaveBeenCalledTimes(mode==="retired" || mode==="changed route"?0:1);
+  expect(drafts).toEqual([mode==="current"?excerpt:null]);
+  requestDraft=undefined;
+  send("Another option?");
+  await screen.findByText("Reply 3");
+});
+
+it("restores separate Prep and registered drafts after a healthy reload",async()=>{
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const view=render(shell("plan"));
+  fireEvent.change(input(),{target:{value:"Unsent Prep."}});
+  view.rerender(fourth());
+  fireEvent.change(input(),{target:{value:"Unsent Atlas."}});
+  view.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Same instance, other route."}});
+  view.unmount();
+  const restored=render(fourth());
+  expect(input()).toHaveValue("Unsent Atlas.");
+  restored.rerender(shell("plan"));
+  expect(input()).toHaveValue("Unsent Prep.");
+  restored.rerender(fourth(atlas,true,"players"));
+  expect(input()).toHaveValue("Same instance, other route.");
+  await act(async()=>{});
+  expect(requests).toHaveLength(0);
+});
+
+it("keeps a submitted draft cleared when admission precedes thread confirmation",async()=>{
+  const create=vi.mocked(postWorldAgentNewConversation);
+  const confirm=create.getMockImplementation()!;
+  let accept!:()=>void;
+  const pause=new Promise<void>(resolve=>{accept=resolve;});
+  create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+  const view=render(fourth(atlas,false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Once only."}});
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  fireEvent.click(button);
+  fireEvent.keyDown(input(),{key:"Enter"});
+  expect(input()).toHaveValue("");
+  view.rerender(fourth());
+  expect(input()).toHaveValue("");
+  await act(async()=>accept());
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["Once only."]);
+  expect(input()).toHaveValue("");
+  view.unmount();
+  render(fourth());
+  expect(input()).toHaveValue("");
+  await act(async()=>{});
+});
+
+it("binds typing to the first admitted instance across same-route changes and reload",async()=>{
+  const other=registerWorkspace("user:gm","world","other");
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const type=(value:string)=>fireEvent.change(input(),{target:{value}});
+  const view=render(fourth());
+  type("Older Atlas thought.");
+  view.rerender(fourth(atlas,false));
+  type("While loading.");
+  view.rerender(fourth());
+  expect(input()).toHaveValue("While loading.");
+  type("Finished in Atlas.");
+  view.rerender(fourth(other));
+  expect(input()).toHaveValue("");
+  type("Other thought.");
+  view.unmount();
+
+  const restored=render(fourth());
+  expect(input()).toHaveValue("Finished in Atlas.");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(input()).toHaveValue("Older Atlas thought.");
+  restored.rerender(fourth(other));
+  expect(input()).toHaveValue("Other thought.");
+  expect(requests.map(r=>[r.message,r.surface.instance_id])).toEqual([["Finished in Atlas.","atlas"]]);
+});
+
+it("isolates workspace drafts from route admission even for identical instance names",()=>{
+  const view=render(shell("plan",false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"An unsent Prep thought."}});
+  view.rerender(fourth(registerWorkspace("user:gm","world","admission-plan")));
+  expect(input()).toHaveValue("");
+  view.rerender(shell("plan"));
+  expect(input()).toHaveValue("An unsent Prep thought.");
+});
+
+it("keeps conversation when the workspace registration is pending, foreign or mislabelled",async()=>{
+  const reader={current:vi.fn(()=>true),read:vi.fn()};
+  const binding={...atlas,draftReader:reader};
+  const view=render(fourth(binding,false));
+  send("One");
+  await screen.findByText("Reply 1");
+  for(const invalid of [{...binding,account:"user:other"},{...binding,world:"elsewhere"},
+    {...binding,origin:{surface:"plan" as const,instance:"wrong"}}]) {
+    view.rerender(fourth(invalid));
+    const count=requests.length+1;
+    send("Follow up "+count,true);
+    await screen.findByText("Reply "+count);
+  }
+  for(const request of requests) {
+    expect(request.surface).toEqual({surface_id:"workspace",instance_id:"admission-combat"});
+    expect(request.origin_work).toBeUndefined();
+  }
+  expect(reader.current).not.toHaveBeenCalled();
+  expect(reader.read).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(4);
+});
+
+
+it.each(["select","cancel","search","apply","text","reject"] as const)("answers a recovered question across origins with %s",async action=>{
+  effect=action==="apply"?"preview":action==="search"?"search":"choice";
+  loseTerminal=action==="select";
+  const view=render(shell("plan",true,false));
+  send("Who watches the tower?");
+  await screen.findByRole("group",{name:"Which watcher?"});
+  const question_turn=saved[0].turn_id;
+  effect=undefined;
+  view.rerender(shell("play"));
+  expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull();
+  send("Give me an idea.",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+  view.rerender(shell("build"));
+  if (action==="cancel") {
+    view.unmount();
+    render(shell("build"));
+  }
+  await screen.findByRole("group",{name:"Which watcher?"});
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"My unsent thought."}});
+  if (action==="text" || action==="search") {
+    fireEvent.change(screen.getByRole("textbox",{name:action==="text"?"Your answer":"Search hint"}),
+      {target:{value:"The baker"}});
+  }
+  const submit=screen.getByRole("button",{name:{select:/Elira Vale/,reject:"None of these",cancel:"Cancel request",search:"Search again",text:"Send answer",apply:"Apply"}[action]});
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(input).toHaveValue("My unsent thought.");
+  await screen.findByText("Reply 3");
+  await waitFor(()=>expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull());
+  expect(requests).toHaveLength(3);
+  expect(requests[2].surface.surface_id).toBe("build");
+  expect(requests[2].conversation_baseline).toEqual({
+    expected_active_conversation_id:thread,expected_pointer_revision:3,observed_reply_id:saved[1].turn_id,
+    question_answer:{question_turn,action,...(action==="select"?{key:choiceKey}:{})},
+  });
+  expect(new Headers(vi.mocked(apiFetch).mock.calls.at(-1)![1]?.headers).has("X-Buddy-Draft-Stream")).toBe(false);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("isolates a refused choice and accepts a follow-up while the next answer is pending",async()=>{
+  effect="choice";
+  const view=render(shell("plan"));
+  send("Who is on watch?");
+  const cancel=await screen.findByRole("button",{name:"Cancel request"});
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("denied",403,{code:"question_denied"}));
+  fireEvent.click(cancel);
+  await screen.findByText("Buddy couldn’t use that answer here. No action was taken.");
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  view.rerender(shell("build"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  loseTerminal=true;
+  fireEvent.click(screen.getByRole("button",{name:/Elira Vale/}));
+  await screen.findByText("Reply 2");
+  expect(screen.getByRole("button",{name:"Cancel request"})).toBeDisabled();
+  view.rerender(shell("play"));
+  send("What might go wrong?",true);
+  expect(requests).toHaveLength(2);
+  await act(async()=>release());
+  await screen.findByText("Reply 3");
+  view.rerender(shell("plan"));
+  expect(screen.queryByRole("group",{name:"Which watcher?"})).toBeNull();
+  expect(requests.map(r=>r.conversation_baseline.question_answer?.action)).toEqual([undefined,"select",undefined]);
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+});
+
+it("retires a stale answer without resubmitting it or losing the next Send",async()=>{
+  effect="choice";
+  render(shell("plan"));
+  send("Who is on watch?");
+  const cancel=await screen.findByRole("button",{name:"Cancel request"});
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("stale",409,{code:"question_answer_stale"}));
+  fireEvent.click(cancel);
+  await screen.findByText("That question has already changed. No action was taken.");
+  expect(screen.queryByRole("button",{name:"Cancel request"})).toBeNull();
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  send("What happens at dawn?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+});
+
+it.each(["original","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
+  const fixture=await savedCitationPreviewFixture("workspace");
+  const answer="The ferryman joined the fight.", quote="The ferryman fought beside Névé.";
+  const record={world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
+    title:"River crossing",source:"scene_note" as const,ended_at:"2026-10-16T12:45:00+00:00"};
+  cited={...fixture,answer,preview:{...fixture.preview,native_body_citations:[],answer_segments:[
+    {...record,kind:"session_record_claim",text:answer,quote_sha256:await nativeTextDigest(quote)}
+  ]}};
+  const view=render(placed("fourth"));
+  send("Who fought?");
+  await screen.findByText("Reply saved.");
+  const button=()=>screen.findByRole("button",{name:"Read Session note · River crossing · 2026-10-16"});
+  expect(await button()).toBeVisible();
+  view.unmount();
+  render(shell("build"));
+  const open=await button(),turn=saved[0].turn_id;
+  const evidence={...record,turn_id:turn,segment_index:0,quote};
+  vi.mocked(apiFetch).mockResolvedValueOnce({...evidence,
+    ...(mode==="changed quote"?{quote:"Other text."}:mode==="wrong record"?{record_sha256:"c".repeat(64)}:
+        mode==="wrong turn"?{turn_id:crypto.randomUUID()}:{})});
+  fireEvent.click(open);
+  if(mode==="original")expect(await screen.findByText(quote)).toBeVisible();
+  else {
+    expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByText(quote)).toBeNull();
+    expect(screen.queryByText("Other text.")).toBeNull();
+  }
+  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}`);
+  expect(screen.getAllByText(answer)).toHaveLength(1);
+  cited=undefined;
+  send("Which threats could return?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
+});
+
+it.each(["build","plan","play","fourth"] as const)("reopens the original %s source after navigation and reload",async place=>{
+  const fixture=await savedCitationPreviewFixture(place==="fourth"?"workspace":place);
+  cited=fixture;
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const lost=place==="build" || place==="fourth";
+  loseTerminal=lost;
+  const view=render(placed(place));
+  send("What happened to the bridge?");
+  await screen.findByText(fixture.answer);
+  const currentRow = () => screen.getByText("What happened to the bridge?").closest("li")!;
+  expect(currentRow().dataset.conversationState).toBe("local");
+  expect(currentRow().dataset.conversationSequence).toBeUndefined();
+  expect(currentRow().querySelector("[data-conversation-reply]")).toHaveTextContent(fixture.answer);
+  view.rerender(shell(place==="play"?"plan":"play"));
+  await act(async()=>release());
+  await screen.findByText("Reply saved.");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(lost?1:0);
+  const turn=String(saved[0].turn_id);
+  const read=vi.mocked(getAgentNativeBodyExcerpt);
+  read.mockResolvedValue({schema:"dmb_agent_native_body_excerpt_read_v2",world_id:"world",
+    turn_id:turn,citation_index:0,citation:fixture.citation,content:fixture.body,display_label:"Bridge recap"});
+  async function verify(count:number) {
+    const open=await screen.findByRole("button",{name:"Read source · Full document"});
+    expect(screen.getAllByText(fixture.answer)).toHaveLength(1);
+    const row = currentRow();
+    expect(row.dataset.conversationState).toBe("completed");
+    expect(row.dataset.conversationSequence).toBe(String(saved[0].sequence));
+    expect(row.querySelector("[data-conversation-request]")).toHaveTextContent("What happened to the bridge?");
+    expect(row.querySelector("[data-conversation-reply]")).toContainElement(open);
+    expect(read).toHaveBeenCalledTimes(count-1);
+    fireEvent.click(open);
+    const passage = await screen.findByText(fixture.body);
+    expect(row.querySelector("[data-conversation-reply]")).toContainElement(passage);
+    expect(read).toHaveBeenCalledTimes(count);
+    expect(read).toHaveBeenLastCalledWith("world",turn,0);
+  }
+  await verify(1);
+  view.unmount();
+  render(shell("build"));
+  await verify(2);
+  cited=undefined;
+  send("What could replace it?",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
+});
+
+it.each([false,true])("clears cited text on tab hiding, including an in-flight read (%s)",async pending=>{
+  const fixture=await savedCitationPreviewFixture("plan");
+  cited=fixture;
+  render(shell("plan"));
+  send("What happened here?");
+  const open=await screen.findByRole("button",{name:"Read source · Full document"});
+  const read=vi.mocked(getAgentNativeBodyExcerpt);
+  const result={schema:"dmb_agent_native_body_excerpt_read_v2" as const,world_id:"world",turn_id:String(saved[0].turn_id),
+    citation_index:0,citation:fixture.citation,content:fixture.body,display_label:"Bridge recap"};
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  read.mockImplementationOnce(async()=>{if(pending)await wait;return result;}).mockResolvedValue(result);
+  fireEvent.focus(open);
+  fireEvent.mouseEnter(open);
+  await act(async()=>{});
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(open);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  if(!pending)await screen.findByText(fixture.body);
+  const hidden=vi.spyOn(document,"hidden","get").mockReturnValue(true);
+  try {
+    fireEvent(document,new Event("visibilitychange"));
+    expect(screen.queryByRole("button",{name:"Close section"})).toBeNull();
+    await act(async()=>release());
+    expect(screen.queryByText(fixture.body)).toBeNull();
+    expect(screen.getByText(fixture.answer)).toBeVisible();
+    hidden.mockReturnValue(false);
+    fireEvent(document,new Event("visibilitychange"));
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(open);
+    await screen.findByText(fixture.body);
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { hidden.mockRestore(); }
+});
+
+it("keeps the reply and next Send when source metadata belongs to another surface",async()=>{
+  cited=await savedCitationPreviewFixture("play");
+  render(shell("build"));
+  send("What happened here?");
+  await screen.findByText("Reply saved.");
+  expect(screen.getByText(cited.answer)).toBeVisible();
+  expect(screen.queryByRole("button",{name:/Read source/})).toBeNull();
+  cited=undefined;
+  send("What could replace it?");
+  await screen.findByText("Reply 2");
+  expect(getAgentNativeBodyExcerpt).not.toHaveBeenCalled();
+});
+
+it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo across navigation and reload",async kind=>{
+  effect=kind;
+  loseTerminal=kind==="graph";
+  const view=render(shell("build"));
+  send("Record the change.");
+  await screen.findByText("Reply saved.");
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(kind==="graph"?1:0);
+  const turn=String(saved[0].turn_id);
+  const link=kind==="graph"?"Open saved relationship":"Open saved passage in Watch ↗";
+  expect(screen.getByRole("link",{name:link})).toHaveAttribute("href",kind==="graph"
+    ? "/graph?world=world&edge=fact" : "/build?world=world&documentId="+thread+"&savedPassage="+turn);
+  view.rerender(shell("play"));
+  fireEvent.click(screen.getByText("View changes"));
+  expect(screen.getByText("Elira watches the tower.")).toBeVisible();
+  view.unmount();
+  render(fourth());
+  const undo=await screen.findByRole("button",{name:"Undo"});
+  const inverse={operation_id:crypto.randomUUID(),receipt:"confirmed"};
+  history.mockResolvedValueOnce({response:Response.json({turn_id:turn,undo:inverse})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+  fireEvent.click(undo);
+  await screen.findByText("Undone");
+  expect(history).toHaveBeenCalledWith("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+turn+"/undo",
+    expect.objectContaining({method:"POST"}));
+  expect(screen.queryByRole("button",{name:"Undo"})).toBeNull();
+  effect=undefined;
+  send("What happens next?",true);
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+});
+
+function SavedBuild({revision,documentId="bridge"}:{revision:number;documentId?:string}) {
+  const worldId=scope.world;
+  const source=useMemo(()=>({worldId,documentId,revision,contentSha256:"a".repeat(64),
+    surfaceInstanceId:"book",title:"Private page",dirty:true}),[worldId,documentId,revision]);
+  usePublishWorldBuildConversation(source);
+  return null;
+}
+
+function SavedRun() {
+  usePublishWorldPlayConversation({worldId:scope.world,runId:"journey",runRevision:6,beatId:"beat:dawn",
+    sceneId:"scene:one",inspectedSceneId:"scene:two",surfaceInstanceId:"private-run",
+    contentBasis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}});
+  return null;
+}
+
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
+  const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
+    revisionN:4,contentSha256:"b".repeat(64)};
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    {route==="build" ? <SavedBuild revision={revision}/> : route==="play" ? <SavedRun/> :
+      <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+        documentId="crossing" revision={revision} snapshotPin={pin} surfaceInstanceId="private-plan"
+        playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale}
+        playableTargetBasis={{revision,contentSha256:pin.contentSha256}}
+        editBridge={null} draftGeneration={1} selectionGeneration={0}
+        savedDirty pageReady={false} saveInFlight/>}
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+it("requires a fresh workspace registration after an account switch in the same World",async()=>{
+  const host=(key:string,documentId="bridge")=><WorldAgentConversationProvider worldId={scope.world}>
+    <SavedBuild key={key} revision={3} documentId={documentId}/>
+    <RegisteredWorldConversation worldId={scope.world} surface="build"/>
+  </WorldAgentConversationProvider>;
+  const view=render(host("first"));
+  scope.subject="next-gm";
+  view.rerender(host("first","other-page"));
+  send("Where could we go?");
+  await screen.findByText("Reply 1");
+  expect(requests[0].origin_work).toBeUndefined();
+  scope.subject="gm";
+  saved.length=0;
+  view.rerender(host("first","other-page"));
+  send("Which way?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].origin_work).toBeUndefined();
+  view.rerender(host("second"));
+  send("What is here?");
+  await screen.findByText("Reply 3");
+  expect(requests[2].origin_work?.work.object_id).toBe("bridge");
+});
+
+it.each(["bad\u0000id","bad\ud800id"])("omits malformed saved IDs without losing Send (%#)",async documentId=>{
+  render(<WorldAgentConversationProvider worldId={scope.world}>
+    <SavedBuild revision={3} documentId={documentId}/>
+    <RegisteredWorldConversation worldId={scope.world} surface="build"/>
+  </WorldAgentConversationProvider>);
+  send("Make up a traveler.");
+  await screen.findByText("Reply 1");
+  expect(requests[0].origin_work).toBeUndefined();
+});
+
+it("pins saved origins at Send across queued workspace and revision changes without reading content",async()=>{
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const view=render(savedView("build"));
+  send("A house crosses the marsh.");
+  await screen.findByText("Reply 1");
+  const recovery=Object.keys(localStorage).find(k=>k.startsWith("buddy.discussion.v1:"))!;
+  expect(JSON.parse(localStorage.getItem(recovery)!).origin).toEqual({surface:"build",instance:requests[0].surface.instance_id});
+  view.rerender(savedView("plan",8));
+  send("It walks on stilts.",true);
+  view.rerender(savedView("play"));
+  send("Who is watching from here?");
+  view.rerender(savedView("build",7));
+  send("Bring them home.");
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await screen.findByText("Reply 4");
+  const build={kind:"build",object_id:"bridge",expected_revision:3,expected_content_sha256:"a".repeat(64)};
+  expect(requests.map(r=>r.origin_work)).toEqual([
+    {work:build},
+    {work:{kind:"plan",object_id:"crossing",expected_revision:8,expected_revision_n:4,expected_content_sha256:"b".repeat(64)},
+      playable_target:{schema:"dmb_plan_playable_target_v1",kind:"scene",id:"scene:bell"}},
+    {work:{kind:"run",object_id:"journey",expected_revision:6,
+      play_content_basis:{edition_revision:0,edition_revision_id:null,content_sha256:"c".repeat(64)}},
+      play_target:{beat_id:"beat:dawn",scene_id:"scene:one",inspected_scene_id:"scene:two",marker_grammar_version:"v2"}},
+    {work:{...build,expected_revision:7}},
+  ]);
+  expect(requests.every(r=>r.primary_work===null && r.client_work_state==="none")).toBe(true);
+  expect(JSON.stringify(requests)).not.toContain("Private page");
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("keeps talking without an invalid saved basis or a stale card",async()=>{
+  const view=render(savedView("plan",3,true));
+  send("Imagine a festival.");
+  await screen.findByText("Reply 1");
+  view.rerender(savedView("build",0));
+  send("What happens next?");
+  await screen.findByText("Reply 2");
+  expect(requests.map(r=>r.origin_work)).toEqual([undefined,undefined]);
+});
+
+it("uses one World owner across Build, pending navigation, locked Prep, Run and reload",async()=>{
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const view=render(shell("build"));
+  send("A walking house crosses the marsh.");
+  await screen.findByText("Reply 1");
+  view.rerender(shell("plan",false));
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  view.rerender(shell("plan",true,false));
+  send("Correction. It floats.",true);
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await screen.findByText("Reply 2");
+  view.rerender(shell("play"));
+  send("What can the party try?");
+  await screen.findByText("Reply 3");
+  view.rerender(shell("build"));
+  send("Keep the second option.",true);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(4));
+  expect(history.mock.calls.length).toBeLessThanOrEqual(2);
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["build","plan","play","build"]);
+  expect(new Set(requests.map(r=>r.turn_id)).size).toBe(4);
+  expect(requests.every(r=>r.conversation_baseline.expected_active_conversation_id===thread && r.primary_work===null)).toBe(true);
+  expect(JSON.stringify(requests)).not.toMatch(/private-|Private editor text/);
+  expect(textBetween).not.toHaveBeenCalled();
+  view.unmount();
+  render(shell("play"));
+  await screen.findByText("Reply 4");
+  expect(screen.getAllByRole("listitem")).toHaveLength(4);
+  expect(requests).toHaveLength(4);
+});
+
+it.each(["build","plan"] as const)("only sends a %s editor excerpt after the stream requests it",async route=>{
+  let release!:()=>void;
+  requestDraft=new Promise(resolve=>{release=resolve;});
+  render(shell(route));
+  send("What happens in this paragraph?");
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  expect(textBetween).not.toHaveBeenCalled();
+  expect(JSON.stringify(requests)).not.toContain("Private editor text");
+  await act(async()=>release());
+  await screen.findByText("Reply saved.");
+  expect(drafts).toEqual([{title:"Secret",text:"Private editor text",selection:"Private editor text",truncated:false}]);
+});
+
+it.each(["retired","throws","locked"])("delivers the answer when a requested editor is %s",async mode=>{
+  let release!:()=>void;
+  requestDraft=new Promise(resolve=>{release=resolve;});
+  if (mode==="throws") textBetween.mockImplementationOnce(()=>{throw new Error("missing editor");});
+  const view=render(shell("plan",true,mode!=="locked"));
+  send("Read this paragraph.");
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  if (mode==="retired") view.rerender(shell("build"));
+  await act(async()=>release());
+  await screen.findByText("Reply saved.");
+  expect(drafts).toEqual([null]);
+  if (mode!=="throws") expect(textBetween).not.toHaveBeenCalled();
+  requestDraft=undefined;
+  send("Another option?",true);
+  await screen.findByText("Reply 2");
+  expect(drafts).toHaveLength(1);
+});
+
+it.each(["world","subject"] as const)("retires active and queued messages when the %s changes",async field=>{
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const view=render(shell("build"));
+  send("Keep this private.");
+  await screen.findByText("Reply 1");
+  send("An earlier follow-up.",true);
+  scope[field]="other";
+  view.rerender(shell("plan"));
+  await act(async()=>release());
+  expect(requests).toHaveLength(1);
+  expect(screen.queryByText("Keep this private.")).toBeNull();
+  expect(screen.queryByText("An earlier follow-up.")).toBeNull();
+  expect(screen.queryByText("Reply 1")).toBeNull();
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBeEnabled();
+});
+
+it("keeps conversation available without an admitted page and uses no editor",async()=>{
+  const view=render(shell("play",false));
+  send("What could the players try?",true);
+  await screen.findByText("Reply saved.");
+  expect(requests[0].surface.surface_id).toBe("workspace");
+  view.rerender(shell("plan",true,false));
+  send("What might go wrong?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each([true,false])("starts a fresh thread from the layout with a fourth registration %s",async registered=>{
+  render(registered ? fourth() : shell("plan",false));
+  send("Previous idea.",registered);
+  await screen.findByText("Reply saved.");
+  fireEvent.click(screen.getByRole("button",{name:"New conversation"}));
+  await waitFor(()=>expect(screen.queryByText("Previous idea.")).toBeNull());
+  send("A lighthouse disappears.",!registered);
+  await screen.findByText("Reply 2");
+  expect(postWorldAgentNewConversation).toHaveBeenCalledOnce();
+  const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0].value;
+  expect(requests[1].conversation_baseline).toMatchObject({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+});
+
+it.each([true,false,"atlas"] as const)("recovers one dropped stream and takes the next question with page admission %s",async admitted=>{
+  loseTerminal=true;
+  const view=render(admitted==="atlas"?fourth():shell("plan",admitted,false));
+  send("A door swings open.",!admitted);
+  await screen.findByText("Reply saved.");
+  expect(getWorldTurnOutcome).toHaveBeenCalledExactlyOnceWith("world",requests[0].turn_id,thread,expect.anything());
+  expect(screen.getAllByText("Reply 1")).toHaveLength(1);
+  view.rerender(shell("play"));
+  send("What could be behind it?",!!admitted);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["build","plan","play"] as const)("keeps typing through %s admission without replacing the destination draft",async route=>{
+  const view=render(shell(route));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Saved unsent thought."}});
+  view.rerender(shell(route,false));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"While loading."}});
+  view.rerender(shell(route));
+  expect(input()).toHaveValue("While loading.");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(input()).toHaveValue("Saved unsent thought.");
+  expect(requests.map(r=>[r.message,r.surface.surface_id])).toEqual([["While loading.",route]]);
+  view.rerender(shell("plan",false));
+  expect(input()).toHaveValue("");
+});
+
+it("does not move pending Build typing to an unrelated Prep admission",()=>{
+  const view=render(shell("build",false));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Build thought."}});
+  view.rerender(shell("plan",false));
+  expect(input()).toHaveValue("");
+  view.rerender(shell("build"));
+  expect(input()).toHaveValue("Build thought.");
+});
+
+vi.mock("../buildSurface/BuildSurfacePage",()=>({
+  BuildSurfacePage:()=> {
+    const {setPaneOpen}=useAgentInteraction();
+    return <DocumentConversationDock contextLabel="Build" surface="build" reader={<>
+      <div>App Build page</div>
+      <button onClick={()=>setPaneOpen(true)}>Ask about this page</button>
+    </>}>{()=> <SavedBuild revision={3} documentId="bridge"/>}</DocumentConversationDock>;
+  },
+}));
+
+const managedWorld={schema_version:"dmb_world_container_record_v1",world_id:"world",name:"Test World",
+  source_root_relpath:"world",created_at:"2026-12-19T00:00:00Z",
+  native_graph_binding:{status:"inactive",binding_version:1}} as const;
+function app(locationSnapshot:string) {
+  scope.routing=true;
+  return <StrictMode><SelectedWorldProvider locationSnapshot={locationSnapshot}>
+    <BuddyApp locationSnapshot={locationSnapshot}/>
+  </SelectedWorldProvider></StrictMode>;
+}
+
+it("dismisses a pending library on collapse and leaves Escape to the fullscreen library dialog",async({onTestFinished})=>{
+  worldAccess(false);
+  const prototype=HTMLDialogElement.prototype;
+  const previous=Object.getOwnPropertyDescriptor(prototype,"showModal");
+  Object.defineProperty(prototype,"showModal",{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+  onTestFinished(()=>{
+    if (previous) Object.defineProperty(prototype,"showModal",previous);
+    else Reflect.deleteProperty(prototype,"showModal");
+    libraryLoad=undefined;
+  });
+  let finish!:()=>void;
+  libraryLoad=new Promise(resolve=>{finish=resolve;});
+  render(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  openDock();
+  const button=(name:string)=>screen.getByRole("button",{name});
+  fireEvent.click(button("Saved conversations"));
+  expect(screen.getByText("Loading conversations…")).toBeInTheDocument();
+  fireEvent.click(button("Close conversation"));
+  await act(async()=>{finish();await import("./ConversationLibrary");});
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  openDock();
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  fireEvent.click(button("Expand conversation fullscreen"));
+  fireEvent.click(button("Saved conversations"));
+  const list=await screen.findByRole("dialog",{name:"Conversations"});
+  expect(fireEvent.keyDown(list,{key:"Escape"})).toBe(true);
+  fireEvent(list,new Event("cancel",{cancelable:true}));
+  expect(screen.queryByRole("dialog",{name:"Conversations"})).toBeNull();
+  expect(screen.getByRole("dialog",{name:"Conversation"})).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{key:"Escape"});
+  expect(screen.queryByRole("dialog")).toBeNull();
+  send("Keep going.");
+  await screen.findByText("Reply saved.");
+});
+
+function openDock() {
+  fireEvent.click(screen.getByRole("button",{name:"Open conversation"}));
+}
+
+it("keeps one dock, the same form and keyboard focus through page controls, placement and collapse",async()=>{
+  worldAccess(false);
+  const view=render(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(view.container.querySelectorAll(".conversation-dock")).toHaveLength(1);
+  const launch=screen.getByRole("button",{name:"Open conversation"});
+  expect(history).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Ask about this page"}));
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(input).toHaveFocus();
+  expect(input.closest(".conversation-dock__composer")).toBeTruthy();
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  const reads=history.mock.calls.length;
+  fireEvent.change(input,{target:{value:"Keep this thought"}});
+  fireEvent.click(screen.getByLabelText("Conversation options",{selector:"summary"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Float"}));
+  expect(input.closest(".conversation-dock")).toHaveAttribute("data-placement","float");
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  expect(launch).toHaveFocus();
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  view.rerender(app("/"));
+  openDock();
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue("");
+  view.rerender(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(input).toHaveValue("Keep this thought");
+  expect(history).toHaveBeenCalledTimes(reads);
+  expect(input.closest(".conversation-dock")).toHaveAttribute("data-placement","float");
+  expect(requests).toHaveLength(0);
+});
+
+const sibling={...managedWorld,world_id:"elsewhere",name:"Elsewhere"};
+
+it("keeps the active World on bare Home and back without consulting a remembered link",async()=>{
+  worldAccess(false);
+  const view=render(app("/build?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByText("App Build page");
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Who was there?");
+  await screen.findByText("Reply 1");
+  localStorage.setItem("buddy:home-continuation:gm",JSON.stringify({worldName:sibling.name,href:"/build?world=elsewhere",worldId:"elsewhere"}));
+  view.rerender(app("/"));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
+  send("And who stayed behind?",true);
+  view.rerender(app("/build?world=world"));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>[r.owner_scope.world_id,r.surface.surface_id])).toEqual([["world","build"],["world","workspace"]]);
+  expect(listWorldContainers).not.toHaveBeenCalled();
+});
+
+it("accepts messages and typing during bare Home discovery and delivers once to the only verified World",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  render(app("/"));
+  openDock();
+  send("Who did we face last session?");
+  send("Was the lookout there?",true);
+  fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+  await act(async()=>finish());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.message)).toEqual(["Who did we face last session?","Was the lookout there?"]);
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("Another thought");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+  expect(screen.getAllByText("Who did we face last session?")).toHaveLength(1);
+});
+
+it("delivers a queued question even when the dock closes before World verification",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  render(app("/"));
+  openDock();
+  send("Which threats appeared?");
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  await act(async()=>finish());
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  openDock();
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+});
+
+it("asks in conversation when two Worlds could match and rechecks the chosen World",async()=>{
+  worldAccess(false);
+  localStorage.setItem("buddy:home-continuation:gm",JSON.stringify({worldName:sibling.name,href:"/build?world=elsewhere",worldId:"elsewhere"}));
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[sibling,managedWorld]});
+  render(app("/"));
+  openDock();
+  send("Which threats did I actually run last session?");
+  const choose=await screen.findByRole("button",{name:"Test World"});
+  expect(history).not.toHaveBeenCalled();
+  expect(getHostedWorldContainer).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+  vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
+  fireEvent.click(choose);
+  await screen.findByRole("button",{name:"Check Worlds again"});
+  expect(history).not.toHaveBeenCalled();
+  send("What remains unused?",true);
+  fireEvent.click(screen.getByRole("button",{name:"Check Worlds again"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Test World"}));
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>[r.owner_scope.world_id,r.surface.instance_id])).toEqual([["world","admission-index"],["world","admission-index"]]);
+});
+
+it("retires unverified typing, questions and late lookup results on an account change",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  const view=render(app("/"));
+  openDock();
+  send("Private question.");
+  fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Private draft."}});
+  scope.subject="new-gm";
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[]});
+  view.rerender(app("/"));
+  openDock();
+  await act(async()=>finish());
+  expect(screen.queryByText("Private question.")).toBeNull();
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
+  expect(getHostedWorldContainer).not.toHaveBeenCalled();
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+});
+
+it("keeps pending requests through a failed list, an empty list and a mismatched verification",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockRejectedValue(new Error("Offline"));
+  render(app("/"));
+  openDock();
+  send("Which threats remain?");
+  const retry=()=>screen.findByRole("button",{name:"Check Worlds again"});
+  const first=await retry();
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[]});
+  fireEvent.click(first);
+  await screen.findByText(/couldn’t find an available World/);
+  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+  vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(sibling);
+  fireEvent.click(await retry());
+  await screen.findByText(/couldn’t verify World access/);
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+  send("Include the one from the docks.",true);
+  fireEvent.click(await retry());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.message)).toEqual(["Which threats remain?","Include the one from the docks."]);
+});
+
+it("requires a new choice if verification failed and only a different World remains",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[managedWorld,sibling]});
+  vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
+  render(app("/"));
+  openDock();
+  send("A private question for Elsewhere.");
+  fireEvent.click(await screen.findByRole("button",{name:"Elsewhere"}));
+  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+  fireEvent.click(await screen.findByRole("button",{name:"Check Worlds again"}));
+  await act(async()=>{});
+  expect(requests).toHaveLength(0);
+  expect(history).not.toHaveBeenCalled();
+  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button",{name:"Test World"}));
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.owner_scope.world_id)).toEqual(["world"]);
+});
+
+it.each(["list","verification"])("offers recovery after a stalled %s and ignores the late result",async stage=>{
+  worldAccess(false);
+  let late!:()=>void;
+  vi.useFakeTimers();
+  try {
+    if (stage==="list") vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{
+      late=()=>resolve({...catalog,records:[sibling]});
+    }));
+    else vi.mocked(getHostedWorldContainer).mockImplementation(()=>new Promise(resolve=>{
+      late=()=>resolve(managedWorld);
+    }));
+    render(app("/"));
+    openDock();
+    send("First question");
+    await act(async()=>vi.advanceTimersByTimeAsync(10_000));
+    expect(screen.getByRole("button",{name:"Check Worlds again"})).toBeEnabled();
+  } finally {vi.useRealTimers();}
+  send("Follow-up",true);
+  worldAccess(false);
+  fireEvent.click(screen.getByRole("button",{name:"Check Worlds again"}));
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  const reads=history.mock.calls.length;
+  await act(async()=>late());
+  expect(history.mock.calls.length).toBe(reads);
+  expect(requests.map(r=>r.message)).toEqual(["First question","Follow-up"]);
+  expect(requests.every(r=>r.owner_scope.world_id==="world")).toBe(true);
+});
+
+it("retains undispatched Home messages only in their verified World during a thread lookup",async()=>{
+  worldAccess(false);
+  history.mockImplementation(()=>new Promise(()=>{}));
+  const view=render(app("/"));
+  openDock();
+  send("Private question for the first World.");
+  await waitFor(()=>expect(history).toHaveBeenCalled());
+  send("And a follow-up.",true);
+  scope.world=sibling.world_id;
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(sibling);
+  view.rerender(app("/?world=elsewhere"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(screen.queryByText("Private question for the first World.")).toBeNull();
+  expect(screen.queryByText("And a follow-up.")).toBeNull();
+  expect(requests).toHaveLength(0);
+  scope.world=managedWorld.world_id;
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  view.rerender(app("/?world=world"));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  expect(screen.getByText("Private question for the first World.")).toBeInTheDocument();
+  expect(screen.getByText("And a follow-up.")).toBeInTheDocument();
+  expect(requests).toHaveLength(0);
+});
+
+it("never transfers a pending question to a later explicit World",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve({...catalog,records:[sibling]});}));
+  const view=render(app("/"));
+  openDock();
+  send("An unscoped question");
+  view.rerender(app("/?world=world"));
+  await act(async()=>finish());
+  expect(requests).toHaveLength(0);
+  expect(screen.getByText("An unscoped question")).toBeInTheDocument();
+  send("New question");
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["New question"]);
+});
+
+it("does not read conversation history for an unverified requested World on Home",async()=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue({...managedWorld,world_id:"different"});
+  render(app("/?world=world"));
+  await act(async()=>{});
+  expect(screen.queryByRole("button",{name:"Open conversation"})).toBeNull();
+  expect(getHostedWorldContainer).toHaveBeenCalled();
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+});
+
+const catalog={schema_version:"dmb_world_container_registry_v1" as const,records:[managedWorld]};
+function worldAccess(operator:boolean) {
+  scope.operator=operator;
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+}
+
+it.each([[false,"document"],[false,"world"],[true,"document"],[true,"world"]] as const)(
+  "keeps the authorized conversation when Build fails (local %s, %s settles first)",async(operator,first)=>{
+  worldAccess(operator);
+  const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Where did we leave off?");
+  await screen.findByText("Reply 1");
+  let verify!:()=>void, fail!:()=>void;
+  if (operator) vi.mocked(listWorldContainers).mockImplementationOnce(()=>new Promise(resolve=>{
+    verify=()=>resolve(catalog);
+  }));
+  else vi.mocked(getHostedWorldContainer).mockImplementationOnce(()=>new Promise(resolve=>{
+    verify=()=>resolve(managedWorld);
+  }));
+  vi.mocked(getWorkspaceDocumentAny).mockImplementationOnce(()=>new Promise((_,reject)=>{
+    fail=()=>reject(new Error("Missing document"));
+  }));
+  view.rerender(app("/build?world=world&documentId=missing"));
+  await act(async()=>first==="document" ? fail() : verify());
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  send("What was left unresolved?",true);
+  await act(async()=>first==="document" ? verify() : fail());
+  await screen.findByText("Missing document");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","workspace"]);
+  expect(requests[1].origin_work).toBeUndefined();
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["mismatch","denied","account change"] as const)("retires the previous World during a stalled document on %s",async reason=>{
+  const lookup=vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("A private question.");
+  await screen.findByText("Reply saved.");
+  const reads=history.mock.calls.length;
+  vi.mocked(getWorkspaceDocumentAny).mockImplementation(()=>new Promise(()=>{}));
+  if (reason==="account change") {
+    scope.subject="another-gm";
+    lookup.mockImplementation(()=>new Promise(()=>{}));
+  } else if (reason==="denied") lookup.mockRejectedValue(new Error("Access denied"));
+  else lookup.mockResolvedValue({...managedWorld,world_id:"different"});
+  view.rerender(app("/build?world=world&documentId=stalled"));
+  await act(async()=>{});
+  expect(screen.queryByRole("textbox",{name:"Message DungeonBuddy"})).toBeNull();
+  expect(screen.queryByText("A private question.")).toBeNull();
+  expect(history.mock.calls.length).toBe(reads);
+});
+
+it.each([false,true])("admits only conversation while a Build document is stalled (local %s)",async operator=>{
+  worldAccess(operator);
+  vi.mocked(getWorkspaceDocumentAny).mockImplementation(()=>new Promise(()=>{}));
+  render(app("/build?world=world&documentId=slow"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("What is the next clue?");
+  await screen.findByText("Reply saved.");
+  expect(requests[0].surface.surface_id).toBe("workspace");
+  expect(screen.queryByText("App Build page")).toBeNull();
+});
+
+it("keeps one live conversation through BuddyApp Home, Build and Home again",async()=>{
+  vi.mocked(getHostedWorldContainer).mockResolvedValue(managedWorld);
+  const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  const original=await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  send("Which threats did I actually run last session?");
+  await screen.findByText("Reply 1");
+  view.rerender(app("/build?world=world"));
+  await screen.findByText("App Build page");
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  send("I meant the previous session.",true);
+  view.rerender(app("/?world=world"));
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(original);
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.surface_id)).toEqual(["workspace","build"]);
+  expect(requests[0].origin_work).toBeUndefined();
+  expect(requests[1].origin_work?.work.object_id).toBe("bridge");
+  expect(saved.map(row=>row.user_text)).toEqual(requests.map(request=>request.message));
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+function page(route:AppRouteKey) {
+  return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    <div>Page without a document</div>
+  </WorldWorkspaceLayout></StrictMode>;
+}
+
+const routes = {
+  index:"workspace",graph:"workspace",surface:"workspace",ingest:"workspace",players:"workspace",
+  combat:"workspace",statblock:"workspace",build:"build",plan:"plan",play:"play",
+} as const satisfies Record<AppRouteKey,DiscussionRequest["surface"]["surface_id"]>;
+
+it.each(Object.entries(routes))("takes a first question on the managed %s route without a page adapter",async(route,surface)=>{
+  const view=render(page(route as AppRouteKey));
+  send("Which threats did I actually run last session?");
+  await screen.findByText("Reply saved.");
+  expect(requests[0].surface.surface_id).toBe(surface);
+  expect(requests[0].origin_work).toBeUndefined();
+  expect(requests[0].primary_work).toBeNull();
+  view.rerender(page(route==="index"?"combat":"index"));
+  send("I meant the session before that.",true);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
+  expect(requests[1].conversation_baseline.expected_active_conversation_id).toBe(thread);
+});
+
+it("keeps a reply in flight and separates unsent text on pages without adapters",async()=>{
+  const view=render(page("index"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Who actually took part?",true);
+  await screen.findByText("Reply 1");
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Home thought"}});
+  view.rerender(page("combat"));
+  expect(input()).toHaveValue("");
+  send("Which ones were only prepared?");
+  view.rerender(page("index"));
+  expect(input()).toHaveValue("Home thought");
+  expect(requests).toHaveLength(1);
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.surface.instance_id)).toEqual(["admission-index","admission-combat"]);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+});
+
+it.each(["build","plan","play"] as const)("preserves text entered before the admitted %s route publishes work",async route=>{
+  const view=render(<StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
+    <div>Loading editor</div>
+  </WorldWorkspaceLayout></StrictMode>);
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"A thought before the editor appears."}});
+  view.rerender(shell(route));
+  expect(input).toHaveValue("A thought before the editor appears.");
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["A thought before the editor appears."]);
+});

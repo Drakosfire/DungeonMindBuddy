@@ -188,7 +188,7 @@ def _owner_resolver(body: AgentTurnRequest) -> Mapping[str, Any] | None:
 
 
 def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None) -> AgentTurnResolvedWork:
-    locator = body.primary_work
+    locator = body.origin_work.work if body.origin_work else body.primary_work
     if (locator is None or locator.kind != "build" or body.surface.surface_id != "build"
         or owner is None or owner.get("kind") != "world" or not owner.get("id")):
         raise AgentTurnServiceError("Build requires a verified World source", code="build_source_unavailable", status_code=403)
@@ -235,7 +235,8 @@ def _work_resolver(
     body: AgentTurnRequest,
     owner: Mapping[str, Any] | None,
 ) -> AgentTurnResolvedWork | None:
-    locator = body.primary_work
+    origin = body.origin_work
+    locator = origin.work if origin else body.primary_work
     if locator is None:
         return None
     if locator.kind == "build":
@@ -243,6 +244,7 @@ def _work_resolver(
     if locator.kind == "run" and body.surface.surface_id == "play":
         if owner is None or owner.get("kind") != "world" or not owner.get("id"):
             raise AgentTurnServiceError("A Play Run requires a verified World.", code="world_owner_unverified", status_code=403)
+        target = origin.play_target if origin else body.play_target
         try:
             if locator.play_content_basis is None:
                 raise WorldPlaySurfaceContextError("Refresh Play to bind the saved session content before asking Buddy")
@@ -250,7 +252,7 @@ def _work_resolver(
                 root=_managed_world_root(), world_id=str(owner["id"]),
                 run_id=locator.object_id, run_revision=locator.expected_revision,
                 content_basis=locator.play_content_basis,
-                inspected_scene_id=body.play_target.inspected_scene_id if body.play_target else None,
+                inspected_scene_id=target.inspected_scene_id if target else None,
             )
         except (WorldPlaySurfaceContextError, WorkspaceDocumentRegistryError, WorldContainerRegistryError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, WorldPlaySurfaceContextError) else "The exact saved Play session is unavailable"
@@ -260,7 +262,7 @@ def _work_resolver(
             changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
             world_id=str(owner["id"]), surface_context=context,
             play_context_receipt=receipt,
-            session_evidence=playing_session_evidence(str(owner["id"]),receipt),
+            session_evidence=None if origin else playing_session_evidence(str(owner["id"]),receipt),
         )
     if locator.kind != "plan":
         raise AgentTurnServiceError(
@@ -330,7 +332,7 @@ def _work_resolver(
             world_id=committed.world_id,
             content_basis=content_basis,
             plan_markdown=committed.markdown,
-            session_evidence=None if defer_plan_sources(body) else _planning_session_evidence(body, owner),
+            session_evidence=None if origin or defer_plan_sources(body) else _planning_session_evidence(body, owner),
         )
     try:
         record = get_workspace_document(repo_root(), locator.object_id)
@@ -787,7 +789,7 @@ def _plan_context_resolver(
         else:
             world_id = work.world_id if work is not None else None
         if (not world_id or owner is None or owner.get("kind") != "world"
-                or owner.get("id") != world_id or body.surface.surface_id not in {"plan", "build", "play"}):
+                or owner.get("id") != world_id or (not body.world_question and body.surface.surface_id not in {"plan", "build", "play"})):
             raise AgentTurnServiceError("Native query scope differs from the verified World.",
                 code="plan_context_scope_rejected", status_code=403)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
@@ -1618,13 +1620,9 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             "provenance": turn.provenance,
         }
         # Turn validation has already verified the final binding against the objective.
-        events = getattr(turn.graph_context_execution, "events", ())
         if values["lifecycle_status"] == "completed":
-            from application_state.agent_conversation.revision_commit import SavedPassageLink
-            link = getattr(turn, "saved_passage", None)
-            if events:
-                link = SavedPassageLink.historical(getattr(events[-1], "revision_receipt", None),
-                    getattr(events[-1], "revision_replay", None), turn.turn_id, turn.assistant_text)
+            from application_state.agent_conversation.revision_commit import saved_passage_link
+            link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link
         if include_turn_correlation or source_only_play(turn) or isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
@@ -1932,6 +1930,25 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
         raise HTTPException(status_code=409, detail={"code":"connected_page_origin_binding_invalid"}) from exc
     if hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS:
         require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return result
+
+
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+    """Only reopen the saved, cited passage under current World access."""
+    from application_state.agent_conversation.world_session_answers import open_quote
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail={"code": "session_record_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
     return result
 
 

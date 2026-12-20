@@ -107,7 +107,7 @@ def construct(gate, bundle, models, output, frozen):
     state = inspect.getclosurevars(base.dense_search).nonlocals
     if state["ids"] != list(data):
         raise ValueError("Dense index order mismatch")
-    from .precision.probes import vectors
+    from rules_precision.probes import vectors
 
     vectors(state["vectors"], len(data))
     np.save(output / "vectors.npy", state["vectors"])

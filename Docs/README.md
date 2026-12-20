@@ -17,6 +17,7 @@ describes is implemented or deployed.
 | Understand World knowledge and product boundaries | [Campaign and World architecture](Design/ARCHITECTURE-campaign-supergraph.md) |
 | Understand local World storage and recovery | [Local managed-World storage](Guides/GUIDE-local-world-storage.md) |
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
+| Track the shipped Toolbox and the next Combat milestone for Precision retrieval | [Global Rules Lawyer](Roadmaps/ROADMAP-global-rules-lawyer.md) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
 | See what a GM can delegate and which actions exist only in the app | [Agent action matrix](Reports/REPORT-agent-actions.md) · [Filterable CSV](Reports/agent-actions.csv) |
 | Implement Jev-first Pi action selection and verify J01 | [Canonical action contract](Design/DESIGN-jev-first-pi.md) and [delivery roadmap](Roadmaps/ROADMAP-jev-first-pi.md) |

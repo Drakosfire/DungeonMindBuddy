@@ -2746,6 +2746,7 @@ class AgentConversationService:
         requested_work_proof: dict | None = None,
         related_page_materializer=None,
         saved_statblock_materializer=None,
+        session_authorize=None,
         authored_object_result_proof=None,
         authored_prepared_request_json=None,
         plan_authoring_reservation=None,
@@ -2957,6 +2958,9 @@ class AgentConversationService:
                 return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
+                from .world_session_selection import WorldSessionRead, materialize
+                if type(event) is WorldSessionRead:
+                    event = materialize(execution, event, session_authorize)
                 if isinstance(event,RelatedPageInclusion):
                     validate_related_inclusion(event,turn.graph_context_execution,(related_page_proof or {}).get("request_json"))
                 if isinstance(event,RelatedPagesSelection):
@@ -3685,6 +3689,16 @@ class AgentConversationService:
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=selection, duplicate_key="event_id")
 
+    def record_world_session_read(self, world_id, conversation_id, turn_id, *,
+                                  expected_revision, expected_attempt, event, authorize):
+        from .world_session_selection import WorldSessionRead
+
+        if type(event) is not WorldSessionRead:
+            raise ApplicationStateValidationError("Expected a World session read")
+        return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            event=event, duplicate_key="event_id", session_authorize=authorize)
+
     def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
         from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
@@ -4357,10 +4371,10 @@ class AgentConversationService:
     def read_plan_saved_pages_with_passages(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, selection_event_id, requests,
                               following_passage_handles):
-        """Settle the exact ordered Prep pages and grant their following passages in App."""
+        """Settle ordered saved pages and grant their following passages in App."""
         from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
-            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, discussion_page_read_enabled, records,
         )
         from .native_execution import SurfaceNativeExecutionV1
         from .native_reads import authorize_following_passages, saved_page_passage_handles
@@ -4396,8 +4410,8 @@ class AgentConversationService:
             require_leaf(conn, turn)
 
             execution = turn.graph_context_execution
-            if type(execution) is not SurfaceNativeExecutionV1 or not plan_read_enabled(execution):
-                raise ApplicationStateValidationError("Turn does not admit Plan saved-page reads")
+            if type(execution) is not SurfaceNativeExecutionV1 or not discussion_page_read_enabled(execution):
+                raise ApplicationStateValidationError("Turn does not admit saved-page reads")
             try:
                 selection = _current_selection_from_execution(execution)
             except ValueError as exc:

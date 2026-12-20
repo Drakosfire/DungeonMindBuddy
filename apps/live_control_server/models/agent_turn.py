@@ -55,6 +55,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
+    DiscussionOriginWorkV1,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -69,7 +70,7 @@ from .native_statement_answers import NativeStatementAnswerContextV1
 class AgentTurnSurface(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    surface_id: Literal["index", "plan", "play", "build", "ingest", "combat"]
+    surface_id: Literal["index", "plan", "play", "build", "ingest", "combat", "workspace"]
     instance_id: str = Field(min_length=1, max_length=128)
 
     @field_validator("instance_id")
@@ -283,6 +284,7 @@ class AgentTurnRequest(BaseModel):
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
     play_target: SubmittedPlayTargetV1 | None = None
     client_work_state: Literal["none", "saved_clean", "saved_dirty", "new_unsaved"]
@@ -324,7 +326,7 @@ class AgentTurnRequest(BaseModel):
         """World discussion is independent of saved work, including a Play Run."""
         return (
             (self.surface.surface_id in {"build", "plan"}
-             or (self.surface.surface_id == "play" and self.client_work_state == "none"
+             or (self.surface.surface_id in {"play", "workspace"} and self.client_work_state == "none"
                  and self.working_text is None))
             and self.primary_work is None
             and self.client_work_state in {"none", "new_unsaved"}
@@ -333,6 +335,15 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.origin_work is not None:
+            if not self.world_question:
+                raise ValueError("A saved origin is optional context for World discussion only")
+            self.origin_work.validate_origin(self.surface.surface_id)
+        if self.surface.surface_id == "workspace" and (
+            not self.world_question or self.selected_knowledge is not None
+            or self.authored_references is not None or self.build_authored_references is not None
+        ):
+            raise ValueError("A workspace origin only identifies an independent World conversation")
         if self.working_text is not None:
             if not self.world_question:
                 raise ValueError("An editor excerpt cannot carry saved work")
