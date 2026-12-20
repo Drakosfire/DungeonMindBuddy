@@ -109,7 +109,7 @@ agent behavior, absence of transient writes or unchanged unrelated records.
 Those still require independent observation. No live capture is wired here.
 
 **Boundary cases.** With two plausible Golem sheets, ask which one to use.
-With a missing sheet, name the gap and offer to design it. Retain the other
+With a missing sheet, name the gap and offer to design it. If the starting lineup is also uncertain, cite the exact unmatched card wording and ask about the initial opponents. Keep proposed counts and roles unconfirmed. Retain the other
 matches through clarification. Never silently invent mechanics or claim a
 partial roster is ready. A question about how the fight might feel stays
 in discussion and creates neither encounter nor link.
