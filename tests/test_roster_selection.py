@@ -177,14 +177,14 @@ def test_decline_unbound_roster(monkeypatch, failure):
         exercise(monkeypatch, inputs, rows)
 
 
-@pytest.mark.parametrize("case", ["plural", "checker_only", "normalized", "missing", "empty"])
+@pytest.mark.parametrize("case", ["plural", "checker_only", "normalized", "missing", "empty", "missing_vote"])
 def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     inputs = offer()
     alternatives = ["creature_0"]
-    if case in ("plural", "normalized", "checker_only"):
+    if case in ("plural", "normalized", "checker_only", "missing_vote"):
         name = "  wArDen " if case == "normalized" else "Wardens"
         inputs["mechanics"].append((name, uuid4(), dict(inputs["mechanics"][0][2], statblock_id="sb_2")))
-        if case == "plural":
+        if case in ("plural", "missing_vote"):
             alternatives.append("creature_2")
     else:
         inputs["mechanics"] = inputs["mechanics"][1:] if case == "missing" else []
@@ -205,6 +205,12 @@ def test_preserve_matches_until_the_gm_resolves_every_gap(monkeypatch, case):
     assert [m.name for m in review.matches] == (["Shade"] if shade else [])
     gap = review.gaps[0]
     assert gap.quote == "Two Wardens" and gap.count == 2
+    if case == "missing_vote":
+        assert gap.reason == "missing" and not gap.choices
+        for index in (0, 1):
+            with pytest.raises(ValueError):
+                review.with_answers({gap.quote: index})
+        return
     assert gap.reason == ("ambiguous" if alternatives else "missing")
     for choices in ({}, {gap.quote: -1}, {gap.quote: True}, {gap.quote: 2}, {"another": 0}):
         with pytest.raises(ValueError):

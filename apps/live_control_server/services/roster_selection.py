@@ -156,7 +156,7 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         decision = checks[f"group_{index}"]
         if decision == "unique" and len(options) == 1:
             matches.append(options[0])
-        elif (not names or decision == "missing") and not options:
+        elif not names or decision == "missing":
             gaps.append(RosterGap(quote, count, "missing", ()))
         # Multiple host-bound options always need the GM. A split vote cannot
         # select one, but it must not discard an explicit choice between them.
