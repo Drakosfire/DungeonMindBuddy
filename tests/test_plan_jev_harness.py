@@ -1668,6 +1668,49 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         altered["events"][start]["adventure"]["answers"]["target"] = "unresolved"
         with pytest.raises(ValueError, match="Invalid Adventure placement"):
             type(execution).model_validate(altered)
+        from tests.application_state.test_plan_authoring_review import review_message, command, execute, opened
+        from application_state.agent_conversation.library import read_saved_outcome
+        message = review_message(proposal)
+        for summary in (message, saved, replay["saved_turn"]):
+            assert summary["plan_suggestion_id"] == str(proposal.origin.action_id)
+            assert summary["plan_suggestion_basis"] == proposal.origin.basis.model_dump(mode="json")
+            assert summary["provenance"]["primary_work"]["resolution"] == "absent"
+            assert "editor_json" not in str(summary)
+        params = dict(conversation_id=str(turn.conversation_id), pointer_revision=service.get_world_pointer(world).revision,
+                      turn_id=str(turn.turn_id), revision=turn.revision)
+
+        async def read(**changes):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), **client_options) as client:
+                return await client.get(
+                    f"/api/live/agent/worlds/{world}/plan-proposals/{proposal.origin.action_id}/suggestion",
+                    params=params | changes)
+
+        response = asyncio.run(read())
+        assert response.status_code == 200, response.text[:160]
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json() == proposal.model_dump(mode="json", by_alias=True)
+        from tests.hosted_world_discussion import hosted_discussion
+        with monkeypatch.context() as access, hosted_discussion(access) as (host, headers):
+            async def hosted_read(cookie):
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=host),
+                                             base_url=headers["Origin"]) as client:
+                    return await client.get(response.request.url.raw_path.decode(), headers=headers | {"Cookie":cookie})
+
+            peer = asyncio.run(hosted_read("dungeonmind_session=two"))
+            assert peer.status_code == 403 and "editor_json" not in peer.text
+            owner = asyncio.run(hosted_read(headers["Cookie"]))
+            assert owner.status_code == 200, owner.text[:180]
+            assert owner.json() == response.json()
+        for changed in (dict(turn_id=str(uuid4())), dict(conversation_id=str(uuid4())),
+                        dict(revision=turn.revision+1), dict(pointer_revision=params["pointer_revision"]+1)):
+            denied = asyncio.run(read(**changed))
+            assert denied.status_code == 409 and "editor_json" not in denied.text
+        if not lose_reservation_worker and not reservation_source:
+            execute(proposal, command(proposal, opened(proposal), "discard"))
+            for summary in (review_message(proposal), read_saved_outcome(world, turn.idempotency_key)):
+                assert summary["plan_review_state"] == "discarded"
+                assert "plan_suggestion_id" not in summary and "plan_suggestion_basis" not in summary
+            assert asyncio.run(read()).status_code == 409
     else:
         assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
     if draft and draft.get("requested_change"):

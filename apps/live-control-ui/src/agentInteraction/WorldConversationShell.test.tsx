@@ -88,6 +88,7 @@ const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
 let effect:"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
+let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
@@ -97,6 +98,7 @@ const receipts:unknown[]=[];
 const drafts:unknown[] = [];
 beforeEach(()=>{
   cited=undefined;
+  nextSuggestion=undefined;
   loseTerminal=false;
   effect=undefined;
   scope.routing=false;
@@ -135,12 +137,16 @@ beforeEach(()=>{
     dispatch!();
     const {turn_id:key,surface,message} = request;
     const thread = active;
-    const turn_id = crypto.randomUUID();
-    const answer = cited?.answer ?? "Reply " + requests.length;
+    const offer=nextSuggestion;
+    nextSuggestion=undefined;
+    const turn_id = offer?.origin.turn_id ?? crypto.randomUUID();
+    const answer = offer?.replacement_markdown ?? cited?.answer ?? "Reply " + requests.length;
     const row = {turn_id,citation_preview:cited?.preview ?? null,user_text:message,assistant_text:answer,sequence:requests.length,
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
+    if (offer) Object.assign(row,{idempotency_key:offer.origin.idempotency_key,revision:3,
+      plan_suggestion_id:offer.origin.action_id,plan_suggestion_basis:offer.origin.basis});
     if (effect==="sheet" || effect==="foreign-sheet") {
       Object.assign(row,{saved_statblocks:[{name:"Ironhide Brute",draft_id:choiceKey,revision_id:"rev_317",
         world_id:effect==="sheet"?scope.world:"other"}]});
@@ -173,7 +179,8 @@ beforeEach(()=>{
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
       conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
-        conversation_id:thread,trace_ref:{turn_id},attachments:[]}};
+        conversation_id:thread,trace_ref:{turn_id},attachments:offer?[{turn_id,kind:"action",family:"plan_authoring",
+          action_id:offer.origin.action_id}]:[]}};
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
       const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
         schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
@@ -185,7 +192,7 @@ beforeEach(()=>{
         if (requestReceipt) await requestReceipt();
       }
       emit({kind:"reply_context_ready"});
-      emit({kind:"reply_text",sequence:1,text:answer});
+      if(!offer) emit({kind:"reply_text",sequence:1,text:answer});
       if (barrier) await barrier;
       saved.push({...row,reply_object:null,authored_references:null});
       if (loseTerminal) {
@@ -248,6 +255,65 @@ function adventureSuggestion(state?:"applied"|"discarded"){
   </StrictMode>;
   return {current,bridge,exact,page,proposal};
 }
+
+it.each(["delivered","lost","history","wrong action","wrong revision","stale"])(
+  "opens only the verified World suggestion on its original Adventure after %s",async mode=>{
+    vi.stubGlobal("crypto",webcrypto);
+    const {current,bridge,exact,proposal}=adventureSuggestion();
+    const origin=proposal.origin;
+    const ref={plan_suggestion_id:origin.action_id,plan_suggestion_basis:{...origin.basis}};
+    const live=mode==="delivered" || mode==="lost";
+    if(live) {
+      saved.length=0;
+      nextSuggestion=proposal;
+      loseTerminal=mode==="lost";
+    } else {
+      Object.assign(saved[0],ref,{provenance:{world_id:"world",surface_id:"plan",surface_resolution:"resolved",
+        surface_instance_id:"original",primary_work:{kind:null,resolution:"absent"}}});
+    }
+    const ordinary=history.getMockImplementation()!;
+    const reads:string[]=[];
+    history.mockImplementation(async(url,init,...rest)=>{
+      if(!String(url).includes("/plan-proposals/")) return ordinary(url,init,...rest);
+      reads.push(String(url));
+      expect(init?.method??"GET").toBe("GET");
+      if(String(url).includes("/suggestion?")) {
+        expect(init?.cache).toBe("no-store");
+        return respond(proposal,mode==="stale"?409:200);
+      }
+      return respond({schema:"dmb_plan_authoring_review_snapshot_v1",world_id:"world",action_id:origin.action_id,
+        origin_sha256:"b".repeat(64),review:{schema:"dmb_plan_authoring_review_v1",world_id:"world",action_id:origin.action_id,
+          revision:2,state:"discarded",markdown:"Retained.",origin_sha256:"b".repeat(64),capture:proposal.capture,applications:[]}});
+    });
+    const view=render(current());
+    if(live) {
+      await screen.findByRole("textbox");
+      send("Put a visitor in the tavern.");
+    }
+    const review={name:"Review Adventure suggestion"};
+    await screen.findByRole("button",review);
+    view.rerender(current(choiceKey));
+    expect(screen.queryByRole("button",review)).toBeNull();
+    view.rerender(current());
+    expect(reads).toEqual([]);
+    if(mode==="wrong action") origin.action_id=choiceKey;
+    if(mode==="wrong revision") origin.basis.revision_n++;
+    fireEvent.click(await screen.findByRole("button",review));
+    if(live || mode==="history") {
+      await screen.findByText("Suggestion discarded.");
+      // StrictMode remounts the existing review's read effect. Only the click reads the private proposal.
+      expect(reads.length).toBeGreaterThan(1);
+      expect(reads.slice(1).every(path=>path.endsWith("/review"))).toBe(true);
+    } else {
+      await screen.findByText(/couldn’t verify this saved suggestion/);
+      expect(reads).toHaveLength(1);
+    }
+    expect(reads[0]).toBe(`/api/live/agent/worlds/world/plan-proposals/${ref.plan_suggestion_id}/suggestion?conversation_id=${thread}&turn_id=${origin.turn_id}&revision=3&pointer_revision=3`);
+    expect(exact).not.toHaveBeenCalled();
+    expect(bridge.saveAuthoring).not.toHaveBeenCalled();
+    send("Does the visitor know us?",true);
+    await screen.findByText(live?"Reply 2":"Reply 1");
+  });
 
 it.each(["applied","discarded"] as const)("shows only the final %s Adventure outcome across pages without reopening the suggestion",async state=>{
   const {current,bridge,exact}=adventureSuggestion(state);

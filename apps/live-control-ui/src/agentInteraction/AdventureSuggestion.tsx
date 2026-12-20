@@ -1,7 +1,7 @@
 import {useLayoutEffect,useRef,useState} from "react";
-import type {ActiveConversationMessages} from "../api/conversationLibraryApi";
+import type {ActiveConversationMessages,SuggestionReference} from "../api/conversationLibraryApi";
 import {getWorldAgentConversationHistory} from "../api/liveApi";
-import {isPlanAuthoredProposal,planProposalDigestsBound,planThreadNamespace,type PlanAuthoredProposal} from "../api/planAuthoringReviewApi";
+import {isPlanAuthoredProposal,readWorldSuggestion,planProposalDigestsBound,planThreadNamespace,type PlanAuthoredProposal} from "../api/planAuthoringReviewApi";
 import type {WorldPlanEditBridge} from "../planSurface/agentEdit/planAgentEditProposal";
 import {deferredComponent} from "../ui/deferredComponent";
 
@@ -24,7 +24,7 @@ function matchesBasis(work:Message["provenance"]["primary_work"],basis:PlanAutho
 }
 
 export function AdventureSuggestion({world,conversation,pointer,message,target,onDraft,outcome,onTerminal}:{
-  world:string;conversation:string;pointer:number;message:Message;target:AdventureReviewTarget;
+  world:string;conversation:string;pointer:number;message:SuggestionReference;target:AdventureReviewTarget;
   onDraft:(id:string,present:boolean)=>void;
   outcome?:Outcome;
   onTerminal:(state:Outcome)=>void;
@@ -53,26 +53,38 @@ export function AdventureSuggestion({world,conversation,pointer,message,target,o
     setLoading(true);
     setError(undefined);
     try {
-      // Loading the transcript never opens a review or discloses its captured draft.
-      const page=await getWorldAgentConversationHistory(world,{limit:1,beforeSequence:message.sequence+1,
-        includeTurnCorrelation:true,signal:request.signal});
-      if (request.signal.aborted) return;
-      const turn=page.turns[0], original=message.provenance.primary_work;
-      const value=turn?.plan_proposal;
-      if (page.world_id!==world || page.conversation_state!=="active" || page.pointer_revision!==pointer
-        || page.conversation_id!==conversation || page.active_conversation_id!==conversation
-        || page.turns.length!==1 || !turn || turn.lifecycle_status!=="completed"
-        || turn.turn_id!==message.turn_id || turn.sequence!==message.sequence
-        || turn.user_text!==message.user_text || turn.assistant_text!==message.assistant_text
-        || !("idempotency_key" in turn) || turn.idempotency_key!==message.idempotency_key
-        || turn.provenance.surface_id!=="plan" || turn.provenance.world_id!==world
-        || !isPlanAuthoredProposal(value) || value.origin.action_id!==message.plan_suggestion_id
+      const basis=message.plan_suggestion_basis;
+      let value:unknown;
+      if (basis && message.plan_suggestion_id) {
+        value=await readWorldSuggestion(world,message.plan_suggestion_id,conversation,message.turn_id,
+          message.revision,pointer,request.signal);
+        if (request.signal.aborted) return;
+        if (!isPlanAuthoredProposal(value) || basis.world_id!==world || basis.document_id!==documentId
+          || basis.document_id!==value.origin.basis.document_id || basis.object_revision!==value.origin.basis.object_revision
+          || basis.work_revision_id!==value.origin.basis.work_revision_id || basis.revision_n!==value.origin.basis.revision_n
+          || basis.content_sha256!==value.origin.basis.content_sha256) throw new Error("Suggestion basis mismatch");
+      } else {
+        // Loading the transcript never opens a review or discloses its captured draft.
+        const page=await getWorldAgentConversationHistory(world,{limit:1,beforeSequence:message.sequence+1,
+          includeTurnCorrelation:true,signal:request.signal});
+        if (request.signal.aborted) return;
+        const turn=page.turns[0], original=message.provenance?.primary_work;
+        value=turn?.plan_proposal;
+        if (page.world_id!==world || page.conversation_state!=="active" || page.pointer_revision!==pointer
+          || page.conversation_id!==conversation || page.active_conversation_id!==conversation
+          || page.turns.length!==1 || !turn || turn.lifecycle_status!=="completed"
+          || turn.turn_id!==message.turn_id || turn.sequence!==message.sequence
+          || turn.user_text!==message.user_text || turn.assistant_text!==message.assistant_text
+          || !("idempotency_key" in turn) || turn.idempotency_key!==message.idempotency_key
+          || turn.provenance.surface_id!=="plan" || turn.provenance.world_id!==world
+          || !isPlanAuthoredProposal(value) || !original || !matchesBasis(original,value.origin.basis)
+          || !matchesBasis(turn.provenance.primary_work,value.origin.basis)) throw new Error("Suggestion mismatch");
+      }
+      if (value.origin.action_id!==message.plan_suggestion_id
         || value.origin.expected_turn_revision+1!==message.revision
         || value.origin.turn_id!==message.turn_id || value.origin.conversation_id!==conversation
         || value.origin.idempotency_key!==message.idempotency_key || value.capture.world_id!==world
-        || value.capture.document_id!==documentId || !matchesBasis(original,value.origin.basis)
-        || !matchesBasis(turn.provenance.primary_work,value.origin.basis)
-        || !await planProposalDigestsBound(value)) throw new Error("Suggestion mismatch");
+        || value.capture.document_id!==documentId || !await planProposalDigestsBound(value)) throw new Error("Suggestion mismatch");
       if (!request.signal.aborted) setProposal(value);
     } catch {
       if (!request.signal.aborted) setError("Buddy couldn’t verify this saved suggestion.");

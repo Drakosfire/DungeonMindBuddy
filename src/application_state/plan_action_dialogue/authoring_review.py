@@ -297,7 +297,7 @@ def _locked_capture(conn, capture):
     return revision
 
 
-def _owner(conn, world_id, action_id, *, lock):
+def _owner(conn, world_id, action_id, *, lock, world_suggestion=False):
     from application_state.plan_action_dialogue import repository as actions
     from application_state.agent_conversation import repository as agent
 
@@ -312,6 +312,16 @@ def _owner(conn, world_id, action_id, *, lock):
         )
     turn = agent.get_turn(conn, world_id, action.authoring_origin.turn_id)
     proposal = validate_stored_authoring_result(action, turn)
+    if world_suggestion:
+        from application_state.agent_conversation.plan_authoring import turn_parts
+        from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+        from application_state.agent_conversation.adventure_reservation import suggestion_opening
+
+        _, base = turn_parts(turn)
+        execution = getattr(base, "graph_context_execution", None)
+        if (type(execution) is not SurfaceNativeExecutionV1 or not suggestion_opening(execution)
+                or not any(getattr(row, "adventure", None) for row in execution.events)):
+            raise ApplicationStateNotFoundError("World suggestion unavailable")
     review = action.authoring_review
     if review is not None and (
         review.action_id != action_id
@@ -323,6 +333,27 @@ def _owner(conn, world_id, action_id, *, lock):
             "Plan review has a different immutable proposal owner"
         )
     return action, proposal, review
+
+
+def read_world_suggestion(world_id, action_id, *, conversation_id, turn_id, revision, pointer_revision):
+    """Read a single pending World suggestion only for its current conversation."""
+    from application_state.agent_conversation import repository as agent
+    from application_state.agent_conversation.service import _ready_dsn
+    from application_state.unit_of_work import unit_of_work
+
+    with unit_of_work(_ready_dsn()) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        _, proposal, review = _owner(conn, world_id, action_id, lock=False, world_suggestion=True)
+        origin = proposal.origin
+        conversation = agent.get_conversation(conn, world_id, conversation_id)
+        pointer = agent.get_world_state(conn, world_id)
+        if (not pointer or (pointer.active_conversation_id, pointer.revision) != (conversation_id, pointer_revision)
+                or not conversation or conversation.status != "active"
+                or (origin.conversation_id, origin.turn_id, origin.expected_turn_revision + 1)
+                != (conversation_id, turn_id, revision)
+                or review is not None and review.state in {"applied", "discarded"}):
+            raise ApplicationStateConflictError("Adventure suggestion has changed")
+        return proposal
 
 
 def read_review(world_id, action_id):
