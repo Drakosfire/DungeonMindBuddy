@@ -140,6 +140,8 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
 
 
 async def search(ask):
+    if (ask.book == precision_local.BOOK) != (ask.edition == precision_local.EDITION):
+        raise books.EditionChanged()
     if ask.book == precision_local.BOOK:
         return await run_in_threadpool(precision_local.search, ask)
     if not precision_local.hosted() and precision_local.location() is not None:

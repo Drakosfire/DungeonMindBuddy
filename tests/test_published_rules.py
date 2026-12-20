@@ -444,6 +444,25 @@ def test_published_rules_hosted_precision(tmp_path, monkeypatch, server):
             assert catalog() == ["future"]
             (directory / "inputs.json").write_bytes(path.read_bytes())
             assert catalog() == [worker.BOOK, "future"]
+            full = [{**book, "book": str(i), "edition": f"{i:064x}"} for i in range(256)]
+            server.append(httpx.Response(200, json={"books": full}))
+            assert len(rules.catalog()["books"]) == 257
             server.append(httpx.Response(503))
             assert rules.catalog()["books"][0]["title"].endswith("Precision L")
         assert catalog() == ["future"]
+
+
+def test_published_rules_mismatched_identity(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import rules_lawyer as lawyer
+    from apps.live_control_server.services import precision_local as local
+
+    def unexpected(*args):
+        pytest.fail("Mismatched identity reached a backend")
+
+    monkeypatch.setattr(local, "search", unexpected)
+    monkeypatch.setattr(rules, "retrieve", unexpected)
+    for name, edition in [(local.BOOK, selection.edition), ("future", local.EDITION)]:
+        ask = lawyer.Ask(book=name, edition=edition, question="Check?", history=[])
+        with pytest.raises(rules.EditionChanged):
+            asyncio.run(lawyer.search(ask))
