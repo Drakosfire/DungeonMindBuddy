@@ -1,4 +1,12 @@
 import {webcrypto} from "node:crypto";
+import {Editor} from "@tiptap/core";
+import {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS} from "../tiptap/MarkdownEditorCore";
+import {markdownToTiptapDoc} from "../tiptap/markdown/markdownToTiptap";
+import {PAGE_COMPOSER_EXTENSIONS} from "../tiptap/pageComposer/PageRow";
+import {hydratePresentation,projectPresentation} from "../tiptap/pageComposer/presentation";
+import {capturePlanPlacementCatalog} from "../planSurface/agentEdit/planPlacementCatalog";
+import {captureWorldPlanAuthoringTarget,freezeComposedPlanAuthoring,type WorldPlanEditBridge} from "../planSurface/agentEdit/planAgentEditProposal";
+import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
 import {authoredFixture} from "../test/adventureSuggestionFixture";
 import {CardCombatLink} from "../combat/CardCombatLink";
 import * as templates from "../combat/sceneTemplatesApi";
@@ -83,6 +91,7 @@ let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
+let requestAuthoring:Record<string,unknown>|undefined;
 let requestReceipt: (()=>Promise<void>)|undefined;
 const receipts:unknown[]=[];
 const drafts:unknown[] = [];
@@ -97,7 +106,7 @@ beforeEach(()=>{
   barrier=requestDraft=undefined;
   drafts.length=0;
   receipts.length=0;
-  requestReceipt=undefined;
+  requestAuthoring=requestReceipt=undefined;
   let active=thread, revision=3;
   vi.mocked(postWorldAgentNewConversation).mockImplementation(async ()=>{
     active=crypto.randomUUID();
@@ -116,7 +125,7 @@ beforeEach(()=>{
     if (String(url).endsWith("/conversation/draft-reply")) {
       dispatch!();
       const body=JSON.parse(String(init?.body));
-      if(body.purpose==="saved_scene") receipts.push(body);
+      if(body.purpose==="saved_scene" || body.purpose==="plan_authoring") receipts.push(body);
       drafts.push(body.draft);
       return;
     }
@@ -171,7 +180,8 @@ beforeEach(()=>{
       if (requestDraft) {
         await requestDraft;
         emit({kind:"draft_requested",world_id:request.owner_scope.world_id,turn_id,attempt:1,
-          request_id:crypto.randomUUID(),...surface,...(requestReceipt && {purpose:"saved_scene"})});
+          request_id:crypto.randomUUID(),...surface,...(requestAuthoring ? {
+            idempotency_key:await worldTurnIdempotencyKey(scope.world,key),...requestAuthoring}:requestReceipt && {purpose:"saved_scene"})});
         if (requestReceipt) await requestReceipt();
       }
       emit({kind:"reply_context_ready"});
@@ -1456,6 +1466,90 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(requests[1].origin_work).not.toHaveProperty("scene_saved");
   expect(textBetween).not.toHaveBeenCalled();
 });
+
+it.each(["text","composed","ordinary","locked","unmounted","remounted","edited","moved","saving","changed during capture",
+  "different revision","different thread","different pointer","different key","unavailable"])(
+  "requests Adventure placement only for this original editor and turn (%s)",async mode=>{
+    vi.stubGlobal("crypto",webcrypto);
+    let ask!:()=>void, finish!:()=>void;
+    const documentId=crypto.randomUUID();
+    const world=scope.world;
+    const digest="f".repeat(64);
+    if (mode!=="ordinary") {
+      requestDraft=new Promise(resolve=>{ask=resolve;});
+      const held=new Promise<void>(resolve=>{finish=resolve;});
+      requestReceipt=()=>held;
+      requestAuthoring={purpose:"plan_authoring",target:{document_id:documentId,content_sha256:digest,
+        revision:mode==="different revision"?8:7,conversation_id:mode==="different thread"?choiceKey:thread,
+        pointer_revision:mode==="different pointer"?4:3},
+        ...(mode==="different key" && {idempotency_key:crypto.randomUUID()})};
+    }
+    const sourceMarkdown="Original.\n\nSecond.\n";
+    const doc=markdownToTiptapDoc(sourceMarkdown).doc;
+    const layout=mode==="composed" ? projectPresentation({type:"doc",content:[
+      {type:"pageRow",attrs:{id:"row-a",min_height:0,line_mode:"guide"},content:[
+        {type:"pageSlot",attrs:{id:"left",width:6},content:doc.content?.slice(0,1)},
+        {type:"pageSlot",attrs:{id:"right",width:6},content:doc.content?.slice(1)}]}]},sourceMarkdown,doc).presentation! : null;
+    const editor=new Editor({extensions:layout?[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,...PAGE_COMPOSER_EXTENSIONS]
+      :DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:layout?hydratePresentation(sourceMarkdown,layout):doc});
+    const state={editor,worldId:world,documentId,baseRevision:7,baseContentSha256:digest,sourceMarkdown,
+      draftGeneration:2,selectionGeneration:3,canEdit:true,
+      ...(layout && {composedAuthoring:{saved:layout,draft:layout}})};
+    let generation=2;
+    const bridge:WorldPlanEditBridge={
+      canCaptureAuthoring:vi.fn(()=>mode!=="locked"),
+      freezeComposedAuthoring:vi.fn(async()=>layout ? freezeComposedPlanAuthoring(state,()=>state) : null),
+      captureAuthoring:vi.fn(async identity=>{
+        if (mode==="unavailable") throw new Error("unavailable");
+        return captureWorldPlanAuthoringTarget(state,()=>state,identity);
+      }),
+      capturePlacementCatalog:vi.fn(async(target,capture)=>{
+        const catalog=await capturePlanPlacementCatalog(target.editor,capture,true);
+        if(mode==="changed during capture") generation++;
+        return catalog;
+      }),
+      capture:vi.fn(),apply:vi.fn(),restoreSelection:vi.fn(),
+    };
+    const page=(changed=false)=><StrictMode>
+      <WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
+        <WorldPlanConversationRegistration key={changed && mode==="remounted"?"new":"original"}
+          worldId={world} worldName="Test World" documentId={documentId} revision={7} surfaceInstanceId="private"
+          snapshotPin={{worldId:world,documentId,objectRevision:7,workRevisionId:choiceKey,revisionN:4,contentSha256:digest}}
+          currentGeneration={()=>generation} editBridge={bridge} selectionGeneration={changed && mode==="moved"?4:3}
+          draftGeneration={2} pageReady savedDirty saveInFlight={changed && mode==="saving"}/>
+      </WorldWorkspaceLayout></StrictMode>;
+    try {
+      const view=render(page());
+      send(mode==="ordinary"?"What could happen?":"Suggest an addition.",true);
+      await waitFor(()=>expect(requests).toHaveLength(1));
+      expect(JSON.stringify(requests)).not.toContain("Original.");
+      expect(bridge.canCaptureAuthoring).not.toHaveBeenCalled();
+      if(mode!=="ordinary") {
+        if (mode==="edited") generation++;
+        if (mode==="unmounted") view.rerender(shell("build"));
+        if (mode==="moved" || mode==="remounted" || mode==="saving") view.rerender(page(true));
+        await act(async()=>ask());
+        await waitFor(()=>expect(receipts).toHaveLength(1));
+        expect(receipts[0]).toMatchObject({purpose:"plan_authoring",draft:null,
+          authoring:mode==="text"||mode==="composed"?{
+            capture:{world_id:world,document_id:documentId,conversation_id:thread,expected_pointer_revision:3,
+              draft_generation:2,selection_generation:3,draft_markdown:sourceMarkdown,
+              idempotency_key:await worldTurnIdempotencyKey(world,requests[0].turn_id)},
+            catalog:layout?null:{schema:"dmb_plan_placement_catalog_v2"}}:null});
+        await act(async()=>finish());
+      }
+      await screen.findByText("Reply 1");
+      requestReceipt=requestDraft=requestAuthoring=undefined;
+      send("One more idea?");
+      await screen.findByText("Reply 2");
+      expect(bridge.captureAuthoring).toHaveBeenCalledTimes(
+        ["text","unavailable","changed during capture"].includes(mode)?1:0);
+      expect(bridge.freezeComposedAuthoring).toHaveBeenCalledTimes(
+        ["text","composed","unavailable","changed during capture"].includes(mode)?1:0);
+      expect(bridge.apply).not.toHaveBeenCalled();
+      expect(JSON.stringify([requests,sessionStorage,localStorage])).not.toContain("Original.");
+    } finally {editor.destroy();}
+  });
 
 it.each(["saved","editing","navigated","away and back","remounted","ordinary"])("binds a pending save only on demand (%s)",async mode=>{
   let ask!:()=>void, finish!:()=>void;

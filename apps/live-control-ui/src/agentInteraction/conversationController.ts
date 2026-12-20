@@ -58,6 +58,7 @@ export type Row = Readonly<Message & {
 // A registration is specific to one mounted revision. It must retire even
 // when the user switches away and returns to the same surface instance.
 export type DraftReader = Readonly<{
+  authoring?: import("./adventureCapture").AdventureReader;
   /** Undefined while saving. Null permanently retires this generation. */
   receipt?: (origin:Origin) => import("../api/buildConstructionStream").SavedSceneReply | null | undefined;
   current: (origin: Origin) => boolean;

@@ -215,6 +215,14 @@ Signed-in clients with an origin reader can opt in with X-Buddy-Draft-Stream on 
 
 The mounted test composer carries one optional revision-bound reader per queued key, separate from the transcript and recovery record. Intake never calls it. The signed-in stream can request one read before reply text. Verify the original registration before and after reading and again at dispatch. A stale or failed editor supplies no text. Ignore mismatched or repeated requests. Reply failure cannot replay the user message. Production surface registration remains pending.
 
+### C3 · Adventure placement on demand
+
+The [stream](../../apps/live_control_server/services/discussion_draft.py) reserves one private response for the original turn. A `plan_authoring` request identifies the saved document revision and digest, active thread and pointer, and derived turn key. Only a selected suggestion may request it. Keep these coordinates out of Jev's menu. Intake, ordinary discussion and the `saved_scene` receipt never collect placement data.
+
+The [registered reader](../../apps/live-control-ui/src/agentInteraction/adventureCapture.ts) returns the original editor capture with the complete paragraph catalog, or a composed snapshot whose placements the server derives. The ordinary excerpt field stays null. Missing, locked or changed editors provide no placement. Starting autosave retires placement independently of a still-current card excerpt. Neither the request nor the response authorizes an edit. The proposal owner must still check intent, authority, basis and placement and require explicit Save.
+
+[Mounted editor tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise real document and composed editors with a controlled stream. [Route checks](../../tests/test_build_construction_stream.py) exercise the return channel and replay rejection. The World decision does not emit this request yet. Integrated live selection, review and cutover remain open.
+
 ### C3 · Surface draft readers
 
 The shared test host uses useDiscussionOrigin against the World registry. The composer queues an opaque instance and optional reader. Build and the Adventure document reuse the registered working target. Play binds the displayed inline editor to its admitted Run, revision and scene and never captures the whole Run. Navigation, selection changes and editor updates retire old readers. Missing or locked editors leave intake available. Production host cutover and saved work routing remain pending.

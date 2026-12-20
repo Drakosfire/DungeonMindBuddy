@@ -828,7 +828,7 @@ def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():
     assert seen == ["Partial", "Selected"]
 
 
-@pytest.mark.parametrize("outcome", ["read", "missing", "disconnect"])
+@pytest.mark.parametrize("outcome", ["read", "missing", "disconnect", "placement", "no_editor", "composed"])
 def test_bound_draft_reply(monkeypatch, outcome):
     from concurrent.futures import Future
     from types import SimpleNamespace
@@ -845,10 +845,15 @@ def test_bound_draft_reply(monkeypatch, outcome):
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda request: actor)
     turn = uuid4()
     received = Future()
+    placement = outcome in ("placement", "no_editor", "composed")
+    from apps.live_control_server.services.discussion_draft import AdventureTarget
+    target = AdventureTarget(conversation_id=uuid4(), pointer_revision=4, document_id=str(uuid4()),
+                             revision=3, content_sha256="a"*64)
 
     def execute(body, request):
         reply = Future()
-        draft_sink.get().call_soon_threadsafe(reply, "world-a", turn, 1, "plan", "original")
+        draft_sink.get().call_soon_threadsafe(reply, "world-a", turn, 1, "plan", "original",
+            **({"purpose": "plan_authoring", "target": target} if placement else {}))
         received.set_result(reply)
         return {"answer": "saved" if reply.result(timeout=3) else "continued"}
 
@@ -874,6 +879,30 @@ def test_bound_draft_reply(monkeypatch, outcome):
         assert frame["turn_id"] == str(turn) and frame["client_turn_id"] == body.turn_id
         frame["draft"] = None if outcome == "missing" else dict(
             title="Private", text="Only this writer", selection="", truncated=False)
+        if placement:
+            from application_state.agent_conversation.types import world_turn_key
+            from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1
+            from tests.application_state.test_plan_authoring import capture_payload
+            from tests.application_state.test_plan_contextual_targets import composed_snapshot
+            from tests.application_state.test_plan_placement import complete_paragraph_only_catalog
+
+            assert frame.pop("target") == target.model_dump(mode="json")
+            assert frame.pop("idempotency_key") == str(world_turn_key("world-a", body.turn_id))
+            assert frame["purpose"] == "plan_authoring"
+            assert "draft_markdown" not in frame
+            frame["draft"] = None
+
+            def payload(**changes):
+                capture = (composed_snapshot(selected=True) if outcome == "composed"
+                           else PlanAuthoringCaptureV1.model_validate(capture_payload()))
+                capture = capture.model_copy(update=dict(world_id="world-a", document_id=target.document_id,
+                    expected_pointer_revision=4, conversation_id=target.conversation_id,
+                    idempotency_key=world_turn_key("world-a", body.turn_id)) | changes)
+                catalog = None if outcome == "composed" else complete_paragraph_only_catalog(capture)
+                return {"capture": capture.model_dump(mode="json", by_alias=True),
+                        "catalog": catalog.model_dump(mode="json", by_alias=True) if catalog else None}
+
+            frame["authoring"] = None if outcome == "no_editor" else payload()
         reply = received.result(timeout=1)
         path = "/api/live/agent/worlds/world-a/conversation/draft-reply"
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
@@ -885,7 +914,18 @@ def test_bound_draft_reply(monkeypatch, outcome):
                     assert (await client.post(path, json=frame | {"attempt": malformed})).status_code == 422
                 for key, wrong in dict(client_turn_id="later", turn_id=str(uuid4()), attempt=2,
                                        surface_id="play", instance_id="other", request_id=str(uuid4())).items():
-                    assert (await client.post(path, json=frame | {key: wrong})).status_code == 404
+                    expected = 422 if placement and key == "surface_id" else 404
+                    assert (await client.post(path, json=frame | {key: wrong})).status_code == expected
+                if outcome == "placement":
+                    for key, wrong in dict(world_id="world-b", document_id=str(uuid4()), base_revision=5,
+                                           base_content_sha256="b"*64, conversation_id=uuid4(),
+                                           idempotency_key=uuid4(), expected_pointer_revision=8).items():
+                        assert (await client.post(path, json=frame | {"authoring": payload(**{key: wrong})})).status_code == 404
+                    incomplete = payload()
+                    incomplete["catalog"]["entries"].pop()
+                    for patch in ({"authoring": incomplete}, {"purpose": "draft"}, {"purpose": "saved_scene"},
+                                  {"draft": dict(title="Private", text="extra", selection="", truncated=False)}):
+                        assert (await client.post(path, json=frame | patch)).status_code == 422
                 assert (await client.post(path.replace("world-a", "world-b"), json=frame)).status_code == 404
                 actor.subject = "other"
                 assert (await client.post(path, json=frame)).status_code == 404
@@ -897,9 +937,13 @@ def test_bound_draft_reply(monkeypatch, outcome):
                 assert result.status_code == 204 and not result.content
                 if outcome == "read":
                     assert reply.result().model_dump() == frame["draft"]
+                if outcome in ("placement", "composed"):
+                    assert reply.result().model_dump(mode="json", by_alias=True) == frame["authoring"]
+                if outcome == "no_editor":
+                    assert reply.result() is None
                 end, = [json.loads(row.removeprefix("data: ")) async for row in events]
                 assert end["kind"] == "result"
-                assert end["response"]["answer"] == ("saved" if outcome == "read" else "continued")
+                assert end["response"]["answer"] == ("saved" if outcome in ("read", "placement", "composed") else "continued")
             assert (await client.post(path, json=frame)).status_code == 404
 
     asyncio.run(run())
