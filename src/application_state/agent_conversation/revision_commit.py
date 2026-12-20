@@ -221,6 +221,26 @@ def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_wr
         receipt_sha256=_fingerprint(response, turn.turn_id, target, after, state.page.title))
 
 
+def locate_saved_paragraph(conn, world_id, target, snapshot):
+    """Return the exact saved paragraph, including a verified move after unrelated edits."""
+    from application_state.content import repository
+    from application_state.content.markdown_source_blocks import unchanged_section_span
+    from .revision_destination import paragraph_identity
+
+    if snapshot.work_revision_id == target.work_revision_id and snapshot.content_sha256 == target.content_sha256:
+        return target
+    if (snapshot.object_revision > target.object_revision and snapshot.work_revision_id != target.work_revision_id
+            and not snapshot.dirty and snapshot.recap_session is None):
+        previous = repository.get_work_revision(conn, target.work_revision_id)
+        if (previous is not None and previous.world_id == world_id and previous.work_object_id == target.document_id
+                and previous.content_sha256 == target.content_sha256
+                and sha256(previous.markdown.encode()).hexdigest() == target.content_sha256):
+            span = unchanged_section_span(previous.markdown, snapshot.markdown, target.start_byte, target.end_byte)
+            if span is not None:
+                return paragraph_identity(target.document_id, snapshot, *span, target.paragraph_sha256)
+    raise ApplicationStateConflictError("Page changed since this edit")
+
+
 def passage_location(service, world_id: str, turn_id: UUID):
     """Resolve a saved turn against current committed prose. Never redirect to nearby text."""
     from application_state.content import pages
@@ -236,11 +256,9 @@ def passage_location(service, world_id: str, turn_id: UUID):
     target = saved.after
     with pages.page_read_snapshot() as conn:
         snapshot = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id)
-    if snapshot is None:
-        raise ApplicationStateNotFoundError("Saved page unavailable")
-    if (snapshot.work_revision_id != target.work_revision_id
-            or snapshot.content_sha256 != target.content_sha256):
-        raise ApplicationStateConflictError("Page changed since this edit")
+        if snapshot is None:
+            raise ApplicationStateNotFoundError("Saved page unavailable")
+        target = locate_saved_paragraph(conn, world_id, target, snapshot)
     body = snapshot.markdown.encode()
     passage = body[target.start_byte:target.end_byte]
     if sha256(passage).hexdigest() != target.paragraph_sha256:
