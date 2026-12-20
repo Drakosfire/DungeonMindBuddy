@@ -553,7 +553,7 @@ def test_world_editable_drafts(application_state_dsn, monkeypatch, tmp_path, req
                          dict(kind="proposal", label="invented_idea", text="A drowned singer wakes.")])
 
 
-@pytest.mark.parametrize("mode", ["selection", "paragraph", "reclaim", "revoked", "constraint"])
+@pytest.mark.parametrize("mode", ["selection", "paragraph", "reclaim", "revoked", "constraint", "locked"])
 def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the real claim, writer and recovery with a controlled offer and editor."""
     from hashlib import sha256
@@ -565,7 +565,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
     from apps.live_control_server.services import play_jev_harness, plan_jev_dispatch
 
-    failed_storage = mode == "constraint"
+    failed_storage = mode in ("constraint", "locked")
     interrupted = "revoked" if mode == "revoked" else mode == "reclaim"
     draft = "West\n\nPrivate other paragraph."
     layout = json.dumps(dict(type="doc", content=[
@@ -633,7 +633,13 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(play_jev_harness, "PlanJevWriter", bind)
-    if failed_storage:
+    if mode == "locked":
+        import psycopg
+        peer = psycopg.connect(application_state_dsn)
+        request.addfinalizer(peer.close)
+        peer.execute("SET LOCAL idle_in_transaction_session_timeout = '20s'")
+        peer.execute("LOCK TABLE agent.build_proposal IN SHARE MODE")
+    if mode == "constraint":
         from application_state.build_proposal import world_suggestion
         project = world_suggestion._original
 
@@ -658,6 +664,9 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
     action = completed.idempotency_key
     records = BuildProposalService().list(completed.world_id, completed.conversation_id)
     assert "Twilight." in completed.assistant_text
+    if mode == "locked":
+        assert peer.execute("SELECT 1").fetchone() == (1,)
+        peer.rollback()
     if failed_storage:
         assert records == []
         return
