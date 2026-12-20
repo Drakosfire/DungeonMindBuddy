@@ -184,3 +184,18 @@ For the direct roster path on this contract the exact saved outcome omits
 citation_preview. The active history projects details_required with reason
 unsupported_completion. Keep the raw responses. Reject changed citation
 metadata and a question continuation presented as a direct request.
+
+### Preparation before autosave
+
+For the fixed eight-to-nine case, send immediately after the first edit.
+Record the editor generation at Send in `capture.expected.generation`.
+For create, repeat and update independently read `step.committed` from the
+saved Adventure before another edit. Include object `revision` and a `pin`
+shaped like `firstPin`. Never derive this evidence from the conversation.
+Keep every draft_requested frame in `capture.draftEvents` and every
+draft-reply exchange in `capture.draftReplies` with method, path, status
+and parsed request body. Include empty arrays for settled sends.
+Expect one saved_scene exchange with a null draft on create, a settled
+repeat and a newer committed edit on update (pending or settled).
+An older discussion origin cannot replace the receipt. This offline
+check does not establish when the model chose preparation.

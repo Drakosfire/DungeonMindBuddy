@@ -260,7 +260,23 @@ function conversation() {
       ...structuredClone(saved),
       citation_preview: { status: 'details_required', reason: 'unsupported_completion' },
     });
+    const pin = structuredClone(p.firstPin);
+    if (i === 2)
+      Object.assign(pin, {
+        revision_n: 5,
+        content_sha256: 'b'.repeat(64),
+        work_revision_id: randomUUID(),
+      });
+    step.committed = { pin, revision: i === 2 ? 8 : 7 };
+    Object.assign(request.origin_work.work, {
+      expected_revision: step.committed.revision,
+      expected_revision_n: pin.revision_n,
+      expected_content_sha256: pin.content_sha256,
+    });
+    request.origin_work.scene_saved = true;
     step.capture = {
+      draftEvents: [],
+      draftReplies: [],
       expected,
       request,
       terminal,
@@ -270,6 +286,7 @@ function conversation() {
       after: structuredClone(before),
     };
   }
+  pending(p.create);
   p.retry.saved = structuredClone(p.create.capture.saved);
   return p;
 }
@@ -328,5 +345,81 @@ test('reloaded historical counts remain bound to the original preparation turn',
     const p = conversation();
     mutate(p);
     assert.throws(() => checkConversationPreparation(p), String(mutate));
+  }
+});
+
+function pending(step) {
+  const { expected, request, draftEvents, draftReplies } = step.capture;
+  const {
+    revision,
+    pin: { document_id, scene_id, ...fields },
+  } = step.committed;
+  delete request.origin_work;
+  expected.generation = 5;
+  request.pending_scene = { document_id, scene_id, generation: 5 };
+  const ids = {
+    client_turn_id: expected.client,
+    request_id: randomUUID(),
+    turn_id: step.operation_id,
+    attempt: 1,
+    surface_id: 'plan',
+    instance_id: 'original',
+    purpose: 'saved_scene',
+  };
+  draftEvents.push({
+    schema: 'dmb_build_turn_stream_v1',
+    kind: 'draft_requested',
+    world_id: expected.world,
+    ...ids,
+  });
+  draftReplies.push({
+    method: 'POST',
+    path: '/api/live/agent/worlds/pool/conversation/draft-reply',
+    status: 204,
+    body: {
+      ...ids,
+      draft: null,
+      saved_scene: { target: { ...request.pending_scene }, revision, ...fields },
+    },
+  });
+}
+
+test('only the committed edit can authorize preparation before autosave', () => {
+  const { checkConversationPreparation: check } = require('./preparation.cjs');
+  const p = conversation();
+  pending(p.update);
+  const earlier = structuredClone(p.repeat.capture.request.origin_work);
+  p.update.capture.request.origin_work = earlier;
+  for (const flag of [true, false]) {
+    earlier.scene_saved = flag;
+    assert.throws(() => check(p));
+  }
+  delete earlier.scene_saved;
+  check(p);
+  p.update.capture.draftReplies[0].body.saved_scene.revision = 7;
+  assert.throws(() => check(p));
+  for (const change of [
+    (c) => delete c.request.pending_scene,
+    (c) => c.draftEvents.push(c.draftEvents[0]),
+    (c) => c.draftReplies.push(c.draftReplies[0]),
+    (c) => c.draftReplies.pop(),
+    (c) => (c.draftEvents[0].purpose = 'draft'),
+    (c) => (c.draftEvents[0].world_id = 'other'),
+    (c) => c.expected.generation++,
+    (c, b) => (b.request_id = randomUUID()),
+    (c, b) => (b.draft = 'text'),
+    (c, b) => (b.saved_scene = null),
+    (c, b) => (b.saved_scene.target.scene_id = 'scene:other'),
+    (c, b) => b.saved_scene.target.generation++,
+    (c, b) => (b.saved_scene.work_revision_id = randomUUID()),
+    (c, b) => (b.saved_scene.content_sha256 = 'c'.repeat(64)),
+    (c, b) => b.saved_scene.revision_n--,
+    (c, b, x) => x.repeat.capture.request.origin_work.work.expected_revision--,
+    (c, b, x) => (x.update.committed = structuredClone(x.create.committed)),
+  ]) {
+    const x = conversation(),
+      c = x.create.capture;
+    change(c, c.draftReplies[0].body, x);
+    assert.throws(() => check(x), String(change));
   }
 });
