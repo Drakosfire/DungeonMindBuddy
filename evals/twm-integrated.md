@@ -4,15 +4,18 @@ This local operator comparison isolates ordinary host delivery on a shared serve
 The control e617941 is the host rollback point. Candidate 4d94003 has that
 control as its second parent. Retain the separate historical C3 registration.
 
-The original #8130 launcher and #161 gate remain pinned to the failed
-attempt. This separate family requires fresh clones, both full schedules
-and separate reporting of the [exposed control turn](think_with_me/c3-stopped-2026-12-20.md).
-The new family keeps both exact product parents. From each clean detached
-product commit restore only evals/think_with_me/c3_capture.py from Buddy
-8f01e97fce6588eee3282785fb7ffc0b0b79b634 and commit that one file locally.
-The launcher rejects other parents, merges, extra paths or a different blob.
-Record each local commit and require the same evaluator tree in both arms.
-The original product source, test fixtures, scorer and schedule stay unchanged.
+Preserve both stopped registrations (#8130 with OverMind #161 and #8134
+with #162). Each exposed only control B01. Keep their hard failures separate.
+See [the original](think_with_me/c3-stopped-2026-12-20.md) and
+[the repeat](think_with_me/c3.md#observed-reload-failures).
+
+For buddy-think-reload-evidence start each local branch at its exact
+product parent. Restore only the seven files in OVERLAY from Buddy
+d6707da6bd8a3a87c27740ae872dd2bf25baed99 and commit them together.
+The launcher verifies the single parent, path list and every blob.
+Both arms must have identical evaluator trees. Record local revisions
+and use reload_evidence.delivery_report to retain the original scorecard
+and apply the separate hard veto. No live comparison before acceptance.
 
 Export the reviewed launcher outside both clean product roots with
 `git show <reviewed-ref>:evals/twm_integrated.py`. From each pinned root
