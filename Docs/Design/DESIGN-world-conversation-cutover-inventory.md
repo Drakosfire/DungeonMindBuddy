@@ -215,6 +215,12 @@ Signed-in clients with an origin reader can opt in with X-Buddy-Draft-Stream on 
 
 The mounted test composer carries one optional revision-bound reader per queued key, separate from the transcript and recovery record. Intake never calls it. The signed-in stream can request one read before reply text. Verify the original registration before and after reading and again at dispatch. A stale or failed editor supplies no text. Ignore mismatched or repeated requests. Reply failure cannot replay the user message. Production surface registration remains pending.
 
+### C3 · Adventure suggestion intent
+
+The [World opening](../../src/application_state/agent_conversation/jev_retrieval_contract.py) can register Adventure suggestions alongside ordinary chat, saved reads, draft reads and existing operations. Registration requires the saved document and its private return channel. The same bounded Jev decision distinguishes a reviewable change from writing in conversation and identifies any need for independent evidence. Its input contains no placement, document ID or draft text. A tied vote, reply to an earlier revision or unoffered choice cannot start a new suggestion. The original decision and menu must match on replay.
+
+A suggestion uses the conversation writer and later placement checks. It grants no direct effect or prior approval. [Contract tests](../../tests/test_jev_retrieval_contract.py) use controlled decisions. Runtime registration waits for proposal ownership and recovery.
+
 ### C3 · Adventure placement on demand
 
 The [stream](../../apps/live_control_server/services/discussion_draft.py) reserves one private response for the original turn. A `plan_authoring` request identifies the saved document revision and digest, active thread and pointer, and derived turn key. Only a selected suggestion may request it. Keep these coordinates out of Jev's menu. Intake, ordinary discussion and the `saved_scene` receipt never collect placement data.

@@ -2377,6 +2377,12 @@ def test_world_revision_uses_shared_source_and_reply_votes():
             revision_source=ChoiceDecisionAnswer(selected="original_account",
                 probabilities={"original_account": 1., "other_or_unclear": 0.})))
         assert selected_draft_origin(offered, vote) == ("plan" if relation == "new_topic" else None)
+        from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
+        from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
+        suggestion = offered.model_copy(update={"world_opening_version":"v2", "suggestion_origin":"plan"})
+        suggestion_vote = typed_result(answers={**vote.answers, "requested_work":ChoiceDecisionAnswer(
+            selected=ADVENTURE_EDIT, probabilities={ADVENTURE_EDIT:1.})})
+        assert selected_world_action(suggestion, suggestion_vote) == (ADVENTURE_EDIT if relation == "new_topic" else None)
         from application_state.agent_conversation.jev_retrieval_contract import selected_saved_origin
         saved_vote = typed_result(answers={**vote.answers,
             "requested_work":ChoiceDecisionAnswer(selected="read_saved_work")})
