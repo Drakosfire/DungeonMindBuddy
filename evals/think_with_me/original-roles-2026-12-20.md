@@ -76,3 +76,25 @@ absent from the A09 dialogue and evidence. B09 had its question, task and
 general configuration, no history or card. Neither had current native excerpts,
 assertions, statements, lookups or supports. Changing speaker presentation
 cannot supply missing card information. Preserve the original rubric and scores.
+
+### Original opening decisions
+
+Offline inspection of the four retained #8158 candidate submissions matched
+each opening payload to its trace digest and earlier exchanges to saved turns.
+All four pinned a saved plan by document, content digest, revision 2 and
+revision number 1, with scene:crossing selected. Jev 1.14.0 had both
+read_saved_work and read_saved_work_and_source available. Each recorded
+requested_work choice was discuss. The opening state carried World surface
+and current utterance plus the prior exchanges below, without the card body.
+
+| Turn | Earlier exchanges at opening | Room details available from dialogue |
+|---|---|---|
+| A03 | A01–02 | Baths, alley and sluice |
+| A08 | A05–07 | Wheel, baths, gate and alley |
+| A09 | A06–08 | Baths, sluice, alley and party split |
+| B09 | None | None from history |
+
+The writer saw a longer conversation than the opening decision on A08 and
+A09. Neither stage received the level. These traces establish the available
+choice and actual selection. They cannot show whether a read would improve
+the answer. No additional model call was made for this inspection.
