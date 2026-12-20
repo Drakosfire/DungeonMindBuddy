@@ -111,6 +111,7 @@ test('reject wrong preparations even if every retry and owner read agrees', () =
     (p) => p.sheets.Burrower.hp++,
     (p) => (p.sheets.Burrower.snapshot.managed_world_id = 'other'),
     (p) => (p.create.view.encounter.draft.entities[0].init = 0),
+    (p) => p.create.view.encounter.draft.entities[0].hp--,
     (p) => (p.create.view.encounter.draft.active_turn_entity_id = p.edit.id),
     (p) => p.create.view.encounter.draft.round++,
     (p) => (p.create.view.encounter.draft.entities[1].id = p.edit.id),
@@ -131,6 +132,14 @@ test('reject wrong preparations even if every retry and owner read agrees', () =
     change(p);
     p.retry = structuredClone(p.create);
     p.repeat.view = structuredClone(p.create.view);
+    // Carry the same error through every later read so a mismatch between
+    // views cannot stand in for checking the independent sheet and defaults.
+    const edited = structuredClone(p.create.view.encounter.draft);
+    Object.assign(edited.entities[0], p.edit);
+    p.manual.encounter.draft = edited;
+    const ninth = p.update.view.encounter.draft.entities[8];
+    p.update.view.encounter.draft = structuredClone(edited);
+    p.update.view.encounter.draft.entities.push(ninth);
     assert.throws(() => checkPreparation(p), String(change));
   }
 });
