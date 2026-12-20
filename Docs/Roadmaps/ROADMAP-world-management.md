@@ -703,3 +703,13 @@ and transport. Only the test app registered the provider.
 Still required before claiming live success are released readers and recovery,
 the native cancellation decision, production registration after the release
 gates, and signed-in verification with new disposable Worlds.
+
+D5 · After complete or finish_files the Library retires account-scoped
+World question and discussion recovery keys in this browser, including
+retained copies. Use the delivery writers' key builders and one key
+snapshot per group. Storage failure must leave catalog refresh and exit
+usable. In the paired Chromium fixture, the completed request disappeared
+while the interrupted one remained until fresh-tab recovery. A different
+account and the excluded World kept their keys. 171 focused tests passed.
+This does not retire unscoped drafts, session copies or live writers in
+other tabs. No production registration.

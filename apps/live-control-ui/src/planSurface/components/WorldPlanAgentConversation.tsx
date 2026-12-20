@@ -6,7 +6,7 @@ import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
 import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
-import {conversationAccount} from "../../agentInteraction/workingTarget";
+import {conversationAccount} from "../../agentInteraction/conversationRequestStorage";
 import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useConversationRecovery} from "../../agentInteraction/useConversationRecovery";

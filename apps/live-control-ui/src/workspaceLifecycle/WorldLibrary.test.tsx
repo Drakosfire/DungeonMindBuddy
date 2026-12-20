@@ -690,6 +690,20 @@ it("clears only removed destinations and refreshes the catalog once per group", 
   rememberHomeContinuation("neighbor", "Willow", "/build?world=w&documentId=y");
   rememberBuildArticle("w","x");
   rememberBuildArticle("a","z");
+  const removed = [
+    "dmb:world-question:v1:user%3Aowner:w",
+    "dmb:world-question:v1:user%3Aowner:w:retained:copy",
+    "dmb:world-question:v2:user%3Aowner:w:turn:retained:copy",
+    'buddy.discussion.v1:["user:owner","w"]:turn',
+  ];
+  const pending = "dmb:world-question:v2:user%3Aowner:a:turn";
+  const untouched = [
+    "dmb:world-question:v1:user%3Aowner:west",
+    "dmb:world-question:v2:user%3Aowner:w%3Aextra:turn",
+    'buddy.discussion.v1:["user:neighbor","w"]:turn',
+    "dmb:world-question:v2:user%3Aneighbor:w:turn",
+  ];
+  for (const key of [...removed, pending, ...untouched]) localStorage.setItem(key, "saved");
   vi.mocked(api.authenticatedApiFetch).mockResolvedValueOnce(deletionResponse(worldReview()))
     .mockResolvedValueOnce(deletionResponse({w:"finish_files", a:"finish_local"}))
     .mockResolvedValueOnce(deletionResponse({w:"complete", a:"complete"}));
@@ -724,11 +738,16 @@ it("clears only removed destinations and refreshes the catalog once per group", 
     expect(readHomeContinuation("neighbor")?.worldId).toBe("w");
     expect(readLastBuildArticle("w")).toBeNull();
     expect(readLastBuildArticle("a")).toBe("z");
+    for (const key of removed) expect(localStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(pending)).toBe("saved");
     expect(refresh).toHaveBeenCalledTimes(1);
     await click("Check pending deletions");
+    expect(localStorage.getItem(pending)).toBeNull();
+    for (const key of untouched) expect(localStorage.getItem(key)).toBe("saved");
     expect(readLastBuildArticle("a")).toBeNull();
     expect(refresh).toHaveBeenCalledTimes(2);
   } finally {
+    for (const key of [...removed, pending, ...untouched]) localStorage.removeItem(key);
     window.removeEventListener("dmb:world-catalog-changed", refresh);
     localStorage.removeItem("buddy:home-continuation:neighbor");
   }

@@ -1,3 +1,4 @@
+import {conversationAccount} from "./conversationRequestStorage";
 import {admitMarkdownInsertion, insertReviewedMarkdownAtAnchor} from "../documentEditing/markdownInsertion";
 import type {Editor} from "@tiptap/core";
 import type {WorldQuestionRequest} from "../api/types";
@@ -22,11 +23,6 @@ type WorkingCopy = {
   revision: number | null;
   dirty: boolean;
 };
-
-export function conversationAccount(status: string, subject: string | null) {
-  return status === "local_operator" ? "local"
-    : status === "authenticated" && subject ? "user:" + subject : null;
-}
 
 /** Host-only metadata. No editor snapshot or save permission. */
 export function workingTarget(copy: WorkingCopy, account: string | null) {
