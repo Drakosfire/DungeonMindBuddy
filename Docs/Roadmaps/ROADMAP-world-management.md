@@ -733,3 +733,19 @@ were the original confirmation and explicit recovery. TypeScript, build
 and 180 focused checks passed, including a pre-removal request in flight
 and a catalog response during recovery. This covers catalog views only. Active
 editors and unsaved draft recovery need separate handling.
+
+D4 · Opening a reserved Graph explicitly or from automatic Markdown
+publication now shares the first-publication lock through catalog
+activation. The previous path reached the native repository despite a
+committed World claim on either ID. A claim now stops initialization
+before native access. Concurrent claims on either ID fail while opening,
+and an unrelated claim still succeeds. Already active bindings retain
+their read-only fast path.
+
+Nine focused route and first-publication checks passed. Seven paired
+PostgreSQL checks passed, including initialization, matching active
+catalog and native head, then acquisition of both deletion locks. This
+covers the empty Graph opening service only. Source admission paths that
+initialize independently still need verification. Core 2c2a106f requires
+an existing space and revision for deletion. Do not create either to
+remove an unused reservation.

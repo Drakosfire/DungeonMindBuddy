@@ -741,7 +741,29 @@ def _assert_unchanged(x, before, journal):
     assert InMemoryExplorerStore.rows == journal
 
 
-def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
+@pytest.mark.parametrize("key", ["managed", "native"])
+def test_graph_open_refuses_world_removal_before_native_access(hosted, monkeypatch, application_state_dsn, key):
+    import psycopg
+    from application_state.world_catalog.types import NativeGraphProvisioningRecord
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from tests.application_state.test_purge_journal import _insert
+
+    reserved = NativeGraphProvisioningRecord(
+        native_world_id="world:" + "a" * 32, provisioning_id="provision:" + "b" * 32,
+    )
+    hosted.records["managed"] = hosted.records["managed"].model_copy(update={"native_graph_binding": reserved})
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, "managed" if key == "managed" else "unrelated",
+                reserved.native_world_id if key == "native" else "other", target_kind="world")
+    monkeypatch.setattr(source, "_repository", lambda: pytest.fail("opened a claimed Graph"))
+    path = access.WORLD_INITIALIZE_GRAPH_PATH + "?managed_world_id=managed"
+    response = hosted.client.request("POST", path)
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "graph_initialization_failed"
+    assert hosted.records["managed"].native_graph_binding == reserved
+
+
+def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -752,10 +774,28 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     )
     x.records["managed"] = x.records["managed"].model_copy(update={"native_graph_binding": reserved})
     repository = InMemoryNativeSourceEvidenceRepository()
-    monkeypatch.setattr(source, "_repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
+
+    def check_exclusion():
+        import psycopg
+        from tests.application_state.test_purge_journal import _insert
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for world, space in (("managed", "other"), ("other", reserved.native_world_id)):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, world, space, target_kind="world")
+            with conn.transaction(force_rollback=True):
+                _insert(conn, "unrelated", "unrelated", target_kind="world")
+
+    def open_repository():
+        check_exclusion()
+        return repository
+
+    monkeypatch.setattr(source, "_repository", open_repository)
+
     def save(record, *, expected_revision):
+        check_exclusion()
         assert expected_revision == 1
         x.records[record.world_id] = record
         return StoredWorld(record, 2)
@@ -816,7 +856,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
                for edge in reopened.json()["graph"]["edges"])
 
 
-def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch):
+def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -849,7 +889,7 @@ def test_interrupted_graph_open_recovers_and_owner_revocation_prevents_activatio
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
@@ -874,7 +914,7 @@ def test_graph_open_rejects_unrelated_existing_genesis(hosted, monkeypatch):
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
+def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch, application_state_dsn):
     from hashlib import sha256
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
@@ -918,7 +958,7 @@ def test_graph_open_preserves_existing_admitted_sources(hosted, monkeypatch):
     assert repository.get_revision(reserved.native_world_id, receipt.published_revision_id) is not None
 
 
-def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch):
+def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypatch, application_state_dsn):
     from datetime import datetime, UTC
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
@@ -952,7 +992,7 @@ def test_graph_open_rejects_semantic_successor_to_valid_genesis(hosted, monkeypa
     assert repository.get_head(reserved.native_world_id) == head
 
 
-def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch):
+def test_graph_open_rejects_reservation_change_before_activation(hosted, monkeypatch, application_state_dsn):
     from application_state.world_catalog.types import NativeGraphProvisioningRecord
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSourceEvidenceRepository
