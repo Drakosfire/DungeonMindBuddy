@@ -450,6 +450,15 @@ def test_effect_counters_across_rollback(tmp_path, monkeypatch):
         assert json.loads((tmp_path / "receipt/db-effects.json").read_bytes())["changes"] == {
             "combat.scene_roster_receipt/insert": 1,
         }
+        with (
+            pytest.raises(psycopg.errors.NotNullViolation),
+            journal.capture(tmp_path / "receipt-error"),
+            psycopg.connect(dsn) as conn,
+        ):
+            conn.execute("INSERT INTO combat.scene_roster_receipt DEFAULT VALUES")
+        assert json.loads((tmp_path / "receipt-error/db-effects.json").read_bytes())["changes"] == {
+            "combat.scene_roster_receipt/insert": 1,
+        }
         with journal.capture(tmp_path / "read"), psycopg.connect(dsn) as conn:
             conn.execute("SELECT * FROM public.effect_probe")
         assert (
