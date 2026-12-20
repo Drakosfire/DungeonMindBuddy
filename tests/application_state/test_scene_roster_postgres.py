@@ -66,6 +66,97 @@ def selected(scene_case, revision_case):  # noqa: F811
     return p
 
 
+def _origin(selected):
+    from application_state.agent_conversation.types import DiscussionOriginWorkV1
+
+    return DiscussionOriginWorkV1(
+        work=dict(kind="plan", object_id=str(selected.obj.work_object_id),
+                  expected_revision=selected.obj.object_revision, expected_revision_n=selected.rev.revision_n,
+                  expected_content_sha256=selected.rev.content_sha256),
+        playable_target=dict(schema="dmb_plan_playable_target_v1", id="scene:gate", kind="scene"),
+    )
+
+
+def _resolve(selected, monkeypatch, *, origin=None, world=WORLD, authorize=lambda world: None):
+    import asyncio
+    from types import SimpleNamespace
+    from apps.live_control_server.services import conversation_roster as reader, roster_selection
+
+    async def extract(action, state, *, validate, **kwargs):
+        action.renew()
+        assert state["creatures"] == {"creature_0": "Ironhide Brute"}
+        quote = "Two Ironhide Brutes" if "Ironhide Brutes" in state["card"] else "Two stronger keepers"
+        assert state["card"] == f"🐉 {quote} stand guard. More might arrive.\n"
+        choices = ["creature_0"] if quote == "Two Ironhide Brutes" else []
+        return validate({"rows": [dict(creatures=choices, count=2, quote=quote)]})[0]
+
+    async def decide(action, request, project):
+        action.renew()
+        group, = request.state["proposed_roster"]
+        return {"grounding": "supported", "group_0": "unique" if group["creatures"] else "missing"}
+
+    monkeypatch.setattr(roster_selection, "resolve_arguments", extract)
+    monkeypatch.setattr(roster_selection, "decide_arguments", decide)
+    action = SimpleNamespace(calls=[], trace=None, observe=None, transport=None, renew=lambda: None)
+    return asyncio.run(reader.select_card_roster(action, world_id=world,
+        origin=origin or _origin(selected), operation_id=uuid4(), authorize=authorize))
+
+
+def test_conversation_keeps_original_accepted_sheet_when_manual_revision_exists(
+        selected, revision_case, monkeypatch):
+    review = _resolve(selected, monkeypatch)
+    gap, = review.gaps
+    assert gap.reason == "missing" and not review.matches and read(selected).json() is None
+    selected.obj, selected.rev = commit_plan(str(selected.obj.work_object_id),
+        selected.rev.markdown.replace("### Bridge", "### The Gate\n\nEight unrelated guards.")
+            .replace("Two stronger keepers", "Two Ironhide Brutes"),
+        expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    command = _resolve(selected, monkeypatch)
+    assert command.expected is None and command.title == "The Gate"
+    assert command.pin.work_revision_id == selected.rev.work_revision_id
+    assert command.pin.scene_id == "scene:gate"
+    row, = command.rows
+    assert row.quote == "Two Ironhide Brutes" and row.draft_id == selected.selection.rows[0].draft_id
+    assert row.locator.model_dump(mode="json") == revision_case.request["base"]
+    assert row.locator != selected.selection.rows[0].locator
+    assert read(selected).json() is None
+    result = prepare(command)
+    assert result.outcome == "created" and result.roster_count == 2
+    again = _resolve(selected, monkeypatch)
+    assert again.operation_id != command.operation_id
+    assert again.expected == roster.ExpectedEncounter(encounter_id=result.encounter_id, revision=result.revision)
+    assert prepare(again).outcome == "reused"
+
+
+def test_conversation_rejects_changed_card_and_world_before_mechanics(selected, monkeypatch):
+    from apps.live_control_server.services import conversation_roster as reader
+    monkeypatch.setattr(reader, "iter_saved_mechanics", lambda *a, **kw: pytest.fail("unbound source"))
+    origin = _origin(selected)
+    with pytest.raises(ApplicationStateConflictError):
+        _resolve(selected, monkeypatch, world="other")
+    with pytest.raises(ValueError):
+        _resolve(selected, monkeypatch, origin=origin.model_copy(update={"playable_target": None}))
+    commit_plan(str(selected.obj.work_object_id), selected.rev.markdown + "Later change.\n",
+                expected_world_id=WORLD, expected_revision=selected.obj.object_revision)
+    with pytest.raises(ApplicationStateConflictError):
+        _resolve(selected, monkeypatch, origin=origin)
+
+
+@pytest.mark.parametrize("stop", [1, 2, 3, 4, 5, 6])
+def test_conversation_revocation_during_card_selection_returns_no_command(selected, monkeypatch, stop):
+    calls = []
+    def authorize(world):
+        assert world == WORLD
+        calls.append(world)
+        if len(calls) == stop:
+            raise PermissionError("revoked")
+
+    with pytest.raises(PermissionError, match="revoked"):
+        _resolve(selected, monkeypatch, authorize=authorize)
+    assert len(calls) == stop
+    assert read(selected).json() is None
+
+
 def test_exact_card_and_saved_revision_without_writes(selected):
     req = selected.selection
     calls = []
