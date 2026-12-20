@@ -122,11 +122,12 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
     file.parent.mkdir(mode=0o700, parents=True)
     file.write_text("{}")
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        for key in ("pending", "pinned", "local", "broken", "files", "done", "pdf"):
+        for key in ("pending", "pinned", "local", "broken", "files", "done", "pdf", "missing", "retained"):
             space = "native:" + key
             binding = _catalog().records[0].native_graph_binding.model_copy(update={"native_world_id": space})
             world = _world(key, binding=binding, owner="owner")
-            service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
+            if key != "missing":
+                service.save_world(world.model_copy(update={"access_grants": []}), expected_revision=0)
             if key == "files":
                 cid = new(AgentConversationService(), world=key)
                 conn.execute("""INSERT INTO agent.conversation_evidence_file
@@ -136,7 +137,7 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
                 "SELECT operation_id,purge_id FROM workspace.purge_operation WHERE world_id=%s", (key,),
             ).fetchone()
             operations[key] = operation
-            if key in ("pending", "pdf"):
+            if key in ("pending", "pdf", "missing"):
                 continue
             receipt = dict(request_sha256="a"*64, preview_sha256="b"*64, purge_id=purge_id)
             digest = "f"*64 if key == "broken" else canonical_sha256(receipt)
@@ -146,6 +147,8 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
                 continue
             conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
                          (Jsonb(receipt), operation))
+            if key == "retained":
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE operation_id=%s", (operation,))
             if key in ("files", "done"):
                 with locked_purge_binding(actor_subject="owner", world_id=key) as (_, active):
                     pass
@@ -157,7 +160,8 @@ def test_world_purge_statuses_reconcile_mixed_batch(application_state_dsn, tmp_p
     assert list(result) == list(operations)
     assert result == dict(absent=Status.UNAVAILABLE, pending=Status.RECOVER_NATIVE, pinned=Status.RECOVER_NATIVE,
                           local=Status.FINISH_LOCAL, broken=Status.UNAVAILABLE, files=Status.FINISH_FILES,
-                          done=Status.COMPLETE, pdf=Status.UNAVAILABLE)
+                          done=Status.COMPLETE, pdf=Status.UNAVAILABLE, missing=Status.UNAVAILABLE,
+                          retained=Status.UNAVAILABLE)
     assert set(world_purge_statuses(actor_subject="other", operations=operations).values()) == {Status.UNAVAILABLE}
     swapped = {"pending": operations["done"], "done": operations["pending"]}
     assert set(world_purge_statuses(actor_subject="owner", operations=swapped).values()) == {Status.UNAVAILABLE}
