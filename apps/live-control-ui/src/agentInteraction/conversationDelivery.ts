@@ -1,3 +1,4 @@
+import {worldTurnIdempotencyKey} from "../shared/worldTurnIdempotencyKey";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
@@ -149,6 +150,35 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
       || event.surface_id !== origin.surface || event.instance_id !== origin.instance
       || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
   verify();
+  if (event.purpose==="plan_authoring") {
+    const {target,idempotency_key}=event;
+    const {expected_active_conversation_id:active,expected_pointer_revision:pointer}=delivery.baseline;
+    const work=origin.saved?.work;
+    let authoring=null;
+    try {
+      if (origin.surface==="plan" && reader.authoring && work?.kind==="plan" && record(target)
+          && target.document_id===work.object_id && target.revision===work.expected_revision
+          && target.content_sha256===work.expected_content_sha256
+          && uuid(target.conversation_id) && (active===null || active===target.conversation_id)
+          && positive(target.pointer_revision) && target.pointer_revision===pointer+(active===null?1:0)
+          && uuid(idempotency_key) && idempotency_key===await worldTurnIdempotencyKey(world,key)) {
+        verify();
+        authoring=await reader.authoring.read(origin,{conversationId:target.conversation_id,
+          pointerRevision:target.pointer_revision,idempotencyKey:idempotency_key},verify);
+        if (authoring && !reader.authoring.current(origin)) authoring=null;
+      }
+    } catch { authoring=null; }
+    verify();
+    const body=JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
+      attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,
+      purpose:"plan_authoring",draft:null,authoring});
+    await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
+      {method:"POST",signal,body},async()=>undefined,()=>{
+        verify();
+        if (authoring && !reader.authoring?.current(origin)) throw new Error("Adventure selection retired.");
+      });
+    return;
+  }
   if (event.purpose==="saved_scene") {
     if (!origin.pendingScene || origin.surface!=="plan" || !reader.receipt) return;
     // A bounded wait only for this selected action. Never open the draft reader.
