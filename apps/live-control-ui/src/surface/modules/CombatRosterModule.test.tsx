@@ -1466,7 +1466,8 @@ describe("CombatRosterModule", () => {
     click('Open');
     const toggle=await screen.findByRole('button',{name:'Concentration for Mage'});
     expect(screen.getByLabelText('Defeated: Mage').nextElementSibling).toBe(toggle);
-    expect(toggle).toHaveTextContent('');
+    expect(toggle.querySelector('.combat-brain')).toBeTruthy();
+    expect(toggle.textContent).toBe('');
     expect(toggle).toHaveAttribute('aria-pressed','false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-pressed','true');
