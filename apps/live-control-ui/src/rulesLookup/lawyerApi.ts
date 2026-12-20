@@ -1,6 +1,6 @@
 import {apiFetch} from '../api/liveApi';
 
-export type Book = {book:string; edition:string; title:string; examples:string[]};
+export type Book = {book:string; edition:string; title:string; examples:string[]; questionLimit?:number};
 export type Passage = {id:string; text:string; page:string|null; section:string};
 export type Answer = {kind:'answer'; segments:{text:string; sources:string[]}[]; passages:Passage[]};
 export type Turn = {question:string; answer:Answer};
@@ -11,14 +11,14 @@ const text = (v:unknown, limit:number) => typeof v === 'string' && !!v.trim() &&
 export async function booksFor(world:string,signal:AbortSignal) {
   const {books} = await apiFetch<{books:Book[]}>('/api/live/rules/books?'+new URLSearchParams({world_id:world}),{signal,cache:'no-store'});
   if (!Array.isArray(books) || books.length>256 || books.some(b=>!digest(b.edition) || !text(b.book,96)
-    || !text(b.title,256) || !Array.isArray(b.examples) || b.examples.some(q=>!text(q,800)))
+    || (b.questionLimit!==undefined && b.questionLimit!==1600) || !text(b.title,256) || !Array.isArray(b.examples) || b.examples.some(q=>!text(q,800)))
     || new Set(books.map(b=>b.edition)).size !== books.length) throw Error('Invalid book catalog');
   return books;
 }
 
 export function validAnswer(a:Answer) {
   if (a?.kind !== 'answer' || !Array.isArray(a.segments) || !Array.isArray(a.passages)
-    || a.passages.length>12 || a.segments.length>5) return false;
+    || a.passages.length>20 || a.segments.length>5) return false;
   const ids = new Set(a.passages.map(p=>p.id));
   return ids.size === a.passages.length && a.passages.every(p=>digest(p.id) && text(p.text,16384)
     && typeof p.section==='string' && (p.page===null || text(p.page,64)))

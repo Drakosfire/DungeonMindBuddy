@@ -250,3 +250,14 @@ The bootstrap imports no evaluator and grants no publication authority.
 Use PYTHONPATH=src:. for the bare checkout, including the 3B preflight
 CLI. The L replay now includes live probes and the worker's independent
 verification in startup time. Compare per-question timings separately.
+
+### Local review admission
+
+Receipt `0ed6725dd17006bc2bbb705d` supersedes the 800-character admission
+result for the local Precision book only. The original 113 L selections
+passed serialization with both empty history and three exchanges of
+1,600 question and 8,000 answer ASCII characters. Maximum request sizes
+were 99,372 and 128,290 bytes respectively. All 226 requests preserved
+the question, history, headings, passages and final alias. Transport was
+blocked. This replay measures neither fresh contextual retrieval nor
+provider acceptance, ruling quality, cost or latency.

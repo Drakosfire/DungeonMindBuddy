@@ -85,4 +85,11 @@ edition and question and returns ordered source IDs. No World identifiers,
 credentials or evaluation inputs belong in the request. Review aggregate
 walk and cell logs locally. Inspect paths in the gated evaluation environment.
 Stop the foreground worker with Ctrl+C and clean up only the owned fixture.
-The socket does not admit a catalog entry or authorize research runs.
+For local Toolbox review, also set DMB_AUTH_MODE=local_operator on the API
+and VITE_PRECISION_REVIEW=true on the dev UI. Open the navbar Toolbox
+in a disposable managed World. Only the pinned SRD should appear. Missing
+worker files must prevent lookup. Hosted books remain unchanged outside
+review mode. A follow-up uses the full current question and as much of
+the preceding question as fits within 1,600 characters. The writer still
+receives conversation history. Sending a question can invoke the configured
+external writer and requires separate approval. Keep production on hold.

@@ -102,6 +102,11 @@ _PROMPTS = {
 
 
 def catalog():
+    from . import precision_local
+    local = precision_local.book_entry()
+    if local is not None:
+        # An isolated local review session is never routed to a hosted book.
+        return {"books": [local]}
     return {"books": [{**book.model_dump(), "examples": _PROMPTS.get(book.book,
                        ["How does initiative work?", "How are actions resolved?"])}
                       for book in _read("books").books]}

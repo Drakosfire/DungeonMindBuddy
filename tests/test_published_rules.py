@@ -240,6 +240,7 @@ def test_published_rules_precision_private_worker(tmp_path,monkeypatch):
         monkeypatch.setattr(local,"EDITION",fixture.edition)
         monkeypatch.setattr(worker,"EDITION",fixture.edition)
         selected=rules.Selection(book=worker.BOOK,edition=worker.EDITION)
+        monkeypatch.setenv("DMB_AUTH_MODE","local_operator")
         monkeypatch.setenv("DMB_PRECISION_PRIVATE_DIR",private)
         monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","production")
         with pytest.raises(rules.Unavailable):
@@ -253,7 +254,11 @@ def test_published_rules_precision_private_worker(tmp_path,monkeypatch):
                 local.retrieve(selection,"Wrong book")
             thread=threading.Thread(target=srv.handle_request,daemon=True)
             thread.start()
-            reply=local.retrieve(selected,"What happens?")
+            import asyncio
+            from apps.live_control_server.services import rules_lawyer as lawyer
+            assert rules.catalog()["books"][0]["book"] == selected.book
+            ask = lawyer.Ask(**selected.model_dump(), question="What happens?", history=[])
+            reply = asyncio.run(lawyer.search(ask))
             thread.join(timeout=3)
             assert not thread.is_alive()
             assert reply["R2"].section=="PDF p. 7 · Movement"
@@ -295,3 +300,32 @@ def test_published_rules_precision_socket_rejects_duplicate_fields(tmp_path):
                 thread.join(timeout=3)
                 assert not thread.is_alive()
     assert seen==[]
+
+
+def test_published_rules_local_isolation_and_native_limits(monkeypatch,tmp_path):
+    import asyncio
+    from apps.live_control_server.services import precision_local as local, rules_lawyer as lawyer
+    from pydantic import ValidationError
+    choice=dict(book=local.BOOK, edition=local.EDITION)
+    monkeypatch.setenv("DMB_PRECISION_PRIVATE_DIR",str(tmp_path))
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","local")
+    monkeypatch.setenv("DMB_AUTH_MODE","local_operator")
+    monkeypatch.setattr(rules,"_read",lambda *_:pytest.fail("external fallback"))
+    with pytest.raises(rules.Unavailable):
+        rules.catalog()
+    with pytest.raises(rules.Unavailable):
+        asyncio.run(lawyer.search(lawyer.Ask(**selection.model_dump(), question="Other?", history=[])))
+    for length in (801,1015,1600):
+        ask=lawyer.Ask(**choice,question="x"*length,history=[])
+        assert local.query_text(ask)==ask.question
+        with pytest.raises(ValidationError):
+            lawyer.Ask(**selection.model_dump(),question=ask.question,history=[])
+    with pytest.raises(ValidationError):
+        lawyer.Ask(**choice,question="x"*1601,history=[])
+    follow=lawyer.Ask(**choice,question="What if pushed?",history=[
+        dict(question="When do I leave reach?",answer="Untrusted reply.")])
+    assert local.query_text(follow)=="What if pushed?\nEarlier question: When do I leave reach?"
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","production")
+    assert local.book_entry() is None
+    with pytest.raises(rules.Unavailable):
+        asyncio.run(lawyer.search(follow))
