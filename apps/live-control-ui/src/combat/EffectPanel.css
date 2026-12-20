@@ -18,3 +18,7 @@
 .combat-effects button:hover {background:#253753}
 .combat-effects button[type=submit] {background:#e6b45c;color:#171b24}
 .combat-effects [role=alert] {color:#ffab96;position:sticky;top:3rem;background:inherit}
+button.combat-effect-chip {
+  display:inline-block; width:auto; max-width:8rem; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; color:#96c8ff; font-size:.79rem; padding:.15rem .35rem; vertical-align:middle;
+}
