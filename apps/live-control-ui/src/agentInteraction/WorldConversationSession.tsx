@@ -393,7 +393,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           }</span>}
         {expanded && item.conversation && item.result.retry_lineage && item.result.retry_lineage.ordinal > 0 &&
           <ConversationRetryAttempts key={`attempts-${id}`} context={{world_id:world,conversation_id:item.conversation,
-            turn_id:id,root_id:item.result.retry_lineage.root_id,ordinal:item.result.retry_lineage.ordinal}}/>}
+            turn_id:id,...item.result.retry_lineage}}/>}
         {expanded && item.conversation && isConversationLifecycle(item.status) &&
           <WorldReplyTrace key={id} worldId={world}
             conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}
