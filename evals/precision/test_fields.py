@@ -1,7 +1,7 @@
 from unittest import TestCase
 from .comparison import profile
 from .fields import field_routes, indexed_probe
-from .srd_dependency_index import DependencyIndex
+from rules_precision.srd_dependency_index import DependencyIndex
 
 
 class FieldTests(TestCase):

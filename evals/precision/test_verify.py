@@ -77,3 +77,29 @@ class Parity(unittest.TestCase):
             path.write_text("[]")
             self.assertEqual(digest, hashlib.sha256(data).hexdigest())
             self.assertEqual(queries, [dict(question="original")])
+
+
+class ReviewedParity(unittest.TestCase):
+    def test_l_requires_ordered_provenance_even_when_recall_matches(self):
+        from .verify_l import compare_l
+
+        queries = [dict(id="q", question="?")]
+        cases = {"q": dict(question="?", groups=[[["a", "b"], ["c"]], [["a"]]])}
+        row = dict(
+            id="q", ids=["a", "b"], selected_cells=[1], elapsed_ms=2, scorer_ms=1
+        )
+
+        def check(rows):
+            return compare_l(queries, cases, [row], rows)
+
+        self.assertEqual(check([dict(row, elapsed_ms=42, scorer_ms=5)]), (2, 1))
+        for rows in (
+            [],
+            [row, row],
+            [dict(row, selected_cells=[True])],
+            [dict(row, ids=["b", "a"])],
+            [dict(row, id="x")],
+            [dict(row, extra=True)],
+        ):
+            with self.assertRaises(ValueError):
+                check(rows)
