@@ -436,6 +436,7 @@ def hosted(monkeypatch, request):
                or key[1].startswith(players.hosted_auth.PLAYERS_PATH)
                or "/variant-reviews/{review_id}" in key[1]
                or key[1].endswith("/build-proposals/{action_id}/review")
+               or key[1].endswith("/build-proposals/{action_id}/suggestion")
                or key[1].endswith("/plan-proposals/{action_id}/review")
                or "/work-plans/{source_turn_id}" in key[1]
                or key[1] == "/api/live/native-source-inspection/published-recap"
@@ -4976,6 +4977,37 @@ def test_hosted_saved_trace_requires_exact_world(hosted, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     service.list_context_trace_attempts.assert_called_once_with(world_id="managed", turn_id=turn_id)
+
+
+def test_hosted_build_suggestion_requires_exact_owner_and_selectors(hosted, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes import agent, build_proposal_reviews
+
+    service, record = Mock(), Mock()
+    service.read_suggestion.return_value = record, None
+    record.model_dump.return_value = {"proposal": "Private page"}
+    monkeypatch.setattr(build_proposal_reviews, "BuildProposalReviewService", lambda: service)
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world_id: world_id)
+    conversation, turn, action = uuid4(), uuid4(), uuid4()
+    path = (f"/api/live/agent/worlds/managed/build-proposals/{action}/suggestion"
+            f"?conversation_id={conversation}&turn_id={turn}&document_id=gate&revision=3&pointer_revision=4")
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&revision=4").status_code == 422
+    assert hosted.client.request("GET", path + "&extra=5").status_code == 422
+    service.read_suggestion.assert_not_called()
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    service.read_suggestion.assert_called_once_with("managed", action, conversation_id=conversation, turn_id=turn,
+                                                    document_id="gate", revision=3, pointer_revision=4)
+
+    def transfer_during_read(*args, **kwargs):
+        hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+        return record, None
+
+    service.read_suggestion.side_effect = transfer_during_read
+    denied = hosted.client.request("GET", path)
+    assert denied.status_code == 403 and "Private page" not in denied.text
 
 
 def test_hosted_build_proposal_history_is_world_scoped(hosted, monkeypatch):

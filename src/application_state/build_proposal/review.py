@@ -229,6 +229,51 @@ class BuildProposalReviewService:
         self.authorize_transaction = authorize_transaction
         self.validate_transaction = validate_transaction
 
+    def read_suggestion(self, world_id, action_id, *, conversation_id, turn_id, document_id,
+                        revision, pointer_revision):
+        """Verify a stored Build suggestion without opening or changing its review."""
+        from application_state.agent_conversation import repository
+        from application_state.agent_conversation.library import _history_snapshot
+        from application_state.agent_conversation.plan_authoring import turn_parts
+        from application_state.agent_conversation.types import BuildAuthoringCompletionV1
+
+        with _history_snapshot() as conn:
+            if self.authorize_transaction:
+                self.authorize_transaction(conn, read_only=True)
+            pointer = repository.get_world_state(conn, world_id)
+            conversation = repository.get_conversation(conn, world_id, conversation_id)
+            if (not pointer or (pointer.active_conversation_id, pointer.revision) != (conversation_id, pointer_revision)
+                    or not conversation or conversation.status != "active"):
+                raise ApplicationStateConflictError("Build conversation changed")
+            # Exact turn decoding verifies its proposal digest and provider receipt.
+            stored = repository.get_turn(conn, world_id, turn_id)
+            if stored is None:
+                raise ApplicationStateNotFoundError("Build turn unavailable")
+            meta, base = turn_parts(stored)
+            completion = getattr(base, "completion", None)
+            if (meta.status != "completed" or meta.conversation_id != conversation_id or meta.revision != revision
+                    or not isinstance(completion, BuildAuthoringCompletionV1) or completion.action_id != action_id):
+                raise ApplicationStateConflictError("Build suggestion changed")
+            row = conn.execute(
+                """SELECT p.payload, r.payload FROM agent.build_proposal p
+                   LEFT JOIN agent.build_proposal_review r USING(world_id, action_id)
+                   WHERE p.world_id=%s AND p.action_id=%s AND p.conversation_id=%s""",
+                (world_id, action_id, conversation_id),
+            ).fetchone()
+            if not row:
+                raise ApplicationStateNotFoundError("Build suggestion unavailable")
+            record = _load(row)
+            reservation = record.reservation
+            if (reservation.basis.document_id != document_id or not reservation.basis.editor_sha256
+                    or reservation.origin is None or reservation.origin.durable_turn_id != turn_id
+                    or reservation.expected_pointer_revision != pointer_revision):
+                raise ApplicationStateConflictError("Build suggestion target changed")
+            review = BuildProposalReview.model_validate(row[1]) if row[1] is not None else None
+            if review and (review.world_id != world_id or review.action_id != action_id
+                           or review.reservation_sha256 != record.request_fingerprint):
+                raise ApplicationStateConflictError("Build review changed")
+            return record, review.state if review else None
+
     def get(self, world_id, action_id):
         with _proposal_transaction(self.authorize_transaction, self.validate_transaction, read_only=True) as conn:
             row = conn.execute(

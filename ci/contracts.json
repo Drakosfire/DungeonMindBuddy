@@ -185,6 +185,8 @@
         "tests/application_state/test_conversation_drafts.py::test_alternatives_share_one_turn_and_keep_independent_edits",
         "tests/application_state/test_conversation_drafts.py::test_existing_draft_revisions_keep_their_identity",
         "tests/test_hosted_native_graph_access.py::test_hosted_conversation_draft_routes_require_world_owner_and_write_origin",
+        "tests/test_hosted_native_graph_access.py::test_hosted_build_suggestion_requires_exact_owner_and_selectors",
+        "tests/test_surface_native_build_ordinary.py::test_ordinary_selected_proposal_is_persisted_in_same_conversation",
         "tests/test_plan_jev_authoring.py::test_under_heading_selection_survives_actual_dispatch_reservation_and_retained_replay",
         "tests/test_native_reference_navigation.py",
         "tests/test_native_assertion_source_locators.py",

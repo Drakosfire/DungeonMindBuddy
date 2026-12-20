@@ -254,6 +254,25 @@ def _reply_object_projection(completion, provenance, world, conversation, turn_i
     return None
 
 
+def _build_suggestion_id(row, provenance):
+    from .types import BuildAuthoringCompletionV1
+
+    work = provenance.primary_work
+    raw = row["completion"]
+    if (row["status"] != "completed" or provenance.surface_id != "build"
+            or provenance.surface_resolution != "resolved" or work.kind != "build"
+            or work.resolution != "resolved" or not work.object_id
+            or not isinstance(raw, dict) or raw.get("schema") != "dmb_build_authoring_completion_v1"):
+        return None
+    try:
+        completion = BuildAuthoringCompletionV1.model_validate(raw)
+    except ValueError:
+        return None
+    if row["answer_composition_kind"] != "base" or row["assistant_text"] != completion.answer_segments[0].text:
+        return None
+    return str(completion.action_id)
+
+
 def _message_reply_object(row, provenance, conversation):
     """Parse stored completion only; opening the review still reads its exact Turn."""
     if row['status'] != 'completed' or provenance.surface_id not in {'build', 'plan'}:
@@ -448,6 +467,8 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                         message["conversation_draft_count"] = row["draft_count"]
                 elif provenance.surface_id == "build":
                     message["conversation_draft_available"] = True
+            if include_suggestions and (action := _build_suggestion_id(row, provenance)):
+                message["build_suggestion_id"] = action
             if suggestion := row["plan_suggestion"]:
                 if suggestion["state"] in ("applied", "discarded"):
                     message["plan_review_state"] = suggestion["state"]
