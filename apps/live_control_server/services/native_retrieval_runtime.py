@@ -253,8 +253,11 @@ class RetrievalRounds:
             return await self.current.select_context(prepared)
 
         from .conversation_opening import Opening
+        # A retained answer may travel to a workspace with no new actions.
+        parent = self.current.parent
         opening = (Opening(adapter, calls, self.current.claim_opening)
-                   if getattr(self.current.parent, "capabilities", ()) else None)
+                   if getattr(parent, "capabilities", ()) or getattr(parent, "world_opening_version", None) else None)
+        self.pending_answer = bool(opening and opening.pending())
         self.client = decision_client(authorize=authorize, record=record, select_context=select_context, opening=opening,
             transport=transport, api_key=api_key, trace=trace)
 

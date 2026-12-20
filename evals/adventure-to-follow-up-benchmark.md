@@ -114,6 +114,8 @@ matches through clarification. Never silently invent mechanics or claim a
 partial roster is ready. A question about how the fight might feel stays
 in discussion and creates neither encounter nor link.
 
+[Endpoint controls](../tests/application_state/test_conversation_roster_commit.py) use simulated providers. Exercise both a button and a free reply from Home against the original card. A split vote on a bound answer must keep the question open. Check that neither cancellation nor revocation writes a roster. Verify ordinary conversation after failed extraction and after restored access. These checks leave live model selection, autosave timing and the Tracker workflow open.
+
 ### Living house monster design
 
 This independent case tests the same opening decision as the

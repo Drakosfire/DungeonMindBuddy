@@ -17,6 +17,7 @@ class Binding:
     execute: Callable
     recover: Callable
     undo: Callable
+    can_start: Callable | None = None
 
     def allows(self, request, principal):
         return request.surface.surface_id in self.capability.surfaces and self.eligible(request, principal)
@@ -87,8 +88,9 @@ def recovery(owner, request, principal):
 
 def bindings():
     from .conversation_graph_write import CONNECT_BINDING
+    from .conversation_roster_action import PREPARE_BINDING
 
-    return (CONNECT_BINDING,)
+    return (CONNECT_BINDING, PREPARE_BINDING)
 
 
 def available(adapter):
@@ -96,7 +98,8 @@ def available(adapter):
         return ()
     principal = getattr(adapter, "native_principal", None)
     return tuple(binding.capability.key for binding in bindings()
-                 if binding.allows(adapter.request, principal))
+                 if binding.allows(adapter.request, principal)
+                 and (binding.can_start is None or binding.can_start(adapter)))
 
 
 def pending_offer(adapter, candidates, examined_candidates):
@@ -120,7 +123,9 @@ def selected(event):
 
 def dispatch(adapter, event, dialogue, calls, transport):
     binding = selected(event)
-    if binding is None or binding.capability.key not in available(adapter):
+    if (binding is None or getattr(adapter.request, "_admission", None) is None
+            or not binding.allows(adapter.request, adapter.native_principal)
+            or (type(event) is not binding.capability.reply_type and binding.capability.key not in available(adapter))):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("This operation is unavailable.",
                                     code="conversation_action_denied", status_code=403)
@@ -196,7 +201,8 @@ class Opening:
         request = self.adapter.request
         admission = getattr(request, "_admission", None)
         return (admission is not None and admission.question_turn is not None and not request.retry_of
-                and admission.question_capability in available(self.adapter))
+                and any(b.capability.key == admission.question_capability and b.allows(
+                    request, self.adapter.native_principal) for b in bindings()))
 
 
 class PendingOpening:

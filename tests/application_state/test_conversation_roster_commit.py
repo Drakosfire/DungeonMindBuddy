@@ -10,7 +10,7 @@ from application_state.agent_conversation import AgentConversationService, libra
 from application_state.agent_conversation import surface_action_catalog as catalog
 from application_state.agent_conversation.conversation_objective import Transition, actor_key
 from application_state.agent_conversation.roster_question import (
-    PendingRoster, RosterGap, RosterReview, SheetChoice, SheetReply,
+    PendingRoster, RosterGap, RosterReview, SheetChoice,
 )
 from application_state.agent_conversation.types import ConversationBaseline, TurnProvenance, TurnResult, TurnSubmission, world_turn_key
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
@@ -19,6 +19,7 @@ from application_state.unit_of_work import unit_of_work
 from tests.application_state.test_agent_conversation_service import _submitted_intent
 from tests.application_state.test_conversation_library import new
 from tests.application_state.test_scene_roster_postgres import WORLD, _origin, followup, prepare, read, selected  # noqa: F401
+from tests.test_saved_turn_recovery import world_chat  # noqa: F401
 from tests.test_combat_scene_templates import scene_case  # noqa: F401
 from tests.test_statblock_saved_revisions import revision_case  # noqa: F401
 from tests.test_world_mechanics_associations import prepared  # noqa: F401
@@ -27,12 +28,7 @@ SUBJECT = "test-gm"
 
 
 @pytest.fixture
-def chat(selected, monkeypatch):
-    # Exercise real completion and reads without enabling a user-facing offer.
-    capability = replace(catalog.CONNECT, key=roster_commit.KEY, atomic=roster_commit.EFFECT,
-        pending_type=PendingRoster, reply_type=SheetReply, surfaces=("plan", "workspace"),
-        verified_change=lambda turn: turn.prepared_roster.change if turn.prepared_roster else None)
-    monkeypatch.setattr(catalog, "CAPABILITIES", {**catalog.CAPABILITIES, capability.key: capability})
+def chat(selected):
     service = AgentConversationService()
     return SimpleNamespace(service=service, conversation=new(service, WORLD), card=selected)
 
@@ -60,7 +56,7 @@ def claim(chat, *, request=None, grant="instruction", origin=None, pending=None)
             surface_id=surface, surface_instance_id="adventure")))
     service.begin_turn(WORLD, chat.conversation, accepted.turn_id, expected_revision=accepted.revision)
     # Seed the retained opening at the transfer boundary. No model or selector in this test.
-    intent = {"origin_work": (origin or _origin(chat.card)).model_dump(mode="json", by_alias=True)}
+    intent = {"origin_work": {**(origin or _origin(chat.card)).model_dump(mode="json", by_alias=True), "scene_saved": True}}
     opening = {"attempt": 1, "receipt": {}, "execution": {"policy": {"action": {"intent": intent}}}}
     if pending:
         decision = pending.selection(question_turn=prior, turn_id=accepted.turn_id, key=str(pending.keys()[0]))
@@ -100,7 +96,7 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
             "pending": pending.model_copy(update={"picks": (0,)})}))
     chat.service.complete_objective_turn(result, transition)
     question = library.read_active_messages(WORLD)["messages"][0]["user_question"]
-    assert question == {**pending.card(), "surfaces": ["plan", "workspace"]}
+    assert question == {**pending.card(), "surfaces": list(catalog.PREPARE.surfaces)}
     assert read(chat.card).json() is None
 
     answer = claim(chat, pending=pending)
@@ -115,6 +111,157 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
     assert len(read(chat.card).json()["encounter"]["draft"]["entities"]) == 2
     saved = library.read_saved_outcome(WORLD, completed.idempotency_key, expected_conversation_id=chat.conversation)
     assert saved["previous_question"] == str(first.turn_id)
+
+
+@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked"])
+def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
+    """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
+    import json
+    import httpx2
+
+    from apps.live_control_server.services import roster_selection
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
+
+    calls = []
+    ambiguous = case in ("choice", "free", "cancel", "split")
+    if case == "revoked":
+        from apps.live_control_server.services import hosted_native_graph_access as access
+        check = access.require_conversation_access
+
+        def until_grounded(*args, **kwargs):
+            if ("grounding", "group_0") in calls:
+                raise access._denied()
+            return check(*args, **kwargs)
+
+        monkeypatch.setattr(access, "require_conversation_access", until_grounded)
+
+    class Choices(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            body = json.loads(request.content)
+            fields = body["questions"]
+            calls.append(tuple(fields))
+            if "answer" in fields:
+                assert body["state"]["sheets"] == {"sheet_0": "Brute", "sheet_1": "Brutes"}
+                assert "sb_" not in str(body["state"])
+            options = {"requested_work": "prepare_combat", "grounding": "supported",
+                       "answer": "cancel" if case == "cancel" else "sheet_0",
+                       "group_0": "ambiguous" if ambiguous else "missing" if case == "missing" else "unique"}
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 132, "output_tokens": 14},
+                "answers": {name: {"type": "choice", "choice": options[name], "confidence": 1,
+                    "probabilities": {k: (.5 if k in ("sheet_0", "new") else 0.)
+                        if case == "split" and name == "answer" else float(k == options[name])
+                        for k in question["criteria"]}}
+                    for name, question in fields.items()}})
+
+    async def extract(action, state, *, validate, **kwargs):
+        action.renew()
+        calls.append(("groups",))
+        if case == "failed":
+            raise ValueError("Provider unavailable")
+        return validate({"rows": [dict(creatures=list(state["creatures"]), count=2, quote="Two stronger keepers")]})[0]
+
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    monkeypatch.setattr(roster_selection, "resolve_arguments", extract)
+    if ambiguous:
+        from apps.live_control_server.services import conversation_roster
+        # Offer the actual saved source and a second plausible name, select the real one.
+        row = selected.selection.rows[0]
+        monkeypatch.setattr(conversation_roster, "iter_saved_mechanics", lambda *a, **kw: [
+            ("Brute", row.draft_id, row.locator),
+            ("Brutes", uuid4(), row.locator.model_copy(update={"statblock_id": "sb_other"}))])
+    world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
+    key = str(uuid4())
+    payload = {**world_chat.payload, "turn_id": key, "client_thread_id": key,
+        "surface": {"surface_id": "plan", "instance_id": key},
+        "owner_scope": {"kind": "world", "world_id": WORLD},
+        "origin_work": {**_origin(selected).model_dump(mode="json", by_alias=True), "scene_saved": True},
+        "graph_request": {"mode": "world", "world_id": WORLD, "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        "message": "Prepare the combat."}
+
+    def send():
+        response = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+        assert response.status_code == 200, response.text[:420]
+        return response.json()["saved_turn"]
+
+    def followup(saved, observed):
+        from tests.test_plan_jev_harness import Finish, WriterWire
+
+        class Discuss(WorldPiRuntime):
+            def execute(self, adapter, **kwargs):
+                writer.adapter = adapter
+                return super().execute(adapter, **kwargs)
+
+        writer = WriterWire(None, json.dumps(dict(schema="dmb_surface_evidence_answer_v8",
+            answer_segments=[dict(kind="discussion", text="What if the gate opens by itself?")],
+            limitations=[], requested_detail_gaps=[])))
+        world_chat.app.state.agent_turn_runtime = Discuss(decision_transport=Finish(), writer_transport=writer,
+            decision_api_key="synthetic", writer_api_key="synthetic")
+        next_id = str(uuid4())
+        payload.update(turn_id=next_id, client_thread_id=next_id, origin_work=None, message="What might happen next?",
+            conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
+                expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
+                observed_reply_id=observed))
+        assert "gate opens" in send()["assistant_text"]
+        assert read(selected).json() is None
+
+    if case == "revoked":
+        denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+        assert calls[-1] == ("grounding", "group_0")
+        assert read(selected).json() is None
+        assert denied.status_code == 403, denied.text[:380]
+        monkeypatch.setattr(access, "require_conversation_access", check)
+        interrupted = _outcome(world_chat.client, WORLD, key).json()["saved_turn"]
+        assert interrupted["status"] == "interrupted"
+        assert "prepared_roster" not in interrupted
+        followup(interrupted, None)
+        return
+    saved = send()
+    assert calls == [("requested_work",), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
+    previous = len(calls)
+    if ambiguous:
+        assert read(selected).json() is None
+        question = saved["user_question"]
+        key = str(uuid4())
+        payload.update(turn_id=key, client_thread_id=key, message="Brute · saved sheet", origin_work=None,
+            surface={"surface_id": "workspace", "instance_id": "home"},
+            conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
+                expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
+                observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
+                    question_turn=saved["turn_id"], key=question["choices"][0]["key"])))
+        if case != "choice":
+            payload["message"] = "Cancel the preparation" if case == "cancel" else "Use the first sheet, please."
+            if case == "split":
+                payload["conversation_baseline"]["question_answer"] = dict(action="text", question_turn=saved["turn_id"])
+            else:
+                payload["conversation_baseline"].pop("question_answer")
+            previous += 1
+        saved = send()
+        if case != "choice":
+            assert calls[-1] == ("answer",)
+        assert saved["previous_question"] == question["question_turn"]
+    if case == "split":
+        assert saved["user_question"]["question_turn"] == saved["turn_id"]
+        assert read(selected).json() is None
+    elif case == "cancel":
+        assert "Cancelled" in saved["assistant_text"] and read(selected).json() is None
+    elif case in ("failed", "missing"):
+        assert "unchanged" in saved["assistant_text"] and "prepared_roster" not in saved
+        if case == "missing":
+            assert "Two stronger keepers" in saved["assistant_text"] and "design" in saved["assistant_text"]
+        assert read(selected).json() is None
+    else:
+        receipt = saved["prepared_roster"]
+        assert receipt["roster_count"] == 2 and receipt["turn_id"] == saved["turn_id"]
+        assert receipt["encounter_id"] == read(selected).json()["encounter"]["encounter_id"]
+    assert send()["turn_id"] == saved["turn_id"]
+    outcome = _outcome(world_chat.client, WORLD, key, expected_conversation_id=saved["conversation_id"])
+    assert outcome.json()["saved_turn"].get("prepared_roster") == saved.get("prepared_roster")
+    assert len(calls) == previous
+    if case == "failed":
+        followup(saved, saved["turn_id"])
 
 
 def test_readback_after_repeat_and_manual_revision(chat):
@@ -151,7 +298,7 @@ def test_readback_after_repeat_and_manual_revision(chat):
                                       ("other", chat.conversation, roster_commit.ANSWER),
                                       (WORLD, chat.conversation, "Wrong answer")]:
             with pytest.raises(ApplicationStateIntegrityError):
-                roster_commit.EFFECT.load(conn, world, thread, {first.turn_id: answer})
+                catalog.PREPARE.atomic.load(conn, world, thread, {first.turn_id: answer})
 
 
 def test_running_turn_cannot_adopt_a_standalone_receipt(chat):
@@ -207,13 +354,13 @@ def test_no_partial_effect(chat, monkeypatch, failure):
     if failure == "lost_claim":
         monkeypatch.setattr(repository, "complete_claimed_turn", lambda *args, **kwargs: None)
     if failure in ("bad_receipt", "wrong_encounter"):
-        original = roster_commit.EFFECT.read_receipts
+        original = catalog.PREPARE.atomic.read_receipts
         def invalid(*args):
             key, receipt = next(iter(original(*args).items()))
             changed = {"roster_count": 3} if failure == "bad_receipt" else {"encounter_id": uuid4()}
             return {key: receipt.model_copy(update=changed)}
         monkeypatch.setattr(catalog, "CAPABILITIES", {roster_commit.KEY: replace(
-            catalog.CAPABILITIES[roster_commit.KEY], atomic=replace(roster_commit.EFFECT, read_receipts=invalid))})
+            catalog.CAPABILITIES[roster_commit.KEY], atomic=replace(catalog.PREPARE.atomic, read_receipts=invalid))})
     with pytest.raises((ApplicationStateConflictError, ApplicationStateIntegrityError)):
         roster_commit.complete(**step)
     assert read(chat.card).json() is None
