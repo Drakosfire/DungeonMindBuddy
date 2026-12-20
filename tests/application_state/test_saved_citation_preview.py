@@ -321,7 +321,7 @@ def test_invalid_or_ambiguous_selection_never_becomes_display_or_authority(chang
         project_references(raw,'world-one')
 
 
-@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
 def test_related_saved_page_preview_reuses_exact_claim_without_source_io(surface):
     row = native_row(surface)
     page = dict(world_id=row["world_id"], document_id=str(uuid4()), registry_revision=3,
@@ -342,7 +342,9 @@ def test_related_saved_page_preview_reuses_exact_claim_without_source_io(surface
         elif change == "revision": segment["page"]["registry_revision"] = 0
         elif change == "digest": segment["page"]["content_sha256"] = "invalid"
         elif change == "surface":
-            damaged["surface_id"] = damaged["completion"]["surface_id"] = "play"
+            # Any World origin may cite a saved page. The reply must still
+            # belong to the same origin as the turn it accompanies.
+            damaged["completion"]["surface_id"] = "build" if surface != "build" else "play"
         else: damaged["assistant_text"] = "Different visible answer"
         assert project(damaged)["status"] == "details_required", change
 
