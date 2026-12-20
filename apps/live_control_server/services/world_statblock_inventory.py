@@ -13,6 +13,7 @@ from apps.live_control_server.services import (
     statblock_generation_reconciliation as generation,
     statblock_revise_reconciliation as revision,
 )
+from apps.live_control_server.services.statblock_saved_revision import matches_origin
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from apps.live_control_server.services.world_draft_inventory import WorldDraftInventory, locked_draft_batch, review_draft_batch
 
@@ -26,6 +27,8 @@ class JobFile:
     state: str
     candidate_id: str | None
     request_id: str | None
+    verified_acceptance_id: str | None = None
+    accepted_statblock_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,7 +99,7 @@ class _JournalLocks(ExitStack):
 
 
 def _jobs(
-    root: Path, draft_id: str, world: str | None, statblock: str | None, locks: _JournalLocks | None,
+    root: Path, draft_id: str, world: str | None, accepted, locks: _JournalLocks | None,
 ) -> tuple[JobFile, ...]:
     jobs = []
     directory = acceptance.acceptance_root(root) / draft_id
@@ -109,10 +112,14 @@ def _jobs(
                 reference = acceptance._pdf_reference(record.request_body)
                 if world is not None and reference is not None and reference[0] != world:
                     raise ValueError("Other World owns PDF review")
-                if world is not None and record.locator is not None and record.locator.statblock_id != statblock:
+                if world is not None and record.locator is not None and (
+                    accepted is None or record.locator.statblock_id != accepted.statblock_id
+                ):
                     raise ValueError("Unmatched mechanics")
                 jobs.append(JobFile(draft_id, "acceptance", name, files.pop(name),
-                                    record.authority_state, record.source_candidate_id, None))
+                                    record.authority_state, record.source_candidate_id, None,
+                                    record.operation_id if accepted and matches_origin(record, accepted) else None,
+                                    record.locator.statblock_id if record.locator else None))
             if files:
                 raise ValueError("Unverified acceptance files")
 
@@ -163,7 +170,7 @@ def _review(root, batch, uses, locks):
         blockers = set(drafts.blockers)
         for draft in drafts.files:
             try:
-                jobs.extend(_jobs(root, draft.draft_id, world, draft.statblock_id, locks))
+                jobs.extend(_jobs(root, draft.draft_id, world, draft.accepted, locks))
             except (OSError, ValueError, TypeError, KeyError, ApplicationStateIntegrityError):
                 uncertain = True
                 blockers.add("Verify the statblock job history before deletion.")
@@ -215,13 +222,31 @@ def _review_candidates(
                 uses.setdefault(job.candidate_id, set()).add(job.draft_id)
                 if job.request_id:
                     requests[world].setdefault(job.candidate_id, set()).add(job.request_id)
-    remaining = _other_jobs(root, selected, locks)
+    foreign_mechanics = set()
 
+    def scan_other_jobs():
+        nonlocal uncertain
+        try:
+            for job in _other_jobs(root, selected, locks):
+                if job.candidate_id:
+                    uses.setdefault(job.candidate_id, set()).add(job.draft_id)
+                if job.accepted_statblock_id:
+                    foreign_mechanics.add(job.accepted_statblock_id)
+        except (OSError, ValueError, TypeError, KeyError, ApplicationStateIntegrityError):
+            uncertain = True
+
+    saved = {world: {item.statblock_id for item in review.drafts.files if item.accepted}
+             for world, review in batch.items()}
+    scanned = any(saved.values())
+    if scanned:
+        scan_other_jobs()
     directory = cache.candidate_cache_root(root)
     for world, targets in requests.items():
         review = batch[world]
         files = []
         blockers = set(review.blockers)
+        if saved[world] and (uncertain or saved[world] & foreign_mechanics):
+            blockers.add("Verify competing statblock acceptance records before deletion.")
         for key, expected in sorted(targets.items()):
             try:
                 if directory.is_symlink() or cache.validate_candidate_id(key) != key:
@@ -229,15 +254,9 @@ def _review_candidates(
                 path = directory / (key + ".json")
                 if not _regular(path):
                     continue
-                # Only scan other histories once, and only for retained files.
-                if remaining is not None and not uncertain:
-                    try:
-                        for job in remaining:
-                            if job.candidate_id:
-                                uses.setdefault(job.candidate_id, set()).add(job.draft_id)
-                    except (OSError, ValueError, TypeError, KeyError, ApplicationStateIntegrityError):
-                        uncertain = True
-                    remaining = None
+                if not scanned:
+                    scan_other_jobs()
+                    scanned = True
                 if uncertain or uses[key] - owners[world]:
                     blockers.add("Verify shared candidate references before deletion.")
                     continue
@@ -249,3 +268,36 @@ def _review_candidates(
             except (OSError, ValueError, TypeError):
                 blockers.add("Verify the saved candidate file before deletion.")
         batch[world] = replace(review, candidates=tuple(files), blockers=tuple(sorted(blockers)))
+
+
+def plan_world_statblocks(conn, review: WorldStatblockInventory):
+    """Resolve each saved provider target from the same draft and acceptance scan."""
+    from uuid import UUID
+
+    from application_state.mechanics_revisions.service import world_purge_history
+    from application_state.world_mechanics.types import MechanicsLocator
+    from apps.live_control_server.services.statblock_saved_revision import verified_purge_plan
+
+    if review.blockers or review.drafts.blockers:
+        raise ApplicationStateConflictError("Statblock ownership or jobs remain unresolved.")
+    saved = [item for item in review.drafts.files if item.accepted is not None]
+    proofs = {}
+    for job in review.jobs:
+        if job.accepted_statblock_id and not job.verified_acceptance_id:
+            raise ApplicationStateIntegrityError("Unverified statblock acceptance record")
+        if job.verified_acceptance_id:
+            proofs.setdefault(job.draft_id, []).append(job.verified_acceptance_id)
+    world = review.drafts.world_id
+    history = world_purge_history(
+        conn, world_id=world, targets={UUID(item.draft_id): item.statblock_id for item in saved},
+    )
+    plans = []
+    for item in saved:
+        accepted = proofs.get(item.draft_id, [])
+        if len(accepted) != 1:
+            raise ApplicationStateIntegrityError("Original mechanics have no unique acceptance proof")
+        origin = MechanicsLocator.model_validate(item.accepted.to_mechanics_locator().model_dump())
+        plans.append(verified_purge_plan(
+            world, item.draft_id, item.version, origin, accepted[0], history[UUID(item.draft_id)],
+        ))
+    return tuple(plans)

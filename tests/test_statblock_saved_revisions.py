@@ -633,3 +633,91 @@ def test_history_page_includes_pending_beyond_page_without_empty_continuation(re
     assert last["operations"] == [first["pending"]]
     assert last["next_offset"] is None
     assert counters["connection"].count == 1
+
+
+def test_world_provider_plan_batches_archived_and_edited_drafts(revision_case):
+    from application_state.storage_observation import observe_storage
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft
+    from apps.live_control_server.services.world_statblock_inventory import locked_statblock_review, plan_world_statblocks
+    from tests.test_world_mechanics_associations import accept_test_creature
+
+    p = revision_case
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    second, _, original = accept_test_creature(p.root, p.request["definition"], number=42)
+    archive_saved_threat_draft(p.root, world_id=second.world_id, draft_id=second.draft_id,
+                              expected_version=get_threat_draft(p.root, second.draft_id).version)
+    with observe_storage() as counters, checked_unit_of_work() as conn:
+        with locked_statblock_review(p.root, p.draft.world_id) as review:
+            before = counters["sql_select"].count
+            plans = plan_world_statblocks(conn, review)
+            assert counters["sql_select"].count - before == 1
+    by_id = {plan.draft_id: plan for plan in plans}
+    assert set(by_id) == {p.draft.draft_id, second.draft_id}
+    assert [item.revision_id for item in by_id[p.draft.draft_id].lineage] == [
+        p.revision.revision_id, saved["result"]["revision_id"],
+    ]
+    assert [item.revision_id for item in by_id[second.draft_id].lineage] == [original.revision_id]
+
+
+@pytest.mark.parametrize("damage", ["pending", "missing_proof", "foreign_portrait", "detached"])
+def test_world_provider_plan_rejects_unknown_or_unowned_history(revision_case, damage):
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services.world_statblock_inventory import locked_statblock_review, plan_world_statblocks
+
+    p = revision_case
+    if damage == "pending":
+        p.manual.timeout = True
+        assert p.client.post(p.url, json=p.request).json()["state"] == "outcome_unknown"
+    if damage == "missing_proof":
+        path, = (acceptance.acceptance_root(p.root) / p.draft.draft_id).glob("*.json")
+        path.unlink()
+    with checked_unit_of_work() as conn, locked_statblock_review(p.root, p.draft.world_id) as review:
+        if damage in {"foreign_portrait", "detached"}:
+            conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+                (world_id, draft_id, statblock_id, review_id, jpeg) VALUES (%s,%s,%s,%s,%s)""",
+                ("other" if damage == "foreign_portrait" else p.draft.world_id, uuid4(),
+                 p.revision.statblock_id if damage == "foreign_portrait" else "sb_other", uuid4(), b"jpeg"))
+        with pytest.raises((service.ApplicationStateConflictError, service.ApplicationStateIntegrityError)):
+            plan_world_statblocks(conn, review)
+
+
+def test_world_provider_plan_protects_detached_acceptance(revision_case):
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as acceptance
+    from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+    from live_store import load_json, write_json
+
+    p = revision_case
+    base = acceptance.acceptance_root(p.root)
+    path, = (base / p.draft.draft_id).glob("*.json")
+    detached = str(uuid4())
+    destination = base / detached / path.name
+    destination.parent.mkdir()
+    write_json(destination, load_json(path) | {"source_draft_id": detached})
+    review = review_world_statblocks(p.root, {p.draft.world_id})[p.draft.world_id]
+    assert review.blockers == ("Verify competing statblock acceptance records before deletion.",)
+
+
+def test_world_provider_plan_protects_foreign_draft_lineage(revision_case):
+    from apps.live_control_server.models.threat_draft import ThreatDraftCandidateRefV1
+    from apps.live_control_server.services import threat_draft_store as store
+    from apps.live_control_server.services.world_statblock_inventory import review_world_statblocks
+    from tests.test_threat_draft_store import _world_create_request
+
+    p = revision_case
+    other = store.create_threat_draft(p.root, _world_create_request(world_id="other"))
+    ref = ThreatDraftCandidateRefV1(
+        candidate_id="cand_derived", request_id="derived", generated_from_draft_version=1,
+        created_at=other.created_at, lineage=dict(
+            revise_request_id="derived", source_origin_kind="accepted_revision", created_at=other.created_at,
+            instruction_options_digest="sha256:" + "a" * 64, accepted_revision=p.body["locator"],
+        ),
+    )
+    with store._store_lock(p.root):
+        store._save_draft_unlocked(
+            p.root, other.model_copy(update={"candidate_refs": [ref]}), as_draft_id=other.draft_id,
+        )
+    review = review_world_statblocks(p.root, {p.draft.world_id})[p.draft.world_id]
+    assert review.blockers == ("Another World references a saved statblock.",)

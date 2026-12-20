@@ -437,3 +437,12 @@ First review creates a stable identity in
 `out/threat_drafts/world-store-id.json` under the draft lock. Back up
 and restore it with the draft files. A missing or different identity
 prevents treating an empty replacement volume as completed cleanup.
+
+D4 · Saved statblock planning uses the acceptance proof captured during
+draft review and the same revision chain checks as individual deletion.
+One metadata query per World covers revision history, portrait ownership,
+competing deletion receipts and external associations. It also runs when
+there are no saved drafts, so detached records cannot be missed. Draft
+lineage and competing acceptance journals protect referenced mechanics.
+The plan contains exact provider revision targets only. Dispatch,
+provider acknowledgement and terminal cleanup remain gated.
