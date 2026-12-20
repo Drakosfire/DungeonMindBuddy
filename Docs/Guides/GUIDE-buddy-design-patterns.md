@@ -304,6 +304,10 @@ Use [SavedAction](../../apps/live-control-ui/src/agentInteraction/SavedAction.ts
 - Use the shared numbered citation marker in answers and Graph records.
   Show attribution on hover or keyboard focus inside the active dialog.
   Dismiss the tooltip when the passage opens so its header stays visible.
+- Keep **Trace** collapsed below the saved reply in the shared World dock.
+  Use the same disclosure on every page. Open and close it with the summary.
+  Keep keyboard navigation within the existing tab strip and let tabs wrap
+  on narrow screens. Reading a trace leaves the workspace and composer intact.
 - Put citations and execution details behind disclosure. Organize the trace by
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.
