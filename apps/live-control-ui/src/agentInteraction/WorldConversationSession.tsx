@@ -1,5 +1,5 @@
 import {WorldDockControls} from "./WorldDockControls";
-import {useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
+import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
 import {openConversation,readActiveConversationMessages, type ActiveConversationMessages,type ActiveSelection} from "../api/conversationLibraryApi";
 import {useRetainUnsent,useWorldHandoff} from "./ConversationWorldAccess";
 import {ConversationQuestion} from "./ConversationQuestion";
@@ -291,7 +291,16 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   const switching = !!selection && !resolved;
   const input=useRef<HTMLTextAreaElement>(null);
   const peer=selection && "snapshot" in selection ? selection : undefined;
-  const idle=expanded && resolved && !library && !handoff?.pending.messages.length
+  const [questionDrafts,setQuestionDrafts]=useState<ReadonlySet<string>>(()=>new Set());
+  const onDraft=useCallback((turn:string,present:boolean)=>{
+    setQuestionDrafts(previous=>{
+      const next=new Set(previous);
+      if (present) next.add(turn);
+      else next.delete(turn);
+      return next;
+    });
+  },[]);
+  const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
     && !page?.messages.some(item=>!terminal(item.status))
     && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
@@ -341,7 +350,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         {item.status === "completed" && observedReply && pointer?.expected_active_conversation_id === item.conversation
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
-            askUser={{world,question:item.result.user_question,
+            askUser={{world,onDraft,question:item.result.user_question,
               send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)}}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{

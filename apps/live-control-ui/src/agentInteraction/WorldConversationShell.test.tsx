@@ -426,6 +426,35 @@ it("keeps a draft and its submission on the original selection when a peer read 
   expect(requests[0].conversation_baseline.expected_active_conversation_id).toBe(thread);
 });
 
+it.each(["choice","search"] as const)("preserves a blurred %s draft across a delayed peer refresh",async mode=>{
+  const peer=peerChannel();
+  effect=mode;
+  render(shell("build"));
+  send("Who is watching?");
+  const field=await screen.findByRole("textbox",{name:mode==="choice"?"Your answer":"Search hint"});
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementationOnce(async()=>{
+    await wait;
+    return respond({schema:"dmb_active_conversation_messages_v5",world_id:scope.world,
+      active_conversation_id:choiceKey,conversation_id:choiceKey,conversation_state:"active",
+      pointer_revision:4,messages:[],next_before_sequence:null});
+  });
+  await peer.hint();
+  field.focus();
+  fireEvent.change(field,{target:{value:"The baker"}});
+  field.blur();
+  await act(async()=>release());
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("The baker");
+  expect(requests).toHaveLength(1);
+  fireEvent.change(field,{target:{value:""}});
+  await waitFor(()=>expect(history).toHaveBeenCalledTimes(1));
+});
+
 it("keeps the pending reply and queued follow-up on the original selection",async()=>{
   const peer=peerChannel();
   let release!:()=>void;
