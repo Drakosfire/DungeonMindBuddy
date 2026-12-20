@@ -465,26 +465,14 @@ def _first_world_confirm_receipt(
 
 @contextmanager
 def first_world_publication_guard(world_id: str, native_id: str):
-    """Exclude purge through activation, including gaps between native writes."""
-    from application_state.cli import assert_connection_at_head
-    from application_state.engine import connect
+    from application_state.world_catalog.purge import WorldRemovalPending, world_publication_guard
 
-    with connect() as conn:
-        conn.autocommit = True
-        assert_connection_at_head(conn)
-        # Hold only session locks during provider I/O. A separate statement
-        # after acquisition sees a claim committed by the preceding holder.
-        locks = conn.execute("""
-            SELECT pg_try_advisory_lock_shared(hashtextextended('buddy-world:' || %s,0)),
-                   pg_try_advisory_lock_shared(hashtextextended('buddy-native:' || %s,0))
-        """, (world_id, native_id)).fetchone()
-        if locks != (True, True) or conn.execute("""
-            SELECT 1 FROM workspace.purge_operation WHERE request->>'target_kind'='world'
-              AND (world_id=%s OR space_id=%s) LIMIT 1
-        """, (world_id, native_id)).fetchone():
-            raise ExtractPromoteError("World removal prevents graph publication.",
-                                      code="world_removal_pending", status_code=409)
-        yield
+    try:
+        with world_publication_guard(world_id, native_id):
+            yield
+    except WorldRemovalPending as exc:
+        raise ExtractPromoteError("World removal prevents graph publication.",
+                                  code="world_removal_pending", status_code=409) from exc
 
 
 def confirm_first_world(

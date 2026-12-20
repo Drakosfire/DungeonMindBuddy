@@ -2605,7 +2605,7 @@ def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypat
     ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403, False),
     ("owner-session", FRONTEND_ORIGIN, "/open", 403, False),
 ])
-def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer):
+def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer, application_state_dsn):
     from hashlib import sha256
     from apps.live_control_server.routes import agent
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources

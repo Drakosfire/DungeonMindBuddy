@@ -76,7 +76,7 @@ def test_native_review_requires_owned_existing_head_and_replays_exact_digest(own
     assert review().unavailable == (world,)
 
 
-def retain_pdf(repo, space):
+def pdf_upload(space):
     from hashlib import sha256
     from io import BytesIO
 
@@ -88,11 +88,16 @@ def retain_pdf(repo, space):
     writer.add_blank_page(width=72, height=72)
     writer.write(stream)
     data = stream.getvalue()
-    repo.retain_native_pdf_source(NativePdfSourceAdmissionV1(
+    return NativePdfSourceAdmissionV1(
         space_id=space, admission_id="fixture:pdf", created_at=datetime.now(UTC),
         content_sha256=sha256(data).hexdigest(), source_classification="test:pdf",
         authority="primary", visibility={"kind": "public"},
-    ), data)
+    ), data
+
+
+def retain_pdf(repo, space):
+    command, data = pdf_upload(space)
+    repo.retain_native_pdf_source(command, data)
     return len(data)
 
 
@@ -292,3 +297,20 @@ def test_reserved_graph_activation_releases_both_locks_for_deletion(stamp_dsn, n
     with psycopg.connect(stamp_dsn) as conn:
         with conn.transaction(force_rollback=True):
             _insert(conn, world, space, target_kind="world")
+
+
+def test_pdf_upload_during_unrelated_world_removal(owned, stamp_dsn, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from tests.application_state.test_purge_journal import _insert
+
+    record, _, repo = owned
+    binding = record.native_graph_binding
+    space = binding.native_world_id
+    initialize(repo, space)
+    monkeypatch.setattr(source, "_repository", lambda: repo)
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
+    with psycopg.connect(stamp_dsn) as conn:
+        _insert(conn, "unrelated", "native:unrelated", target_kind="world")
+    command, data = pdf_upload(space)
+    revision = source.retain_pdf_in_bound_world(record.world_id, binding, command, data)
+    assert repo.get_native_pdf_source(space, revision.source_revision_id)[3] == data
