@@ -1,5 +1,7 @@
 """Frozen Adventure sheet choices. Only a complete answer can produce a request."""
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from typing import Literal
 from unicodedata import normalize
 from uuid import UUID, uuid5
@@ -24,6 +26,14 @@ class RosterGap:
     count: int
     reason: Literal["missing", "ambiguous", "unresolved"]
     choices: tuple[SheetChoice, ...]
+    binding: str
+
+    @staticmethod
+    def passage(body_sha256, label, count, start, end, raw):
+        # Preserve the full-card projection made at selection. A standalone
+        # fragment can lose reference definitions elsewhere on the card.
+        values = [body_sha256, label, count, start, end, raw]
+        return sha256(json.dumps(values, separators=(",", ":")).encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -85,8 +95,6 @@ class PendingRoster(ObjectiveGap):
 
     @model_validator(mode="after")
     def check_offer(self):
-        from .model_markdown import retained_quote_locator
-
         review = self.review
         if self.question_turn == self.origin_turn and self.picks:
             raise ValueError("An initial question cannot contain prior selections")
@@ -102,9 +110,9 @@ class PendingRoster(ObjectiveGap):
                     or len({choice.row.locator.statblock_id for choice in gap.choices}) != len(labels)):
                 raise ValueError("No distinguishable set of saved sheets")
             first = gap.choices[0].row
-            _, locate = retained_quote_locator(first.quote, saved_citations=True)
             if (first.end - first.start != len(first.quote)
-                    or locate(gap.quote) != (0, len(first.quote))
+                    or gap.binding != gap.passage(review.body_sha256, gap.quote, gap.count,
+                                                  first.start, first.end, first.quote)
                     or any((row.start, row.end, row.quote, row.count) !=
                            (first.start, first.end, first.quote, gap.count)
                            for row in (choice.row for choice in gap.choices))):

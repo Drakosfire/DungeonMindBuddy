@@ -234,6 +234,33 @@ def test_decline_unbound_roster(monkeypatch, failure):
         exercise(monkeypatch, inputs, rows)
 
 
+@pytest.mark.parametrize("reference", [False, True])
+def test_choice_uses_the_full_card_link_projection(monkeypatch, reference):
+    from application_state.agent_conversation.roster_question import PendingRoster
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    inputs = offer()
+    path = f"/build?documentId={uuid4()}"
+    raw = "Two [Wardens][sheet]" if reference else f"Two [Wardens]({path})"
+    inputs["body"] = raw + " guard the gate. A Shade waits below.\n" + (f"\n[sheet]: {path}\n" if reference else "")
+    visible, _ = retained_quote_locator(inputs["body"], saved_citations=True)
+    inputs["mechanics"].append(("Wardens", uuid4(), dict(inputs["mechanics"][0][2], statblock_id="sb_2")))
+
+    async def check(*args):
+        return dict(grounding="supported", group_0="ambiguous", group_1="unique")
+
+    monkeypatch.setattr(selection, "decide_arguments", check)
+    review = exercise(monkeypatch, inputs, [
+        dict(creatures=["creature_0", "creature_2"], quote="Two Wardens", count=2),
+        dict(creatures=["creature_1"], quote="A Shade", count=1)], visible=visible)
+    first = review.operation_id
+    pending = PendingRoster(review=review, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
+    restored = PendingRoster.model_validate_json(pending.model_dump_json())
+    assert restored.card()["preview"] == "Two Wardens"
+    assert path not in str(restored.card())
+    assert restored.current.choices[0].row.quote == raw
+
+
 def test_each_sheet_pick_retains_previous_matches_and_rotates_the_answer_key(monkeypatch):
     from application_state.agent_conversation.roster_question import PendingRoster, SheetReply
 
@@ -267,12 +294,9 @@ def test_each_sheet_pick_retains_previous_matches_and_rotates_the_answer_key(mon
     card = pending.card()
     assert card["preview"] == "Two Wardens"
     assert "sb_" not in str(card) and str(review.pin.document_id) not in str(card)
-    raw = f"Two [Wardens](/build?documentId={uuid4()})"
-    linked = tuple(replace(option, row=option.row.model_copy(update={
-        "quote": raw, "end": option.row.start + len(raw)})) for option in group.choices)
-    markdown = replace(review, gaps=(replace(group, choices=linked),))
-    assert PendingRoster(review=markdown, origin_turn=first, question_turn=first,
-                         revision_id=review.body_sha256).card()["preview"] == "Two Wardens"
+    with pytest.raises(ValueError, match="displayed card passage"):
+        altered = replace(review, gaps=(replace(group, quote="Something else"), second_group))
+        PendingRoster(review=altered, origin_turn=first, question_turn=first, revision_id=review.body_sha256)
     chosen = card["choices"][1]["key"]
     second = uuid4()
     reply = pending.selection(question_turn=first, turn_id=second, key=chosen)

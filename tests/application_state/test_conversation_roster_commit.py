@@ -83,7 +83,9 @@ def test_retained_sheet_answer_binds_the_original_card_across_navigation(chat):
     row, = selection.rows
     other = row.model_copy(update={"draft_id": uuid4(), "locator": row.locator.model_copy(
         update={"statblock_id": "sb_other"})})
-    gap = RosterGap(row.quote, row.count, "ambiguous", (SheetChoice("Brute", row), SheetChoice("Guardian", other)))
+    binding = RosterGap.passage(selection.body_sha256, row.quote, row.count, row.start, row.end, row.quote)
+    gap = RosterGap(row.quote, row.count, "ambiguous",
+                    (SheetChoice("Brute", row), SheetChoice("Guardian", other)), binding)
     review = RosterReview(first.turn_id, selection.pin, selection.expected, selection.title,
                           selection.body_sha256, (), (gap,), True)
     pending = PendingRoster(origin_turn=first.turn_id, question_turn=first.turn_id,

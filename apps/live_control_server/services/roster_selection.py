@@ -107,10 +107,12 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         instructions=_INSTRUCTIONS, schema=_closed(rows=dict(type="array", items=row)),
         name="scene_roster", effort="low", validate=lambda answer: _validate(answer, visible, names, locate))
     checks = await _check(action, visible, names, proposal)
+    digest = sha256(body.encode()).hexdigest()
     matches, gaps = [], []
     for index, item in enumerate(proposal):
         quote, count = item["quote"], item["count"]
         start, end = spans[index]
+        binding = RosterGap.passage(digest, quote, count, start, end, body[start:end])
         keys = {name_key(names[a]) for a in item["creatures"]}
         options = tuple(SheetChoice(name, SceneRosterRow(draft_id=draft, locator=locator, count=count,
                         start=start, end=end, quote=body[start:end]))
@@ -119,16 +121,15 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
         if decision == "unique" and len(options) == 1:
             matches.append(options[0])
         elif not names or decision == "missing":
-            gaps.append(RosterGap(quote, count, "missing", ()))
+            gaps.append(RosterGap(quote, count, "missing", (), binding))
         # Multiple host-bound options always need the GM. A split vote cannot
         # select one, but it must not discard an explicit choice between them.
         elif decision == "ambiguous" or len(options) > 1:
-            gaps.append(RosterGap(quote, count, "ambiguous", options))
+            gaps.append(RosterGap(quote, count, "ambiguous", options, binding))
         else:
-            gaps.append(RosterGap(quote, count, "unresolved", options))
+            gaps.append(RosterGap(quote, count, "unresolved", options, binding))
     if len({m.row.locator.statblock_id for m in matches}) != len(matches):
         raise ValueError("Repeated roster identity")
-    digest = sha256(body.encode()).hexdigest()
     supported = checks["grounding"] == "supported"
     if gaps or not supported:
         return RosterReview(operation_id, PlanScenePin.model_validate(pin),
