@@ -63,3 +63,36 @@ def test_cross_arm_checkout_refused(monkeypatch):
     monkeypatch.setattr(runner.a, "git", lambda *args: runner.ARMS["control"])
     with pytest.raises(ValueError, match="exact clean"):
         runner.inspect(None, "candidate")
+
+
+def test_construct_verifies_mounted_child(monkeypatch, tmp_path):
+    pair = object.__new__(runner.LocalPair)
+    pair.spec = {
+        "app": {"database": "benchmark_run_seed"},
+        "core": {"database": "benchmark_run_core"},
+    }
+
+    def mount(self):
+        self.current = (None, None, tmp_path)
+        (tmp_path / "clone.json").write_text('{"database":"benchmark_run_child"}')
+        return {"app_clone": 1}
+
+    monkeypatch.setattr(runner.c3.LocalPair, "construct", mount)
+    for key, name in [(runner.APP_DSN, "child"), (runner.CORE_DSN, "core")]:
+        monkeypatch.setenv(key, "postgresql://127.0.0.1/benchmark_run_" + name)
+    monkeypatch.delenv("PGSERVICE", raising=False)
+    monkeypatch.delenv("PGHOSTADDR", raising=False)
+    monkeypatch.setattr(runner.fixture, "_endpoint", lambda *args: None)
+
+    def database(dsn):
+        name = "app" if dsn.endswith("_child") else "core"
+        return nullcontext(
+            SimpleNamespace(
+                execute=lambda sql: SimpleNamespace(
+                    fetchall=lambda: [{"version_num": runner.SCHEMAS[name]}]
+                )
+            )
+        )
+
+    monkeypatch.setattr(runner, "readonly", database)
+    assert pair.construct() == {"app_clone": 1, "matched_schemas": 1}

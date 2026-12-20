@@ -108,7 +108,8 @@ class LocalPair(c3.LocalPair):
 
     def construct(self):
         counts = super().construct()
-        check_schemas(self.spec)
+        clone = json.loads((self.current[2] / "clone.json").read_bytes())
+        check_schemas(dict(self.spec, app=clone))
         return dict(counts, matched_schemas=1)
 
     def check_after_wait(self, gate, verified):
