@@ -333,3 +333,112 @@ def test_separate_usage_receipt():
     ]:
         with pytest.raises(ValueError):
             read(bad)
+
+
+def test_placement_usage_requires_separate_accounting():
+
+    def event(key, sequence, **fields):
+        return dict(
+            provider_attempt_id=key,
+            sequence=sequence,
+            provider="typesafe",
+            model="jev-1.14.0",
+            **fields,
+        )
+
+    def usage(key, sequence):
+        return event(
+            key,
+            sequence,
+            kind="provider_call",
+            outcome="response_received",
+            input_tokens=12,
+            output_tokens=4,
+            duration_ms=10.3,
+        )
+
+    def lifecycle(key, sequence):
+        return [
+            event(key, sequence, kind="prompt_reference"),
+            event(key, sequence + 1, kind="provider_call", outcome="authorized"),
+            event(key, sequence + 2, kind="provider_call", outcome="response_received"),
+            usage(key, sequence + 4),
+        ]
+
+    one = usage("placement", 5)
+    account = dict(
+        provider="typesafe",
+        requested_model="jev-1.14.0",
+        response_model="jev-1.14.0",
+        status="ok",
+        runtime_api_request_id="generationengine:placement",
+        usage=dict(status="reported", input_tokens=12, output_tokens=4),
+    )
+
+    def read(extra, records, client="key", opening=None, truncated=False):
+        log = dict(
+            schema="dmb_agent_turn_trace_v1",
+            turn_id=client,
+            status="ok",
+            model_calls=[
+                dict(account, runtime_api_request_id="generationengine:" + key)
+                for key in ("opening", "writer")
+            ]
+            + records,
+        )
+        if opening:
+            log["model_calls"][0].update(opening)
+        events = lifecycle("opening", 0) + extra + lifecycle("writer", 6)
+        if truncated:
+            events = events[3:]
+        row = dict(
+            world_id="w",
+            conversation_id="c",
+            turn_id="t",
+            attempt=1,
+            capture_status="complete",
+            terminal_status="completed",
+            observations=events,
+        )
+        return capture.calls(
+            dict(world_id="w", turn_id="t", attempts=[row]),
+            "w",
+            "c",
+            "t",
+            accounting=lambda: capture._accounting(log, "key"),
+        )
+
+    assert len(read([one], [account])) == 3
+    with pytest.raises(ValueError):
+        read([one], [account], truncated=True)
+    for change in (
+        {"status": "error"},
+        {"usage": dict(account["usage"], input_tokens=99)},
+    ):
+        with pytest.raises(ValueError):
+            read([one], [account], opening=change)
+    with pytest.raises(ValueError):
+        read([dict(one, sequence=3)], [account])
+    with pytest.raises(ValueError):
+        read([], [account])
+    with pytest.raises(ValueError):
+        read([one], [account], "peer")
+    for records in [
+        [],
+        [account, account],
+        [dict(account, status="error")],
+        [dict(account, runtime_api_request_id="generationengine:other")],
+        [dict(account, requested_model="other")],
+        [dict(account, usage=dict(account["usage"], output_tokens=5))],
+    ]:
+        with pytest.raises(ValueError):
+            read([one], records)
+    for extra in [
+        [one, one],
+        [dict(one, duration_ms=None)],
+        [dict(one, input_tokens=None)],
+        [dict(one, provider_attempt_id="opening")],
+        [dict(one, outcome="failed")],
+    ]:
+        with pytest.raises(ValueError):
+            read(extra, [account])
