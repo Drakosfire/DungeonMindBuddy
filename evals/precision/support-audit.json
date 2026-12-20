@@ -1,0 +1,26 @@
+{
+  "baseline": "automatic-h-support-v1",
+  "evidence_sha256": "c763b623c34fe430ffebfd4e49e8f4ee5a7d38a8548ab21ff691ab1c20efd2cb",
+  "freeze": {
+    "snapshot": "3e55f6e1d7abfc6d46de59ae8529e52e70ef4ee01d05bb5fb69a40a9022e03e1",
+    "paired": "e3a36b44440b32511a9beffde659cf1a4facae8f407ecff0864056e9c49f1baa",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "passages": "4bf1bfd36cbfe53d52334a84ef84f670caf36eba217354be4a2ecc1432e27ecb",
+    "crosswalk": "3e53d35d745b4dbb3a172d93068c50d907a21980eccf4830e44a4bfb76164db8",
+    "writer": "off"
+  },
+  "inherit": [
+    "selection"
+  ],
+  "changes": {
+    "assembly": {
+      "to": "single-support-pass",
+      "why": "Complete citations from proposals anchored in each final H packet once, with no new graph traversal or scoring."
+    }
+  },
+  "mode": "comparison",
+  "question": "Does one final assembly pass recover complete missing evidence in the saved H selections?",
+  "prior_work": "3D H recovered 366 groups and 70 questions. 3E directed fields gave no gains. The saved binding audit found shared supports on 13 selected alternatives without testing complete questions or evidence volume.",
+  "success": "Reproduce every H score flag then measure net group and complete-question changes, median labelled tokens and trace every added passage. Require no lost groups, a positive complete gain and median tokens at most reviewed L 16115 to retain as a candidate.",
+  "decision": "Retain only as a diagnostic candidate if gates pass. No automatic or runtime admission."
+}

@@ -208,3 +208,29 @@ and 125,890 with three maximum-length ASCII exchanges. This uses one
 selection per question. It does not measure combined follow-up retrieval,
 Unicode worst cases, answer quality or production latency. Full delivery
 remains unqualified while intake excludes questions.
+
+## Final support completion on H
+
+[OverMind #153](https://github.com/Drakosfire/DungeonOverMind/pull/153)
+pins the automatic H packets, original grades, automatic snapshot, physical
+crosswalk, passages and evaluation. The assembly function sees only the
+original IDs, owners and their cited supports. It never follows a second
+hop. A support trace gives a reason to inspect another passage, without
+establishing a rule dependency.
+
+Receipt 38867449988305aae71c9bbf reproduced the original H group flags on
+113 questions. Completing those supports reached 379/440 groups and 76/113
+complete, up 13 groups and six complete questions with no losses.
+It added 12,234 passage occurrences, median 101 per question. Median
+page-labelled volume rose from 8,916 to 13,208 o200k_base tokens, maximum
+21,311. Keep this as a candidate only. It passes the planned volume and
+gain checks but falls short of reviewed L. A fresh blind test and source
+review are still necessary. No retrieval, writer or paid inference ran.
+
+For an admitted repeat, copy support-audit.json and supply repeat_reason.
+Use the local o200k_base cache, ARCHIVE containing 3B-full-srd and
+3D-precision and a fresh private output directory for the trace and summary.
+
+```sh
+python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT"
+```
