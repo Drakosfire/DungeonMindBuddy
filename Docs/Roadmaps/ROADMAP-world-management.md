@@ -1,6 +1,6 @@
 # World deletion and shared object management
 
-Active · Desktop first · Buddy lifecycle owner
+Completed 2026-12-20 · Desktop first · Buddy lifecycle owner
 
 Open World Library from any surface, search for a group of Worlds, select
 all matches or individual rows, review the combined impact once and delete
@@ -17,7 +17,7 @@ open items may have been resolved by later entries.
 * D1–D3 shipped through #7830 and #7848. D6 shared selection and conversation
   recovery shipped through #7841. [#8043](https://github.com/Drakosfire/DungeonMindBuddy/pull/8043)
   merged shared handling of confirmed outcomes. Both Libraries keep unresolved
-  selections. Production verification of that change is pending.
+  selections. The signed-in World Library kept both after a stale review.
 * D4–D5 passed isolated browser checks with dedicated test logins and simulated
   sign-in. [#8038](https://github.com/Drakosfire/DungeonMindBuddy/pull/8038)
   covers mixed active and unused Worlds, recovery of only the interrupted
@@ -27,7 +27,33 @@ open items may have been resolved by later entries.
   covered search, Select all matching, hidden counts and Cancel. Two
   browser previews of a two-World batch took 784 and 1,075 ms measured
   from automation click to visible confirmation. Cancel kept both selected.
-  Permanent confirmation and cleanup are pending on disposable data only.
+  After a test Page was added, the old review returned 409. Fresh review
+  showed two Worlds and one Page. Confirmation returned in 1,185 ms with
+  two verified native receipts and local cleanup pending.
+
+### Production closeout · 2026-12-20
+
+[The roster grant correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8136)
+resolved the permission failure even an empty roster encountered. The
+restricted policy passed ordinary access, same-World and unrelated-World
+PostgreSQL tests and a clean PG19 restore without production roles.
+
+**Check pending deletions** completed both original operations in 671 ms
+from browser automation click to visible result. Ten deletion endpoint
+requests across the exercise included previews, cancellation and recovery
+checks, with nine HTTP 200 responses and one stale review. Only two native
+decisions committed. The mixed one-item retry remains covered by #8038.
+Timings are single observations including browser automation overhead.
+
+Both rows showed Deleted. Done returned the active tab Home. After reload,
+search returned no matches. The signed-in Library listed 36 surviving
+entries. Across the managed catalog, all 139 other Worlds remained by count.
+Exact-ID checks found no test World, binding, Page, revision, working copy,
+graph head or native revision. Both cleanup receipts remain for recovery.
+
+An already open Build tab kept its displayed draft until reload, when the
+old URL showed World selection unavailable. Peer Home and Library refresh
+without forcing editors to discard unsaved work.
 
 ### Merged providers
 
