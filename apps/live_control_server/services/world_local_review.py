@@ -11,7 +11,8 @@ from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services.statblock_saved_revision import StatblockPurgePreflight
 from apps.live_control_server.services.world_statblock_erasure import statblock_manifest
 from apps.live_control_server.services.world_statblock_inventory import (
-    confirm_world_statblocks, locked_statblock_review, plan_world_statblocks, provider_targets,
+    WorldStatblockInventory, confirm_world_statblocks, locked_statblock_review, plan_world_statblocks,
+    provider_targets, review_world_statblocks,
 )
 
 
@@ -29,11 +30,33 @@ def review_local_world(*, actor_subject: str, world_id: str) -> LocalWorldReview
     """Host-only evidence. Native proof and other external stores remain separate."""
     with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
         with locked_statblock_review(artifact_data_root(), world_id) as review:
-            plans = plan_world_statblocks(conn, review)
-            targets = provider_targets(plans)
-            content = review_world_content(conn, binding, reviewed_statblocks=targets)
-            return LocalWorldReview(binding, content.stamp, content.name, content.counts, plans,
-                                    statblock_manifest(binding, review, targets))
+            return _local_review(conn, binding, review)
+
+
+def _local_review(conn, binding: PurgeBinding, review: WorldStatblockInventory) -> LocalWorldReview:
+    plans = plan_world_statblocks(conn, review)
+    targets = provider_targets(plans)
+    content = review_world_content(conn, binding, reviewed_statblocks=targets)
+    return LocalWorldReview(binding, content.stamp, content.name, content.counts, plans,
+                            statblock_manifest(binding, review, targets))
+
+
+def review_local_selection(*, actor_subject: str, authorized: tuple[str, ...]) -> dict[str, LocalWorldReview]:
+    """Scan hosted candidates once. Reauthorize each before returning private evidence."""
+    from application_state.errors import ApplicationStateError
+
+    if not authorized:
+        return {}
+    reviews = review_world_statblocks(artifact_data_root(), set(authorized))
+    result = {}
+    for world in authorized:
+        try:
+            with locked_purge_binding(actor_subject=actor_subject, world_id=world) as (conn, binding):
+                item = _local_review(conn, binding, reviews[world])
+        except ApplicationStateError:
+            continue
+        result[world] = item
+    return result
 
 
 @contextmanager

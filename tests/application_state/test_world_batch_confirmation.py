@@ -214,3 +214,75 @@ def test_batch_summary_only_exposes_reviewed_counts(stamp_dsn, tmp_path, monkeyp
     with pytest.raises(ApplicationStateConflictError, match="totals"):
         large = replace(items[0], provider=dict(items[0].provider, affected=dict(empty, objects=2**53-1)))
         batch_summary("owner", (large, items[1]))
+
+
+def test_batch_preview_scans_once_and_isolates_blocked_worlds(stamp_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services import world_draft_inventory as drafts
+    from apps.live_control_server.services.world_batch_preview import preview_world_batch
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    keys = ["one", "denied", "blocked", "offline", "mismatch", "badcounts", "two"]
+    for key in keys:
+        _preview(key)
+    calls, scans = [], []
+    original = drafts._scan
+
+    def scan(root, directory, world_ids, removed_index):
+        scans.append(world_ids)
+        return original(root, directory, world_ids, removed_index)
+
+    monkeypatch.setattr(drafts, "_scan", scan)
+    counts = dict(objects=0, assertions=0, evidence_refs=0, source_records=0, source_bytes=0,
+                  citations=0, publications=0, revisions=0, receipts=0)
+
+    def preview(*, actor_subject, operation_id, local):
+        key = local.binding.managed_world_id
+        calls.append(key)
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("LOCK TABLE workspace.world_native_binding IN ROW EXCLUSIVE MODE NOWAIT")
+        if key == "blocked":
+            return None
+        if key == "offline":
+            raise TimeoutError
+        request = dict(asdict(local.binding), operation_id=str(uuid4() if key == "mismatch" else operation_id),
+                       target_kind="world", target_id=local.binding.space_id, expected_revision_id="head",
+                       inventory_sha256=canonical_sha256(local_inventory(local)))
+        native = dict(schema_version="dm_deletion_preview_v1", request=request)
+        native["preview_sha256"] = canonical_sha256(native)
+        provider = dict(owner_id=actor_subject, target=dict(space_id=local.binding.space_id), blockers=[],
+                        authority_version=native["preview_sha256"], affected=dict(counts, objects=1),
+                        protected_shared=counts, confirmation="confirm-"+key, purge_id="purge:"+uuid4().hex*2)
+        if key == "badcounts":
+            provider["affected"] = {}
+        return native, provider
+
+    allowed = frozenset(keys) - {"denied"}
+    result = preview_world_batch(actor_subject="owner", world_ids=keys, allowed=allowed, preview=preview)
+    assert scans == [allowed]
+    assert calls == ["one", "blocked", "offline", "mismatch", "badcounts", "two"]
+    summary = result.display("owner")
+    assert summary["unavailable"] == ["denied", "blocked", "offline", "mismatch", "badcounts"]
+    assert [row["world_id"] for row in summary["eligible"]["worlds"]] == ["one", "two"]
+    assert summary["eligible"]["totals"]["objects"] == 2
+    with pytest.raises(ApplicationStateConflictError):
+        result.display("stranger")
+    calls.clear()
+    denied = preview_world_batch(actor_subject="stranger", world_ids=keys, allowed=allowed, preview=preview)
+    assert denied.display("stranger") == {"eligible": None, "unavailable": keys}
+    assert not calls
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("invalid", ["ab", {"a": 1}, [], ["a", "a"], ["a", " b"], ["a", None]])
+def test_batch_preview_rejects_malformed_selection_before_scan(monkeypatch, invalid):
+    from application_state.errors import ApplicationStateValidationError
+    from apps.live_control_server.services import world_batch_preview as batch
+
+    def unexpected(**kwargs):
+        pytest.fail("invalid selection reached storage or native preview")
+
+    monkeypatch.setattr(batch, "review_local_selection", unexpected)
+    with pytest.raises(ApplicationStateValidationError):
+        batch.preview_world_batch(actor_subject="owner", world_ids=invalid,
+                                  allowed=frozenset({"a", "b"}), preview=unexpected)

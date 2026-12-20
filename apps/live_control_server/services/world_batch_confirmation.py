@@ -98,6 +98,11 @@ def _counts(values: dict, keys: frozenset[str]) -> dict[str, int]:
     return values.copy()
 
 
+def provider_impact(provider: dict) -> tuple[dict[str, int], dict[str, int]]:
+    return (_counts(provider.get("affected"), _PROVIDER_COUNTS),
+            _counts(provider.get("protected_shared"), _PROVIDER_COUNTS))
+
+
 def batch_summary(actor_subject: str, selection: tuple[ReviewedWorld, ...]) -> dict:
     """Only aggregate consent and display fields may leave the host."""
     confirmation = batch_confirmation(actor_subject, selection)
@@ -105,8 +110,7 @@ def batch_summary(actor_subject: str, selection: tuple[ReviewedWorld, ...]) -> d
     totals = {}
     for item in selection:
         local = item.local
-        affected = _counts(item.provider.get("affected"), _PROVIDER_COUNTS)
-        protected = _counts(item.provider.get("protected_shared"), _PROVIDER_COUNTS)
+        affected, protected = provider_impact(item.provider)
         counts = _counts(local.counts, frozenset({
             "pages", "adventures", "runbooks", "saved_versions", "sessions", "encounters",
             "conversations", "turns", "images", "source_artifacts",

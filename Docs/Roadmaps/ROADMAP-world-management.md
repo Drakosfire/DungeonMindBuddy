@@ -547,3 +547,11 @@ Include displayed names and counts in the aggregate confirmation and
 compare them again at claim time. Omit paths, titles of child records,
 raw provider previews and individual confirmation strings. Missing or
 unsafe counts prevent rendering a deletion summary.
+
+D5 · preview_world_batch intersects ordered selection with current hosted
+access candidates before scanning draft storage once. Reauthorize each
+active binding in its own transaction, then release locks before native
+preview. Check each provider response against its operation and inventory.
+Return only the display projection and unavailable IDs. No confirmation
+is available when all targets are blocked. Keep eligible evidence on the
+host and repeat file and ownership checks at confirmation.
