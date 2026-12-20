@@ -124,7 +124,7 @@ export function WorldConversationSession(props:Props) {
     const release = () => {
       keep(previous.snapshot().filter(takeRefusal).map(row=>row.text));
       if (previous.snapshot().some(row => row.observation !== "settled"
-          && row.observation !== "cancelled" && row.recovery !== "paused")) return;
+          && row.observation !== "cancelled" && (row.recovery !== "paused" || row.memoryOnly))) return;
       unsubscribe();
       sessions.delete(previous);
       previous.dispose();
@@ -313,19 +313,19 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       return next;
     });
   },[]);
+  const conflict=rows.some(row=>row.refused);
   const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
-    // A confirmed conflict permits checking for a newer revision even
-    // while the old active-history poll can no longer see its saved rows.
-    // Archived turns remain in their original library thread. Locally owned
-    // requests still have to finish their own exact recovery before switching.
-    && !earlier.loading && (rows.some(row=>row.refused) || !earlier.messages.some(item=>!terminal(item.status)))
-    && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
+    // A refused send can displace a stale view even when old history is
+    // still running. select() keeps exact lookups with the retired owner.
+    && !earlier.loading && (conflict || !earlier.messages.some(item=>!terminal(item.status)))
+    && rows.every(row=>row.observation==="cancelled" || row.observation==="settled"
+      || (conflict && (row.observation==="uncertain" || row.observation==="checking")));
   const assigned=(page ?? selectionOnly)?.active_conversation_id===null && !!pointer?.expected_active_conversation_id;
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
     (resolved && !!selection && !peer) || assigned,next=>{
       if (owner.snapshot()!==rows || input.current?.value) return;
-      select({...next,retained:rows.some(row=>row.refused),restoreFocus:document.activeElement===input.current});
+      select({...next,retained:conflict,restoreFocus:document.activeElement===input.current});
     });
   function choose(command?:ResumeConversationCommand) {
     if (!pointer) return;

@@ -727,6 +727,36 @@ it("keeps an earlier reply with its original thread during a switch",async () =>
   view.unmount();
 });
 
+it.each([true,false])("preserves the original lookup through a later refusal (paused %s)",async paused=>{
+  const lookup=vi.mocked(getWorldTurnOutcome);
+  lookup.mockResolvedValue({status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Lost response"))
+    .mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  render(host("plan"));
+  send("An uncertain earlier turn.");
+  await screen.findByText("Check reply");
+  const first=post.mock.calls[0][0].turn_id;
+  const storageKey=Object.keys(localStorage).find(key=>key.endsWith(first))!;
+  const bytes=localStorage.getItem(storageKey);
+  expect(JSON.parse(bytes!)).toMatchObject({conversation:id,revision:3});
+  if (paused) {
+    const online=vi.spyOn(navigator,"onLine","get").mockReturnValue(false);
+    try {
+      fireEvent(window,new Event("offline"));
+      await screen.findByText(/Checks paused/);
+    } finally { online.mockRestore(); }
+  }
+  serveHistory(nextPage);
+  send("Conflicting turn.");
+  await screen.findByText(/Buddy kept your unsent text/);
+  expect(localStorage.getItem(storageKey)).toBe(bytes);
+  expect(screen.queryByText("An uncertain earlier turn.")).toBeNull();
+  send("Who is approaching?",true);
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,id,nextId]);
+  expect(lookup.mock.calls.every(([,key,original])=>key!==first || original===id)).toBe(true);
+});
+
 it("a confirmed refusal can retire displaced active history without copying a running turn",async()=>{
   const running=saved("running");
   serveHistory({...page,messages:[running]});
