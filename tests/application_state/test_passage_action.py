@@ -186,6 +186,23 @@ def test_different_command_cannot_reuse_the_accepted_reply(edit):
     assert edit.snapshot() == before
 
 
+def test_undo_compares_the_before_image_with_page_history(edit):
+    edit.commit()
+    forged = "The courier carried a parcel."
+    assert len(forged) == len(OLD)
+    with unit_of_work() as conn:
+        payload, = conn.execute("SELECT payload FROM agent.passage_receipt WHERE turn_id=%s",
+                                (edit.ident,)).fetchone()
+        payload["original"] = forged
+        payload["before"]["paragraph_sha256"] = sha256(forged.encode()).hexdigest()
+        action.Edit.model_validate(payload)  # Internally consistent, but never committed.
+        conn.execute("UPDATE agent.passage_receipt SET payload=%s WHERE turn_id=%s", (Jsonb(payload), edit.ident))
+    before = edit.snapshot()
+    with pytest.raises(ApplicationStateConflictError, match="Page history"):
+        edit.undo()
+    assert edit.snapshot() == before
+
+
 def test_two_undo_requests_return_one_restoring_revision(edit):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier

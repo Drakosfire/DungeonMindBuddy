@@ -163,6 +163,26 @@ def commit(conn, turn, command, subject, answer):
                   command.principal, actor).link()
 
 
+def _verify_revisions(conn, world, saved):
+    """A receipt identifies the revisions. Only the Page history proves the original bytes."""
+    from application_state.content import repository
+
+    revisions = []
+    for target, text in ((saved.before, saved.original), (saved.after, saved.replacement)):
+        revision = repository.get_work_revision(conn, target.work_revision_id)
+        if (revision is None or revision.world_id != world or revision.work_object_id != target.document_id
+                or revision.content_sha256 != target.content_sha256
+                or sha256(revision.markdown.encode()).hexdigest() != target.content_sha256
+                or revision.markdown.encode()[target.start_byte:target.end_byte] != text.encode()):
+            raise ApplicationStateConflictError("Passage does not match Page history")
+        revisions.append(revision)
+    before, after = revisions
+    raw = before.markdown.encode()
+    if (after.revision_n != before.revision_n + 1
+            or after.markdown.encode() != raw[:saved.before.start_byte] + saved.replacement.encode() + raw[saved.before.end_byte:]):
+        raise ApplicationStateConflictError("Page history does not prove a single passage change")
+
+
 def undo(conn, world, turn, root, principal, key):
     """The shared Undo handler locks the original completed turn before calling the owner."""
     if turn != root or key != uuid5(turn, f"undo:{KEY}"):
@@ -181,5 +201,6 @@ def undo(conn, world, turn, root, principal, key):
     _, saved, inverse = record
     if inverse:
         return inverse
+    _verify_revisions(conn, world, saved)
     _write(conn, world, turn, key, saved.after, saved.original, principal, actor)
     return read_receipts(conn, world, conversation, answers)[turn].change.undo
