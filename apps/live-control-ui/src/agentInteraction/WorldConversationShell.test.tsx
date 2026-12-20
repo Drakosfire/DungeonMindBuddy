@@ -1149,7 +1149,7 @@ it("offers a saved scene for preparation only with a settled card and keeps dirt
   expect(textBetween).not.toHaveBeenCalled();
 });
 
-it.each(["saved","editing","navigated","away and back","ordinary"])("binds a pending save only on demand (%s)",async mode=>{
+it.each(["saved","editing","navigated","away and back","remounted","ordinary"])("binds a pending save only on demand (%s)",async mode=>{
   let ask!:()=>void, finish!:()=>void;
   if(mode!=="ordinary") {
     requestDraft=new Promise(resolve=>{ask=resolve;});
@@ -1158,9 +1158,10 @@ it.each(["saved","editing","navigated","away and back","ordinary"])("binds a pen
   }
   const card=(ready=false,edit=5,scene="scene:gate")=>
     <StrictMode><WorldWorkspaceLayout route="plan" pageAdmitted Conversation={RegisteredWorldConversation}>
-      <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World" visibleScene={scene}
-        currentGeneration={()=>edit} documentId={thread} revision={3} surfaceInstanceId="private"
-        snapshotPin={ready||mode==="ordinary"?{worldId:scope.world,documentId:thread,objectRevision:3,
+      <WorldPlanConversationRegistration key={ready && mode==="remounted"?"replacement":"original"}
+        worldId={scope.world} worldName="Test World" visibleScene={scene}
+        currentGeneration={()=>edit} documentId={thread} revision={ready?4:3} surfaceInstanceId="private"
+        snapshotPin={ready||mode==="ordinary"?{worldId:scope.world,documentId:thread,objectRevision:ready?4:3,
           workRevisionId:"811dca41-e054-4265-af4d-a95842d24f16",revisionN:2,contentSha256:"b".repeat(64)}:undefined}
         displayedSavedScene={ready?scene:undefined} editBridge={null} selectionGeneration={0}
         draftGeneration={edit} pageReady savedDirty={!ready} saveInFlight={!ready}/>
@@ -1179,7 +1180,7 @@ it.each(["saved","editing","navigated","away and back","ordinary"])("binds a pen
     view.rerender(card(true,mode==="editing"?6:5,mode==="navigated"?"scene:elsewhere":"scene:gate"));
     await waitFor(()=>expect(receipts).toHaveLength(1));
     expect(receipts[0]).toMatchObject({draft:null,saved_scene:mode==="saved"?{
-      target,revision:3,revision_n:2,content_sha256:"b".repeat(64),work_revision_id:"811dca41-e054-4265-af4d-a95842d24f16"}:null});
+      target,revision:4,revision_n:2,content_sha256:"b".repeat(64),work_revision_id:"811dca41-e054-4265-af4d-a95842d24f16"}:null});
     await act(async()=>finish());
   }
   await screen.findByText("Reply 1");

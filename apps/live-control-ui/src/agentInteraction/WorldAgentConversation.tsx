@@ -278,7 +278,8 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
         return {target,revision:pin.objectRevision,revision_n:pin.revisionN,
           work_revision_id:pin.workRevisionId,content_sha256:pin.contentSha256};
       }};
-  },[origin,world,sceneId,documentId,edit]);
+  // The replacement editor may start with exactly the same edit counter.
+  },[origin,world,sceneId,documentId,edit,registry?.plan?.token]);
   useLayoutEffect(()=>{
     save?.update(plan);
     return ()=>save?.update();
