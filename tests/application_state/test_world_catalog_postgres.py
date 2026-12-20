@@ -1504,6 +1504,15 @@ def test_world_content_stamp_protects_replayable_image_links(stamp_dsn, monkeypa
         conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
                      (f"![Account](dmb-media:{account}) and `![Example](dmb-media:{image})`", doc))
         stamp()
+        # Above the per-ID filter limit, check both scheme and entity paths.
+        for _ in range(32):
+            media.stage_image(png(), "hosted_world:reviewed", {})
+        for scheme in ("dmb-media:", "&#100;mb-media:"):
+            conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
+                         (f"![Tower]({scheme}{image})", doc))
+            with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+                stamp()
+        conn.execute("UPDATE content.working_copy SET markdown='Clear' WHERE work_object_id=%s", (doc,))
         conn.execute("""INSERT INTO content.work_revision
             (work_revision_id,work_object_id,world_id,revision_n,markdown,content_sha256,created_at)
             VALUES (%s,%s,'elderwyld',1,%s,%s,now())""", (uuid4(), doc, markup, "a"*64))
