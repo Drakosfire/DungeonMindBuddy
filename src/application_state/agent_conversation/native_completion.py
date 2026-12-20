@@ -679,9 +679,13 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None
         and action.surface_id in {"build", "world", "plan"}
         and all(isinstance(s, DraftDiscussionV1) for s in segments) and resolved_title(execution))
+    # Coverage describes evidence claims. Preserve explicit limitations and
+    # gaps, but do not add a search diagnostic to an ordinary World reply.
+    discussion_only = (action.surface_id == "world" and bool(segments)
+        and all(isinstance(segment, DraftDiscussionV1) for segment in segments))
     limitations = project_surface_limitations(candidate['limitations'], candidate['requested_detail_gaps'],
         user_question=execution.policy.action.intent.message, derive_missing=True,
-        host_partial=evidence.frame['input_status'] == 'partial' and not local_authored,
+        host_partial=evidence.frame['input_status'] == 'partial' and not (local_authored or discussion_only),
         empty_answer=not segments and collaboration is None, strict_gap_array=True,
         allow_generic_gap=has_cited_answer, resolved_title=title_reply,
         allow_repeated_gap=(

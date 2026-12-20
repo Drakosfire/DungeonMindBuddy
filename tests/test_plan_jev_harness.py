@@ -413,7 +413,7 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
 
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
-                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None):
+                      message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=()):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -753,7 +753,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
                     basis_quote="Éphanna heard the guard." if quoted else "Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
-                                        limitations=[], requested_detail_gaps=[]))
+                                        limitations=list(writer_limitations), requested_detail_gaps=[]))
             response = await super().handle_async_request(req)
             if not json.loads(req.content).get("stream"):
                 return response
@@ -1886,6 +1886,27 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert (len(decisions.calls), len(wire.calls)) == counts
         assert history.call_count == 1
         navigation.assert_not_called()
+    return turn
+
+
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+def test_hosted_world_discussion_survives_partial_lookup(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    from tests.hosted_world_discussion import hosted_discussion
+
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(
+            application_state_dsn, monkeypatch, tmp_path, surface, "unavailable", request,
+            message_override="Which threats did I actually run last session?", hosted=boundary)
+    assert [segment.kind for segment in turn.completion.answer_segments] == ["discussion"]
+    assert turn.completion.answer_context_status == "discussion"
+
+
+def test_world_discussion_keeps_declared_conflict(application_state_dsn, monkeypatch, tmp_path, request):
+    turn = _world_discussion(
+        application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
+        writer_limitations=("unresolved_conflict",))
+    discussion, conflict = turn.completion.answer_segments
+    assert discussion.kind == "discussion" and conflict.code == "unresolved_conflict"
 
 
 def test_world_revision_uses_shared_source_and_reply_votes():

@@ -18,6 +18,8 @@ A signed-in GM can ask **“Which threats did I actually run last session?”** 
 
 The account and World own the dock across Buddy routes. Every page gets the same conversation by default. A page without a registration contributes no capabilities. An explicit World selection takes precedence. With no selection, recover the active World from the signed-in session when unambiguous and verify access before disclosing history or reading records. A remembered link is a hint only. If the intended World is genuinely ambiguous, retain the message and clarify in the conversation. Never guess across Worlds, dispatch to a changed destination or grant guest access.
 
+A reply made entirely of discussion must not acquire a technical search warning when it is saved. Keep partial search coverage in diagnostics. Preserve explicit evidence gaps and qualifications on supported claims. Check the visible stream against the saved reply and its replay after an unavailable lookup.
+
 ### Finding saved pages
 
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.
