@@ -98,7 +98,7 @@ function distinctDestinations(choices: UserQuestion['choices']) {
   const seen = new Map<string, Set<string>>()
   for (const {view, detail} of choices) {
     if (!view) return false
-    const destination = view.path + ':' + view.id
+    const destination = view.path + ':' + (uuid(view.id) ? view.id.toLowerCase() : view.id)
     const excerpt = detail.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')
     const prior = seen.get(destination)
     if (prior) {
@@ -128,7 +128,7 @@ export function validQuestion(value: unknown, turn: string): value is UserQuesti
         exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
       && ((c.view.path === '/graph' && c.view.parameter === 'node')
         || (c.view.path === '/build' && c.view.parameter === 'documentId'))))
-    && new Set(question.choices.map(c => c.key)).size === question.choices.length
+    && new Set(question.choices.map(c => c.key.toLowerCase())).size === question.choices.length
     && (question.choices.every(c=>c.view !== null)
       ? distinctDestinations(question.choices)
       : question.choices.length > 1 && question.choices.every(c=>c.view === null)

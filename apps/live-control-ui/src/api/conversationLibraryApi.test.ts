@@ -435,7 +435,10 @@ it('accepts only distinct choices attached to the saved question', async () => {
   const shared = {...question, choices:[first, second]}
   response({...page, messages:[{...message,user_question:shared}]})
   expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(shared)
+  const key = 'ab123456-2222-4222-8222-222222222222'
   for (const patch of [{choices:[first, {...second, key:tid}]},
+      {choices:[{...first,key}, {...second,key:key.toUpperCase()}]},
+      {choices:[{...first,view:{...first.view,id:key}}, {...second,detail:first.detail,view:{...second.view,id:key.toUpperCase()}}]},
       {choices:[first, {...second, detail:'  Keeps  the FLOCK '}]},
       {choices:[first, {...second, detail:' '}]}, {surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
       {choices:[choice, {...other, href:'bad'}]}]) {
