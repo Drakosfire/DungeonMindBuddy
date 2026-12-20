@@ -309,14 +309,17 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       {earlier.loading ? "Loading earlier messages…" : "Load earlier messages"}
     </button>}
     <ol aria-label="Conversation messages" aria-live={dock ? undefined : "polite"}>
-      {transcript.map(([id,item]) => <li key={item.row?.key ?? id}>
-        <p>{item.text}</p>
+      {transcript.map(([id,item]) => <li key={item.row?.key ?? id}
+        data-conversation-state={item.status} data-conversation-sequence={item.sequence}>
+        <p data-conversation-request="">{item.text}</p>
         {item.status === "completed" && item.answer && item.result.citation_preview?.status === "ready"
           && item.result.citation_preview.answer_segments.some(s => [
             "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_summary",
           ].includes(s.kind))
-          ? <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
-          : <p>{item.answer ?? item.row?.preview}</p>}
+          ? <div data-conversation-reply="">
+              <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
+            </div>
+          : <p data-conversation-reply="">{item.answer ?? item.row?.preview}</p>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
           <SavedAction world={world} conversation={item.conversation} turn={id} summary={null}
             graph={item.result.graph_write_receipt} passage={item.result.saved_passage}/>}
@@ -332,9 +335,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
       </li>)}
-      {rows.map(row => row.saved ? null : <li key={row.key}>
-        <p>{row.text}</p>
-        <p>{row.preview}</p>
+      {rows.map(row => row.saved ? null : <li key={row.key} data-conversation-state="local">
+        <p data-conversation-request="">{row.text}</p>
+        <p data-conversation-reply="">{row.preview}</p>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol>
