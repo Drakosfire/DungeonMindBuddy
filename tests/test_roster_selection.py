@@ -68,9 +68,11 @@ def exercise(monkeypatch, inputs, rows, *, visible=None, labels=None):
     return asyncio.run(selection.select_roster(None, **inputs))
 
 
-def test_both_calls_see_labels_while_saved_rows_keep_exact_unicode_spans(monkeypatch, grounding):
+@pytest.mark.parametrize("route", ["build", "session-records/2", "saved-sections/0", "related-pages"])
+def test_both_calls_see_labels_while_saved_rows_keep_exact_unicode_spans(monkeypatch, grounding, route):
     inputs = offer()
-    path = "/build?documentId=" + str(uuid4())
+    path = ("/build?documentId=" + str(uuid4()) if route == "build" else
+            f"/api/live/agent/worlds/hidden/conversation/turns/{uuid4()}/{route}/{uuid4()}")
     link = f"[Wardens]({path})"
     inputs["body"] = f"![Chart](dmb-media:private) 🐉 Two {link} guard the gate. A Shade waits below.\n"
     _, draft, locator = inputs["mechanics"][0]
@@ -84,6 +86,18 @@ def test_both_calls_see_labels_while_saved_rows_keep_exact_unicode_spans(monkeyp
     assert result.body_sha256 == sha256(inputs["body"].encode()).hexdigest()
     for row, raw in zip(result.rows, [f"Two {link}", "A Shade"], strict=True):
         assert inputs["body"][row.start:row.end] == row.quote == raw
+
+
+def test_roster_citation_projection_preserves_external_links_and_old_replay():
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    path = f"/api/live/agent/worlds/hidden/conversation/turns/{uuid4()}/session-records/2/{uuid4()}"
+    local = f"[Wardens](https://buddy.dungeonmind.net{path})"
+    other = f"[Another](https://example.org{path})"
+    assert retained_quote_locator(local)[0] == local
+    visible, locate = retained_quote_locator(f"{local} and {other}", saved_citations=True)
+    assert visible == f"Wardens and {other}"
+    assert locate("Wardens") == (0, len(local))
 
 
 @pytest.mark.parametrize("case", ["hidden", "repeated", "shared_link"])

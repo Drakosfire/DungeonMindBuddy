@@ -6,7 +6,7 @@ from typing import Literal
 from unicodedata import normalize
 from uuid import UUID
 
-from application_state.agent_conversation.model_markdown import project_retained_source_markdown, retained_quote_locator
+from application_state.agent_conversation.model_markdown import retained_quote_locator
 from application_state.combat_encounters.scene_roster import (
     ExpectedEncounter, PlanScenePin, PrepareSceneRosterRequest, SceneRosterRow,
 )
@@ -140,12 +140,13 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
     entries = list(islice(mechanics, 257))
     if len(entries) > 256 or not 0 < len(body) <= 8000:
         raise ValueError("No bounded roster offer")
-    visible, locate = retained_quote_locator(body)
+    visible, locate = retained_quote_locator(body, saved_citations=True)
     if not visible.strip() or len(visible) > 8000:
         raise ValueError("No bounded visible card")
     if any(len(name) > 160 for name, _, _ in entries):
         raise ValueError("Invalid saved creature name")
-    entries = [(project_retained_source_markdown(name), draft, locator) for name, draft, locator in entries]
+    entries = [(retained_quote_locator(name, saved_citations=True)[0], draft, locator)
+               for name, draft, locator in entries]
     names = {f"creature_{i}": name for i, (name, _, _) in enumerate(entries)}
     if any(not name.strip() or len(name) > 160 for name in names.values()):
         raise ValueError("Invalid saved creature name")
