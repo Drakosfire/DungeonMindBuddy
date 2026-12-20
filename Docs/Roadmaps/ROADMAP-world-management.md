@@ -714,3 +714,22 @@ account and the excluded World kept their keys. 172 focused tests passed,
 including catalog refresh and exit from the result panel on storage denial.
 This does not retire unscoped drafts, session copies or live writers in
 other tabs. No production registration.
+
+D5 · On confirmed catalog removal, notify open Library and picker tabs
+with a refresh signal only. Each reads its own catalog. The Library
+rechecks pending operations, preserves listed selections and defers
+updates during review. Keep passive discoveries in memory until the
+owner checks the previous deletion. Opening or canceling that review
+must not convert a peer's operation into an unacknowledged tab request.
+Retain genuinely unresolved local submissions even on an empty discovery.
+Browsers without BroadcastChannel still refresh local pickers and read
+the catalog on reopening.
+
+Paired Chromium fixture with a second Library tab recorded three catalog
+reads in that tab (open, first removal, recovery). The surviving World
+remained checked and current. The dark drawer showed one selected row
+and no stale pending action after recovery. The only mutation requests
+were the original confirmation and explicit recovery. TypeScript, build
+and 180 focused checks passed, including a pre-removal request in flight
+and a catalog response during recovery. This covers catalog views only. Active
+editors and unsaved draft recovery need separate handling.

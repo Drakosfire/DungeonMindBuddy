@@ -16,11 +16,13 @@ function describe(labels: Record<string, string>, values: Record<string, number>
     .map(([key, label]) => label + " " + values[key].toLocaleString()).join(" · ") || "None";
 }
 
-export function WorldDeletionPanel({scope, selected, current, recovery, busy, setBusy, cancel, applied}: {
+export function WorldDeletionPanel({scope, selected, current, recovery, stageRecovery, busy, setBusy, cancel, applied}: {
   scope: string; selected: ReadonlyMap<string, string>; current?: string; recovery?: readonly string[];
-  busy: boolean; setBusy: (value: boolean) => void; cancel: () => void; applied: (report: Report) => void;
+  stageRecovery: () => void; busy: boolean; setBusy: (value: boolean) => void; cancel: () => void; applied: (report: Report) => void;
 }) {
   const recovering = !!recovery;
+  // Catalog labels can arrive during recovery. Only a new review owns a selection.
+  const selection = recovering ? undefined : selected;
   const [review, setReview] = useState<SelectionReview>();
   const [report, setReport] = useState<Report>();
   const [error, setError] = useState("");
@@ -32,15 +34,15 @@ export function WorldDeletionPanel({scope, selected, current, recovery, busy, se
     const task = new AbortController();
     controller.current = task;
     title.current?.focus();
-    if (!recovering) {
-      void reviewSelection(selected, task.signal).then(value => {
+    if (selection) {
+      void reviewSelection(selection, task.signal).then(value => {
         if (!task.signal.aborted) setReview(value);
       }).catch(() => {
         if (!task.signal.aborted) setError("Couldn’t verify this selection. Go back and review again.");
       });
     }
     return () => task.abort();
-  }, [selected, recovering]);
+  }, [selection]);
 
   async function run() {
     const signal = controller.current?.signal;
@@ -53,6 +55,7 @@ export function WorldDeletionPanel({scope, selected, current, recovery, busy, se
     setBusy(true);
     setError("");
     try {
+      if (recovering && !report) stageRecovery();
       const targets = recovery ?? review!.worlds.map(w => w.world_id);
       await runDeletion(scope, retry ? undefined : review, targets, signal, results => {
         setReport(previous => new Map([...previous ?? [], ...results]));
