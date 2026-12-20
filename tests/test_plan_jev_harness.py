@@ -1178,6 +1178,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     conversation = wire.adapter.turn.conversation_id
     assert asyncio.run(recover(uuid4())).status_code == 409
     saved = asyncio.run(recover(conversation)).json()["saved_turn"]
+    if hosted:
+        fragments = [event for event in events if event["kind"] == "reply_text"]
+        assert [event["sequence"] for event in fragments] == list(range(1, len(fragments) + 1))
+        assert "".join(event["text"] for event in fragments) == saved["assistant_text"]
     if hosted or evidence in {"direct", "source"}:
         assert result["saved_turn"] == saved
         assert result["turn_id"] == request.turn_id
