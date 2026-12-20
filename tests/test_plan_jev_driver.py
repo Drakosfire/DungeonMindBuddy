@@ -744,7 +744,8 @@ def test_catalog_lookup_depends_on_selected_scope_and_exact_receipt(monkeypatch,
     entries = [("Meat Mind", first, locator), ("Meat Mind", second, locator)]
     reads = []
 
-    def catalog(root, *, world_id):
+    def catalog(root, *, world_id, optional_lookup):
+        assert optional_lookup
         reads.append(world_id)
         return entries
 

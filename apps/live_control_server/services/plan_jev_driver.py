@@ -306,7 +306,7 @@ class PlanJevDriver:
             pinned = {handle(entry): entry for entry in bound}
             catalog = {
                 handle(entry): entry
-                for entry in iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
+                for entry in iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world, optional_lookup=True)
                 if entry[0].strip()
             }
             return catalog | pinned

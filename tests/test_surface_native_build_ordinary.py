@@ -1171,7 +1171,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
             definition = _definition().model_dump(mode="json")
         monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
-            lambda root, *, world_id: [("Meat Mind", draft_id, locator)] if world_id == world else [])
+            lambda root, *, world_id, optional_lookup: [("Meat Mind", draft_id, locator)] if world_id == world else [])
         def reject_pdf_read(*args, **kwargs):
             pytest.fail("Ordinary Build tried to read the original PDF")
 
