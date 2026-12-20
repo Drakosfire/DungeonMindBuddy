@@ -56,6 +56,7 @@ def test_plain_placement_preserves_all_occurrences(duplicate):
         work = _fragment_work(placement.editor, target)
         assert work["current_page_draft"] == {"markdown": capture.draft_markdown}
         assert work["focused_edit_target"]["kind"] == "insert_at_boundary"
+        assert work["focused_edit_target"]["location"] == dict(preceding_text="Alpha.", following_text="Beta.")
         assert target.sha256 == catalog.resolve(capture, "place1").sha256
     assert placement.resolve(answers | {"passage_0":"exclude"}) == ("missing", None)
     for change in ({"requested_work":"write_current_page"}, {"passage_0":"unknown"},
@@ -86,6 +87,34 @@ def test_placement_never_interprets_gm_wording_on_the_host(monkeypatch):
                        scope_qualifier="none", passage_0="include")
         assert placement.resolve(answers) == ("missing", None)
         assert placement.resolve(answers | {"paragraph_scope":"unscoped"})[0] == "unique"
+
+
+def test_writer_distinguishes_carets_on_the_same_page_without_editor_coordinates():
+    from application_state.agent_conversation.plan_authoring import text_digest
+    import json
+
+    capture, _ = captured_catalog()
+    def work_at(position):
+        selection = json.dumps(dict(type="text", anchor=position, head=position), separators=(",", ":"))
+        editor = capture.editor_json.replace("Alpha.", "🌿here")
+        target = capture.model_copy(update=dict(from_=position, to=position, editor_json=editor,
+            editor_sha256=text_digest(editor), selection_json=selection, selection_sha256=text_digest(selection),
+            draft_markdown="🌿here\n\nBeta.", draft_sha256=text_digest("🌿here\n\nBeta.")))
+        target = type(target).model_validate_json(target.model_dump_json(by_alias=True))
+        placement = offer(target, complete_paragraph_only_catalog(target), "Continue from here.")
+        answers = {q.name:"exclude" for q in placement.request.questions}
+        answers.update(placement_relation="captured", paragraph_scope="not_applicable",
+                       scope_qualifier="none", anchor_0="include")
+        _, resolved = placement.resolve(answers)
+        return _fragment_work(placement.editor, resolved)
+
+    first, second = work_at(3), work_at(11)
+    assert first["current_page_draft"] == second["current_page_draft"]
+    assert first["focused_edit_target"]["location"] == dict(preceding_text="🌿", following_text="here\n\nBeta.")
+    assert second["focused_edit_target"]["location"] == dict(preceding_text="🌿here\n\nBe", following_text="ta.")
+    for work in (first, second):
+        assert set(work["focused_edit_target"]) == {"kind", "instruction", "location"}
+        assert "selection_json" not in str(work) and "editor_json" not in str(work)
 
 
 def test_open_placement_can_use_the_caret_only_when_nominated():

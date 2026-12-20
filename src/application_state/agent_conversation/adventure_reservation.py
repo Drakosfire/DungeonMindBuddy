@@ -90,6 +90,29 @@ class AdventureReservation(Frozen):
         return opening
 
 
+def _insertion_context(target):
+    """Project nearby prose, counting UTF-16 text units and ProseMirror node edges."""
+    from .plan_authoring import strict_json
+    from .plan_slot_layout import prose_editor_node_size
+
+    def text(node):
+        if node["type"] == "text":
+            return node["text"]
+        if node["type"] in {"hardBreak", "horizontalRule", "mediaImage"}:
+            return "\n"
+        return "\n" + "".join(text(child) for child in node.get("content", [])) + "\n"
+
+    nodes = strict_json(target.editor_json).get("content", [])
+    position = (sum(prose_editor_node_size(node) for node in nodes[:target.root_boundary])
+                if target.target_kind == "insert_at_boundary" else target.from_)
+    prose = "".join(text(node) for node in nodes).encode("utf-16-le")
+    split = 2 * position
+    if split > len(prose):
+        raise ValueError("Insertion lies outside the captured Adventure")
+    return dict(preceding_text=prose[:split].decode("utf-16-le").strip()[-360:],
+                following_text=prose[split:].decode("utf-16-le").strip()[:360])
+
+
 def _fragment_work(editor, target):
     focus = {"kind": target.target_kind}
     if target.playable_target:
@@ -103,8 +126,12 @@ def _fragment_work(editor, target):
         if target.target_kind == "insert_at_slot_boundary":
             from .plan_composed_targeting import ComposedPlanPlacementCatalogV1
             catalog = ComposedPlanPlacementCatalogV1.freeze(editor.capture)
-            focus.update(existing_paragraph_text=catalog.paragraph_for(target.slot_address).text,
+            paragraph = catalog.paragraph_for(target.slot_address)
+            focus.update(existing_paragraph_text=paragraph.text,
+                         location=f"Immediately {target.slot_address.relation} the paragraph in its {paragraph.column}",
                          instruction="Insert only new prose paragraphs. Leave the existing paragraph and layout intact.")
+        else:
+            focus["location"] = _insertion_context(target)
     work = {"requested_work": "write_current_page", "focused_edit_target": focus}
     if target.target_kind.startswith("insert_"):
         work["current_page_draft"] = {"markdown": target.draft_markdown}
