@@ -166,7 +166,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
 
 
 @pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked",
-                                  "lost_sheet", "intervening", "saving", "saving_choice", "no_save", "edited",
+                                  "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
                                   "other_card", "other_save", "uncertain_missing", "uncertain_match"])
 def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     """Exercise real HTTP, opening transfer, APP transactions and recovery with synthetic provider answers."""
@@ -178,7 +178,8 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    ambiguous = case in ("choice", "free", "cancel", "split", "intervening", "saving_choice")
+    explicit = case in ("choice", "intervening", "owner_fault", "saving_choice")
+    ambiguous = explicit or case in ("free", "cancel", "split")
     if case == "revoked":
         from apps.live_control_server.services import hosted_native_graph_access as access
         check = access.require_conversation_access
@@ -328,6 +329,19 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     if ambiguous:
         assert read(selected).json() is None
         question = saved["user_question"]
+        if case == "owner_fault":
+            from dataclasses import replace
+            from apps.live_control_server.services import conversation_roster_action
+
+            def fail_check(*args):
+                raise RuntimeError("private owner failure")
+
+            binding = conversation_roster_action.PREPARE_BINDING
+            with monkeypatch.context() as fault:
+                fault.setattr(conversation_roster_action, "PREPARE_BINDING", replace(binding, eligible=fail_check))
+                saved = followup(saved, saved["turn_id"], "Give me a storm idea.", "Lightning turns the rain red.")
+            assert len(calls) == previous
+            world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
         if case == "intervening":
             ideas = followup(saved, saved["turn_id"], "Give me two storm ideas.", "1. Red rain. 2. Green lightning.")
             saved = followup(ideas, ideas["turn_id"], "Use the first one.", "Red rain stains the road.")
@@ -340,15 +354,21 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
                     question_turn=question["question_turn"], key=question["choices"][0]["key"])))
-        if case not in ("choice", "intervening", "saving_choice"):
+        if not explicit:
             payload["message"] = "Cancel the preparation" if case == "cancel" else "Use the first sheet, please."
             if case == "split":
                 payload["conversation_baseline"]["question_answer"] = dict(action="text", question_turn=saved["turn_id"])
             else:
                 payload["conversation_baseline"].pop("question_answer")
             previous += 1
+        if case == "owner_fault":
+            with monkeypatch.context() as fault:
+                fault.setattr(conversation_roster_action, "PREPARE_BINDING", replace(binding, eligible=fail_check))
+                denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+                assert denied.status_code == 403 and denied.json()["detail"]["code"] == "question_denied"
+                assert read(selected).json() is None and len(calls) == previous
         saved = send()
-        if case not in ("choice", "intervening", "saving_choice"):
+        if not explicit:
             assert calls[-1] == ("answer",)
         assert saved["previous_question"] == question["question_turn"]
     if case == "split":

@@ -114,6 +114,56 @@ def test_preparation_never_sends_a_redundant_opening(monkeypatch, claimed, outco
     )
 
 
+@pytest.mark.parametrize("bound", [True, False])
+@pytest.mark.parametrize("loss", ["removed", "check_failed"])
+def test_lost_owner_keeps_only_unbound_conversation(monkeypatch, bound, loss):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.errors import ApplicationStateConflictError
+
+    adapter = _adapter("plan", "owner")
+    adapter.native_principal.subject = "owner"
+    question = uuid4()
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4())
+    adapter.request._admission = SimpleNamespace(question_turn=question, actor=actor_key("owner"),
+        world_id="mill", conversation=turn, question_capability=_connect_binding().capability.key)
+    adapter.request.conversation_baseline = SimpleNamespace(
+        question_answer=SimpleNamespace(action="apply", question_turn=question) if bound else None)
+    adapter.fence = SimpleNamespace(turn=turn)
+    checks = []
+
+    def eligible(*args):
+        if checks:
+            raise RuntimeError("private owner failure")
+        checks.append(True)
+        return True
+
+    binding = replace(_connect_binding(), eligible=eligible)
+    monkeypatch.setattr(opening, "bindings", lambda: (binding,))
+    if bound:
+        assert binding.allows(adapter.request, adapter.native_principal)  # Explicit admission.
+    opening_turn = opening.Opening(adapter, [])
+    assert opening_turn.pending()
+    if loss == "removed":
+        monkeypatch.setattr(opening, "bindings", lambda: ())
+
+    async def discuss(request):
+        assert not bound
+        return "ordinary answer"
+
+    client = opening.PendingOpening(opening_turn, None, None, None)
+    client.client = SimpleNamespace(decide=discuss)
+    if bound:
+        assert opening_turn.pending()
+        with pytest.raises(ApplicationStateConflictError, match="owner of this question"):
+            asyncio.run(client.decide("apply"))
+    else:
+        assert asyncio.run(client.decide("new topic")) == "ordinary answer"
+        turn.world_id = "other"
+        with pytest.raises(ApplicationStateConflictError, match="claimed turn"):
+            asyncio.run(opening.resolve_question(adapter, [], None))
+
+
 def test_preparation_error_propagates_without_a_continuation():
     async def failed(request):
         raise RuntimeError("SDK preparation failed")
@@ -283,8 +333,11 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
         if second in enabled:
             assert asyncio.run(opening.resolve_question(adapter, [], None)) == "sample answer"
         else:
+            assert asyncio.run(opening.resolve_question(adapter, [], None)) is None
+            adapter.request.conversation_baseline.question_answer = SimpleNamespace(question_turn=admission.question_turn)
             with pytest.raises(ApplicationStateConflictError):
                 asyncio.run(opening.resolve_question(adapter, [], None))
+            adapter.request.conversation_baseline.question_answer = None
 
 
 def test_ask_user_projects_one_gap_without_exposing_host_keys():
