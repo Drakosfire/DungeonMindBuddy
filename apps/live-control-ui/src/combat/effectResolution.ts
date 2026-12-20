@@ -21,6 +21,13 @@ function record(state: EncounterEffects, receipt: EffectReceipt): EncounterEffec
   return {...state, recent: [receipt, ...state.recent].slice(0, 100)};
 }
 
+export function canEndDirectly(draft: AnyCombatDraft, item: OngoingEffect) {
+  return !item.concentration && !item.owner_id && !item.instructions.length &&
+    !item.target_ids.length && !item.summon_ids.length &&
+    !draft.effects?.active.some(other => other.owner_id === item.id) &&
+    !draft.effects?.pending.some(prompt => prompt.effect_id === item.id);
+}
+
 export function endEffect<D extends AnyCombatDraft>(draft: D, id: string): D {
   return settleExpired(removeBranch(draft, id));
 }
