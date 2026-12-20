@@ -163,3 +163,83 @@ it('rejects conversion of numeric HP text outside the negative storage limit',()
   draft.entities[0].hp='-1000000';
   expect(()=>resolvePrompt(draft,'once',{result:'applied',value:2})).toThrow(/HP exceeds/);
 });
+
+import {effectBoundary} from './effectTiming';
+import {stepCombatTurn} from './combatTurn';
+
+function step(draft: CombatEncounterDraft, direction:'next'|'previous'='next') {
+  return effectBoundary(draft,stepCombatTurn(draft,direction),direction);
+}
+
+it('times source, target, every participant and round instructions separately',()=>{
+  const rules: EffectInstruction[] = [
+    {...damage,whose:'source',timing:'end'},
+    {...damage,whose:'target'},
+    {...damage,whose:'each'},
+    {...damage,whose:'round',timing:'round'},
+  ];
+  const draft=beginEffect(encounter(),{...burn,source_id:'caster',target_ids:['wolf','target'],instructions:rules});
+  const first=step(draft);
+  expect(first.effects?.pending.map(p=>[p.instruction_index,p.actor_id])).toEqual([
+    [0,'wolf'],[0,'target'],[1,'wolf'],[2,'wolf'],[2,'target'],
+  ]);
+  const second=step(first);
+  expect(second.effects?.pending.slice(5).map(p=>p.instruction_index)).toEqual([1,2,2]);
+  const third=step(second);
+  expect(third.effects?.pending.slice(8).map(p=>p.instruction_index)).toEqual([3,3,2,2]);
+});
+
+it('reopens and corrects turns without repeating start damage or an ending save',()=>{
+  const draft=beginEffect(encounter(),{...burn,target_ids:['wolf'],instructions:[
+    damage,{...damage,action:'save',timing:'end',ends_on_success:true},
+  ]});
+  const started=step(draft);
+  const hit=resolvePrompt(started,started.effects!.pending[0].id,{result:'applied',value:5});
+  expect(hit.entities[1].hp).toBe(5);
+  const back=step(hit,'previous');
+  const reopened=JSON.parse(JSON.stringify(back));
+  const forward=step(reopened);
+  expect(forward).toEqual(hit);
+  const end=step(forward);
+  expect(step(step(end,'previous'))).toEqual(end);
+  const saved=resolvePrompt(end,end.effects!.pending[0].id,{result:'success'});
+  expect(step(step(step(saved))).effects?.pending).toEqual([]);
+  expect(saved.entities[1].hp).toBe(5);
+});
+
+it('preserves final decisions when duration runs out, including dependent effects',()=>{
+  const start={...encounter(),active_turn_entity_id:'target'};
+  const timed=beginEffect(start,{...focus,rounds_left:1});
+  const draft=beginEffect(timed,{...burn,owner_id:focus.id,target_ids:['caster'],instructions:[
+    {...damage,timing:'round',whose:'round'}, damage,
+  ]});
+  const wrapped=step(draft);
+  expect(wrapped.effects?.pending).toHaveLength(1);
+  expect(wrapped.effects?.pending[0].instruction_index).toBe(0);
+  expect(step(step(wrapped,'previous'))).toEqual(wrapped);
+  const later=step(step(step(wrapped)));
+  expect(later.effects?.pending).toHaveLength(1);
+  const after=resolvePrompt(later,later.effects!.pending[0].id,{result:'applied',value:3});
+  expect(after.entities[0].hp).toBe(7);
+  expect(after.effects?.active).toEqual([]);
+  expect(after.effects?.review_summons).toEqual(['wolf']);
+});
+
+it('supports explicit round close without duplicating turn prompts on roundless profiles',()=>{
+  const {draft}=manualCombatRecord();
+  const id=draft.entities[0].id;
+  const active=beginEffect(draft,{...burn,source_id:id,target_ids:[id],rounds_left:2,
+    instructions:[damage,{...damage,timing:'round',whose:'round'}]});
+  const marked=effectBoundary(active,active,'round');
+  expect(marked.effects?.pending.map(row=>row.instruction_index)).toEqual([1]);
+  expect(marked.effects?.active[0].rounds_left).toBe(1);
+  expect(marked.turn).toEqual(active.turn);
+});
+
+it('does not tick durations again after repeated Back before the first tracked position',()=>{
+  const draft=beginEffect({...encounter(),round:3},{...focus,rounds_left:2});
+  const back=step(step(draft,'previous'),'previous');
+  const replay=step(step(back));
+  expect(replay.effects?.active[0].rounds_left).toBe(2);
+  expect(step(step(step(replay))).effects?.active[0].rounds_left).toBe(1);
+});

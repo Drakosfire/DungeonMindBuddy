@@ -37,6 +37,9 @@ export function endEffect<D extends AnyCombatDraft>(draft: D, id: string): D {
 
 export function beginEffect<D extends AnyCombatDraft>(draft: D, effect: OngoingEffect, replaceId?: string): D {
   const active = draft.effects?.active ?? [];
+  if (effect.rounds_left === 0 || (effect.owner_id && expiredIds(active).has(effect.owner_id))) {
+    throw new Error('Choose an active owner and a positive duration.');
+  }
   if (active.some(item => item.id === effect.id)) throw new Error('Effect already active.');
   const previous = effect.concentration && active.find(item => item.concentration && item.source_id === effect.source_id);
   if ((previous ? previous.id : undefined) !== replaceId) throw new Error('Check concentration before replacing it.');
@@ -55,7 +58,7 @@ function positive(amount: number) {
 export function damageCheck<D extends AnyCombatDraft>(draft: D, actorId: string, amount: number): D {
   const state = draft.effects;
   const focus = state?.active.find(item => item.concentration && item.source_id === actorId);
-  if (!state || !focus) return draft;
+  if (!state || !focus || expiredIds(state.active).has(focus.id)) return draft;
   positive(amount);
   const check: EffectPrompt = {id: crypto.randomUUID(), effect_id: focus.id, actor_id: actorId,
     instruction_index: null, instruction: 'Concentration', damage: amount, amount: '', dc: null};
@@ -128,10 +131,31 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
   });
   if (changesResource) {
     const changed = withEffects(adjust(draft, actor.id, action === 'damage', value ?? 0, resource), updated);
-    return action === 'damage' ? damageCheck(changed, actor.id, value!) : changed;
+    return settleExpired(action === 'damage' ? damageCheck(changed, actor.id, value!) : changed);
   }
   const base = withEffects(draft, updated);
   const ends = row.instruction_index === null ? result === 'failure'
     : result === 'success' && parent.instructions[row.instruction_index].ends_on_success;
-  return ends ? endEffect(base, parent.id) : base;
+  return settleExpired(ends ? endEffect(base, parent.id) : base);
+}
+
+/** Zero marks an elapsed duration whose last decisions can still be resolved. */
+export function expiredIds(active: OngoingEffect[]) {
+  const expired = new Set<string>();
+  for (const item of active) {
+    if (item.rounds_left === 0 && !expired.has(item.id)) {
+      for (const linked of planEffectEnd(active, item.id).ended) expired.add(linked.id);
+    }
+  }
+  return expired;
+}
+
+export function settleExpired<D extends AnyCombatDraft>(draft: D): D {
+  let next = draft;
+  for (const item of draft.effects?.active ?? []) {
+    if (item.rounds_left !== 0 || !next.effects?.active.some(row => row.id === item.id)) continue;
+    const branch = new Set(planEffectEnd(next.effects.active, item.id).ended.map(effect => effect.id));
+    if (!next.effects.pending.some(row => branch.has(row.effect_id))) next = endEffect(next, item.id);
+  }
+  return next;
 }
