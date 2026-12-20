@@ -539,31 +539,96 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
     assert not opening.available(adapter) and opening.selected(event) is spec
 
 
-@pytest.mark.parametrize("surface", ["build", "plan", "play"])
-def test_surface_harness_delegates_to_one_registered_dispatch(surface):
-    """The World and Prep origins share the Plan harness. Inspect executable calls only."""
+def _check_registered_dispatch(source, *, registry=False):
+    """Exercise the actual production registrations, including newly added owners."""
     import ast
-    from pathlib import Path
+    from application_state.agent_conversation import surface_action_catalog as catalog
 
-    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+    keys = {choice for spec in catalog.CAPABILITIES.values() for choice in spec.choices()}
+    registrations = {name for name, obj in vars(catalog).items() if isinstance(obj, catalog.Capability)}
+    owners = {"pi_graph_connect", "revision_commit", "direct_passage", "passage_wording",
+              "conversation_roster", "roster_selection"}
+    for binding in opening.bindings():
+        spec = binding.capability
+        entries = (binding.execute, binding.resolve, binding.recover, binding.undo,
+                   spec.pending_type, spec.reply_type, spec.proposal_type, spec.verified_change)
+        if spec.atomic:
+            entries += (spec.atomic.commit, spec.atomic.read_receipts)
+        owners.update(item.__module__.split(".")[-1] for item in entries if item is not None)
 
-    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
-    path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(source)
     imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    dispatch = [name.asname or name.name for node in imports if node.module == "conversation_opening"
-                for name in node.names if name.name == "dispatch"]
-    assert len(dispatch) == 1
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    assert sum(isinstance(call.func, ast.Name) and call.func.id == dispatch[0] for call in calls) == 1
-    owners = {"pi_graph_connect", "conversation_graph_write", "connect_objective", "revision_commit"}
+    if registry:
+        tree.body = [node for node in tree.body if not isinstance(node, ast.FunctionDef) or node.name != "bindings"]
+    else:
+        dispatch = [name.asname or name.name for node in imports
+                    if (node.module or "").split(".")[-1] == "conversation_opening"
+                    for name in node.names if name.name == "dispatch"]
+        assert len(dispatch) == 1, "Expected one shared dispatcher import"
+        references = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == dispatch[0]]
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.func in references]
+        assert len(references) == len(calls) == 1, "Expected one shared dispatch call"
+    modules = {"conversation_opening"}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules.update(name.asname or name.name for name in node.names
+                           if name.name.split(".")[-1] == "conversation_opening")
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            assert node.value not in keys
+            assert node.value not in keys, "Capability-specific routing key"
         if isinstance(node, ast.ImportFrom):
-            assert not owners.intersection((node.module or "").split("."))
+            module = (node.module or "").split(".")
+            assert not owners.intersection(module), "Direct owner import"
+            if module[-1] == "surface_action_catalog":
+                assert not registrations.intersection(name.name for name in node.names), "Direct capability import"
         if isinstance(node, (ast.ImportFrom, ast.Import)):
-            assert not any(owners.intersection(name.name.split(".")) for name in node.names)
+            assert not any(owners.intersection(name.name.split(".")) for name in node.names), "Direct owner import"
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in registrations, "Direct capability reference"
+            if node.attr == "dispatch":
+                parent = node.value
+                module = parent.id if isinstance(parent, ast.Name) else getattr(parent, "attr", None)
+                assert module not in modules, "Additional direct dispatch"
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_surface_harness_delegates_to_one_registered_dispatch(surface):
+    from pathlib import Path
+
+    path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
+    _check_registered_dispatch(path.read_text())
+
+
+def test_dispatcher_keeps_owners_inside_registration():
+    from pathlib import Path
+
+    source = Path(opening.__file__).read_text()
+    _check_registered_dispatch(source, registry=True)
+    with pytest.raises(AssertionError, match="Capability-specific routing key"):
+        _check_registered_dispatch(source + "\nif key == 'prepare_combat': return_to_owner()", registry=True)
+
+
+@pytest.mark.parametrize("bypass,reason", [
+    ("from .conversation_passage import _execute as save", "Direct owner import"),
+    ("from . import conversation_roster_action as sheets", "Direct owner import"),
+    ("import apps.live_control_server.services.conversation_graph_write as graph", "Direct owner import"),
+    ("from application_state.agent_conversation.surface_action_catalog import PASSAGE as edit",
+     "Direct capability import"),
+    ("if selected is catalog.CONNECT: execute()", "Direct capability reference"),
+    ("if answer == 'preview_revise_passage': preview()", "Capability-specific routing key"),
+    ("dispatch_capability(adapter, event, dialogue, calls, transport)", "Expected one shared dispatch call"),
+    ("extra = dispatch_capability\nextra()", "Expected one shared dispatch call"),
+    ("from apps.live_control_server.services.conversation_opening import dispatch as extra\nextra()",
+     "Expected one shared dispatcher import"),
+    ("from . import conversation_opening as extra\nextra.dispatch(adapter, event, dialogue, calls, transport)",
+     "Additional direct dispatch"),
+])
+def test_shared_dispatch_guard_detects_bypass(bypass, reason):
+    from pathlib import Path
+
+    source = Path(opening.__file__).with_name("play_jev_harness.py").read_text()
+    with pytest.raises(AssertionError, match=reason):
+        _check_registered_dispatch(source + "\n" + bypass)
 
 
 def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():
