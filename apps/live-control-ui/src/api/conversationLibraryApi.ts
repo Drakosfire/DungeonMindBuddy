@@ -477,7 +477,7 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
     if ('plan_suggestion_basis' in t && (!('plan_suggestion_id' in t) || !suggestionBasis(t.plan_suggestion_basis,world)
       || t.provenance.primary_work?.resolution!=='absent' || t.provenance.primary_work.kind!=null))
       throw new Error('Invalid Adventure suggestion origin.');
-    if ('build_suggestion_basis' in t) {
+    if ('build_suggestion_basis' in t || ('build_suggestion_id' in t && t.provenance.primary_work?.resolution==='absent')) {
       // A damaged optional link cannot suppress the saved answer.
       if (v.schema!=='dmb_active_conversation_messages_v5' || t.status!=='completed'
           || t.provenance.surface_id!=='build' || t.provenance.surface_resolution!=='resolved'

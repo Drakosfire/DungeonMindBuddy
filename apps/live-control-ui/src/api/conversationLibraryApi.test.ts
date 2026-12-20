@@ -297,6 +297,11 @@ it('keeps answers readable when a World Build review link cannot be verified',as
    conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
  response(v);
  expect((await readActiveConversationMessages('world')).messages[0].build_suggestion_basis).toEqual(basis);
+ const {build_suggestion_basis:_,...incomplete}=row;
+ response({...v,messages:[incomplete]});
+ const [answer]=(await readActiveConversationMessages('world')).messages;
+ expect(answer.assistant_text).toBe('Ready');
+ expect(answer.build_suggestion_id).toBeUndefined();
  for(const patch of [{build_suggestion_id:cid},{build_suggestion_basis:{...basis,expected_revision:0}},
    {build_suggestion_basis:{...basis,unexpected:true}},{provenance:{...row.provenance,surface_id:'plan'}}]){
    response({...v,messages:[{...row,...patch}]});
