@@ -314,3 +314,28 @@ def test_pdf_upload_during_unrelated_world_removal(owned, stamp_dsn, monkeypatch
     command, data = pdf_upload(space)
     revision = source.retain_pdf_in_bound_world(record.world_id, binding, command, data)
     assert repo.get_native_pdf_source(space, revision.source_revision_id)[3] == data
+
+
+def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, native_core_dsn, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from tests.application_state.test_purge_journal import _insert
+    from tests.test_demo_j1_native_world_source_admission import _committed_source, _admit
+
+    world, record = _committed_source(tmp_path, provisioned=True)
+    space = world.native_graph_binding.native_world_id
+    repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
+    monkeypatch.setattr(source, "_repository", lambda: repo)
+    publish = source.publish_native_text_source_evidence
+    heads = []
+
+    def claim_after_genesis(**kwargs):
+        heads.append(repo.get_head(space))
+        with psycopg.connect(stamp_dsn) as conn:
+            _insert(conn, world.world_id, space, target_kind="world")
+        return publish(**kwargs)
+
+    monkeypatch.setattr(source, "publish_native_text_source_evidence", claim_after_genesis)
+    with pytest.raises(source.NativeWorldSourceAdmissionError) as blocked:
+        _admit(tmp_path, record.document_id)
+    assert blocked.value.code == "world_removal_pending"
+    assert heads == [repo.get_head(space)] and heads[0] is not None

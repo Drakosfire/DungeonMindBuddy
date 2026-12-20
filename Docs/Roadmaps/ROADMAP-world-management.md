@@ -761,3 +761,16 @@ Nineteen focused route and publication checks passed, including competing
 claims during initialization and retention. Eight paired PostgreSQL cases
 passed, including exact PDF byte readback with an unrelated World claim
 present. Separate text source admission still requires review.
+
+D4 · Saved Markdown now checks both World identities before creating
+an empty graph and again when publishing text or automatic evidence.
+Only first use needs the dedicated initialization session. The existing
+saved-page transaction holds shared locks through each later write.
+A claim between these steps stops admission with world_removal_pending.
+Read-only receipt replay remains available without repeating a write.
+
+Four regression cases failed before this change. Fifteen focused source
+checks and nineteen PDF, Graph opening and first publication checks passed.
+Nine paired PostgreSQL checks passed, including a claim after initialization
+that left the native head unchanged. This protects source writes during
+removal. A reservation with no head still needs native retirement proof.

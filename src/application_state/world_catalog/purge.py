@@ -55,18 +55,24 @@ def world_publication_guard(world_id: str, native_id: str):
     with connect() as conn:
         conn.autocommit = True
         assert_connection_at_head(conn)
-        # Hold only session locks during provider I/O. A separate statement
-        # after acquisition sees a claim committed by the preceding holder.
-        locks = conn.execute("""
-            SELECT pg_try_advisory_lock_shared(hashtextextended('buddy-world:' || %s,0)),
-                   pg_try_advisory_lock_shared(hashtextextended('buddy-native:' || %s,0))
-        """, (world_id, native_id)).fetchone()
-        if locks != (True, True) or conn.execute("""
-            SELECT 1 FROM workspace.purge_operation WHERE request->>'target_kind'='world'
-              AND (world_id=%s OR space_id=%s) LIMIT 1
-        """, (world_id, native_id)).fetchone():
-            raise WorldRemovalPending("World removal prevents publication.")
+        lock_world_publication(conn, world_id, native_id)
         yield
+
+
+def lock_world_publication(conn: psycopg.Connection, world_id: str, native_id: str) -> None:
+    """Use the caller's transaction, or the dedicated guard session during provider I/O."""
+    lock = "pg_try_advisory_lock_shared" if conn.autocommit else "pg_try_advisory_xact_lock_shared"
+    locks = conn.execute(f"""
+        SELECT current_setting('transaction_isolation')='read committed',
+               {lock}(hashtextextended('buddy-world:' || %s,0)),
+               {lock}(hashtextextended('buddy-native:' || %s,0))
+    """, (world_id, native_id)).fetchone()
+    # A new statement after locking sees a claim committed by the preceding holder.
+    if locks != (True, True, True) or conn.execute("""
+        SELECT 1 FROM workspace.purge_operation WHERE request->>'target_kind'='world'
+          AND (world_id=%s OR space_id=%s) LIMIT 1
+    """, (world_id, native_id)).fetchone():
+        raise WorldRemovalPending("World removal prevents publication.")
 
 
 class GuestReleaseConflict(ApplicationStateConflictError):

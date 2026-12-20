@@ -330,3 +330,17 @@ def test_verified_receipt_storage_requires_exact_owner_operation_and_pin(applica
     store_verified_receipt(**args)
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT receipt, cleaned_at FROM workspace.purge_operation").fetchone() == (receipt,None)
+
+
+def test_publication_refuses_a_snapshot_that_can_hide_a_committed_claim(application_state_dsn):
+    from application_state.world_catalog.purge import WorldRemovalPending, lock_world_publication
+
+    with psycopg.connect(application_state_dsn) as writer:
+        writer.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        check = "SELECT FROM workspace.purge_operation WHERE world_id='stale'"
+        assert writer.execute(check).fetchone() is None
+        with psycopg.connect(application_state_dsn) as claimant:
+            _insert(claimant, "stale", "native:stale", target_kind="world")
+        assert writer.execute(check).fetchone() is None
+        with pytest.raises(WorldRemovalPending):
+            lock_world_publication(writer, "stale", "native:stale")
