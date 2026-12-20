@@ -42,6 +42,33 @@ class ProvisioningReservation:
     provisioning_id: str
 
 
+class WorldRemovalPending(ApplicationStateConflictError):
+    """A competing or committed World removal excludes native writes."""
+
+
+@contextmanager
+def world_publication_guard(world_id: str, native_id: str):
+    """Exclude World removal across native writes and any catalog activation."""
+    from application_state.cli import assert_connection_at_head
+    from application_state.engine import connect
+
+    with connect() as conn:
+        conn.autocommit = True
+        assert_connection_at_head(conn)
+        # Hold only session locks during provider I/O. A separate statement
+        # after acquisition sees a claim committed by the preceding holder.
+        locks = conn.execute("""
+            SELECT pg_try_advisory_lock_shared(hashtextextended('buddy-world:' || %s,0)),
+                   pg_try_advisory_lock_shared(hashtextextended('buddy-native:' || %s,0))
+        """, (world_id, native_id)).fetchone()
+        if locks != (True, True) or conn.execute("""
+            SELECT 1 FROM workspace.purge_operation WHERE request->>'target_kind'='world'
+              AND (world_id=%s OR space_id=%s) LIMIT 1
+        """, (world_id, native_id)).fetchone():
+            raise WorldRemovalPending("World removal prevents publication.")
+        yield
+
+
 class GuestReleaseConflict(ApplicationStateConflictError):
     """Protected counts for the owned World only. No manifest or receipt contents."""
 

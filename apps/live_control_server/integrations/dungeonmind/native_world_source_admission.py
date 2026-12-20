@@ -434,6 +434,20 @@ def get_native_world_source_status(
 
 
 def retain_pdf_in_bound_world(world_id, binding, command, raw):
+    from application_state.world_catalog.purge import WorldRemovalPending, world_publication_guard
+
+    if command.space_id != binding.native_world_id:
+        raise NativeWorldSourceAdmissionError("native_graph_binding_changed", "PDF belongs to another Graph.")
+    try:
+        with world_publication_guard(world_id, binding.native_world_id):
+            return _retain_bound_pdf(world_id, binding, command, raw)
+    except WorldRemovalPending as exc:
+        raise NativeWorldSourceAdmissionError(
+            "world_removal_pending", "World removal prevents PDF upload.",
+        ) from exc
+
+
+def _retain_bound_pdf(world_id, binding, command, raw):
     repository = _repository()
     _require_source_binding(None, world_id, binding)
 

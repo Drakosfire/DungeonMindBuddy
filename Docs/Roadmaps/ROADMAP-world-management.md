@@ -749,3 +749,15 @@ covers the empty Graph opening service only. Source admission paths that
 initialize independently still need verification. Core 2c2a106f requires
 an existing space and revision for deletion. Do not create either to
 remove an unused reservation.
+
+D4 · PDF uploads share the APP publication guard with Graph opening
+and first publication. Check the upload command against the bound space
+before entering the guard. Keep both managed and native IDs locked from
+before repository access through empty-space creation, retention and the
+final binding check. World removal claims block both new and existing
+Graph uploads. This does not enable deletion of individual PDF revisions.
+
+Nineteen focused route and publication checks passed, including competing
+claims during initialization and retention. Eight paired PostgreSQL cases
+passed, including exact PDF byte readback with an unrelated World claim
+present. Separate text source admission still requires review.

@@ -488,9 +488,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
 
 def initialize_empty_world_graph(managed_world_id, *, authorize_world):
     """Initialize a reserved Graph, retaining any already-admitted sources."""
-    from apps.live_control_server.services.first_world_graph_publication import (
-        ExtractPromoteError, first_world_publication_guard,
-    )
+    from application_state.world_catalog.purge import WorldRemovalPending, world_publication_guard
 
     authorize_world(managed_world_id)
     initial, revision = _load_binding_snapshot(_validate_world_id(managed_world_id))
@@ -500,11 +498,9 @@ def initialize_empty_world_graph(managed_world_id, *, authorize_world):
     if not isinstance(binding, NativeGraphProvisioningRecord):
         raise WorldGraphBindingError("This World has no reserved Graph to initialize.")
     try:
-        with first_world_publication_guard(initial.world_id, binding.native_world_id):
+        with world_publication_guard(initial.world_id, binding.native_world_id):
             return _open_reserved_graph(initial, revision, binding, authorize_world)
-    except ExtractPromoteError as exc:
-        if exc.code != "world_removal_pending":
-            raise
+    except WorldRemovalPending as exc:
         raise WorldGraphBindingError("World removal prevents Graph initialization.") from exc
 
 
