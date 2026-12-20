@@ -125,11 +125,19 @@ def _passages(source):
 MAX_VISIBLE_CHARS = 12000
 
 
+def visible_session_title(pointer):
+    # The index clips the heading before Markdown parsing. At its limit
+    # an incomplete link can expose a private destination as plain prose.
+    if len(pointer.title) >= 240:
+        return "Completed session"
+    return project_retained_source_markdown(pointer.title).strip() or "Completed session"
+
+
 def visible_record(record):
     """Expose only the selected record, with local passage numbers and no storage locators."""
     project = project_retained_source_markdown
     source = record.source
-    result = dict(kind=source.kind, title=project(record.session.title),
+    result = dict(kind=source.kind, title=visible_session_title(record.session),
                   ended_at=record.session.ended_at.isoformat(), passages=[], truncated=False)
     if isinstance(source, Preparation):
         result["capture"] = "unknown" if source.rosters is None else "recorded"

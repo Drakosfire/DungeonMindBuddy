@@ -8,6 +8,7 @@ from uuid import uuid5
 from . import types as t
 from .native_retrieval import NativeReadBatchConcludedV1
 from ..storage_observation import storage_phase
+from .world_session_selection import PREFIX as SESSION_PREFIX, WorldSessionRead
 
 
 _SOURCE_BODY_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:')
@@ -43,6 +44,7 @@ def round_read_ids(events):
     return tuple(sorted((e.event_id for e in events if (
         isinstance(e, (RelatedPageRead, BuildSavedStatblockReadV1, t.ValidatedBuildSectionReadV1,
                        t.ValidatedSourceReadEventV2))
+        or type(e) is WorldSessionRead and e.record is not None
         or isinstance(e, t.NativeBodyReadObservedV1) and e.excerpt is not None
         or isinstance(e, (t.NativePlanStatementReadObservedV1, t.NativePlanAssertionReadObservedV1)) and e.reads
     )), key=str))
@@ -184,7 +186,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         handles = _settled_scheduler_navigation(selection, handles, after)
         if handles == ():
             return ()
-    supported = ('native-object:', 'saved-authored-page:', *_SOURCE_BODY_PREFIXES)
+    supported = ('native-object:', 'saved-authored-page:', SESSION_PREFIX, *_SOURCE_BODY_PREFIXES)
     if not handles or any(not h.startswith(supported) for h in handles):
         return None  # Discovery, expansion, Rules and unknown choices require review.
     reads = set()
@@ -230,6 +232,12 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             if not any(catalog.record_ids((handle,), assertion=assertion, attempted=attempted)
                     for assertion, attempted in expected_by_family):
                 return None  # An empty or already attempted target is not a new successful read.
+    session_handles = {h for h in handles if h.startswith(SESSION_PREFIX)}
+    session_reads = [e for e in after if type(e) is WorldSessionRead]
+    if ({e.handle for e in session_reads} != session_handles or len(session_reads) != len(session_handles)
+            or any(e.selection_event_id != selection.event_id or e.record is None for e in session_reads)):
+        return None
+    reads.update(e.event_id for e in session_reads)
     saved_handles = {h for h in handles if h.startswith('saved-authored-page:')}
     if saved_handles:
         from .build_related_pages import RelatedPageRead, effective_catalog as page_catalog, plan_handle, discussion_page_read_enabled
@@ -262,7 +270,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             return None
     grants = [e for e in after if isinstance(e, (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))]
     for handle in handles:
-        if handle.startswith(('native-object:', 'saved-authored-page:')):
+        if handle.startswith(('native-object:', 'saved-authored-page:', SESSION_PREFIX)):
             continue
         matched = []
         for grant in grants:
