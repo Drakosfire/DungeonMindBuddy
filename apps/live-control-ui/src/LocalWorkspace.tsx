@@ -6,6 +6,7 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
+import { WorldDraftHandoffProvider } from "./agentInteraction/conversationComposerDrafts";
 import { WorldConversationDock } from "./agentInteraction/WorldConversationDock";
 import { ConversationWorldAccess } from "./agentInteraction/ConversationWorldAccess";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
@@ -45,10 +46,12 @@ export function WorldConversationHost({route,pageAdmitted,children,workspace}:Wo
   const scope=JSON.stringify([auth.status,auth.subject,mode]);
   return <ConversationWorldAccess key={scope} route={route} mode={mode}>
     {(worldId,access,discovering)=><WorldAgentConversationProvider worldId={worldId}>
-      <WorldConversationDock reader={children} available={discovering || (!!worldId && mode!==null)}>
-        {access}
-        <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
-      </WorldConversationDock>
+      <WorldDraftHandoffProvider world={worldId}>
+        <WorldConversationDock reader={children} available={discovering || (!!worldId && mode!==null)}>
+          {access}
+          <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
+        </WorldConversationDock>
+      </WorldDraftHandoffProvider>
     </WorldAgentConversationProvider>}
   </ConversationWorldAccess>;
 }

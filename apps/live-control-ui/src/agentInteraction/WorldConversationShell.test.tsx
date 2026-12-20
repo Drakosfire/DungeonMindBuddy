@@ -13,7 +13,7 @@ import {CardCombatLink} from "../combat/CardCombatLink";
 import * as templates from "../combat/sceneTemplatesApi";
 import {DocumentConversationDock} from "../planSurface/components/PlanConversationDockAdapter";
 import {useAgentInteraction} from "./useAgentInteraction";
-import {composerDraftStorageKey} from "./conversationComposerDrafts";
+import {composerDraftStorageKey,ConversationComposerDraftProvider,useBindComposerDraft} from "./conversationComposerDrafts";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {registerWorkspace} from "./WorldConversationSession";
 import {StrictMode,useMemo} from "react";
@@ -21,7 +21,7 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/reac
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../../tests/ConversationHostEntry";
-import {WorldWorkspaceLayout} from "../LocalWorkspace";
+import {WorldConversationHost,WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
@@ -2590,6 +2590,115 @@ it("dismisses a pending library on collapse and leaves Escape to the fullscreen 
   expect(screen.queryByRole("dialog")).toBeNull();
   send("Keep going.");
   await screen.findByText("Reply saved.");
+});
+
+function FirstSavePage({surface,savedPage,bind}:{surface:"build"|"plan";savedPage:boolean;bind:(move:(a:string,b:string)=>void)=>void}){
+  const move=useBindComposerDraft(scope.world);
+  return <>
+    <button onClick={()=>bind(move)}>Store the handoff</button>
+    <button onClick={()=>move(surface+":starter",surface+":bridge")}>Confirm first save</button>
+    {surface==="build" ? savedPage ? <SavedBuild revision={1}/> : <NewBuildPage/>
+      : <WorldPlanConversationRegistration worldId={scope.world} worldName="Test World"
+          documentId={savedPage?"bridge":null} revision={savedPage?1:null} surfaceInstanceId="plan-1"
+          localPlanDraftKey="starter" editBridge={null} draftGeneration={1} selectionGeneration={0}
+          savedDirty={!savedPage} pageReady saveInFlight={false}/>}
+  </>;
+}
+
+function NewBuildPage(){
+  usePublishWorldBuildConversation(null,undefined,null,undefined,"starter");
+  return null;
+}
+
+it.each(["plan","build"] as const)("keeps the selected question and the destination draft on first save in %s",async surface=>{
+  worldAccess(false);
+  scope.routing=true;
+  let retained!:(a:string,b:string)=>void;
+  const host=(savedPage:boolean)=><SelectedWorldProvider locationSnapshot="/build?world=world">
+    <WorldConversationHost route={surface} pageAdmitted>
+      <ConversationComposerDraftProvider>
+        <FirstSavePage surface={surface} savedPage={savedPage} bind={move=>retained=move}/>
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const view=render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input(),{target:{value:"Existing thought"}});
+  view.rerender(host(false));
+  expect(input()).toHaveValue("");
+  await chooseGate();
+  fireEvent.change(input(),{target:{value:"New question"}});
+  fireEvent.click(screen.getByText("Store the handoff"));
+  act(()=>{
+    retained(surface+":starter",surface+":between");
+    retained(surface+":between",surface+":bridge");
+  });
+  view.rerender(host(true));
+  expect(input()).toHaveValue("New question");
+  expect(requests).toHaveLength(0);
+  view.unmount();
+  const restored=render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(input()).toHaveValue("New question");
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await screen.findByText("Reply 1");
+  expect(requests[0].authored_references?.references).toMatchObject([{node_id:"gate"}]);
+  expect(input()).toHaveValue("Existing thought");
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  restored.rerender(host(false));
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(),{target:{value:"Another question"}});
+  act(()=>retained(surface+":starter",surface+":bridge"));
+  expect(input()).toHaveValue("Another question");
+  scope.subject="other";
+  restored.rerender(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  expect(await screen.findByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("");
+});
+
+it("moves a pending selection without reviving its submitted text on first save",async()=>{
+  worldAccess(false);
+  scope.routing=true;
+  const create=vi.mocked(postWorldAgentNewConversation);
+  const confirm=create.getMockImplementation()!;
+  let accept!:()=>void;
+  const pause=new Promise<void>(resolve=>{accept=resolve;});
+  create.mockImplementationOnce(async(...args)=>{await pause;return confirm(...args);});
+  const host=(savedPage:boolean)=><SelectedWorldProvider locationSnapshot="/build?world=world">
+    <WorldConversationHost route="build" pageAdmitted>
+      <ConversationComposerDraftProvider>
+        <FirstSavePage surface="build" savedPage={savedPage} bind={()=>{}}/>
+      </ConversationComposerDraftProvider>
+    </WorldConversationHost>
+  </SelectedWorldProvider>;
+  const view=render(host(false));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const button=await screen.findByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  fireEvent.change(input(),{target:{value:"Ask once"}});
+  fireEvent.click(button);
+  fireEvent.keyDown(input(),{key:"Enter"});
+  await chooseGate();
+  fireEvent.change(input(),{target:{value:"Keep for later"}});
+  fireEvent.click(screen.getByText("Confirm first save"));
+  view.rerender(host(true));
+  expect(input()).toHaveValue("Keep for later");
+  expect(requests).toHaveLength(0);
+  await act(async()=>accept());
+  await screen.findByText("Reply saved.");
+  expect(requests.map(r=>r.message)).toEqual(["Ask once"]);
+  expect(requests[0]).not.toHaveProperty("authored_references");
+  expect(requests[0]).not.toHaveProperty("origin_work");
+  view.unmount();
+  render(host(true));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("button",{name:"Remove reference Gate"});
+  expect(input()).toHaveValue("Keep for later");
+  expect(requests).toHaveLength(1);
 });
 
 function openDock() {

@@ -16,7 +16,7 @@ import {PreparedRosterResult,refreshPreparedRoster} from "../combat/PreparedRost
 import {SavedAction} from "./SavedAction";
 import {ConversationComposer, ConversationDeliveryStatus} from "./ConversationComposer";
 import {MessageReferences,UnsentMessage} from "./WorldMessageReferences";
-import {bindPendingDraft,composerSlots,useWorldComposerDrafts,worldDraft,type WorldDraft,type WorldDrafts} from "./conversationComposerDrafts";
+import {bindPendingDraft,composerSlots,useWorldComposerDrafts,useWorldDraftBinding,worldDraft,type WorldDraft,type WorldDrafts} from "./conversationComposerDrafts";
 import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
@@ -199,6 +199,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
   const [staged,stage] = useState<WorldDrafts>({});
+  useWorldDraftBinding(world,drafts,staged,stage);
   const {draftKey:destination,alternateDraft}=workspace;
   const slots={...drafts.composerDrafts,...staged};
   const {current:primary,available}=composerSlots(slots,destination);

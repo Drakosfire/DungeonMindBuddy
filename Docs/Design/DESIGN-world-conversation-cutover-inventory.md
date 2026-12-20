@@ -571,6 +571,12 @@ Local Chromium reproduced the failure with two tabs. The stale New request recei
 
 [The mounted history reader](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) requests earlier messages only on demand. It checks the active pointer, thread, sequence, identities and retry links before prepending. Page reads cannot replace a live reply or change the submission baseline. Switching conversations retires the read. The viewport follows replies at the bottom and preserves the previous first row when prepending. Mounted tests simulate layout measurements. Verify actual scroll and keyboard behavior during signed-in desktop and narrow rehearsals.
 
+### C3 · First save of a page
+
+The [World host](../../apps/live-control-ui/src/LocalWorkspace.tsx) connects the existing Build and Adventure first-save callbacks to the [shared draft owner](../../apps/live-control-ui/src/agentInteraction/conversationComposerDrafts.ts). The page supplies the previous and confirmed keys. The conversation moves unsent text and references together, preserving earlier destination drafts. A thread change keeps staged messages separate until confirmation. The saved page cannot change the origin of a submitted request.
+
+[Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) simulate confirmed first saves through the page hook inside the nested page provider. They exercise reload, a prior draft, a retired owner, an account change and a delayed thread assignment. These tests use controlled page and conversation responses.
+
 ### Shared conversation regression checks
 
 The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
