@@ -220,3 +220,78 @@ def test_published_rules_delivery_refuses_reorder_and_truncation(tmp_path):
     assert asyncio.run(capture(ask, sources))["allowed"]
     large = {f"R{i}": sources["R1"].model_copy(update={"text":"a"*8000}) for i in range(30)}
     assert not asyncio.run(capture(ask, large))["allowed"]
+
+
+def test_published_rules_precision_private_worker(tmp_path,monkeypatch):
+    import threading
+    import tempfile
+    from pathlib import Path
+    from rules_precision import local_worker as worker
+    from apps.live_control_server.services import precision_local as local
+    seen=[]
+    def search(question):
+        seen.append(question)
+        return dict(ids=["1","0"],routes=[dict(source="a",target="b",depth=1,added_ids=["1"])],
+                    selected_cells=[])
+    with tempfile.TemporaryDirectory() as private:
+        directory=Path(private)
+        _, fixture, path=precision_fixture(tmp_path)
+        (directory/"inputs.json").write_bytes(path.read_bytes())
+        monkeypatch.setattr(local,"EDITION",fixture.edition)
+        monkeypatch.setattr(worker,"EDITION",fixture.edition)
+        selected=rules.Selection(book=worker.BOOK,edition=worker.EDITION)
+        monkeypatch.setenv("DMB_PRECISION_PRIVATE_DIR",private)
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","production")
+        with pytest.raises(rules.Unavailable):
+            local.retrieve(selected,"Never send")
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT","local")
+        for invalid in ({"world":"secret"},"","x"*(worker.MAX_QUESTION+1)):
+            with pytest.raises(ValueError, match="Invalid question"):
+                local.retrieve(selected, invalid)
+        with worker.server(directory,search) as srv:
+            with pytest.raises(rules.EditionChanged):
+                local.retrieve(selection,"Wrong book")
+            thread=threading.Thread(target=srv.handle_request,daemon=True)
+            thread.start()
+            reply=local.retrieve(selected,"What happens?")
+            thread.join(timeout=3)
+            assert not thread.is_alive()
+            assert reply["R2"].section=="PDF p. 7 · Movement"
+            assert seen==["What happens?"]
+        assert not worker.socket_path(directory).exists()
+        directory.chmod(0o755)
+        with pytest.raises(ValueError):
+            worker.socket_path(directory)
+
+
+def test_published_rules_precision_worker_request_boundary():
+    from rules_precision import local_worker as worker
+    request=dict(book=worker.BOOK,edition=worker.EDITION,question="Test")
+    for changed in (dict(world="secret"),dict(book="another"),dict(edition="x"),
+                    dict(question=" "),dict(question="x"*(worker.MAX_QUESTION+1))):
+        with pytest.raises(ValueError):
+            worker.respond(request|changed,lambda q:pytest.fail("unexpected search"))
+
+
+def test_published_rules_precision_socket_rejects_duplicate_fields(tmp_path):
+    import socket
+    import tempfile
+    import threading
+    from pathlib import Path
+    from rules_precision import local_worker as worker
+    seen=[]
+    body=dict(book=worker.BOOK,edition=worker.EDITION,question="valid")
+    with tempfile.TemporaryDirectory() as temp:
+        root=Path(temp)
+        with worker.server(root,seen.append) as srv:
+            for key in body:
+                thread=threading.Thread(target=srv.handle_request,daemon=True)
+                thread.start()
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(3)
+                    sock.connect(str(worker.socket_path(root)))
+                    sock.sendall(('{"'+key+'":"wrong",'+json.dumps(body)[1:]+'\n').encode())
+                    assert sock.recv(1)==b""
+                thread.join(timeout=3)
+                assert not thread.is_alive()
+    assert seen==[]

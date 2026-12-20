@@ -70,3 +70,19 @@ Keep the legacy 12-passage search limit separate. The writer receives local
 aliases. Return only cited passages to the browser. An oversized request
 must fail closed at the existing dispatch limit. Measure real packet sizes
 and verify follow-up capacity before connecting the reader.
+
+## Isolated local worker
+
+For explicitly admitted local checks only. Set DMB_DEPLOYMENT_ENVIRONMENT
+to local on both processes. Use a fresh absolute owner-only directory
+(mode 0700) with a verified copy of inputs.json and set Buddy's
+DMB_PRECISION_PRIVATE_DIR to that directory. Keep the read-only model
+bundle outside the checkout. Use the CPU environment recorded for L,
+PYTHONHASHSEED=0 and PYTHONPATH=src. Start the worker with
+`python -m rules_precision.local_worker "$BUNDLE" "$PRIVATE_DIRECTORY"`.
+The local socket appears after startup probes. It accepts the exact book,
+edition and question and returns ordered source IDs. No World identifiers,
+credentials or evaluation inputs belong in the request. Review aggregate
+walk and cell logs locally. Inspect paths in the gated evaluation environment.
+Stop the foreground worker with Ctrl+C and clean up only the owned fixture.
+The socket does not admit a catalog entry or authorize research runs.
