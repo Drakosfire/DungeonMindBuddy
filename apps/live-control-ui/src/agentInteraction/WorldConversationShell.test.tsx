@@ -173,6 +173,7 @@ afterEach(()=>{
   localStorage.clear();
   sessionStorage.clear();
   saved.length=requests.length=0;
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 function send(text:string,enter=false) {
@@ -343,6 +344,132 @@ for (const place of placements) {
     expect(textBetween).not.toHaveBeenCalled();
   });
 }
+
+function peerChannel() {
+  const post=vi.fn();
+  let receive:((event:{data:unknown})=>void)|undefined;
+  vi.stubGlobal("BroadcastChannel",class {
+    constructor(readonly name:string) {}
+    set onmessage(fn:typeof receive) {if (this.name==="buddy-conversation-selection") receive=fn;}
+    postMessage(data:unknown) {if (this.name==="buddy-conversation-selection") post(data);}
+    close() {if (this.name==="buddy-conversation-selection") receive=undefined;}
+  });
+  return {post, hint:(data:unknown="refresh")=>act(async()=>{receive!({data});})};
+}
+
+it("announces a verified New only once without any World or thread data",async()=>{
+  const peer=peerChannel();
+  render(fourth());
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  expect(peer.post).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  await waitFor(()=>expect(peer.post.mock.calls).toEqual([["refresh"]]));
+  send("Turn the bridge into a puzzle.");
+  await screen.findByText("Reply saved.");
+  expect(peer.post).toHaveBeenCalledTimes(1);
+});
+
+it.each(placements)("refreshes idle %s from authorized history before a new submission",async place=>{
+  const peer=peerChannel();
+  render(placed(place));
+  send("Imagine a traveler.");
+  await screen.findByText("Reply saved.");
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  input.focus();
+  history.mockClear();
+  await peer.hint({conversation_id:choiceKey});
+  expect(history).not.toHaveBeenCalled();
+  await peer.hint();
+  expect(screen.getByText("Reply 1")).toBeVisible();
+  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+  await peer.hint();
+  expect(screen.queryByText("Reply 1")).toBeNull();
+  expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
+  expect(history).toHaveBeenCalledTimes(2);
+  expect(peer.post).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+  send("What is on the bridge?",true);
+  await screen.findByText("Reply saved.");
+  expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it("keeps a draft and its submission on the original selection when a peer read arrives late",async()=>{
+  const peer=peerChannel();
+  render(fourth());
+  const button=screen.getByRole("button",{name:"New conversation"});
+  await waitFor(()=>expect(button).toBeEnabled());
+  let release!:()=>void;
+  const pause=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementationOnce(async()=>{
+    await pause;
+    return respond({schema:"dmb_active_conversation_messages_v5",world_id:scope.world,
+      active_conversation_id:choiceKey,conversation_id:choiceKey,conversation_state:"active",
+      pointer_revision:4,messages:[],next_before_sequence:null});
+  });
+  await peer.hint();
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(input,{target:{value:"The gate is blue."}});
+  await act(async()=>release());
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(input).toHaveValue("The gate is blue.");
+  fireEvent.keyDown(input,{key:"Enter"});
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].conversation_baseline.expected_active_conversation_id).toBe(thread);
+});
+
+it.each(["choice","search"] as const)("preserves a blurred %s draft across a delayed peer refresh",async mode=>{
+  const peer=peerChannel();
+  effect=mode;
+  render(shell("build"));
+  send("Who is watching?");
+  const field=await screen.findByRole("textbox",{name:mode==="choice"?"Your answer":"Search hint"});
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementationOnce(async()=>{
+    await wait;
+    return respond({schema:"dmb_active_conversation_messages_v5",world_id:scope.world,
+      active_conversation_id:choiceKey,conversation_id:choiceKey,conversation_state:"active",
+      pointer_revision:4,messages:[],next_before_sequence:null});
+  });
+  await peer.hint();
+  field.focus();
+  fireEvent.change(field,{target:{value:"The baker"}});
+  field.blur();
+  await act(async()=>release());
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("The baker");
+  expect(requests).toHaveLength(1);
+  fireEvent.change(field,{target:{value:""}});
+  await waitFor(()=>expect(history).toHaveBeenCalledTimes(1));
+});
+
+it("keeps the pending reply and queued follow-up on the original selection",async()=>{
+  const peer=peerChannel();
+  let release!:()=>void;
+  barrier=new Promise<void>(resolve=>{release=resolve;});
+  render(shell("plan"));
+  send("A bridge in fog.");
+  await waitFor(()=>expect(requests).toHaveLength(1));
+  history.mockClear();
+  await peer.hint();
+  send("Give me a twist.",true);
+  expect(history).not.toHaveBeenCalled();
+  await act(async()=>release());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.conversation_baseline.expected_active_conversation_id)).toEqual([thread,thread]);
+});
 
 const head = {schema:"dmb_active_conversation_selection_v1",world_id:"world",active_conversation_id:thread,
   pointer_revision:3,next_turn_sequence:1};

@@ -27,6 +27,7 @@ export function WorkbookTextArea(props:ComponentProps<'textarea'>) {
 }
 
 export type QuestionCard = {
+  onDraft?:(turn:string, present:boolean)=>void
   question: import('../api/conversationLibraryApi').UserQuestion
   world: string
   send: (message:string, answer:import('../api/types').QuestionAnswer) => void
@@ -59,6 +60,14 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
   question: string; options: string[]; choiceRequests?: string[]; disabled: boolean; onReply?: Reply; choiceUnavailable?: string
 }) {
   const [answer, setAnswer] = useState('')
+  const onDraft=askUser?.onDraft
+  const turn=askUser?.question.question_turn
+  const writing=!!answer
+  useLayoutEffect(()=>{
+    if (!writing || !turn || !onDraft) return
+    onDraft(turn,true)
+    return ()=>onDraft(turn,false)
+  },[writing,turn,onDraft])
   const choiceId = useId()
   const searching = askUser?.question.mode === 'search'
   return <fieldset className="conversation-workbook" disabled={disabled || (!onReply && !askUser)}>
