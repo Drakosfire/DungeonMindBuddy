@@ -4357,10 +4357,10 @@ class AgentConversationService:
     def read_plan_saved_pages_with_passages(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, selection_event_id, requests,
                               following_passage_handles):
-        """Settle the exact ordered Prep pages and grant their following passages in App."""
+        """Settle ordered saved pages and grant their following passages in App."""
         from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
-            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, discussion_page_read_enabled, records,
         )
         from .native_execution import SurfaceNativeExecutionV1
         from .native_reads import authorize_following_passages, saved_page_passage_handles
@@ -4396,8 +4396,8 @@ class AgentConversationService:
             require_leaf(conn, turn)
 
             execution = turn.graph_context_execution
-            if type(execution) is not SurfaceNativeExecutionV1 or not plan_read_enabled(execution):
-                raise ApplicationStateValidationError("Turn does not admit Plan saved-page reads")
+            if type(execution) is not SurfaceNativeExecutionV1 or not discussion_page_read_enabled(execution):
+                raise ApplicationStateValidationError("Turn does not admit saved-page reads")
             try:
                 selection = _current_selection_from_execution(execution)
             except ValueError as exc:

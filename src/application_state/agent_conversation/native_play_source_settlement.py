@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from .build_related_pages import PagePointer
 from .native_corpus import NativeCorpusAuthorityV1
 from .native_context import Digest, NativePlayWorldPendingV1
 from .native_plan_assertions import NativeGraphQueryV4, NativePlanQueryV2
@@ -29,6 +30,8 @@ class NativePlaySourceSettledV1(Strict):
     started_event_id: UUID
     authority: NativeCorpusAuthorityV1 | NativeCorpusUnavailableV1
     query: NativeGraphQueryV4 | NativePlanQueryV2 | NativePlanQueryUnavailableV1
+    # Host-only offer captured once after a World evidence decision.
+    world_pages: tuple[PagePointer, ...] = Field(default=(), exclude_if=lambda pages: not pages)
 
 
 def play_source_state(receipt, execution):

@@ -32,7 +32,7 @@ export function readSavedCitationPreview(v:unknown,world:string,surface:string,a
   if(!segments.every(s=>s?.kind==='session_summary'
       ? surface==='plan'&&isSessionSummary(s)&&s.supports.every(support=>{try {sessionCitationTarget(world,support);return true;}catch{return false;}})
       : s?.kind==='related_page_claim'
-      ? ['build','plan'].includes(surface)&&isRelatedPageClaim(s,world)
+      ? isRelatedPageClaim(s,world)
       : exact(s,s?.kind==='saved_source_claim'?['kind','text','content_sha256']:['kind','text'])
       &&['source_passage_claim','native_assertion_claim','saved_source_claim','proposal','limitation','discussion','draft_reference_claim'].includes(String(s.kind))
       &&typeof s.text==='string'&&!!s.text.trim()&&(s.kind!=='saved_source_claim'||hash(s.content_sha256)))

@@ -1210,7 +1210,13 @@ class SurfaceNativeExecutionV1(Strict):
                                or str(page.document_id) == str(action.intent.primary_work.object_id)
                                for page in event.pages)):
                     raise ValueError("Plan page catalog differs from the settled source-seeking work")
-            if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3):
+            if type(event) is NativePlaySourceSettledV1 and event.world_pages:
+                if (type(self.policy.action) is not NativeWorldActionV1
+                        or any(page.world_id != self.policy.action.intent.world_id for page in event.world_pages)
+                        or len({page.document_id for page in event.world_pages}) != len(event.world_pages)):
+                    raise ValueError("Saved page discovery requires distinct pages in the admitted World")
+            if isinstance(event, t.RelatedPageRead) and type(self.policy.action) not in (
+                    NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativeWorldActionV1):
                 raise ValueError("Saved-page read lacks its actual surface capability")
             if isinstance(event, _PLAN_WORK_EVENTS) and not isinstance(self.policy.action, NativePlanActionV1):
                 raise ValueError("Plan work event cannot acquire another action family")
@@ -1273,7 +1279,7 @@ class SurfaceNativeExecutionV1(Strict):
                     validate_selection_origin(self,event)
                     if event.source_event_ids:
                         raise ValueError('Native World evidence cannot acquire a second classic source inclusion set')
-        elif type(self.policy.action) in (NativePlanActionV2, NativePlanActionV3):
+        elif type(self.policy.action) in (NativePlanActionV2, NativePlanActionV3, NativeWorldActionV1):
             from .build_related_pages import validate_events as validate_related_events
             validate_related_events(self)
         if isinstance(roles, t.GraphControllerWriterRolesV1):

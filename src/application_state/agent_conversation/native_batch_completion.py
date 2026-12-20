@@ -232,7 +232,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
                 return None  # An empty or already attempted target is not a new successful read.
     saved_handles = {h for h in handles if h.startswith('saved-authored-page:')}
     if saved_handles:
-        from .build_related_pages import RelatedPageRead, effective_catalog as page_catalog, plan_handle, plan_read_enabled
+        from .build_related_pages import RelatedPageRead, effective_catalog as page_catalog, plan_handle, discussion_page_read_enabled
 
         if pending_build:
             from .build_source_free import shared_build_page_catalog
@@ -242,7 +242,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
                 return None
             pages = shared_build_page_catalog(events[:authorizations[-1].sequence])
         else:
-            if not scheduler and not plan_read_enabled(execution):
+            if not scheduler and not discussion_page_read_enabled(execution):
                 return None
             pages = page_catalog(execution)
         offered = {plan_handle(page): page for page in pages or ()}

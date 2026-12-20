@@ -119,7 +119,7 @@ class PlanJevDriver:
         self.shared_build_pages = shared_explicit_page_work(execution) is not None
         if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
             self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
-        if self.shared_build_pages:
+        if self.shared_build_pages or execution.policy.action.surface_id == "world":
             self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
@@ -188,18 +188,24 @@ class PlanJevDriver:
                    for event in self.adapter._broker_execution().events)
 
     def _related_saved_page_candidates(self):
-        kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
-                "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
-                "New connected-page review needs a relevant saved page origin.")
+        pages = self.related_saved_pages
+        if not pages:
+            return ()
         from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
 
-        pages = self.related_saved_pages
-        if (pages and not self.shared_build_pages and self.adapter.request.surface.surface_id == "plan"
-                and self.page_matches is None and any(
-                    type(event) is NativePlanAuthorScopeObservedV1
-                    and event.scope_observation.requested_work == "discuss"
-                    and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
-                    for event in self.adapter._broker_execution().events)):
+        world = getattr(self.adapter.request, "world_question", False)
+        kind = "Saved authored Worldbuilding page"
+        if world:
+            kind += ". Read for authored facts. This cannot prove what happened in play."
+        elif not self.shared_build_pages:
+            kind += ("; read its exact current saved text, not played truth. "
+                     "New connected-page review needs a relevant saved page origin.")
+        plan_lookup = not world and self.adapter.request.surface.surface_id == "plan" and any(
+            type(event) is NativePlanAuthorScopeObservedV1
+            and event.scope_observation.requested_work == "discuss"
+            and event.scope_observation.source_use in {"saved_page_only", "source_needed"}
+            for event in self.adapter._broker_execution().events)
+        if self.page_matches is None and (world or plan_lookup):
             from .build_related_pages import navigation_matches
             self.page_matches = navigation_matches(self.adapter.request, pages.values())
 
@@ -341,12 +347,17 @@ class PlanJevDriver:
             observe_retrieval({'stage': 'native_retrieval'})
         context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
+        from .build_related_pages import discover_world_pages
+        pages = discover_world_pages(adapter.request) if adapter.request.world_question else ()
         settlement = NativePlaySourceSettledV1(
+            world_pages=pages,
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
             authority=authority, query=query,
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
+        if pages:
+            self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
 
