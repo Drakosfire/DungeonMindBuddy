@@ -1775,3 +1775,106 @@ def test_locked_scans_resolve_one_directory_and_check_each_file(tmp_path):
     with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
         with store.locked_threat_drafts(tmp_path, ids):
             pytest.fail("An external draft reached the caller")
+
+
+def test_world_inventory_single_scan_and_interrupted_index(tmp_path, monkeypatch):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    first = create_threat_draft(tmp_path, _world_create_request())
+    other = create_threat_draft(tmp_path, _create_request(world_id="other"))
+    paths = [_draft_path(tmp_path, draft.draft_id) for draft in (first, other)]
+    read = Path.read_bytes
+    calls = []
+
+    def observe(path):
+        calls.append(path)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", observe)
+    worlds = {"world_1", "other", "empty"}
+    before = review_world_drafts(tmp_path, worlds)
+    assert sorted(calls) == sorted(paths)
+    assert before["empty"].files == ()
+    assert [entry.draft_id for entry in before["world_1"].files] == [first.draft_id]
+    assert before["other"].files[0].draft_id == other.draft_id
+    assert before == review_world_drafts(tmp_path, worlds)
+    write_json(paths[0], first.model_dump(mode="json", by_alias=True) | {"name": "Ironhide Scout"})
+    changed = review_world_drafts(tmp_path, worlds)
+    assert changed["world_1"] != before["world_1"]
+    assert changed["other"] == before["other"]
+    write_json(_index_path(tmp_path), {"draft_ids": [other.draft_id]})
+    orphan, = review_world_drafts(tmp_path, {"world_1"})["world_1"].files
+    assert not orphan.indexed and orphan.sha256 == changed["world_1"].files[0].sha256
+
+
+def test_world_inventory_archived_shared_and_fenced(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+    from apps.live_control_server.models.statblock_mechanics_acceptance import AcceptedMechanicsRefV1
+    from apps.live_control_server.integrations.dungeonmind_statblocks.mechanics_locator import MechanicsLocatorV1
+
+    origin = MechanicsLocatorV1(
+        provider="dungeonmind", statblock_id="sb_one", revision_id="rev_one",
+        contract="dungeonmind.dungeonbuddy-statblocks", contract_version="1.0.0",
+        definition_digest="sha256:" + "a" * 64,
+    )
+    ref = AcceptedMechanicsRefV1.from_locator(
+        origin, accepted_from_draft_version=1, accepted_at="2020-01-01T00:00:00Z", accepted_from_candidate_id=None,
+    )
+
+    def save(world):
+        draft = create_threat_draft(tmp_path, _world_create_request(world_id=world))
+        return store.attach_accepted_mechanics_ref(
+            tmp_path, draft_id=draft.draft_id, expected_version=1, locator=ref,
+        )
+
+    saved = save("first")
+    store.archive_saved_threat_draft(
+        tmp_path, world_id="first", draft_id=saved.draft_id, expected_version=saved.version,
+    )
+    inventory = review_world_drafts(tmp_path, {"first"})["first"]
+    assert inventory.files[0].archived and not inventory.blockers
+    other = save("unselected")
+    write_json(_index_path(tmp_path), {"draft_ids": [saved.draft_id]})
+    assert review_world_drafts(tmp_path, {"first"})["first"].blockers == (
+        "Multiple drafts claim the same statblock.",
+    )
+    write_json(store.threat_drafts_root(tmp_path) / store.PURGE_FENCES_NAME, {other.draft_id: "sb_one"})
+    results = review_world_drafts(tmp_path, {"first", "unselected", "empty"})
+    assert len(results["first"].blockers) == 2
+    assert len(results["unselected"].blockers) == 3
+    assert not results["empty"].blockers
+
+
+@pytest.mark.parametrize("damage", ["missing", "linked", "hardlink", "identity", "temporary"])
+def test_world_inventory_rejects_uncertain_storage(tmp_path, damage):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    draft = create_threat_draft(tmp_path, _world_create_request())
+    path = _draft_path(tmp_path, draft.draft_id)
+    if damage == "missing":
+        path.unlink()
+    elif damage == "linked":
+        path.unlink()
+        path.symlink_to(_index_path(tmp_path))
+    elif damage == "hardlink":
+        (tmp_path / "alias").hardlink_to(path)
+    elif damage == "identity":
+        path.write_text(path.read_text().replace(draft.draft_id, str(uuid.uuid4())))
+    else:
+        (path.parent / ".interrupted.tmp").write_bytes(path.read_bytes())
+    with pytest.raises(ThreatDraftStoreError):
+        review_world_drafts(tmp_path, {"world_1"})
+
+
+def test_world_inventory_rejects_redirect_before_lock_creation(tmp_path):
+    from apps.live_control_server.services.world_draft_inventory import review_world_drafts
+
+    external = tmp_path / "external"
+    external.mkdir()
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "out").symlink_to(external, target_is_directory=True)
+    with pytest.raises(ThreatDraftStoreError, match="Linked draft store"):
+        review_world_drafts(root, {"world_1"})
+    assert not list(external.iterdir())

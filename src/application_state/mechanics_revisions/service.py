@@ -174,3 +174,32 @@ def cancel_if_absent(*,world_id,draft_id,operation_id,authorize=None):
         conn.execute('INSERT INTO mechanics_revision.cancellation(operation_id,world_id,draft_id) VALUES(%s,%s,%s) '
             'ON CONFLICT(operation_id) DO NOTHING',(operation_id,world_id,draft_id))
         return None
+
+
+def world_purge_history(conn, *, world_id: str, targets: dict[UUID, str]) -> dict[UUID, list[RevisionOperationSummary]]:
+    """One snapshot of revision metadata and competing ownership, without definitions or image bytes."""
+    rows = conn.execute(f"""
+        SELECT world_id, draft_id, statblock_id, {_SUMMARY_SQL} AS summary
+          FROM mechanics_revision.operation
+         WHERE world_id=%(world)s OR statblock_id=ANY(%(ids)s) OR draft_id=ANY(%(drafts)s)
+        UNION ALL
+        SELECT world_id, draft_id, statblock_id, NULL
+          FROM mechanics_revision.pdf_portrait
+         WHERE world_id=%(world)s OR statblock_id=ANY(%(ids)s) OR draft_id=ANY(%(drafts)s)
+        UNION ALL
+        SELECT NULL, NULL, NULL, NULL WHERE EXISTS (
+            SELECT FROM mechanics_revision.purge
+             WHERE statblock_id=ANY(%(ids)s) OR draft_id=ANY(%(drafts)s)
+                OR (world_id=%(world)s AND NOT complete)
+        ) OR EXISTS (
+            SELECT FROM world_mechanics.association
+             WHERE world_id<>%(world)s AND payload #>> '{{proof,locator,statblock_id}}'=ANY(%(ids)s)
+        )
+    """, {"world": world_id, "ids": list(targets.values()), "drafts": list(targets)})
+    history = {key: [] for key in targets}
+    for owner, draft, statblock, summary in rows:
+        if owner != world_id or targets.get(draft) != statblock:
+            raise ApplicationStateConflictError("Statblock history is shared, detached or being removed.")
+        if summary is not None:
+            history[draft].append(_summary((summary,)))
+    return history

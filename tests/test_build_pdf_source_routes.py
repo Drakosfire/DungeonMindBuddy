@@ -9,7 +9,7 @@ from apps.live_control_server.routes import agent
 from dungeonmind.application.vnext.native_source_admission import build_native_pdf_source_records
 
 
-def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
+def test_pdf_upload_and_reopen_use_verified_world(monkeypatch, application_state_dsn):
     from dungeonmind.application.vnext import native_source_admission
 
     records = {}
@@ -445,22 +445,34 @@ def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatc
         assert client.get(route).status_code == 409
 
 
-def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatch):
+def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatch, application_state_dsn):
     from io import BytesIO
 
     from pypdf import PdfWriter
 
     source = native_world_source_admission
     binding = SimpleNamespace(native_world_id="space:one")
+    command = SimpleNamespace(space_id=binding.native_world_id)
     events = []
-    repo = SimpleNamespace(get_head=lambda _: None, retain_native_pdf_source=lambda *_: events.append("retain"))
+
+    def observe(event):
+        import psycopg
+        from tests.application_state.test_purge_journal import _insert
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            for world, space in (("one", "other"), ("other", "space:one")):
+                with pytest.raises(psycopg.errors.LockNotAvailable):
+                    _insert(conn, world, space, target_kind="world")
+        events.append(event)
+
+    repo = SimpleNamespace(get_head=lambda _: None, retain_native_pdf_source=lambda *_: observe("retain"))
     monkeypatch.setattr(source, "_repository", lambda: repo)
     monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
     monkeypatch.setattr(source, "_genesis_descriptors", lambda: (None, None))
     monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at="2026-11-11T00:00:00Z"))
-    monkeypatch.setattr(source, "initialize_empty_knowledge_space", lambda **_: events.append("initialize"))
+    monkeypatch.setattr(source, "initialize_empty_knowledge_space", lambda **_: observe("initialize"))
     with pytest.raises(ValueError):
-        source.retain_pdf_in_bound_world("one", binding, None, b"%PDF-1.7\ninvalid")
+        source.retain_pdf_in_bound_world("one", binding, command, b"%PDF-1.7\ninvalid")
     assert events == []
 
     writer = PdfWriter()
@@ -471,9 +483,27 @@ def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatc
     reads = iter([binding, SimpleNamespace(native_world_id="space:other")])
     monkeypatch.setattr(source, "_source_world_binding", lambda *_: next(reads))
     with pytest.raises(source.NativeWorldSourceAdmissionError, match="binding changed"):
-        source.retain_pdf_in_bound_world("one", binding, None, body)
+        source.retain_pdf_in_bound_world("one", binding, command, body)
     assert events == []
 
     monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
-    source.retain_pdf_in_bound_world("one", binding, None, body)
+    source.retain_pdf_in_bound_world("one", binding, command, body)
     assert events == ["initialize", "retain"]
+
+
+@pytest.mark.parametrize("world,space", [("one", "other"), ("other", "space:one")])
+def test_pdf_upload_stops_before_native_access_on_world_removal(monkeypatch, application_state_dsn, world, space):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    source = native_world_source_admission
+    binding = SimpleNamespace(native_world_id="space:one")
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, world, space, target_kind="world")
+    monkeypatch.setattr(source, "_repository", lambda: pytest.fail("opened a claimed World"))
+    with pytest.raises(source.NativeWorldSourceAdmissionError) as blocked:
+        source.retain_pdf_in_bound_world("one", binding, SimpleNamespace(space_id="space:one"), b"")
+    assert blocked.value.code == "world_removal_pending"
+    with pytest.raises(source.NativeWorldSourceAdmissionError) as changed:
+        source.retain_pdf_in_bound_world("one", binding, SimpleNamespace(space_id="other"), b"")
+    assert changed.value.code == "native_graph_binding_changed"

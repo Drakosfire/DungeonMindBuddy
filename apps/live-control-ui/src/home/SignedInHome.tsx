@@ -1,3 +1,4 @@
+import { useEffect, useReducer } from "react";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { AppChrome } from "../chrome/AppChrome";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
@@ -5,7 +6,7 @@ import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
-import { readHomeContinuation } from "./homeContinuation";
+import { homeContinuationKey, readHomeContinuation } from "./homeContinuation";
 import woodlandInn from "./woodland-inn.webp";
 import { starts, isWorkspaceStartRoute } from "../ui/WorkspaceStart";
 import "./SignedInHome.css";
@@ -13,6 +14,16 @@ import "./SignedInHome.css";
 export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: boolean; requestedWorldId: string | null }) {
   const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
+  const [, refresh] = useReducer(version => version + 1, 0);
+  useEffect(() => {
+    if (!auth.subject) return;
+    const key = homeContinuationKey(auth.subject);
+    const changed = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) refresh();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [auth.subject]);
   const remembered = auth.subject ? readHomeContinuation(auth.subject) : null;
   // A library deletion can change Continue while Home stays mounted.
   useWorkspaceInventoryVersion(remembered?.worldId ?? null);

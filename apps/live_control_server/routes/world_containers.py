@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application_state.world_catalog.purge import WorldLibraryImpact
+from apps.live_control_server.routes.world_deletion import WorldDeletionProvider, router as deletion_router
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.world_container_registry import (
@@ -26,6 +27,7 @@ from apps.live_control_server.services.world_graph_binding import (
 )
 
 router = APIRouter(prefix="/api/live", tags=["world-containers"])
+router.include_router(deletion_router)
 
 
 @router.get("/world-containers", response_model=WorldContainersListResponse)
@@ -36,7 +38,10 @@ def get_world_containers(request: Request = None) -> WorldContainersListResponse
     if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
         if request is None or getattr(request.state, "hosted_world_collection", None) != {"owner_listing": True}:
             raise HTTPException(status_code=403, detail={"code": "owned_world_access_required"})
-        return revalidate_hosted_owner_collection(request)
+        listing = revalidate_hosted_owner_collection(request)
+        listing.deletion_available = isinstance(getattr(request.app.state, "world_deletion_provider", None),
+                                                WorldDeletionProvider)
+        return listing
     try:
         records = list_world_containers()
     except WorldContainerRegistryError as exc:

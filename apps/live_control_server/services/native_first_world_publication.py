@@ -829,22 +829,29 @@ def _native_source_status(repository, plan, revision_id, evidence_id):
 
 def confirm_native_first_world(request, *, principal_subject, authorize_world=None, repository=None):
     """Receipt-first confirmation; immutable recovery never reloads current runs."""
-    from dungeonmind.application.vnext.materialization import GovernedPublicationIdentity
-    from dungeonmind.application.vnext.prospective import get_prospective_publication
-    from dungeonmind.application.vnext.prospective_aliases import publish_prospective_alias_contribution
-    from apps.live_control_server.models.native_first_world_publication import (
-        NativeFirstWorldConfirmRequest, NativeFirstWorldConfirmReceipt,
-    )
-    from apps.live_control_server.services.native_first_world_compilation import bind_first_world_native_intent
-    from apps.live_control_server.services.world_graph_binding import (
-        _NativeFirstWorldReadOnlyRepository, activate_native_first_world, WorldGraphBindingError,
-    )
+    from apps.live_control_server.models.native_first_world_publication import NativeFirstWorldConfirmRequest
 
     _require(type(principal_subject) is str and bool(principal_subject.strip()),
              "native_first_world_principal_missing", "A current confirming principal is required.")
     request = NativeFirstWorldConfirmRequest.model_validate(request.model_dump(mode="json", by_alias=True))
     plan = decode_native_plan(request.plan, principal_subject=principal_subject)
     _authorize(authorize_world, plan.world_id)
+    with legacy.first_world_publication_guard(plan.world_id, plan.native_target.native_world_id):
+        return _confirm_reserved_world(plan, principal_subject, authorize_world, repository)
+
+
+def _confirm_reserved_world(plan, principal_subject, authorize_world, repository):
+    from dungeonmind.application.vnext.materialization import GovernedPublicationIdentity
+    from dungeonmind.application.vnext.prospective import get_prospective_publication
+    from dungeonmind.application.vnext.prospective_aliases import publish_prospective_alias_contribution
+    from apps.live_control_server.models.native_first_world_publication import (
+        NativeFirstWorldConfirmReceipt,
+    )
+    from apps.live_control_server.services.native_first_world_compilation import bind_first_world_native_intent
+    from apps.live_control_server.services.world_graph_binding import (
+        _NativeFirstWorldReadOnlyRepository, activate_native_first_world, WorldGraphBindingError,
+    )
+
     _reservation(plan.world_id, plan.native_target)
     _require(plan.confirmable and bool(plan.accepted_assertion_ids),
              "empty_first_world_contribution", "This review has no accepted assertions to publish.")

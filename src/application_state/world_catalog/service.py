@@ -311,6 +311,14 @@ def _require_writable_identity(conn, record: WorldContainerRecord) -> None:
 
 
 def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
+    try:
+        _persist_record(conn, record, revision=revision)
+    except (psycopg.errors.ObjectNotInPrerequisiteState, psycopg.errors.LockNotAvailable) as exc:
+        # Catalog triggers can reject the first row before the alias check.
+        raise ApplicationStateConflictError("World identity unavailable during or after deletion.") from exc
+
+
+def _persist_record(conn, record: WorldContainerRecord, *, revision: int) -> None:
     written = conn.execute('''INSERT INTO workspace.managed_world
         (world_id,name,source_root_relpath,created_at,owner_subject,revision)
         VALUES (%s,%s,%s,%s,%s,%s)

@@ -7,6 +7,7 @@ from uuid import uuid4
 from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.mechanics_revisions.purge import require_available_statblocks
 from application_state.unit_of_work import checked_unit_of_work
 from application_state.world_mechanics.types import (
     SavedMechanicsProof, AssociateWorldMechanicsRequest,
@@ -76,6 +77,10 @@ def append_verified(*, request: AssociateWorldMechanicsRequest, proof: SavedMech
             if authorize is not None:
                 authorize()
             return AssociateWorldMechanicsResponse(association=existing, replayed=True)
+        # The caller holds the draft store lock. Never wait here for a
+        # deletion that may need the same store to finish its review.
+        require_available_statblocks(conn, [proof.locator.statblock_id], wait=False,
+                                     retry="Retry linking the creature.")
         previous = _load(conn.execute(
             "SELECT payload FROM world_mechanics.association WHERE world_id=%s AND node_id=%s "
             "ORDER BY version DESC LIMIT 1", (world, request.target.node_id),

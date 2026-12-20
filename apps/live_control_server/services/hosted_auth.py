@@ -550,6 +550,7 @@ def install_hosted_request_boundary(
             ("GET", "/api/live/world-containers"),
             ("POST", "/api/live/world-containers"),
             ("POST", "/api/live/world-containers/inventory"),
+            ("POST", "/api/live/world-containers/deletion"),
         } or not callable(authorizer)
         for key, authorizer in collections.items()
     ) or set(collections) & set(route_resolvers):
@@ -690,7 +691,8 @@ def install_hosted_request_boundary(
         if collection is not None:
             try:
                 # Validate transport before applying each exact collection policy.
-                await request_world_ids(request, max_bytes=4096 if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
+                limit = 16384 if request.url.path == "/api/live/world-containers/deletion" else 4096
+                await request_world_ids(request, max_bytes=limit if request.method.upper() == "POST" else MAX_WORLD_SCOPE_BODY_BYTES)
                 result = collection(request)
                 if inspect.isawaitable(result):
                     result = await result

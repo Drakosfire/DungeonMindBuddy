@@ -17,8 +17,8 @@ from apps.live_control_server.services.statblock_acceptance_reconciliation impor
 from apps.live_control_server.services.statblock_definition_validation import validate_definition
 
 
-def _verified_origin(root, draft_id, ref):
-    matches=[op for op in list_acceptance_operations_for_draft(root,draft_id=draft_id) if (
+def matches_origin(op, ref):
+    return (
         op.authority_state=='reconciled' and op.materialization.draft_ref=='attached' and op.locator is not None
         and same_mechanics_locator(op.locator,ref.to_mechanics_locator())
         and op.source_draft_version==ref.accepted_from_draft_version
@@ -26,7 +26,13 @@ def _verified_origin(root, draft_id, ref):
         and matches_accepted_definition_digest(
             op.request_body["definition"], validation_digest=op.validation_receipt_digest,
             accepted_digest=ref.definition_digest,
-        ))]
+        )
+    )
+
+
+def _verified_origin(root, draft_id, ref):
+    matches = [op for op in list_acceptance_operations_for_draft(root, draft_id=draft_id)
+               if matches_origin(op, ref)]
     if len(matches)!=1:raise ApplicationStateIntegrityError('Original mechanics have no unique acceptance proof')
     return MechanicsLocator.model_validate(ref.to_mechanics_locator().model_dump()), matches[0]
 
@@ -57,22 +63,31 @@ def plan_statblock_purge(root, *, world_id, draft_id, expected_version):
     )
     if operations.unresolved(world_id=world_id, draft_id=draft_id):
         raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
+
+    def history():
+        offset = 0
+        while True:
+            page = operations.list_operations(world_id=world_id, draft_id=draft_id, limit=100, offset=offset)
+            yield from page
+            if len(page) < 100:
+                return
+            offset += len(page)
+
+    return verified_purge_plan(world_id, draft.draft_id, expected_version, origin, acceptance, history())
+
+
+def verified_purge_plan(world_id, draft_id, expected_version, origin, acceptance, rows):
+    """Trace the unique committed chain from verified acceptance to the provider CAS target."""
     successors = {}
-    offset = 0
-    while True:
-        page = operations.list_operations(world_id=world_id, draft_id=draft_id, limit=100, offset=offset)
-        for row in page:
-            if row.origin != origin or row.origin_acceptance_operation_id != acceptance:
-                raise ApplicationStateIntegrityError("Revision history has changed origin proof")
-            if row.state in {"prepared", "outcome_unknown"}:
-                raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
-            if row.result is not None:
-                if row.base in successors:
-                    raise ApplicationStateIntegrityError("Saved revision history has multiple successors")
-                successors[row.base] = row.result
-        if len(page) < 100:
-            break
-        offset += len(page)
+    for row in rows:
+        if row.origin != origin or row.origin_acceptance_operation_id != acceptance:
+            raise ApplicationStateIntegrityError("Revision history has changed origin proof")
+        if row.state in {"prepared", "outcome_unknown"}:
+            raise ApplicationStateConflictError("Resolve the pending mechanics save before deleting")
+        if row.result is not None:
+            if row.base in successors:
+                raise ApplicationStateIntegrityError("Saved revision history has multiple successors")
+            successors[row.base] = row.result
 
     lineage = [origin]
     seen_revision_ids = {origin.revision_id}
@@ -84,7 +99,7 @@ def plan_statblock_purge(root, *, world_id, draft_id, expected_version):
         lineage.append(next_revision)
     if successors:
         raise ApplicationStateIntegrityError("Saved revision history is disconnected")
-    return StatblockPurgePreflight(world_id, draft.draft_id, expected_version, acceptance, tuple(lineage))
+    return StatblockPurgePreflight(world_id, draft_id, expected_version, acceptance, tuple(lineage))
 
 
 def _selected(root,world_id,draft_id,revision_id):

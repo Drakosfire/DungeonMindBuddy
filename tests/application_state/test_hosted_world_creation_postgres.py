@@ -437,3 +437,117 @@ def test_nested_catalog_reuses_only_reset_session_across_turns(application_state
     finally:
         idle.close()
     assert first.closed and writer.closed
+
+
+def test_removed_world_rejects_delayed_creation_but_releases_name_and_quota(application_state_dsn, monkeypatch):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from application_state.world_catalog.purge_saved_work import finish_world_cleanup
+    from application_state.world_catalog.types import NativeGraphBindingRecord
+    from tests.application_state.test_purge_journal import _insert
+
+    _enable(application_state_dsn, owner_world_limit=1)
+    args = dict(subject="owner", name="Carnival", request_key="request_key_0001")
+    created = create_owned_world(**args)
+    original = created.record.world_id
+    reserved = created.record.native_graph_binding
+    active = NativeGraphBindingRecord(
+        native_world_id=reserved.native_world_id, status="active", binding_version=2,
+        validated_at=created.record.created_at, validated_head_revision_id="rev:genesis",
+        provisioning_id=reserved.provisioning_id, initialization_revision_id="rev:genesis",
+    )
+    catalog.save_world(created.record.model_copy(update={"native_graph_binding": active}),
+                       expected_revision=created.revision)
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), conn.transaction():
+            conn.execute("DELETE FROM workspace.hosted_world_admission WHERE world_id=%s", (original,))
+    with locked_purge_binding(actor_subject="owner", world_id=original) as (conn, binding):
+        _insert(conn, original, binding.space_id, target_kind="world")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        operation, receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING operation_id,receipt""").fetchone()
+        with pytest.raises(psycopg.errors.CheckViolation, match="terminal World binding"):
+            conn.execute("SELECT workspace.remove_world_catalog(%s,%s,%s,%s,%s,%s)",
+                         (operation, "owner", original, binding.space_id, binding.catalog_revision, 2))
+        with conn.transaction():
+            conn.execute("LOCK TABLE workspace.managed_world IN EXCLUSIVE MODE")
+            with monkeypatch.context() as patch:
+                patch.setenv("PGOPTIONS", "-c statement_timeout=3000")
+                with pytest.raises(ApplicationStateConflictError, match="busy"):
+                    finish_world_cleanup(binding, operation, receipt)
+    assert catalog.get_world(original) is not None
+    finish_world_cleanup(binding, operation, receipt)
+    finish_world_cleanup(binding, operation, receipt)
+    assert catalog.get_world(original) is None
+    assert original not in owner_admission("owner")[0]
+
+    with pytest.raises(ApplicationStateConflictError, match="creation receipt is unavailable"):
+        create_owned_world(**args)
+    replacement = create_owned_world(**{**args, "request_key": "request_key_0002"})
+    assert replacement.record.world_id != original
+    with pytest.raises(ApplicationStateConflictError, match="creation receipt is unavailable"):
+        create_owned_world(**args)
+    assert create_owned_world(**{**args, "subject": "bob"}).record.owner_subject == "bob"
+
+
+def test_finish_active_world_as_restricted_runtime(application_state_dsn, monkeypatch):
+    from contextlib import contextmanager
+    from psycopg import sql
+    from uuid import uuid4
+    from application_state.unit_of_work import checked_unit_of_work
+    from application_state.world_catalog import purge_saved_work
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_world_saved_work_cleanup import _receipt
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    _enable(application_state_dsn)
+    record = _catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"})
+    catalog.save_world(record, expected_revision=0)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("INSERT INTO workspace.hosted_world_admission(world_id,creator_subject) VALUES ('reviewed','owner')")
+        conn.execute("""INSERT INTO workspace.hosted_world_creation_receipt
+            (world_id,creator_subject,request_key,request_sha256)
+            VALUES ('reviewed','owner','request_key_0001',repeat('a',64))""")
+    with locked_purge_binding(actor_subject="owner", world_id="reviewed") as (_, binding):
+        pass
+    operation = _receipt(application_state_dsn)
+    with psycopg.connect(application_state_dsn) as conn:
+        receipt, = conn.execute("SELECT receipt FROM workspace.purge_operation").fetchone()
+
+    @contextmanager
+    def restricted():
+        role = sql.Identifier("cleanup_" + uuid4().hex)
+        with checked_unit_of_work() as conn:
+            for statement in (
+                "CREATE ROLE {} NOLOGIN",
+                "REVOKE EXECUTE ON FUNCTION workspace.lock_world_admission(text,text), workspace.remove_world_catalog(uuid,text,text,text,bigint,bigint), workspace.remove_world_images(uuid,text,text) FROM PUBLIC",
+                "GRANT USAGE ON SCHEMA workspace,content,agent,play,combat,plan_action,ingest,media,mechanics_revision TO {}",
+                "GRANT SELECT ON ALL TABLES IN SCHEMA workspace,content,agent,play,combat,plan_action,ingest,media,mechanics_revision TO {}",
+                "GRANT DELETE,UPDATE ON ALL TABLES IN SCHEMA content,play,combat,plan_action TO {}",
+                "GRANT DELETE ON agent.conversation,agent.command_resolution,agent.command_receipt,agent.import_receipt,agent.world_state,ingest.statement_proposal_operation TO {}",
+                "GRANT UPDATE ON agent.conversation TO {}",
+                "GRANT UPDATE(authored_markdown) ON ingest.document_revision_work TO {}",
+                "GRANT UPDATE(cleaned_at) ON workspace.purge_operation TO {}",
+                "GRANT UPDATE ON workspace.managed_world,workspace.world_native_binding,workspace.guest_release,workspace.guest_release_publication_receipt TO {}",
+                "GRANT EXECUTE ON FUNCTION workspace.lock_world_admission(text,text), workspace.remove_world_catalog(uuid,text,text,text,bigint,bigint), workspace.remove_world_images(uuid,text,text) TO {}",
+                "SET LOCAL ROLE {}",
+            ):
+                conn.execute(sql.SQL(statement).format(role))
+            for table in ("managed_world", "hosted_world_admission", "hosted_world_creation_receipt"):
+                with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                    conn.execute(f"DELETE FROM workspace.{table} WHERE false")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                conn.execute("SELECT FROM workspace.hosted_world_admission FOR SHARE")
+            yield conn
+            conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+            conn.execute("RESET ROLE")
+            conn.execute(sql.SQL("DROP OWNED BY {}").format(role))
+            conn.execute(sql.SQL("DROP ROLE {}").format(role))
+
+    monkeypatch.setattr(purge_saved_work, "checked_unit_of_work", restricted)
+    purge_saved_work.finish_world_cleanup(binding, operation, receipt)
+    assert catalog.get_world("reviewed") is None
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT world_id,request_key FROM workspace.hosted_world_creation_receipt").fetchall() == [
+            (None, "request_key_0001")]

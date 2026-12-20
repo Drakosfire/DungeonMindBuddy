@@ -187,7 +187,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    const result=await onBulkLifecycle(plan,()=>alive(owner));
    if(!alive(owner))return;
    const applied=new Set(result.applied.map(target=>target.conversationId));
-   setBulkSelection(previous=>new Map([...previous].filter(([id])=>!applied.has(id))));
+   settle(applied);
    setBulkResult(previous=>bulkRetry&&previous
     ? {...result,applied:[...previous.applied,...result.applied],failed:[...previous.failed,...result.failed]}
     :result);
@@ -210,7 +210,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
- const {visible:visibleItems, hidden:hiddenSelectionCount, toggle:toggleBulkSelection, actions}=useLibrarySelection(
+ const {visible:visibleItems, hidden:hiddenSelectionCount, toggle:toggleBulkSelection, settle, actions}=useLibrarySelection(
   listOwner===worldId?items:[],titleFilter,conversationRows,bulkSelection,setBulkSelection,
  );
  const bulkDeleteBlocker=batchBlocker??(!bulkRetry&&hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);

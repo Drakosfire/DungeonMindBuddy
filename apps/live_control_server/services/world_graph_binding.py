@@ -488,9 +488,7 @@ def activate_native_source_graph(managed_world_id, *, identity, repository, publ
 
 def initialize_empty_world_graph(managed_world_id, *, authorize_world):
     """Initialize a reserved Graph, retaining any already-admitted sources."""
-    from types import SimpleNamespace
-    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
-    from apps.live_control_server.services import native_first_world_publication as native
+    from application_state.world_catalog.purge import WorldRemovalPending, world_publication_guard
 
     authorize_world(managed_world_id)
     initial, revision = _load_binding_snapshot(_validate_world_id(managed_world_id))
@@ -499,6 +497,20 @@ def initialize_empty_world_graph(managed_world_id, *, authorize_world):
         return initial
     if not isinstance(binding, NativeGraphProvisioningRecord):
         raise WorldGraphBindingError("This World has no reserved Graph to initialize.")
+    try:
+        with world_publication_guard(initial.world_id, binding.native_world_id):
+            return _open_reserved_graph(initial, revision, binding, authorize_world)
+    except WorldRemovalPending as exc:
+        raise WorldGraphBindingError("World removal prevents Graph initialization.") from exc
+
+
+def _open_reserved_graph(initial, revision, binding, authorize_world):
+    from types import SimpleNamespace
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
+    from apps.live_control_server.services import native_first_world_publication as native
+
+    managed_world_id = initial.world_id
+
     def authorize_reservation(world_id):
         authorize_world(world_id)
         current, _ = _load_binding_snapshot(world_id)

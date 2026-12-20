@@ -1,3 +1,4 @@
+import { watchPeerCatalog } from "./worldCatalogChange";
 import { clearGuestBuildSession, openGuestBuildWorld, reusableGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -143,6 +144,25 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     && loaded.value.worldId === selection.worldId
     ? { ...loaded.value, documentId: null }
     : admission, [admission, loaded, selection.explicit, selection.worldId]);
+
+  // Only Home can recheck its selection without interrupting an editor.
+  // A peer signal is a hint. Keep a surviving World mounted and let the
+  // usual authenticated lookup resolve absence or an in-flight admission.
+  useLayoutEffect(() => {
+    const id = selection.worldId;
+    if (!enabled || !hosted || !isHome || !id) return;
+    let pending: AbortController | undefined;
+    const stop = watchPeerCatalog(() => {
+      pending?.abort();
+      pending = new AbortController();
+      const { signal } = pending;
+      void listWorldContainers(signal).then(({records}) => {
+        if (signal.aborted || records.some(record => record.world_id === id)) return;
+        retry();
+      }).catch(() => { /* A failed catalog read cannot establish removal. */ });
+    });
+    return () => { stop?.(); pending?.abort(); };
+  }, [enabled, hosted, isHome, selection.worldId, auth.subject, retry]);
 
   const matchesExtractionHandoff = pathname === "/ingest"
     && loaded?.extractionRun?.search === location.search;

@@ -147,6 +147,11 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     observer.observe(active);
     return () => observer.disconnect();
   }, [activeRoute, expanded]);
+  // Home rechecks access after a peer deletion. Keep the account-wide drawer
+  // open through that lookup, but reset it on actual navigation.
+  const currentWorld = world.kind === "managed" ? world.worldId : undefined;
+  const libraryScope = activeRoute === "index" && auth.status === "authenticated"
+    ? new URLSearchParams(window.location.search).get("world") : currentWorld;
   const current = APP_NAV_ITEMS.find(item => matchesAppNavRoute(item, activeRoute))?.label ?? "Buddy";
   const dismiss = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !expanded) return;
@@ -200,7 +205,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
       {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
         {!localOnly && <WorldSelector switchRef={switchRef} compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
         {(auth.status === "authenticated" || world.kind === "managed") &&
-          <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />}
+          <LibraryButton key={JSON.stringify([auth.status, auth.subject, libraryScope, activeRoute])} current={currentWorld} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       <ImageLibraryButton key={JSON.stringify([activeRoute, auth.subject, world.kind === "managed" && world.worldId])}

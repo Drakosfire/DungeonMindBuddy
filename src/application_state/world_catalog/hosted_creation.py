@@ -118,15 +118,15 @@ def create_owned_world(*, subject: str, name: str, request_key: str) -> catalog.
             _, owner_limit, global_limit, _, _, _ = _policy(conn)
             conn.execute("LOCK TABLE workspace.managed_world IN EXCLUSIVE MODE")
             previous = conn.execute(
-                "SELECT r.request_sha256, r.world_id, a.revoked_at "
+                "SELECT r.request_sha256, a.world_id, a.revoked_at "
                 "FROM workspace.hosted_world_creation_receipt r "
-                "JOIN workspace.hosted_world_admission a ON a.world_id = r.world_id "
-                "WHERE r.creator_subject = %s AND r.request_key = %s "
-                "AND a.creator_subject = %s",
-                (subject, request_key, subject),
+                "LEFT JOIN workspace.hosted_world_admission a ON a.world_id = r.world_id "
+                "AND a.creator_subject = r.creator_subject "
+                "WHERE r.creator_subject = %s AND r.request_key = %s",
+                (subject, request_key),
             ).fetchone()
             if previous:
-                if previous[0] != fingerprint or previous[2] is not None:
+                if previous[0] != fingerprint or previous[1] is None or previous[2] is not None:
                     raise ApplicationStateConflictError("creation receipt is unavailable")
                 records = catalog._records(conn, owner_scope=(subject, [previous[1]]))
                 if not records:

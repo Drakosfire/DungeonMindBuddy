@@ -553,17 +553,18 @@ def test_cached_expiry_uses_datetime_not_lexicographic(tmp_path: Path) -> None:
     receipt["request_id"] = "req-expired"
     payload["generation_receipt"] = receipt
     candidate = GeneratedStatblockCandidateV1.model_validate(payload)
-    store_candidate_payload(tmp_path, candidate)
+    store_candidate_payload(tmp_path, candidate, draft_id=_create_draft(tmp_path).draft_id)
     read = read_candidate(tmp_path, candidate_id="cand_expired2")
     assert read.status == "expired"
 
 
 def test_cache_rejects_conflicting_payload(tmp_path: Path) -> None:
     first = _candidate_payload(candidate_id="cand_cache1", request_id="req-a")
-    store_candidate_payload(tmp_path, first)
+    draft = _create_draft(tmp_path)
+    store_candidate_payload(tmp_path, first, draft_id=draft.draft_id)
     second = _candidate_payload(candidate_id="cand_cache1", request_id="req-b")
     with pytest.raises(CandidateCacheError) as exc_info:
-        store_candidate_payload(tmp_path, second)
+        store_candidate_payload(tmp_path, second, draft_id=draft.draft_id)
     assert exc_info.value.status_code == 409
 
 
@@ -694,7 +695,7 @@ def test_partial_cache_is_recoverable_on_replay(tmp_path: Path, monkeypatch) -> 
     draft = _create_draft(tmp_path)
     client = FakeClient(payload=_candidate_payload(request_id="req-partial"))
 
-    def boom_store(root, candidate):
+    def boom_store(root, candidate, **kwargs):
         raise CandidateCacheError("disk full", status_code=500)
 
     monkeypatch.setattr(
@@ -736,7 +737,7 @@ def test_partial_both_reports_cache_and_ref_failures(tmp_path: Path, monkeypatch
     draft = _create_draft(tmp_path)
     client = FakeClient(payload=_candidate_payload(request_id="req-both"))
 
-    def boom_store(root, candidate):
+    def boom_store(root, candidate, **kwargs):
         raise CandidateCacheError("disk full", status_code=500)
 
     def boom_append(*args, **kwargs):
@@ -2255,6 +2256,14 @@ def test_cold_tombstone_replay_reports_cache_truthfully(tmp_path: Path) -> None:
     assert cache_path.is_file()
     cache_path.unlink()
 
+    mismatch = generate_candidate_from_draft(
+        tmp_path, draft_id=draft.draft_id,
+        request=GenerateThreatDraftCandidateRequestV1(expected_draft_version=1, client_request_id="req-cold"),
+        client=FakeClient(payload=_candidate_payload(request_id="req-cold", candidate_id="cand_wrong")),
+    )
+    assert mismatch.failure_category == "integrity_failure"
+    assert not cache_path.exists() and not cache._candidate_path(tmp_path, "cand_wrong").exists()
+
     cold_client = FakeClient(
         payload=_candidate_payload(request_id="req-cold", candidate_id="cand_cold1")
     )
@@ -3268,3 +3277,125 @@ def test_same_key_retry_recovers_after_peer_claim_and_acceptance(tmp_path: Path)
     assert after.workflow_state == "mechanics_saved"
     assert after.accepted_mechanics_ref is not None
     assert after.accepted_mechanics_ref.model_dump(mode="json") == accepted["accepted_ref"]
+
+
+def test_missing_generation_claim_cannot_be_recreated_by_recovery(tmp_path):
+    from apps.live_control_server.services import statblock_generation_reconciliation as journal
+    from apps.live_control_server.services.statblock_candidate_generation import map_draft_to_generate_request
+
+    draft = _create_draft(tmp_path)
+    keys = dict(draft_id=draft.draft_id, draft_version=draft.version, request_id="req-missing")
+    body = map_draft_to_generate_request(draft, request_id=keys["request_id"])
+    with pytest.raises(journal.GenerationReconciliationError, match="no longer exists"):
+        journal.claim_generation_request(
+            tmp_path, **keys, request_body=body, request_digest=journal.request_digest_for_body(body),
+            ref_candidate_ids=set(), require_existing=True,
+        )
+    assert journal.read_reconciliation(tmp_path, **keys) is None
+
+
+def test_candidate_refill_requires_current_reference(tmp_path):
+    from apps.live_control_server.services.statblock_candidate_cache import _candidate_path
+
+    candidate = _candidate_payload(candidate_id="cand_read1", request_id="req-read")
+    client = FakeClient(payload=candidate)
+    path = _candidate_path(tmp_path, candidate.candidate_id)
+    draft = _create_draft(tmp_path)
+    assert read_candidate(tmp_path, candidate_id=candidate.candidate_id, client=client).status == "active"
+    assert not path.exists()
+    with pytest.raises(CandidateCacheError, match="reference changed"):
+        store_candidate_payload(tmp_path, candidate, draft_id=draft.draft_id, require_reference=True)
+    append_candidate_ref(
+        tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+        candidate_ref=ThreatDraftCandidateRefV1(
+            candidate_id=candidate.candidate_id, generated_from_draft_version=draft.version,
+            request_id="req-read", created_at="2026-01-01T00:00:00Z",
+        ),
+    )
+    assert read_candidate(tmp_path, candidate_id=candidate.candidate_id, client=client).source_draft_id == draft.draft_id
+    assert path.is_file()
+    assert read_candidate(tmp_path, candidate_id=candidate.candidate_id, client=client).candidate == candidate
+    assert len(client.get_calls) == 2
+
+
+def test_candidate_identity_mismatch_never_cached(tmp_path):
+    from apps.live_control_server.services.statblock_candidate_cache import candidate_cache_root
+
+    client = FakeClient(payload=_candidate_payload(candidate_id="cand_wrong", request_id="req-other"))
+    result = read_candidate(tmp_path, candidate_id="cand_expected", client=client)
+    assert result.status == "unavailable" and result.failure_category == "integrity_failure"
+    assert not candidate_cache_root(tmp_path).exists()
+
+
+def test_world_claim_blocks_late_candidate_cache(tmp_path, application_state_dsn, monkeypatch):
+    import psycopg
+    from apps.live_control_server.services import statblock_candidate_cache as cache
+    from tests.application_state.test_purge_journal import _insert
+
+    draft = _create_draft(tmp_path)
+    other = create_threat_draft(tmp_path, CreateWorldThreatDraftRequest(
+        world_id="other", scope_mode="world", campaign_id=None, name=draft.name, description=draft.description,
+        threat_kind=draft.threat_kind, generation_intent=draft.generation_intent,
+        graph_context_snapshot=draft.graph_context_snapshot, created_by="gm",
+    ))
+    candidate = _candidate_payload(candidate_id="cand_late", request_id="req-late")
+    original = cache.write_json
+    with psycopg.connect(application_state_dsn, autocommit=True) as observer:
+        def check_write(path, data):
+            assert observer.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('buddy-world:' || %s,0))",
+                (draft.world_id,),
+            ).fetchone() == (False,)
+            original(path, data)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(cache, "write_json", check_write)
+            store_candidate_payload(tmp_path, candidate, draft_id=draft.draft_id)
+        path = cache._candidate_path(tmp_path, candidate.candidate_id)
+        path.unlink()
+        _insert(observer, draft.world_id, target_kind="world")
+
+    with pytest.raises(CandidateCacheError, match="World is being removed"):
+        store_candidate_payload(tmp_path, candidate, draft_id=draft.draft_id)
+    assert not path.exists()
+    other_candidate = _candidate_payload(candidate_id="cand_other", request_id="req-other")
+    store_candidate_payload(tmp_path, other_candidate, draft_id=other.draft_id)
+    assert cache.read_candidate_payload(tmp_path, other_candidate.candidate_id) == other_candidate
+
+
+def test_late_candidate_cache_requires_committed_draft(tmp_path):
+    from apps.live_control_server.services.statblock_candidate_cache import candidate_cache_root
+    from apps.live_control_server.services.threat_draft_store import _index_path
+
+    draft = _create_draft(tmp_path)
+    candidate = _candidate_payload(candidate_id="cand_late", request_id="req-late")
+    _index_path(tmp_path).unlink()
+    with pytest.raises(CandidateCacheError) as error:
+        store_candidate_payload(tmp_path, candidate, draft_id=draft.draft_id)
+    assert error.value.status_code == 404
+    assert not candidate_cache_root(tmp_path).exists()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_candidate_refill_requires_matching_receipt(tmp_path, missing):
+    from apps.live_control_server.services.statblock_candidate_cache import _candidate_path
+
+    draft = _create_draft(tmp_path)
+    valid = _candidate_payload(candidate_id="cand_read1", request_id="req-real")
+    invalid = _candidate_payload(candidate_id="cand_read1", request_id="req-other")
+    if missing:
+        invalid = invalid.model_copy(update={"generation_receipt": None})
+    append_candidate_ref(
+        tmp_path, draft_id=draft.draft_id, expected_version=draft.version,
+        candidate_ref=ThreatDraftCandidateRefV1(
+            candidate_id=valid.candidate_id, generated_from_draft_version=draft.version,
+            request_id="req-real", created_at="2026-01-01T00:00:00Z",
+        ),
+    )
+    path = _candidate_path(tmp_path, valid.candidate_id)
+    with pytest.raises(CandidateCacheError, match="reference changed"):
+        store_candidate_payload(tmp_path, invalid, draft_id=draft.draft_id, require_reference=True)
+    result = read_candidate(tmp_path, candidate_id=valid.candidate_id, client=FakeClient(payload=invalid))
+    assert result.failure_category == "integrity_failure" and not path.exists()
+    result = read_candidate(tmp_path, candidate_id=valid.candidate_id, client=FakeClient(payload=valid))
+    assert result.candidate == valid and path.is_file()

@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 import psycopg
 
@@ -30,6 +30,83 @@ class PurgeBinding:
     binding_version: int
 
 
+@dataclass(frozen=True)
+class ProvisioningReservation:
+    """Catalog evidence only. A reserved ID proves nothing about native storage."""
+
+    owner_subject: str
+    managed_world_id: str
+    space_id: str
+    catalog_revision: int
+    binding_version: int
+    provisioning_id: str
+
+
+type WorldBinding = PurgeBinding | ProvisioningReservation
+
+
+def world_request_identity(binding: WorldBinding) -> dict:
+    identity = asdict(binding)
+    if isinstance(binding, ProvisioningReservation):
+        identity["absent_provisioning_id"] = identity.pop("provisioning_id")
+    return identity
+
+
+def require_world_reservation(binding: WorldBinding, request: dict) -> None:
+    """A reservation can never inherit an active head or another reservation's claim."""
+    if isinstance(binding, ProvisioningReservation):
+        expected = world_request_identity(binding) | {"target_kind": "world", "target_id": binding.space_id}
+        if "expected_revision_id" in request or any(
+            type(request.get(key)) is not type(value) or request[key] != value for key, value in expected.items()
+        ):
+            raise ApplicationStateConflictError("World reservation changed before cleanup.")
+    elif "absent_provisioning_id" in request:
+        raise ApplicationStateConflictError("A reservation cannot remove an active World.")
+
+
+def journal_world_binding(record: dict, request: dict) -> WorldBinding:
+    kind = ProvisioningReservation if "absent_provisioning_id" in request else PurgeBinding
+    try:
+        binding = kind(**record)
+    except TypeError as exc:
+        raise ApplicationStateConflictError("Invalid World binding in deletion journal.") from exc
+    require_world_reservation(binding, request)
+    return binding
+
+
+class WorldRemovalPending(ApplicationStateConflictError):
+    """A competing or committed World removal excludes native writes."""
+
+
+@contextmanager
+def world_publication_guard(world_id: str, native_id: str):
+    """Exclude World removal across native writes and any catalog activation."""
+    from application_state.cli import assert_connection_at_head
+    from application_state.engine import connect
+
+    with connect() as conn:
+        conn.autocommit = True
+        assert_connection_at_head(conn)
+        lock_world_publication(conn, world_id, native_id)
+        yield
+
+
+def lock_world_publication(conn: psycopg.Connection, world_id: str, native_id: str) -> None:
+    """Use the caller's transaction, or the dedicated guard session during provider I/O."""
+    lock = "pg_try_advisory_lock_shared" if conn.autocommit else "pg_try_advisory_xact_lock_shared"
+    locks = conn.execute(f"""
+        SELECT current_setting('transaction_isolation')='read committed',
+               {lock}(hashtextextended('buddy-world:' || %s,0)),
+               {lock}(hashtextextended('buddy-native:' || %s,0))
+    """, (world_id, native_id)).fetchone()
+    # A new statement after locking sees a claim committed by the preceding holder.
+    if locks != (True, True, True) or conn.execute("""
+        SELECT 1 FROM workspace.purge_operation WHERE request->>'target_kind'='world'
+          AND (world_id=%s OR space_id=%s) LIMIT 1
+    """, (world_id, native_id)).fetchone():
+        raise WorldRemovalPending("World removal prevents publication.")
+
+
 class GuestReleaseConflict(ApplicationStateConflictError):
     """Protected counts for the owned World only. No manifest or receipt contents."""
 
@@ -50,21 +127,36 @@ def locked_purge_binding(*, actor_subject: str, world_id: str) -> Iterator[tuple
     Inventory, consent, native head and durable write fences are separate checks.
     Never hold this transaction while awaiting user confirmation.
     """
+    with locked_world_review(actor_subject=actor_subject, world_id=world_id) as (conn, review):
+        yield conn, _require_active(review)
+
+
+@contextmanager
+def locked_world_review(
+    *, actor_subject: str, world_id: str, settlement_dsn: str | None = None,
+) -> Iterator[tuple[psycopg.Connection, WorldBinding]]:
+    """Check exclusive catalog ownership for active and unfinished Worlds."""
     try:
         if not _validate_subject(actor_subject) or not world_id:
             raise ValueError
     except ValueError as exc:
         raise ApplicationStateValidationError("Missing exact purge identity.") from exc
 
-    with checked_unit_of_work() as conn:
+    with checked_unit_of_work(settlement_dsn) as conn:
         try:
-            binding = _lock_binding(conn, actor_subject, world_id)
+            binding = _lock_review_binding(conn, actor_subject, world_id)
         except psycopg.errors.LockNotAvailable as exc:
             raise ApplicationStateConflictError("World catalog is changing. Retry the check.") from exc
         yield conn, binding
 
 
-def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
+def _require_active(review: WorldBinding) -> PurgeBinding:
+    if not isinstance(review, PurgeBinding):
+        raise ApplicationStateConflictError("An active native World binding is required.")
+    return review
+
+
+def _lock_review_binding(conn, actor: str, world: str) -> WorldBinding:
     # The parent lock also excludes new grants and admissions via their foreign keys.
     owner = conn.execute(
         """SELECT revision FROM workspace.managed_world
@@ -72,29 +164,20 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
     ).fetchone()
     if not owner:
         raise ApplicationStateNotFoundError("Owned World not found.")
-    admission = conn.execute(
-        """SELECT creator_subject, revoked_at FROM workspace.hosted_world_admission
-           WHERE world_id=%s FOR SHARE NOWAIT""", (world,),
-    ).fetchone()
-    if admission:
-        policy = conn.execute(
-            """SELECT enabled FROM workspace.hosted_world_creation_policy
-               WHERE singleton FOR SHARE NOWAIT"""
-        ).fetchone()
-        if admission != (actor, None) or policy != (True,):
-            raise ApplicationStateNotFoundError("Owned World not found.")
+    if conn.execute("SELECT workspace.lock_world_admission(%s,%s)", (actor, world)).fetchone() != (True,):
+        raise ApplicationStateNotFoundError("Owned World not found.")
 
     # The unique claim index excludes inactive bindings. A row lock alone would
     # allow an alias or a release from a different World to appear after preview.
     conn.execute("""LOCK TABLE workspace.world_native_binding, workspace.guest_release,
                     workspace.guest_release_publication_receipt IN SHARE MODE NOWAIT""")
     row = conn.execute(
-        """SELECT native_world_id, binding_version FROM workspace.world_native_binding
-           WHERE world_id=%s AND status='active'""", (world,),
+        """SELECT native_world_id, binding_version, status, provisioning_id FROM workspace.world_native_binding
+           WHERE world_id=%s AND status IN ('active', 'provisioning')""", (world,),
     ).fetchone()
     if not row or not row[0].strip() or row[0].strip() != row[0]:
         raise ApplicationStateConflictError("An active native World binding is required.")
-    space, version = row
+    space, version, status, provisioning_id = row
     # Guest writers lock the managed World first. Inspect all retained releases,
     # including invalidated candidates and revoked copies with a cleared pointer.
     # Count each relation independently so assets never multiply receipt counts.
@@ -121,6 +204,8 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
         raise ApplicationStateConflictError("World binding or publication is shared.")
     if releases or receipts or pointers:
         raise GuestReleaseConflict(releases, revoked, assets, receipts, pointers)
+    if status == "provisioning":
+        return ProvisioningReservation(actor, world, space, owner[0], version, provisioning_id)
     return PurgeBinding(actor, world, space, owner[0], version)
 
 
