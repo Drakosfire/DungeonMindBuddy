@@ -237,6 +237,8 @@ def audit_saved_pages(run, captures):
                 "buddy-think-receipt-repeat",
                 "buddy-think-reload-evidence",
             }
+            if not world_candidate and receipt["family"] != "buddy-think-with-me":
+                raise ValueError("Unknown candidate family")
         world_capture = (
             world_candidate
             or (directory / "original-outcome.json").exists()

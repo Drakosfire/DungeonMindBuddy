@@ -290,6 +290,9 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
         turn["plan_context"] = dict(completion=dict(answer_segments=[claim]))
         write("history-after", history)
         assert audit_saved_pages(tmp_path, {case: annotated})[case]["coverage"]["wheel"]
+        verified("unknown")
+        with pytest.raises(ValueError, match="Unknown candidate"):
+            audit_saved_pages(tmp_path, {case: capture})
         verified("buddy-think-reload-evidence")
         with pytest.raises(FileNotFoundError):
             audit_saved_pages(tmp_path, {case: capture})
