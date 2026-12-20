@@ -139,6 +139,38 @@ def test_pasted_buddy_review_link_retains_only_visible_label(scene_case):
         records.witness(record, 0, destination)
 
 
+def test_writer_binds_only_the_visible_prefix_across_three_records(scene_case):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.agent_conversation.world_session_selection import WorldSessionRead
+
+    run, *_ = materialization_case(scene_case)
+    review(run, final_thoughts="Fox crossed. Fox stayed.")
+    record = open_record(_completed_sessions(WORLD), "review")
+
+    def event(text):
+        passage = records.ReviewText(kind="closing_reflections", text=text, sha256=records.sha256_utf8(text))
+        source = record.source.model_copy(update={"passages": (passage,)})
+        return WorldSessionRead(event_id=uuid4(), sequence=1, selection_event_id=uuid4(),
+                                handle="test", record=record.model_copy(update={"source": source}))
+
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")),
+        events=(event("A"*12000), event("B"*11988), event("Fox crossed. Fox stayed.")))
+    last = answers.writer_records(execution)["records"][-1]
+    assert last["truncated"] and last["passages"][0]["text"] == "Fox crossed."
+    project = answers.claim_projector(execution)
+    row = dict(kind="session_record_claim", text="Fox appeared.", selection_id="record2.0", supporting_quote="Fox")
+    claim = project(row)
+    assert claim.support.visible_chars == 12
+    assert records.open_witness(execution.events[-1].record, claim.support)["quote"] == "Fox"
+    answers.validate_claims(SimpleNamespace(answer_segments=(claim,)), execution)
+    with pytest.raises(ValueError):
+        project({**row, "supporting_quote": "stayed."})
+    shorter = claim.model_copy(update={"support": claim.support.model_copy(update={"visible_chars": 3})})
+    with pytest.raises(ValueError):
+        answers.validate_claims(SimpleNamespace(answer_segments=(shorter,)), execution)
+
+
 def test_quotes_only_from_visible_unique_text(scene_case, monkeypatch):
     run, *_ = materialization_case(scene_case)
     review(run, final_thoughts="Fox Fox 🐉 at dawn. Private tail.")

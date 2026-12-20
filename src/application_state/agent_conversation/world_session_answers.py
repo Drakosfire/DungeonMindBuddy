@@ -79,18 +79,15 @@ def claim_projector(execution):
 
 
 def _bind(references, selection):
-    from .source_quote_binding import unique_quote_span
-
     match = references.get(selection.selection_id)
     if match is None:
         raise ValueError("Session claim lacks an included World passage")
     event, passage, text = match
-    if unique_quote_span(text, selection.supporting_quote) is None:
-        raise ValueError("Session claim requires a unique included quotation")
     record = event.record
     return SessionClaim(text=selection.text, world_id=record.world_id, read_event_id=event.event_id,
         title=visible_session_title(record.session), ended_at=record.session.ended_at.isoformat(),
-        source=passage["kind"], support=witness(record, passage["index"], selection.supporting_quote))
+        source=passage["kind"], support=witness(record, passage["index"], selection.supporting_quote,
+                                                visible_chars=len(text)))
 
 
 def validate_claims(completion, execution):

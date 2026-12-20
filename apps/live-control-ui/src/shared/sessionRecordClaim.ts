@@ -17,7 +17,7 @@ type SessionAttribution = {
 export type SessionPreview = SessionAttribution & {read_id:string; record_sha256:string; quote_sha256:string};
 export type SessionRecordClaim = SessionAttribution & {
   read_event_id:string;
-  support:{record_sha256:string; passage:number; quote:string};
+  support:{record_sha256:string; passage:number; visible_chars:number; quote:string};
 };
 
 const attribution = ["kind","text","world_id","title","ended_at","source"];
@@ -36,7 +36,8 @@ export function isSessionPreview(v:unknown,world:string):v is SessionPreview {
 }
 export function isSessionRecordClaim(v:unknown,world:string):v is SessionRecordClaim {
   return exact(v,[...attribution,"read_event_id","support"]) && matches(v,world) && uuid(v.read_event_id)
-    && exact(v.support,["record_sha256","passage","quote"]) && digest(v.support.record_sha256)
+    && exact(v.support,["record_sha256","passage","visible_chars","quote"]) && digest(v.support.record_sha256)
     && Number.isSafeInteger(v.support.passage) && Number(v.support.passage)>=0
-    && typeof v.support.quote==="string" && !!v.support.quote.trim() && [...v.support.quote].length<=12000;
+    && Number.isSafeInteger(v.support.visible_chars) && Number(v.support.visible_chars)<=12000
+    && typeof v.support.quote==="string" && !!v.support.quote.trim() && [...v.support.quote].length<=Number(v.support.visible_chars);
 }
