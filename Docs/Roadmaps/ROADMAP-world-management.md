@@ -983,3 +983,21 @@ keeps both dedicated logins on their existing database targets. Two tests
 with isolated login configuration and eight startup, transport and recovery
 checks passed. A synthetic claim was cancelled and the same World deleted
 after fresh consent. Neither production credentials nor activation changed.
+
+D7 · A second Home tab on the removed World closed its Library when
+the active lookup changed to Unavailable. Scope the hosted Home drawer
+to account, route and requested World. Reorder locally on lookup changes.
+Only a catalog refresh should reconcile surviving selections.
+
+The regression failed before the fix. 73 focused navigation and Library
+tests and both TypeScript projects passed. In two disposable Chromium
+runs with #8034 registration and dedicated test logins, one mixed batch
+removed an active and an unused World. An interrupted receipt left one
+pending item. A new tab completed that item only. The original active
+World exited to Home, an unrelated active World stayed selected, and
+the peer Library retained its checked survivor. Its dark desktop drawer
+showed a gold check and count, distinct white actions and no stale pending
+action. Three peer catalog requests covered opening and two removals.
+Local handler samples were 37–42 ms for preview, 167–169 ms for confirmation
+and 54–56 ms for recovery. These exclude network and rendering. Hosted
+authentication was simulated. Production verification remains pending.
