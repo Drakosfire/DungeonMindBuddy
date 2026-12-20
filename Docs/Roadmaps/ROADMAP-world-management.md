@@ -856,3 +856,16 @@ A fresh tab recovered only the pending ID. Two native dispatches total
 for two selected Worlds. The unrelated World survived. Both new client
 cases failed before the fix. 65 UI and 22 focused server tests passed.
 This uses the same isolated recovery adapter as the earlier rehearsal.
+
+D4 · Single-World review binds an unused reservation to its exact owner,
+catalog version, provisioning ID, local content and file inventory.
+The host passes that ID to both the guard and the deletion request.
+Core decides absence across native and legacy storage. A graph created
+before activation still requires separate proof of initialization.
+The active confirmation and batch paths exclude reservations until
+the journal, cleanup and recovery support them.
+
+Paired disposable APP and native PG16 qualification with DungeonMind
+ce5a9eb2 and WorldKeeper 082332bc passed 13 cases, including a repeated
+read-only preview, wrong owner, stale provisioning ID, provider target
+round trip and rejection after a graph appeared. No production change.
