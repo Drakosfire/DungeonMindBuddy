@@ -118,16 +118,19 @@ export function watchEditorExcerpt(editor:Editor, invalidate:()=>void) {
   };
 }
 
-export function editorExcerpt(editor: Editor, title: string): Excerpt {
+export function editorExcerpt(editor: Editor, title: string, range?: {from:number; to:number}): Excerpt {
   const {doc, selection: {from, to}} = editor.state;
+  const start = range?.from ?? 0;
+  const end = range?.to ?? doc.content.size;
+  const selected = from >= start && to <= end;
   // Bound traversal too. A selection outside the opening excerpt remains available.
   const read = (start: number, end: number, limit: number) =>
     doc.textBetween(start, Math.min(start + limit, end), "\n").slice(0, limit).replace(/[\uD800-\uDBFF]$/, "");
   return {
     title: title.slice(0, 512).replace(/[\uD800-\uDBFF]$/, ""),
-    text: read(0, doc.content.size, 8000),
-    selection: read(from, to, 4000),
-    truncated: title.length > 512 || doc.content.size > 8000 || to - from > 4000,
+    text: read(start, end, 8000),
+    selection: selected ? read(from, to, 4000) : "",
+    truncated: title.length > 512 || end - start > 8000 || (selected && to - from > 4000),
   };
 }
 
