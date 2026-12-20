@@ -257,6 +257,12 @@ The [replacement host](../../apps/live-control-ui/src/LocalWorkspace.tsx) under 
 
 Local Chromium opened the exact Salt Road passage after reload in Adventure. The closed disclosure made zero trace requests. Opening Evidence and switching to Execution timeline with the keyboard made one shared read. At 390 pixels the tabs wrapped without horizontal history overflow. One send produced one completed turn on its first attempt and no draft request. Signed-in verification remains open.
 
+### C3 · Saved retry history
+
+The [shared session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) collapses a failed or interrupted attempt only when the observed successor points back to it in the same conversation and chain. Keep the later attempt at its saved sequence. Preserve unrelated messages, even when their wording matches exactly. The [previous attempts viewer](../../apps/live-control-ui/src/agentInteraction/ConversationRetryAttempts.tsx) reads the chain on demand using its saved identity. Closing it retires nested trace inspection. History grants no execution authority. Retry admission and fresh target checks remain separate work.
+
+In local Chromium, Adventure opened three interrupted Build turns with identical text, one explicit retry from the first to the third and an independent second request. Sequences 2 and 3 remained visible on desktop and after a narrow reload. Expanding the third turn made one read against that turn and revealed the first. No message was sent and the APP and Core snapshots were unchanged. This fixture exercised saved history only.
+
 ### C2 · Thread selection in the World host
 
 [New conversation and Continue](../../apps/live-control-ui/src/agentInteraction/conversationSelection.ts) issue one explicit command against the observed World pointer. A new controller accepts typing and sends immediately while the host verifies the intended ID and next pointer revision. A lost creation response uses the existing command fingerprint and receipt check. A lost reopen response has a known destination. Both require a matching active history read. An unrelated pointer leaves submitted rows local and cancellable. On an explicit switch, the World host keeps any queued text locally until reload and isolates text typed during unconfirmed selection. Older dispatched requests can finish within their original scope without appearing in the selected conversation.

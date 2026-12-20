@@ -1,4 +1,5 @@
 import {isConversationLifecycle} from "../api/types";
+import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
 import {useCallback,useContext,useLayoutEffect,useRef, useMemo, useState, useSyncExternalStore} from "react";
@@ -267,7 +268,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -281,7 +282,16 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       saved.set(row.saved.turn,{sequence:row.saved.sequence,text:row.text,
         answer:row.saved.answer,status:row.saved.status,row,conversation:row.saved.conversation,result:row.saved});
     }
-    return [...saved].sort(([,a],[,b]) => a.sequence - b.sequence);
+    // Collapse only an observed, reciprocal retry edge. An unseen successor
+    // (for example in another tab) cannot displace a message in this view.
+    return [...saved].filter(([id,item]) => {
+      const edge = item.result.retry_lineage;
+      if (!edge?.successor_id || (item.status !== "failed" && item.status !== "interrupted")) return true;
+      const next = saved.get(edge.successor_id);
+      const link = next?.result.retry_lineage;
+      return !next || !link || next.conversation !== item.conversation || next.sequence <= item.sequence
+        || link.predecessor_id !== id || link.root_id !== edge.root_id || link.ordinal !== edge.ordinal + 1;
+    }).sort(([,a],[,b]) => a.sequence - b.sequence);
   },[earlier.messages,rows,page?.conversation_id]);
   // Only latest history and verified receipts can establish conversational
   // context. Scrolling cannot add or suppress an independently observed reply.
@@ -381,6 +391,9 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
             : item.status === "interrupted" ? "Buddy’s reply was interrupted."
             : (page?.next_before_sequence && item.sequence < page.next_before_sequence ? earlier.paused : paused) ? "Message saved. Reply checks paused." : "Checking for a saved reply…"
           }</span>}
+        {expanded && item.conversation && item.result.retry_lineage && item.result.retry_lineage.ordinal > 0 &&
+          <ConversationRetryAttempts key={`attempts-${id}`} context={{world_id:world,conversation_id:item.conversation,
+            turn_id:id,...item.result.retry_lineage}}/>}
         {expanded && item.conversation && isConversationLifecycle(item.status) &&
           <WorldReplyTrace key={id} worldId={world}
             conversationId={item.conversation} turnId={id} lifecycle={item.status}/>}

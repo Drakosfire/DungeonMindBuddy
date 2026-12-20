@@ -933,6 +933,73 @@ it("keeps the previous first message in place when older rows arrive",async () =
   expect(viewport.scrollTop).toBe(200);
 });
 
+function retryHistory() {
+  const seed=saved("failed");
+  const provenance={...seed.provenance,surface_id:"build",primary_work:{kind:"build"}};
+  const last={...saved("completed","It lands on the moon."),sequence:3,provenance};
+  const root={...seed,provenance,retry_lineage:{root_id:seed.turn_id,ordinal:0,predecessor_id:null,successor_id:last.turn_id}};
+  const latest={...last,retry_lineage:{root_id:seed.turn_id,ordinal:1,predecessor_id:seed.turn_id,successor_id:null}};
+  const separate={...saved("completed","A second question."),sequence:2,provenance};
+  const attempts={schema:"dmb_conversation_library_turns_v3",world_id:world,conversation_id:id,next_before_sequence:null,
+    turns:[{turn_id:root.turn_id,sequence:1,status:root.status,user_text:root.user_text,assistant_text:null,reply_object:null,
+      retry_context:{...root.retry_lineage,world_id:world,conversation_id:id,turn_id:root.turn_id,revision:1,
+        eligible:false,reason:"retried"}}]};
+  return {root,latest,separate,attempts};
+}
+
+it.each([false,true])("groups saved retries by explicit links in the shared transcript (split pages %s)",async split=>{
+  const {root,latest,separate,attempts}=retryHistory();
+  const reads:string[]=[];
+  history.mockImplementation(async path=>{
+    const url=String(path);
+    if(url.includes("/retry-attempts?")) { reads.push(url); return payload(attempts); }
+    if(url.includes("before_sequence=2")) return payload({...page,messages:[root]});
+    return payload({...page,messages:split?[separate,latest]:[root,separate,latest],next_before_sequence:split?2:null});
+  });
+  render(host("play"));
+  await screen.findByText("It lands on the moon.");
+  if(split){
+    await loadPrevious();
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Load earlier messages"})).toBeNull());
+  }
+  expect(screen.getAllByText(root.user_text)).toHaveLength(2);
+  expect(screen.getAllByRole("listitem").map(item=>item.dataset.conversationSequence)).toEqual(["2","3"]);
+  expect(reads).toEqual([]);
+  const summary=screen.getByText("Previous attempts · 1");
+  expect(summary.closest("[data-conversation-reply]")).toBeNull();
+  fireEvent.click(summary);
+  await screen.findByText("Attempt 1 · failed");
+  expect(reads).toEqual([`/api/live/agent/worlds/world/conversations/${id}/turns/${latest.turn_id}/retry-attempts?limit=50`]);
+  expect(post).not.toHaveBeenCalled();
+  post.mockImplementationOnce(async request=>response(request,4));
+  send("What happens there?",true);
+  await screen.findByText("Answer 4");
+  expect(post.mock.calls[0][0].conversation_baseline.observed_reply_id).toBe(latest.turn_id);
+});
+
+it("retains an earlier request when its successor is outside the observed history",async()=>{
+  const {root}=retryHistory();
+  serveHistory({...page,messages:[root]});
+  render(host("build"));
+  expect(await screen.findByText(root.user_text)).toBeVisible();
+  expect(screen.getByText("Buddy couldn’t finish this reply.")).toBeVisible();
+  expect(screen.queryByText(/Previous attempts/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps the saved reply usable when earlier attempts belong to another conversation",async()=>{
+  const {latest,attempts}=retryHistory();
+  history.mockImplementation(async path=>payload(String(path).includes("/retry-attempts?")
+    ? {...attempts,conversation_id:crypto.randomUUID()} : {...page,messages:[latest]}));
+  render(host("plan"));
+  fireEvent.click(await screen.findByText("Previous attempts · 1"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t load previous attempts");
+  expect(screen.queryByText("Attempt 1 · failed")).toBeNull();
+  expect(screen.getByText("It lands on the moon.")).toBeVisible();
+  expect(screen.getByRole("textbox")).toBeEnabled();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("rejects contradictory retry links across page boundaries",async () => {
   const {earlier,first,current,resolve} = paginated();
   await loadPrevious();
