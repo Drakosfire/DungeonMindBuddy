@@ -963,3 +963,17 @@ restricted grants, restore qualification and live release remain pending.
 40 focused PostgreSQL cases covered rollback, concurrent reuse of both replay
 keys, role isolation, missing restore privileges, cleanup references,
 unused reservations and statblock release.
+
+D4/D5 · World recovery now uses the same journal and owner checks as
+first dispatch. Confirmation can only read back a decision. Explicit
+recovery can settle an uncommitted claim when configured by the server.
+It reads first and never issues a second delete. Verified cancellation
+returns the existing not_started outcome, requiring a new review.
+
+47 focused checks passed with Core 980eb67f and WorldKeeper 7747dc00.
+An active World completed during a reservation receipt outage. Only the
+unfinished item needed recovery. Interrupted cancellation preserved both
+active and reserved content. The original confirmation remained unusable.
+Use this path for Worlds instead of the provisional #6845 receipt adapter.
+Keep the generic PDF recovery dependency separate. Provider releases,
+production grants, configuration and live verification remain pending.

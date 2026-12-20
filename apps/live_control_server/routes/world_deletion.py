@@ -24,6 +24,21 @@ class WorldDeletionProvider:
     preview: NativePreview
     dispatch: NativeDispatch
     readback: NativeReadback
+    settle: NativeReadback
+
+    @classmethod
+    def native(cls, database, *, allow_cancel: bool):
+        from apps.live_control_server.integrations.dungeonmind.world_purge_execution import (
+            dispatch_native_world, recover_native_world,
+        )
+        from apps.live_control_server.integrations.dungeonmind.world_purge_preview import preview_native_world
+
+        return cls(
+            preview=partial(preview_native_world, database),
+            dispatch=partial(dispatch_native_world, database),
+            readback=partial(recover_native_world, database),
+            settle=partial(recover_native_world, database, allow_cancel=allow_cancel),
+        )
 
 
 class Pending(BaseModel):
@@ -85,7 +100,7 @@ async def world_deletion(body: Annotated[Pending | Preview | Confirm | Recover, 
             operations = dict(zip(body.world_ids, map(UUID, body.operation_ids), strict=True))
             if body.action == "recover":
                 return await recover_world_batch(actor_subject=actor, operations=operations,
-                                                 readback=provider.readback, allowed=allowed)
+                                                 readback=provider.settle, allowed=allowed)
         review = await to_thread.run_sync(partial(
             preview_world_batch, actor_subject=actor, world_ids=body.world_ids, allowed=allowed,
             preview=provider.preview, operations=operations,

@@ -9220,7 +9220,7 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     def unexpected(**kwargs):
         pytest.fail("unexpected readback")
 
-    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
+    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected, unexpected)
     assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
     path = COLLECTION + "/deletion"
     post = hosted.client.request

@@ -47,15 +47,20 @@ def _snapshot(actor_subject: str, operations: dict[str, UUID]):
 
     with checked_unit_of_work() as conn:
         rows = conn.execute("""
-            SELECT p.world_id, p.acknowledgement_sha256, p.receipt, p.cleaned_at IS NOT NULL,
+            SELECT requested.world_id, p.acknowledgement_sha256, p.receipt, p.cleaned_at IS NOT NULL,
                    EXISTS (SELECT FROM workspace.managed_world w WHERE w.world_id=p.world_id),
                    EXISTS (SELECT FROM agent.conversation_erasure_file e
-                           WHERE e.world_operation_id=p.operation_id)
+                           WHERE e.world_operation_id=p.operation_id), c.operation_id IS NOT NULL
             FROM unnest(%s::text[], %s::uuid[]) AS requested(world_id,operation_id)
-            JOIN workspace.purge_operation p USING (world_id,operation_id)
-            WHERE p.owner_subject=%s AND p.request->>'target_kind'='world'
-        """, (list(operations), list(operations.values()), actor_subject)).fetchall()
-    for world, digest, receipt, cleaned, present, pending_files in rows:
+            LEFT JOIN workspace.purge_operation p USING (world_id,operation_id)
+            LEFT JOIN workspace.world_cancellation c USING (world_id,operation_id)
+            WHERE (p.owner_subject=%s AND p.request->>'target_kind'='world' AND c.operation_id IS NULL)
+               OR (c.owner_subject=%s AND p.operation_id IS NULL)
+        """, (list(operations), list(operations.values()), actor_subject, actor_subject)).fetchall()
+    for world, digest, receipt, cleaned, present, pending_files, cancelled in rows:
+        if cancelled:
+            result[world] = WorldPurgeStatus.NOT_STARTED
+            continue
         if cleaned == present:
             continue
         if receipt is None:
