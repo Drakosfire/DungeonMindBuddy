@@ -1010,11 +1010,10 @@ def test_world_content_stamp_reservation(stamp_dsn):
 
     with review() as (conn, reservation):
         empty = world_content_stamp(conn, reservation)
-        target = PurgeTarget("sb_one", "provisioning", uuid4(), 1, "rev_one")
-        with pytest.raises(ApplicationStateConflictError, match="active World"):
+        target = PurgeTarget("sb_one", "different", uuid4(), 1, "rev_one")
+        with pytest.raises(ApplicationStateConflictError, match="reviewed World"):
             world_content_stamp(conn, reservation, reviewed_statblocks=(target,))
-        with pytest.raises(ApplicationStateConflictError, match="active native"):
-            lock_world_confirmation(conn, reservation)
+        lock_world_confirmation(conn, reservation)
         forged = PurgeBinding(reservation.owner_subject, reservation.managed_world_id,
                               reservation.space_id, reservation.catalog_revision, reservation.binding_version)
         for stale in (forged, replace(reservation, provisioning_id="provision:" + "f" * 32),
@@ -1650,7 +1649,7 @@ def test_world_content_stamp_requires_exact_reviewed_mechanics(stamp_dsn):
             (statblock_id,world_id,draft_id,review_id,jpeg)
             VALUES ('sb_one','elderwyld',%s,gen_random_uuid(),%s)""", (target.draft_id, b'jpeg'))
     with locked_purge_binding(actor_subject="owner", world_id="elderwyld") as (conn, binding):
-        with pytest.raises(ApplicationStateConflictError, match="active World"):
+        with pytest.raises(ApplicationStateConflictError, match="reviewed World"):
             world_content_stamp(conn, binding, reviewed_statblocks=(replace(target, world_id="other"),))
         crossed = (replace(target, draft_id=uuid4()), replace(target, statblock_id="sb_other"))
         with pytest.raises(ApplicationStateConflictError, match="Review saved statblocks"):

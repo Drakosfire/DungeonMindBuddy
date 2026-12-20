@@ -7,7 +7,7 @@ from uuid import UUID
 
 from anyio import create_task_group, to_thread
 
-from application_state.world_catalog.purge import locked_purge_binding
+from application_state.world_catalog.purge import locked_world_review
 from apps.live_control_server.services.conversation_erasure import finish_world_conversation_erasure
 from apps.live_control_server.services.world_local_cleanup import finish_local_world
 from apps.live_control_server.services.world_purge_status import WorldPurgeStatus as Status, _snapshot
@@ -23,7 +23,7 @@ class NativeReadback(Protocol):
 
 def _expire_unclaimed(actor: str, world: str, operation: UUID) -> Status:
     """Invalidate a late first submission under the same parent lock as claim_world_purge."""
-    with locked_purge_binding(actor_subject=actor, world_id=world) as (conn, binding):
+    with locked_world_review(actor_subject=actor, world_id=world) as (conn, binding):
         # Re-read after taking the lock. A claim may have committed since _snapshot.
         # A different pending operation also requires its own receipt path.
         if conn.execute("""

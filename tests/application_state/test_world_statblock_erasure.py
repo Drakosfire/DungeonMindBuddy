@@ -213,12 +213,17 @@ def _reserve(conn, targets, files=None, *, evidence=None):
     operation = uuid4()
     request = dict(operation_id=str(operation), owner_subject="owner", managed_world_id="elderwyld",
                    space_id="native:eldyrwild", target_kind="world")
+    if files and "provisioning_id" in files["binding"]:
+        binding = files["binding"]
+        request.update(space_id=binding["space_id"], target_id=binding["space_id"],
+                       absent_provisioning_id=binding["provisioning_id"], catalog_revision=binding["catalog_revision"],
+                       binding_version=binding["binding_version"])
     manifest = world_statblock_manifest("elderwyld", targets)
     conn.execute("""INSERT INTO workspace.purge_operation
         (operation_id, owner_subject, world_id, space_id, request, native_preview, owner_preview,
          confirmation, request_sha256, preview_sha256, purge_id)
-        VALUES (%s,'owner','elderwyld','native:eldyrwild',%s,'{"version":1}',%s,'{"confirmed":true}',%s,%s,%s)""",
-        (operation, Jsonb(request), Jsonb(evidence or dict(statblock_targets=manifest, statblock_files=files)),
+        VALUES (%s,'owner','elderwyld',%s,%s,'{"version":1}',%s,'{"confirmed":true}',%s,%s,%s)""",
+        (operation, request["space_id"], Jsonb(request), Jsonb(evidence or dict(statblock_targets=manifest, statblock_files=files)),
          "a"*64, "b"*64, "purge:"+uuid4().hex*2))
     return operation
 

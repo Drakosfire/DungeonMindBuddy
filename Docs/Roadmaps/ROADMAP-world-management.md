@@ -898,3 +898,31 @@ new mismatched manifest check. Simulated image response loss left draft
 files intact until retry, deleted each owned copy once and preserved a
 different owner's copy. A mismatched reservation preserved files and
 catalog. Confirmation and native dispatch still exclude reservations.
+
+D4/D5 · Active Worlds and verified unused reservations now share one
+host batch. Recheck the exact provider target, local inventory, version
+and reservation before claiming. Expiry and replay use the same World
+lock. An initialized graph without catalog activation remains unavailable.
+
+55 focused checks passed on disposable stores. Under the restricted
+native role, one aggregate confirmation removed a reservation with an
+Adventure and an active World. The unrelated World survived. Both
+identity namespaces were retired. Lost acknowledgment and duplicate
+submission dispatched each operation once. Expired reviews and a
+substituted active target were refused. Reservation statblock tests
+covered both provider and database interruption.
+
+A separate joined test with a temporary adaptation of #6845 withheld
+receipt readback after commit. The active item completed. Reconnection
+read only the unfinished receipt and a second retry did no native work.
+Carry absent_provisioning_id in the recovery scope when landing #6845.
+No activation until that reader, cancellation, provider pins, grants
+and the remaining release gates are qualified.
+
+The disposable Chromium Home workflow used the same adapted receipt
+reader with one active and one unused World. Search hid one selection.
+The review retained both names and required one confirmation. The active
+item completed during the outage. A reopened Library recovered only the
+pending operation, preserving the third World and its graph. In the dark
+desktop drawer, “Delete · None” for an empty World was misleading. Make
+the World itself explicit in a separate presentation change.

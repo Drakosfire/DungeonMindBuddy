@@ -8,9 +8,7 @@ from dataclasses import dataclass
 
 from application_state.errors import ApplicationStateConflictError
 from application_state.mechanics_revisions.purge import world_statblock_manifest
-from application_state.world_catalog.purge import (
-    ProvisioningReservation, PurgeBinding, locked_purge_binding, locked_world_review,
-)
+from application_state.world_catalog.purge import WorldBinding, locked_world_review
 from application_state.world_catalog.purge_content import lock_world_confirmation, review_world_content
 from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services.statblock_saved_revision import StatblockPurgePreflight
@@ -22,8 +20,8 @@ from apps.live_control_server.services.world_statblock_inventory import (
 
 
 @dataclass(frozen=True)
-class LocalWorldReview[T: PurgeBinding | ProvisioningReservation = PurgeBinding]:
-    binding: T
+class LocalWorldReview:
+    binding: WorldBinding
     content_stamp: str
     name: str
     counts: dict[str, int]
@@ -31,16 +29,16 @@ class LocalWorldReview[T: PurgeBinding | ProvisioningReservation = PurgeBinding]
     files: dict
 
 
-def review_local_world(*, actor_subject: str, world_id: str) -> LocalWorldReview[PurgeBinding | ProvisioningReservation]:
+def review_local_world(*, actor_subject: str, world_id: str) -> LocalWorldReview:
     """Host-only evidence. Native proof and other external stores remain separate."""
     with locked_world_review(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
         with locked_statblock_review(artifact_data_root(), world_id) as review:
             return _local_review(conn, binding, review)
 
 
-def _local_review[T: PurgeBinding | ProvisioningReservation](
-    conn, binding: T, review: WorldStatblockInventory,
-) -> LocalWorldReview[T]:
+def _local_review(
+    conn, binding: WorldBinding, review: WorldStatblockInventory,
+) -> LocalWorldReview:
     plans = plan_world_statblocks(conn, review)
     targets = provider_targets(plans)
     content = review_world_content(conn, binding, reviewed_statblocks=targets)
@@ -75,7 +73,7 @@ def review_local_selection(*, actor_subject: str, authorized: tuple[str, ...]) -
 
     def read(world):
         try:
-            with locked_purge_binding(actor_subject=actor_subject, world_id=world) as (conn, binding):
+            with locked_world_review(actor_subject=actor_subject, world_id=world) as (conn, binding):
                 return _local_review(conn, binding, reviews[world])
         except ApplicationStateError:
             return None
@@ -90,7 +88,7 @@ def confirm_local_world(*, actor_subject: str, world_id: str, expected: LocalWor
     if (actor_subject, world_id) != (expected.binding.owner_subject, expected.binding.managed_world_id):
         raise ApplicationStateConflictError("World review belongs to another owner or World.")
     with locked_statblock_review(artifact_data_root(), world_id) as review:
-        with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+        with locked_world_review(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
             if binding != expected.binding:
                 raise ApplicationStateConflictError("World binding changed. Review deletion again.")
             lock_world_confirmation(conn, binding)
@@ -103,7 +101,7 @@ def confirm_local_world(*, actor_subject: str, world_id: str, expected: LocalWor
             yield conn, _inventory(content.stamp, files, world_id, targets)
 
 
-def local_inventory(review: LocalWorldReview[PurgeBinding | ProvisioningReservation]) -> dict:
+def local_inventory(review: LocalWorldReview) -> dict:
     """Bind exactly the replayable local evidence into the native request digest."""
     return _inventory(review.content_stamp, review.files, review.binding.managed_world_id,
                       provider_targets(review.plans))
