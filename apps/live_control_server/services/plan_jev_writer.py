@@ -711,7 +711,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance
             from application_state.agent_conversation.native_plan_opening import graph_save_readback
-            from application_state.agent_conversation.surface_action_catalog import has_graph_guidance
+            from application_state.agent_conversation.surface_action_catalog import has_graph_guidance, requested_accent
             from application_state.agent_conversation.adventure_reservation import suggestion_opening
             from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
@@ -719,6 +719,7 @@ class PlanJevWriter:
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"
                     and build_opening(turn.graph_context_execution) is not None else None,
+                accent_preview=requested_accent(turn.graph_context_execution) if self.shared else None,
                 editable_chat=(self.shared and receipt.work_context.surface_id == "world"
                                and editable_chat_requested(turn.graph_context_execution)),
                 suggestion_unavailable=(self.shared and receipt.work_context.surface_id == "world"

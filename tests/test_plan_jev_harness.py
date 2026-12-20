@@ -581,6 +581,20 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
 
 
 @pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
+@pytest.mark.parametrize("choice,message", [
+    ("preview_sky_accent", "Could Buddy use a sky blue accent?"),
+    ("preview_theme_accent", "Go back to the interface’s usual accent."),
+    ("discuss", "The notice says ‘Set Buddy’s accent to Sky blue’. Who posted it?"),
+    ("discuss", "Don’t change Buddy’s accent. Describe a sky blue tower."),
+])
+def test_world_accent_preview(application_state_dsn, monkeypatch, tmp_path, request, surface, choice, message):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+        draft_choice=choice, message_override=message, writer_segments=[
+            dict(kind="proposal", label="invented_idea", text="Here’s an idea.") if surface == "build"
+            else dict(kind="discussion", text="Here’s an idea.")])
+
+
+@pytest.mark.parametrize("surface", ["workspace", "build", "plan", "play"])
 @pytest.mark.parametrize("draft_choice", ["editable_chat_drafts", "discuss"])
 def test_world_editable_drafts(application_state_dsn, monkeypatch, tmp_path, request, surface, draft_choice):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
@@ -1750,10 +1764,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert refs == ([dict(kind="action", family="chat_drafts", draft_count=2,
                              turn_id=saved["turn_id"])] if expected else [])
         row, = read_active_messages(world, retry_lineage=True)["messages"]
-        assert row["assistant_text"] == saved["assistant_text"] and "Or try this." in row["assistant_text"]
+        assert row["assistant_text"] == saved["assistant_text"]
+        accent = {"preview_sky_accent": "sky", "preview_theme_accent": "preset"}.get(draft_choice)
+        assert row.get("accent_preview") == saved.get("accent_preview") == accent
+        assert ("Preview accent" in json.loads(wire.calls[0].content)["instructions"]) == bool(accent)
+        for segment in writer_segments:
+            assert segment["text"] in row["assistant_text"]
         assert row.get("conversation_draft_count") == (2 if expected else None)
         assert "conversation_draft_available" not in row
         legacy, = read_active_messages(world)["messages"]
+        assert "accent_preview" not in legacy
         assert "conversation_draft_available" not in legacy and "conversation_draft_count" not in legacy
         with connect(application_state_dsn) as conn:
             assert conn.execute("SELECT count(*) FROM plan_action.action").fetchone() == (0,)
@@ -1816,7 +1836,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
         assert list(opening["questions"]) == ["requested_work"]
         choices = set(opening["questions"]["requested_work"]["criteria"])
-        assert choices == ({"discuss", "read_source", "editable_chat_drafts"} |
+        assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"revise_passage", "preview_revise_passage"} if hosted else set()) |

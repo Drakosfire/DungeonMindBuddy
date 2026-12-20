@@ -312,6 +312,14 @@ def _message_reply_object(row, provenance, conversation):
     return _reply_object_projection(completion,provenance,row['world_id'],conversation,row['turn_id'])
 
 
+# Only return the scalar World choice. Writer output and chat text cannot create a preview.
+_OPENING_ACTION_SELECT = """CASE WHEN t.status='completed'
+    AND t.completion->>'schema'='dmb_surface_native_completion_v1'
+    THEN jsonb_path_query_first(t.graph_context_execution,
+        '$ ? (@.policy.action.surface_id == "world").events[*] ? (@.kind == "native_retrieval_selected_v1")'
+    )->>'world_action' END AS opening_action, """
+
+
 _SAVED_STATBLOCK_PREVIEW_SELECT = """CASE WHEN status='completed' THEN (
             SELECT jsonb_agg(jsonb_build_object(
                 'name', event->'definition'->'identity'->'name',
@@ -376,7 +384,8 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
 
     from .revision_output import SAVED
     from .revision_replay import ALREADY_SAVED
-    presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
+    opening = _OPENING_ACTION_SELECT if retry_lineage else ""
+    presentation = (", " + repo.graph_write_select("t") + ", " + opening + """failure_code,completion,
         """ + _PENDING_QUESTION + """ AS pending_question,
         CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
             THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,
@@ -499,6 +508,10 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
             )
             if link:
                 message["saved_passage"] = link.model_dump(mode="json")
+            if include_suggestions and row["status"] == "completed":
+                from .surface_action_catalog import ACCENT_PREVIEWS
+                if accent := ACCENT_PREVIEWS.get(row.get("opening_action")):
+                    message["accent_preview"] = accent
             if row.get("prepared_roster"):
                 message["prepared_roster"] = row["prepared_roster"].model_dump(mode="json")
             if row.get("pending_question") and row["status"] == "completed":

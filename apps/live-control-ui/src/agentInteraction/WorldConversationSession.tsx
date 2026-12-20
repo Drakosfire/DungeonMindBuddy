@@ -1,3 +1,4 @@
+import {AppearanceControl} from "../ui/AppearanceControl";
 import {isConversationLifecycle} from "../api/types";
 import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
 import {savedStatblockHref} from "../statblocks/savedStatblockLocation";
@@ -293,7 +294,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       build?:import("../api/conversationLibraryApi").BuildSuggestionReference;
       review?:import("./WorldDraftReview").DraftReview;
       suggestion?:import("../api/conversationLibraryApi").SuggestionReference;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"accent_preview"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -489,6 +490,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
             </a>
             {expanded && sheet.pdf_sources && <StatblockEvidence sources={sheet.pdf_sources}/>}
           </div>)}
+        {item.status === "completed" && item.result.accent_preview &&
+          <AppearanceControl proposedAccent={item.result.accent_preview} route={origin.surface+":"+origin.instance}/>}
         {item.status === "completed" && item.result.prepared_roster &&
           <PreparedRosterResult receipt={item.result.prepared_roster}/>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&

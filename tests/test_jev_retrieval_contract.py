@@ -135,7 +135,31 @@ def test_editable_chat_needs_a_current_offer_and_clear_vote():
         assert c.selected_saved_origin(current, vote) is c.selected_draft_origin(current, vote) is None
 
 
+@pytest.mark.parametrize("key", ["preview_sky_accent", "preview_theme_accent"])
+def test_world_accent_requires_current_offer_and_clear_vote(key):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    previous = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Try the default accent.", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), world_opening_version="v3",
+        allowed_operations=("discover_more", "finish_retrieval"))
+    current = previous.model_copy(update={"world_opening_version":"v4"})
+    before, after = map(prepare_decision, (previous, current))
+    assert before.state == after.state
+    assert set(after.questions[0].options) == set(before.questions[0].options) | {
+        "preview_sky_accent", "preview_theme_accent"}
+    for share in (0.5, 1.):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(
+            selected=key, probabilities={key:share, "discuss":1-share})})
+        with pytest.raises(ValueError, match="did not offer"):
+            decode_selection(previous, vote)
+        assert c.selected_world_action(previous, vote) is None
+        assert c.selected_world_action(current, vote) == (key if share > 0.5 else None)
+        assert decode_selection(current, vote).operation == "finish_retrieval"
+        assert c.selected_saved_origin(current, vote) is c.selected_draft_origin(current, vote) is None
+
+
 @pytest.mark.parametrize("key,grounded", [
+    ("preview_sky_accent", False), ("preview_theme_accent", False),
     ("editable_chat_drafts", False), ("propose_adventure_edit", False), ("propose_adventure_edit_with_source", True),
 ])
 def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(key, grounded):

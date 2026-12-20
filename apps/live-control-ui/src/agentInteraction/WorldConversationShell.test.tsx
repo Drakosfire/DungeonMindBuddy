@@ -87,7 +87,7 @@ const requests:DiscussionRequest[] = [];
 const saved:Record<string,unknown>[] = [];
 const history = vi.mocked(authenticatedApiFetch);
 const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
-let effect:"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
+let effect:"accent"|"bad-accent"|"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
 let nextBuild:{turn:string;action:string}|undefined;
@@ -182,6 +182,8 @@ beforeEach(()=>{
         choices:effect==="choice"?[{key:choiceKey,name:"Elira Vale",kind:"person",detail:"",
           view:{path:"/graph",parameter:"node",id:"person"}}]:[]}});
     }
+    if (effect==="accent" || effect==="bad-accent")
+      Object.assign(row,{accent_preview:effect==="accent"?"sky":"invalid"});
     const chatDrafts=effect==="drafts";
     if (chatDrafts) Object.assign(row,{conversation_draft_count:2});
     const response = {turn_id:key,client_thread_id:key,owner_scope:{owner_id:scope.world},surface,
@@ -448,6 +450,37 @@ it.each(placements)("keeps the saved conversation draft bound to its turn throug
   expect(reads[1].method).toBe("PUT");
   expect(JSON.parse(String(reads[1].body))).toEqual({expected_revision:2,markdown:"It wants freedom."});
   expect(requests).toHaveLength(2);
+});
+
+it.each(["delivered","lost","unavailable"] as const)("offers only a confirmed browser preview (%s)",async mode=>{
+  const view=render(shell("build"));
+  effect=mode==="unavailable"?"bad-accent":"accent";
+  loseTerminal=mode==="lost";
+  send("Set Buddy’s accent to Sky blue.",true);
+  const preview=()=>screen.queryByRole("button",{name:"Preview accent"});
+  await screen.findByText("Reply 1");
+  if(mode!=="unavailable") {
+    await waitFor(()=>expect(preview()).toBeVisible());
+    const panel=preview()!.nextElementSibling as HTMLDialogElement;
+    panel.showModal=()=>{panel.open=true;};
+    panel.close=()=>{panel.open=false;fireEvent(panel,new Event("close"));};
+    expect(document.documentElement.dataset.buddyAccent).toBeUndefined();
+    fireEvent.click(preview()!);
+    expect(document.documentElement.dataset.buddyAccent).toBe("sky");
+    view.rerender(shell("plan"));
+    expect(document.documentElement.dataset.buddyAccent).toBeUndefined();
+  }
+  expect(localStorage.getItem("buddy.appearance.settings")).toBeNull();
+  view.unmount();
+  render(shell("play"));
+  await screen.findByText("Reply 1");
+  expect(Boolean(preview())).toBe(mode!=="unavailable");
+  effect=undefined;
+  send("Is the sky blue here?");
+  await screen.findByText("Reply 2");
+  expect(requests).toHaveLength(2);
+  expect(screen.queryAllByRole("button",{name:"Preview accent"})).toHaveLength(mode==="unavailable"?0:1);
+  expect(drafts).toHaveLength(0);
 });
 
 it.each([false,true])("keeps alternatives independent across navigation, stale saves and reload (lost terminal %s)",async lost=>{
