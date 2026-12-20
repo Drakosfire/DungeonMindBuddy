@@ -27,17 +27,22 @@ class WorldDeletionProvider:
     settle: NativeReadback
 
     @classmethod
-    def native(cls, database, *, allow_cancel: bool):
+    def native(cls, database, *, allow_cancel: bool, settlement_dsn: str | None = None):
         from apps.live_control_server.integrations.dungeonmind.world_purge_execution import (
             dispatch_native_world, recover_native_world,
         )
         from apps.live_control_server.integrations.dungeonmind.world_purge_preview import preview_native_world
 
+        def settle(*, actor_subject: str, operation_id: UUID):
+            # Keep the connection secret out of partial and dataclass repr.
+            recover_native_world(database, actor_subject=actor_subject, operation_id=operation_id,
+                                 allow_cancel=allow_cancel, settlement_dsn=settlement_dsn)
+
         return cls(
             preview=partial(preview_native_world, database),
             dispatch=partial(dispatch_native_world, database),
             readback=partial(recover_native_world, database),
-            settle=partial(recover_native_world, database, allow_cancel=allow_cancel),
+            settle=settle,
         )
 
 

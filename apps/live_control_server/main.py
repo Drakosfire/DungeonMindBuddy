@@ -597,6 +597,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             raise RuntimeError(
                 "hosted_auth_configuration_invalid:" + ",".join(config_errors)
             )
+        from apps.live_control_server.integrations.dungeonmind.world_deletion_provider import hosted_world_deletion
+        _application.state.world_deletion_provider = await asyncio.to_thread(hosted_world_deletion)
         dms_http_client = httpx.AsyncClient(timeout=5.0, follow_redirects=False)
         _application.state.dms_principal_resolver = DmsPrincipalResolver(
             api_origin=os.environ[DMS_API_ORIGIN_ENV],
