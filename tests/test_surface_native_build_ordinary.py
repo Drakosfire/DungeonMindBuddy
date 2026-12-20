@@ -5273,16 +5273,18 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode,
     assert read.locator.revision_id == "rev_meatmind"
     if mode == "by-name" and not committed:
         events = case.turn.graph_context_execution.events
+
         def reject(change, reason):
             modified = [read.model_copy(update=change) if e is read else e for e in events]
-            execution = case.turn.graph_context_execution.model_copy(update={"events":modified})
+            execution = case.turn.graph_context_execution.model_copy(update={"events": modified})
             with pytest.raises(ValueError, match=reason):
                 type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
-        reject({"draft_id":uuid4()}, "catalog entry")
-        reject({"locator":read.locator.model_copy(update={"revision_id":"rev_changed"})}, "catalog entry")
-        for key, value in [("native_world_id","other"),("binding_version",999),("revision_id","other")]:
+
+        reject({"draft_id": uuid4()}, "catalog entry")
+        reject({"locator": read.locator.model_copy(update={"revision_id": "rev_changed"})}, "catalog entry")
+        for key, value in [("native_world_id", "other"), ("binding_version", 999), ("revision_id", "other")]:
             wrong = read.pdf_support.scope.model_copy(update={key:value})
-            reject({"pdf_support":read.pdf_support.model_copy(update={"scope":wrong})}, "settled Graph pin")
+            reject({"pdf_support": read.pdf_support.model_copy(update={"scope": wrong})}, "settled Graph pin")
     sources = references[0]["pdf_sources"]
     if mode in {"associated", "by-name"}:
         assert "Hit Points 41" in response.json()["messages"][-1]["assistant_text"]

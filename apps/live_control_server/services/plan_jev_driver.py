@@ -1,5 +1,6 @@
 """Plan parent owns acquisitions; Jev selects semantic catalog entries only."""
 import json
+import logging
 from contextlib import nullcontext
 from functools import partial
 
@@ -254,50 +255,58 @@ class PlanJevDriver:
                      if handle not in self.attempted_saved_pages)
 
     def _statblock_offers(self):
-        from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP
+        from fastapi import HTTPException
+        from application_state.agent_conversation.authored_graph_references import object_selections
+        from application_state.agent_conversation.build_intentional_response import (
+            OTHER_SOURCE_LOOKUP, is_variant_approval,
+        )
+        from application_state.agent_conversation.build_saved_statblock import catalog_handle
+        from application_state.errors import ApplicationStateError
         from apps.live_control_server.routes.statblock_storage import statblock_data_root
         from .statblock_saved_revision import iter_saved_mechanics
-        from application_state.agent_conversation.authored_graph_references import object_selections
-        from application_state.errors import ApplicationStateError
-        from application_state.agent_conversation.build_saved_statblock import catalog_handle
 
         adapter = self.adapter
         turn = adapter.fence.turn
         if getattr(getattr(adapter, "native_principal", None), "role", None) != "gm":
             return {}
-        from fastapi import HTTPException
-        try:
-            self.statblock_root = statblock_data_root(adapter.root)
-        except HTTPException:
-            return {}
-        self.statblock_world = turn.world_id
-        if not self.settled_build:
-            references = object_selections(adapter.request.build_authored_references)
-            if references:
-                entries = self._referenced_statblocks(references)
-                if entries is not None:
-                    return {f"saved-statblock:{i}": entry for i, entry in enumerate(entries)}
-            if adapter.request.build_authored_references is None:
-                bound = self._prior_bound_statblock()
-                if bound:
-                    return {"saved-statblock:0": bound[0]}
         work = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildRequestedWorkResolutionV1)]
-        if len(work) != 1 or work[0].resolution.get("source_scope") not in {"source_lookup", OTHER_SOURCE_LOOKUP}:
+        if any(is_variant_approval(e) for e in work):
             return {}
-        # Reordering the catalog on recovery must never retarget a selection.
-        result = {}
+        lookup = len(work) == 1 and work[0].resolution.get("source_scope") in {"source_lookup", OTHER_SOURCE_LOOKUP}
+        if self.settled_build and not lookup:
+            return {}
+
+        self.statblock_world = turn.world_id
         try:
-            bound = self._prior_bound_statblock() if self.settled_build else ()
+            if not self.settled_build:
+                references = object_selections(adapter.request.build_authored_references)
+                if references:
+                    entries = self._referenced_statblocks(references)
+                    if entries is not None:
+                        if not entries:
+                            return {}
+                        self.statblock_root = statblock_data_root(adapter.root)
+                        return {f"saved-statblock:{i}": entry for i, entry in enumerate(entries)}
+            carry = self.settled_build or adapter.request.build_authored_references is None
+            bound = self._prior_bound_statblock() if carry else ()
+            if not bound and not lookup:
+                return {}
+            self.statblock_root = statblock_data_root(adapter.root)
+            if bound and not self.settled_build:
+                return {"saved-statblock:0": bound[0]}
+
+            # Reordering the catalog on recovery must never retarget a selection.
+            result = {}
             entries = bound or iter_saved_mechanics(self.statblock_root, world_id=self.statblock_world)
             for entry in entries:
                 name, draft, locator, *_ = entry
-                if not name.strip():
-                    continue
-                handle = catalog_handle(turn.graph_context_receipt.context_receipt_sha256, turn.world_id, draft, locator)
-                result[handle] = entry
-        except (OSError, ApplicationStateError, ValueError):
+                if name.strip():
+                    handle = catalog_handle(turn.graph_context_receipt.context_receipt_sha256, turn.world_id, draft, locator)
+                    result[handle] = entry
+            return result
+        except (HTTPException, OSError, ApplicationStateError, ValueError):
+            logging.getLogger(__name__).warning("Saved mechanics catalog unavailable")
             return {}
-        return result
 
     def _saved_statblock_candidates(self):
         return tuple(RetrievalCandidate(handle=handle, label=entry[0],
