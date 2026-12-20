@@ -935,3 +935,57 @@ def test_local_world_review_empty_then_draft_invalidates(stamp_dsn, tmp_path, mo
     with pytest.raises(ApplicationStateConflictError, match="World contents changed"):
         with confirm_local_world(**args, expected=preview):
             pytest.fail("stale draft inventory")
+
+
+def test_local_cleanup_mixed_provider_retry(revision_case, stamp_dsn, monkeypatch):
+    import asyncio
+    import psycopg
+    from apps.live_control_server.services import world_local_cleanup as cleanup
+    from apps.live_control_server.services.world_local_review import review_local_world, confirm_local_world
+    from tests.application_state.test_world_image_erasure import _stage_images
+    from tests.application_state.test_world_mechanics_associations_postgres import _managed_world
+    from tests.application_state.test_world_statblock_erasure import _reserve
+
+    _managed_world()
+    p = revision_case
+    args = dict(actor_subject="owner", world_id=p.draft.world_id)
+    _stage_images(monkeypatch, p.draft.world_id)
+    preview = review_local_world(**args)
+    with confirm_local_world(**args, expected=preview) as (conn, evidence):
+        operation = _reserve(conn, (), evidence=evidence)
+    with psycopg.connect(stamp_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        receipt = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING receipt""").fetchone()[0]
+    args.update(operation_id=operation, verified_receipt=receipt)
+    calls = []
+
+    def mechanics(**kwargs):
+        calls.append("mechanics")
+        if len(calls) == 1:
+            return False
+        tip = preview.plans[0].lineage[-1]
+        from psycopg.types.json import Jsonb
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("SELECT workspace.ack_world_statblock(%s,'owner','elderwyld',%s,%s,%s)",
+                         (operation, Jsonb(receipt), tip.statblock_id, tip.revision_id))
+        return True
+
+    async def images(**kwargs):
+        calls.append("images")
+        with psycopg.connect(stamp_dsn) as conn:
+            conn.execute("""SELECT workspace.ack_world_image(%s,'owner','elderwyld',asset_id,receipt)
+                FROM media.storage JOIN media.asset USING (asset_id)
+                WHERE owner_id='hosted_world:elderwyld' AND state='ready'""", (operation,))
+        return True
+
+    monkeypatch.setattr(cleanup, "erase_world_provider_statblocks", mechanics)
+    monkeypatch.setattr(cleanup, "erase_world_images", images)
+    assert not asyncio.run(cleanup.finish_local_world(**args))
+    assert all((p.root / name).exists() for name, _ in preview.files["files"])
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id='elderwyld'").fetchone()
+    assert asyncio.run(cleanup.finish_local_world(**args))
+    assert calls == ["mechanics", "images", "mechanics"]
+    assert not any((p.root / name).exists() for name, _ in preview.files["files"])

@@ -23,14 +23,18 @@ def anyio_backend():
 
 @pytest.fixture
 def images(application_state_dsn, monkeypatch):
+    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"}),
+                       expected_revision=0)
+    return _stage_images(monkeypatch, "reviewed")
+
+
+def _stage_images(monkeypatch, world):
     account = "a"*32
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account)
     monkeypatch.setenv("CLOUDFLARE_IMAGES_API_TOKEN", "synthetic")
-    service.save_world(_catalog().records[-1].model_copy(update={"access_grants": [], "owner_subject": "owner"}),
-                       expected_revision=0)
     copies = {}
     for n in (1, 2, 3):
-        owner = "hosted_world:reviewed" if n < 3 else "other"
+        owner = f"hosted_world:{world}" if n < 3 else "other"
         row = media.stage_image(png(), owner, {}, asset_id=UUID(int=n))
         key = media_storage._object_id(row)
         body = {"success": True, "result": {"id": key, "meta": media_storage._metadata(row),
@@ -39,7 +43,7 @@ def images(application_state_dsn, monkeypatch):
         media.complete_upload(row["asset_id"], owner, media.claim_upload(row["asset_id"], owner),
                               media_storage._verified_receipt(response, row, account))
         copies[key] = body
-    media.stage_image(png(), "hosted_world:reviewed", {})
+    media.stage_image(png(), f"hosted_world:{world}", {})
     return copies
 
 
