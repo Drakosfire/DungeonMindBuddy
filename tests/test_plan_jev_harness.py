@@ -472,7 +472,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             entries=(location.model_copy(update=dict(target_capture_sha256=capture.sha256)),)))
         witness = AdventureReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
             baseline=baseline.model_dump(), basis=basis, editor=AdventureCapture(capture=capture, catalog=catalog),
-            dialogue=(), answers={"target":"focused"}, target_capture_sha256=capture.sha256)
+            dialogue=(), answers={"target":"selection"}, target_capture_sha256=capture.sha256)
 
         def claim(value=witness, target=capture, authorize=lambda *_: True):
             return adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
@@ -521,10 +521,52 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
+@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
+    """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
+    from application_state.content.service import create_world_plan, commit_plan
+
+    obj = create_world_plan(title="Harbor", world_id="managed")
+    key = str(obj.work_object_id)
+    obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
+    origin = dict(work=dict(kind="plan", object_id=key, expected_revision=obj.object_revision,
+                            expected_revision_n=rev.revision_n, expected_content_sha256=rev.content_sha256))
+    if mode in {"selection", "retired"}:
+        origin.update(text_selection=True)
+    if mode in {"selection", "wrong_scene"}:
+        origin.update(playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"))
+    if mode == "stale":
+        commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
+        message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
+        saved_origin=origin, placement=mode, writer_segments=[
+            dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
+
+
+def _placement_reply(event, mode):
+    from application_state.agent_conversation.adventure_placement import AdventureCapture
+    from tests.application_state.test_plan_contextual_targets import captured_catalog
+
+    assert event["purpose"] == "plan_authoring"
+    target = event.pop("target")
+    key = event.pop("idempotency_key")
+    if mode == "missing":
+        return None
+    capture, catalog = captured_catalog(selected=True)
+    capture = type(capture).model_validate(capture.model_dump(by_alias=True) | dict(
+        world_id="managed", idempotency_key=key, conversation_id=target["conversation_id"],
+        expected_pointer_revision=target["pointer_revision"], document_id=target["document_id"],
+        base_revision=target["revision"], base_content_sha256=target["content_sha256"]))
+    location, = catalog.entries
+    catalog = catalog.model_copy(update=dict(original_capture_sha256=capture.sha256,
+        entries=(location.model_copy(update=dict(target_capture_sha256=capture.sha256)),)))
+    return AdventureCapture(capture=capture, catalog=catalog).model_dump(mode="json", by_alias=True)
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
-                      lose_reservation_worker=False, reservation_source=False):
+                      lose_reservation_worker=False, reservation_source=False, placement=None):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -650,6 +692,24 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
+            if placement:
+                from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
+                self.calls.append(req)
+                if "target" in body["questions"]:
+                    assert draft_requests and body["state"]["focus"]["text"] == "Alpha."
+                    if placement == "fault":
+                        return httpx2.Response(503, request=req)
+                    name, choice = "target", "unresolved" if placement == "unresolved" else "selection"
+                else:
+                    if not wire.calls:
+                        assert not draft_requests
+                    name = "requested_work"
+                    choice = "discuss" if placement == "chat" or wire.calls else ADVENTURE_EDIT
+                assert set(body["questions"]) == {name}
+                answer = dict(type="choice", choice=choice, confidence=1.,
+                    probabilities={key:float(key==choice) for key in body["questions"][name]["criteria"]})
+                return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
+                    usage={"input_tokens":30,"output_tokens":6}, answers={name:answer}))
             if (adventure_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
                 if adventure_offer:
@@ -1007,6 +1067,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     resolve_plan = agent._work_resolver, agent._historical_work_resolver
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, forbidden)
+    if placement and placement != "chat":
+        monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
     if wants_saved:
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         saved_reader = _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
@@ -1082,20 +1144,24 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             assert row.pop("world_id") == world
             assert row.pop("schema") == "dmb_build_turn_stream_v1"
             row.pop("kind")
-            draft_requests.append(row)
+            draft_requests.append(row.copy())
+            if placement:
+                row.update(draft=None, authoring=_placement_reply(row, placement))
+            else:
+                row.update(draft=snapshot)
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 response = await client.post(f"/api/live/agent/worlds/{world}/conversation/draft-reply",
-                                             json=row | {"draft": snapshot})
+                                             json=row)
                 assert response.status_code == 204, response.text
         await app(scope, receive, forward)
 
     async def post(*, stream=False, continuation=None, overrides=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
-        if hosted or evidence in {"direct", "source", "reservation"}:
+        if hosted or placement or evidence in {"direct", "source", "reservation"}:
             headers["Prefer"] = "return=saved-turn"
-        if evidence == "draft_stream":
+        if evidence == "draft_stream" or placement:
             headers["X-Buddy-Draft-Stream"] = "1"
-        target = answer_draft if evidence == "draft_stream" else app
+        target = answer_draft if evidence == "draft_stream" or placement else app
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=target), **client_options) as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
                                          **({"working_text": None} if continuation else {}),
@@ -1335,7 +1401,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
-    if evidence == "reservation":
+    proposed = placement in {"propose", "selection", "retired"}
+    if evidence == "reservation" or proposed:
         assert kinds.index("reply_context_ready") < kinds.index("result")
         assert "reply_text" not in kinds  # Proposed copy must be validated before display.
     else:
@@ -1398,6 +1465,39 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert saved.get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
         assert result["saved_turn"].get("saved_statblocks", []) == result["answer"]["saved_statblocks"]
     assert history.call_count == reads <= 1
+    if placement:
+        from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
+        assert len(service.list_turns(world, wire.adapter.turn.conversation_id)) == 1
+        assert result["saved_turn"] == replay["saved_turn"] == saved
+        assert saved["provenance"]["primary_work"]["resolution"] == "absent"
+        assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
+        assert ("plan_suggestion_id" in saved) == proposed
+        assert len(draft_requests) == int(placement not in {"chat", "stale"})
+        assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"})
+        assert len(wire.calls) == 1
+        first = json.loads(decisions.calls[0].content)
+        assert ADVENTURE_EDIT in first["questions"]["requested_work"]["criteria"]
+        assert "Alpha." not in str(first)
+        prompt = json.loads(wire.calls[0].content)
+        assert ("No reviewable change was created" in prompt["instructions"]) == (placement != "chat" and not proposed)
+        assert ("Alpha." in str(prompt)) == proposed
+        # Move to Home before the next Send, including after a missing editor or a placement outage.
+        before = len(draft_requests), len(decisions.calls)
+        again = asyncio.run(post(stream=True, overrides=dict(
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
+            message="Give me another possibility.")))
+        assert again.status_code == 200, again.text[:300]
+        frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
+        assert frames[-1]["kind"] == "result", frames[-1]
+        next_saved = frames[-1]["response"]["saved_turn"]
+        assert next_saved["conversation_id"] == saved["conversation_id"]
+        assert next_saved["provenance"]["surface_id"] == "workspace"
+        assert next_saved["assistant_text"] and "plan_suggestion_id" not in next_saved
+        assert len(service.list_turns(world, conversation)) == len(wire.calls) == 2
+        assert (len(draft_requests), len(decisions.calls)) == (before[0], before[1]+1)
+        assert "Alpha." not in str(json.loads(wire.calls[-1].content))
+        return
     assert len(queries) == int(research) and len(wire.calls) == 1
     assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:

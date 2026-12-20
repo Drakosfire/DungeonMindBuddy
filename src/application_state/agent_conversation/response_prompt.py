@@ -178,7 +178,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False, world_sheets=False,
+                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -267,6 +267,14 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "and meaning from dialogue. Give preview wording when requested. Only a verified receipt "
             "establishes a save. Do not infer that Buddy lacks editing capability from this discussion "
             "or tell the author to perform the edit manually."),)
+    if suggestion_unavailable:
+        components += (ResponsePromptComponent("suggestion_unavailable", "1",
+            "The GM requested an Adventure edit. No reviewable change was created. "
+            "For a creative change, start with a usable invented_idea proposal in chat based on the GM's "
+            "details. If the original is unavailable, write a standalone passage that fits the request. "
+            "Do not claim you preserved unseen events. Briefly explain any consequential uncertainty after "
+            "the passage. Placement trouble alone is not missing_requested_details about the World. "
+            "For a strictly factual change, preserve evidence limits. Never require pasting, navigating or unlocking."),)
     if revision_reply:
         components += (ResponsePromptComponent("revision_reply", "1", revision_reply),)
     if revision_offers:

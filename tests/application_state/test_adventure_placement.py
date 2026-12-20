@@ -140,7 +140,9 @@ def test_replacement_cannot_broaden_a_focus(kind):
     placement = offer(capture, catalog, "Make this reflect the recorded meeting.", ADVENTURE_EDIT_WITH_SOURCE)
     assert placement.request.state["focus"]["text"] == ("Alpha." if kind == "selection" else "The lantern breaks.")
     assert capture.draft_markdown not in placement.request.model_dump_json()
-    assert placement.resolve({"target":"focused"}) == ("unique", capture)
+    assert placement.resolve({"target":kind}) == ("unique", capture)
+    other = "selection" if kind == "card" else "card"
+    assert placement.resolve({"target":other}) == ("unresolved", None)
     work = _fragment_work(placement.editor, capture)
     assert "current_page_draft" not in work
     assert work["focused_edit_target"]["playable_body" if kind == "card" else "selected_text"] == (
@@ -184,7 +186,7 @@ def test_shared_argument_wire_has_one_placement_decision(monkeypatch, layout):
         choices = dict(relation="before", scope="selected_paragraph", row_choice="any_row")
     elif layout == "selection":
         capture, catalog = captured_catalog(selected=True)
-        choices = dict(target="focused")
+        choices = dict(target="selection")
     else:
         capture, _ = captured_catalog()
         catalog = complete_paragraph_only_catalog(capture)
