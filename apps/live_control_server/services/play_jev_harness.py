@@ -57,7 +57,7 @@ class _Discussion(GovernedConversationRuntime):
                     rules.authoring = (action, target)
                     proof["adventure"] = last.adventure
             elif adapter.request.world_question:
-                from .conversation_adventure import prepare
+                from .conversation_placement import prepare
                 await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
                               api_key=self.decision_api_key)
             writer = PlanJevWriter(adapter, proof, rules)

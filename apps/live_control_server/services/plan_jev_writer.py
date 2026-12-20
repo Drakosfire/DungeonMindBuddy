@@ -713,8 +713,12 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_plan_opening import graph_save_readback
             from application_state.agent_conversation.surface_action_catalog import has_graph_guidance
             from application_state.agent_conversation.adventure_reservation import suggestion_opening
+            from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
             prompt = compose_response_prompt(
+                build_review=("placed" if "build_suggestion" in self.proof else "chat")
+                    if self.shared and receipt.work_context.surface_id == "world"
+                    and build_opening(turn.graph_context_execution) is not None else None,
                 editable_chat=(self.shared and receipt.work_context.surface_id == "world"
                                and editable_chat_requested(turn.graph_context_execution)),
                 suggestion_unavailable=(self.shared and receipt.work_context.surface_id == "world"

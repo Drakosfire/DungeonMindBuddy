@@ -44,7 +44,10 @@ class BuildPlacement:
             if editor.page_body_offer:
                 locations["page_body"] = "Explicitly replace the entire page body."
             if self.catalog:
-                locations["paragraph"] = "Insert immediately before or after a particular existing paragraph."
+                locations["before"] = "Insert immediately before a particular existing paragraph."
+                locations["after"] = "Insert immediately after a particular existing paragraph."
+                if editor.page_end_offer:
+                    locations["after"] += " An explicit append to the entire page belongs to page_end."
                 anchors = prepare_build_boundary_decision(question, title, (), self.catalog)
                 for key in ("existing_passages", "existing_heading_paths"):
                     state[key] = anchors.state[key]
@@ -52,7 +55,7 @@ class BuildPlacement:
                     "For paragraph placement, match all occurrences independently of their headings. "
                     "Resolve every heading qualification separately. Never break ties by position."
                 )
-                extra = tuple(q for q in anchors.questions if q.name not in {"work", "destination", "insertion_location"})
+                extra = tuple(q for q in anchors.questions if q.name not in {"work", "destination", "insertion_location", "relation"})
         locations["unresolved"] = (
             "Another destination, a conflicting or missing location, an unsupported operation, "
             "or no change requested on this page."
@@ -70,13 +73,13 @@ class BuildPlacement:
         target = answers["target"]
         if target == "unresolved":
             return None
-        if target != "paragraph":
-            if self.catalog and (answers["relation"] != "unresolved" or answers["scope"] != "unscoped"):
+        if target not in ("before", "after"):
+            if self.catalog and answers["scope"] != "unscoped":
                 return None
             return target
         judgment = BuildBoundaryJudgment(
             work="place_paragraph", destination="current_page", insertion_location="existing_location",
-            relation=answers["relation"], scope=answers["scope"],
+            relation=target, scope=answers["scope"],
             passage_aliases=tuple(name for name in offered if name.startswith("text") and answers[name] == "include"),
             scope_aliases=tuple(name for name in offered
                                 if name != "scope" and name.startswith("scope") and answers[name] == "include"),
