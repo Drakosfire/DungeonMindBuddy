@@ -1464,7 +1464,14 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
     click('Open');
-    fireEvent.click(await screen.findByLabelText('Effects for Mage'));
+    const toggle=await screen.findByRole('button',{name:'Concentration for Mage'});
+    expect(toggle).toHaveAttribute('aria-pressed','false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed','true');
+    expect(screen.queryByRole('dialog',{name:'Ongoing effects'})).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed','false');
+    fireEvent.click(screen.getByLabelText('Effects for Mage'));
     fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Cloud'}});
     fireEvent.click(screen.getByLabelText('Concentration'));
     click('Start effect');
@@ -1476,7 +1483,9 @@ describe("CombatRosterModule", () => {
     click('1 due');
     click('Failure');
     click('Close effects');
+    expect(toggle).toHaveAttribute('aria-pressed','false');
     click('Undo effect');
+    expect(toggle).toHaveAttribute('aria-pressed','true');
     click('1 due');
     expect(screen.getByText('7 damage')).toBeTruthy();
     expect(screen.getByLabelText('HP for Mage')).toHaveValue('12');
