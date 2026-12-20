@@ -332,6 +332,12 @@ Jev cache splits and cost were unavailable. Each run also searched the corpus. T
 
 **Bare Home repeat on 4cedb5c6449 plus local discovery.** Starting at `/` with one available World, no document and no World in the URL, the same question returned 68 with the identical revision link before and after reload. One thread, one first attempt, one exact read, zero page reads, draft requests or domain changes. The disposable databases were removed. Three Jev 1.14.0 calls and one gpt-6-luna call matched the requested models. The turn reported 3,044 ms, 5,073 input and 715 output tokens, including 3 uncached and 1,398 cached writer input tokens. Jev cache details and costs were unavailable. Signed-in evidence, reviewed PDF detail for newly discovered World sheets and live qualification remain open.
 
+### C3 · Request a Build placement on demand
+
+The [World registration](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) can supply an optional [Build reader](../../apps/live-control-ui/src/agentInteraction/buildCapture.ts) after an editor request. The original Send carries saved coordinates only. The [existing stream](../../apps/live_control_server/services/discussion_draft.py) accepts a single `build_authoring` response with `draft: null` and either `build: null` or the exact Build capture. Match the owner, World, thread, pointer, turn, attempt, surface instance, page revision and content digest. Use the turn's deterministic World key. Keep the selected range separate from any paragraph placement catalog.
+
+[Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) use a real Build editor and controlled placement requests. Discussion, changed selection, changed editor, lock, navigation and mismatched identity must never send a capture. A valid selection or caret supplies only its original target. [Stream checks](../../tests/test_build_construction_stream.py) reject replay, actor changes, mixed read purposes and modified drafts. The channel can neither choose the work nor create a proposal. Activation requires the verified shared opening and a separate owner reservation.
+
 ### C3 · Read a saved Build suggestion
 
 A completed Build authoring acknowledgement with resolved page provenance carries an inert `build_suggestion_id` in active v5 history. The [history projection](../../src/application_state/agent_conversation/library.py) uses the existing completion column. Loading messages does not list proposals, fetch editor snapshots or open reviews.

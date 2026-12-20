@@ -1,6 +1,7 @@
 import {registerWorkspace,WorldConversationSession, type WorkspaceBinding} from "./WorldConversationSession";
 import {clientKey, type DraftReader, type Origin} from "./conversationController";
 import {adventureReader} from "./adventureCapture";
+import {buildReader} from "./buildCapture";
 import {conversationAccount} from "./conversationRequestStorage";
 import type {ReadWorkingTarget} from "./workingTarget";
 import {useHostedAuthStatus} from "../auth/HostedAuthGate";
@@ -314,7 +315,17 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   }, [account,world,surface,source,activeScene,origin,save,generation,plan?.selectionGeneration,edit,plan?.editBridge]);
   // Autosave can retire placement without retiring an independent card excerpt.
   const livePlacement=useRef<DraftReader["authoring"]>(undefined);
+  const liveBuild=useRef<DraftReader["build"]>(undefined);
   const draftReader=useMemo<DraftReader|undefined>(() => {
+    if (excerpt && build?.composeBridge && build.savedSource?.worldId===world && source?.watchExcerpt) {
+      const placement:NonNullable<DraftReader["build"]>=buildReader(build.composeBridge,world,bound=>{
+        if (liveBuild.current!==placement || bound.instance!==origin.instance || !excerpt.current(bound)) return false;
+        const original=source();
+        const work=bound.saved?.work;
+        return !!original && original.documentId===work?.object_id && original.revision===work.expected_revision;
+      });
+      return {...excerpt,build:placement};
+    }
     if (!excerpt || plan?.worldId!==world || !plan.pageReady || !plan.documentId || !plan.surfaceInstanceId
         || plan.revision==null || !plan.editBridge || plan.saveInFlight || (plan.playableEditTargetStale && !plan.editorSelectionActive)) return excerpt;
     const authoring:NonNullable<DraftReader["authoring"]>=adventureReader(
@@ -323,13 +334,14 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
         && !guestBuildActive() && bound.surface==="plan" && bound.instance===origin.instance
         && plan.currentGeneration?.()===edit);
     return {...excerpt,authoring};
-  },[excerpt,origin,world,edit,plan?.selectionGeneration,
+  },[excerpt,origin,world,edit,source,build?.composeBridge,build?.savedSource,registry?.build?.token,plan?.selectionGeneration,
     plan?.worldId,plan?.pageReady,documentId,plan?.revision,plan?.editBridge,plan?.saveInFlight,sceneId,
     plan?.playableEditTarget?.kind,plan?.playableEditTarget?.id,plan?.playableEditTargetGeneration,
     plan?.editorSelectionActive,plan?.playableEditTargetStale,plan?.sectionScopeKey,registry?.plan?.token]);
   useLayoutEffect(()=>{
     livePlacement.current=draftReader?.authoring;
-    return ()=>{livePlacement.current=undefined;};
+    liveBuild.current=draftReader?.build;
+    return ()=>{livePlacement.current=undefined;liveBuild.current=undefined;};
   },[draftReader]);
   useLayoutEffect(() => {
     live.current = {reader:excerpt, scene:activeScene, target:source};

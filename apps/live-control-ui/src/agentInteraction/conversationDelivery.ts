@@ -174,32 +174,35 @@ async function replyToDraft(delivery:Delivery, event:Record<string,unknown>, sig
       || event.surface_id !== origin.surface || event.instance_id !== origin.instance
       || !uuid(event.request_id) || !uuid(event.turn_id) || !positive(event.attempt)) return;
   verify();
-  if (event.purpose==="plan_authoring") {
-    const {target,idempotency_key}=event;
+  if (event.purpose==="plan_authoring" || event.purpose==="build_authoring") {
+    const {target,idempotency_key,purpose}=event;
+    const build=purpose==="build_authoring";
+    const surface=build ? "build" : "plan";
+    const placement=build ? reader.build : reader.authoring;
     const {expected_active_conversation_id:active,expected_pointer_revision:pointer}=delivery.baseline;
     const work=origin.saved?.work;
-    let authoring=null;
+    let capture=null;
     try {
-      if (origin.surface==="plan" && reader.authoring && work?.kind==="plan" && record(target)
+      if (origin.surface===surface && placement && work?.kind===surface && record(target)
           && target.document_id===work.object_id && target.revision===work.expected_revision
           && target.content_sha256===work.expected_content_sha256
           && uuid(target.conversation_id) && (active===null || active===target.conversation_id)
           && positive(target.pointer_revision) && target.pointer_revision===pointer+(active===null?1:0)
           && uuid(idempotency_key) && idempotency_key===await worldTurnIdempotencyKey(world,key)) {
         verify();
-        authoring=await reader.authoring.read(origin,{conversationId:target.conversation_id,
+        capture=await placement.read(origin,{conversationId:target.conversation_id,
           pointerRevision:target.pointer_revision,idempotencyKey:idempotency_key},verify);
-        if (authoring && !reader.authoring.current(origin)) authoring=null;
+        if (capture && !placement.current(origin)) capture=null;
       }
-    } catch { authoring=null; }
+    } catch { capture=null; }
     verify();
     const body=JSON.stringify({client_turn_id:key,request_id:event.request_id,turn_id:event.turn_id,
       attempt:event.attempt,surface_id:origin.surface,instance_id:origin.instance,
-      purpose:"plan_authoring",draft:null,authoring});
+      purpose,draft:null,[build ? "build" : "authoring"]:capture});
     await apiFetch<void>("/api/live/agent/worlds/"+encodeURIComponent(world)+"/conversation/draft-reply",
       {method:"POST",signal,body},async()=>undefined,()=>{
         verify();
-        if (authoring && !reader.authoring?.current(origin)) throw new Error("Adventure selection retired.");
+        if (capture && !placement?.current(origin)) throw new Error("Editor selection retired.");
       });
     return;
   }

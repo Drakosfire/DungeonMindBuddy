@@ -61,6 +61,7 @@ export type Row = Readonly<Message & {
 // when the user switches away and returns to the same surface instance.
 export type DraftReader = Readonly<{
   authoring?: import("./adventureCapture").AdventureReader;
+  build?: ReturnType<typeof import("./buildCapture").buildReader>;
   /** Undefined while saving. Null permanently retires this generation. */
   receipt?: (origin:Origin) => import("../api/buildConstructionStream").SavedSceneReply | null | undefined;
   current: (origin: Origin) => boolean;
