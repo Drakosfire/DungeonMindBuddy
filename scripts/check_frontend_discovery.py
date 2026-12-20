@@ -4,7 +4,22 @@ import json
 import subprocess
 from pathlib import Path
 
-from ci_contract import ROOT, discover
+if __package__:
+    from .ci_contract import ROOT, contracts, discover
+else:
+    from ci_contract import ROOT, contracts, discover
+
+
+def conversation_selection(ui: Path) -> tuple[str, set[str], set[str]]:
+    # Vitest permits a stale file filter when another filter still matches.
+    # Compare the actual filtered discovery to every exact file in the job.
+    selectors = contracts(ROOT)["world-conversation-ui"]["argv"][3:]
+    selected = json.loads(subprocess.check_output(
+        # --json takes an optional output filename. Keep it after every path.
+        ["node_modules/.bin/vitest", "list", *selectors, "--filesOnly", "--json"], cwd=ui
+    ))
+    return ("World conversation", set(selectors),
+            {Path(entry["file"]).relative_to(ui).as_posix() for entry in selected})
 
 
 def main() -> int:
@@ -23,6 +38,7 @@ def main() -> int:
         for suite in playwright["suites"]
     }
     comparisons = (
+        conversation_selection(ui),
         ("Vitest", {p for p in candidates if not p.endswith(".pw.ts")},
          {Path(entry["file"]).relative_to(ui).as_posix() for entry in vitest}),
         ("Playwright visual", {p for p in candidates if Path(p).name == "ui-visual.pw.ts"}, visual),
