@@ -12,6 +12,7 @@ import {
   appRouteFromLocationSnapshot,
   interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
+import { WorldConversationHost } from "./agentInteraction/WorldConversationHost";
 import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
 import { workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -42,11 +43,6 @@ const GuestReleaseDrawer = import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1"
     )
   : null;
 
-const WorldConversationHost = deferredComponent(
-  () => import("./LocalWorkspace").then(module => ({ default: module.WorldConversationHost })),
-  "World conversation",
-  { reloadAfterLoadFailure: true, loadingFallback: ({ route }) => route === "build" ? <BuildOpening /> : undefined },
-);
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
   "World workspace",

@@ -23,7 +23,8 @@ import {act,cleanup,fireEvent,render,screen,waitFor} from "@testing-library/reac
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
 import {BuddyApp} from "../BuddyApp";
-import {WorldConversationHost,WorldWorkspaceLayout} from "../LocalWorkspace";
+import {WorldConversationHost} from "./WorldConversationHost";
+import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
@@ -3064,6 +3065,24 @@ it("never transfers a pending question to a later explicit World",async()=>{
   send("New question");
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.message)).toEqual(["New question"]);
+});
+
+it("waits for a new open after losing the explicit World while collapsed",async()=>{
+  worldAccess(false);
+  const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Unavailable"));
+  view.rerender(app("/?world=elsewhere"));
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Open conversation"})).toBeNull());
+  view.rerender(app("/"));
+  expect(listWorldContainers).not.toHaveBeenCalled();
+  openDock();
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
+  send("What happened next?");
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
 });
 
 it("does not read conversation history for an unverified requested World on Home",async()=>{

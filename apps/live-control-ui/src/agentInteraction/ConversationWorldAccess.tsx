@@ -43,13 +43,14 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
   const [attempt,retry]=useState(0);
   const destination=worldId ?? (implicit || checking===active ? active : null);
   const discovering=implicit && !destination;
-  // Defer an implicit catalog read until the first open. Closing the dock
+  // Defer an implicit catalog read until this unscoped dock opens. Closing the dock
   // must not cancel a pending message or restart a verified session.
   const [requested,setRequested]=useState(false);
   const startDiscovery=useCallback(()=>setRequested(true),[]);
 
   useLayoutEffect(()=>{
     if (implicit) return;
+    setRequested(false);
     intended.current=undefined;
     setActive(destination);
     setChoices(undefined);

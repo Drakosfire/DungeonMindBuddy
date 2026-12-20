@@ -6,12 +6,10 @@ import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphA
 import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
-import { WorldDraftHandoffProvider } from "./agentInteraction/conversationComposerDrafts";
-import { WorldConversationDock } from "./agentInteraction/WorldConversationDock";
-import { ConversationWorldAccess } from "./agentInteraction/ConversationWorldAccess";
+import { placement, type ConversationHostProps } from "./agentInteraction/WorldConversationHost";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
-import { RegisteredWorldConversation, useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
+import { useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
 import { AgentInteractionChrome } from "./agentInteraction/AgentInteractionChrome";
 import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProjectionHostAdapter";
@@ -20,41 +18,7 @@ import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 
 import type { WorkspaceBinding } from "./agentInteraction/WorldConversationSession";
 
-type WorkspaceProps = {
-  workspace?: WorkspaceBinding;
-  route: AppRouteKey;
-  pageAdmitted: boolean;
-  projectionReuse?: GraphProjectionReuse;
-  children: ReactNode;
-};
-
-function placement(route:AppRouteKey,pageAdmitted:boolean,workspace?:WorkspaceBinding) {
-  const origin = route === "plan" || route === "play" || route === "build" ? route : undefined;
-  return {
-    surface:pageAdmitted && origin ? origin : "other",
-    workspaceRoute:route,
-    workspace:pageAdmitted && !origin ? workspace : undefined,
-    pendingRoute:pageAdmitted ? undefined : origin,
-  } as const;
-}
-
-// Mounted above page selection. Changing pages only changes the optional binding.
-export function WorldConversationHost({route,pageAdmitted,children,workspace}:WorkspaceProps) {
-  const auth=useHostedAuthStatus();
-  const mode=guestBuildActive() ? null : auth.status==="local_operator" ? "local_operator"
-    : auth.status==="authenticated" && auth.subject ? "hosted" : null;
-  const scope=JSON.stringify([auth.status,auth.subject,mode]);
-  return <ConversationWorldAccess key={scope} route={route} mode={mode}>
-    {(worldId,access,discovering,startDiscovery)=><WorldAgentConversationProvider worldId={worldId}>
-      <WorldDraftHandoffProvider world={worldId}>
-        <WorldConversationDock reader={children} onOpen={startDiscovery} available={discovering || (!!worldId && mode!==null)}>
-          {access}
-          <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
-        </WorldConversationDock>
-      </WorldDraftHandoffProvider>
-    </WorldAgentConversationProvider>}
-  </ConversationWorldAccess>;
-}
+type WorkspaceProps = ConversationHostProps & { projectionReuse?: GraphProjectionReuse };
 
 function PageRegistration({worldId,children}:{worldId:string|null;children:ReactNode}) {
   const inherited=useWorldAgentConversationState();
