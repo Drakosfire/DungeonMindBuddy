@@ -35,7 +35,7 @@ async function observeRoster(page, response) {
       return {
         name: value('Name'), team: one(row, 'select[aria-label^="Team for "]').value,
         notes: one(row, 'textarea[aria-label^="Notes for "]').value,
-        conditions: one(row, 'textarea[aria-label^="Conditions for "]').value,
+        conditions: one(row, 'button[aria-label^="Effects for "]').getAttribute('aria-description'),
         ac: value('AC'), hp: value('HP'), max: value('Maximum HP'),
         temp: value('Temp HP'), initiative: value('Initiative'),
         defeated: one(row, 'button[aria-label^="Defeated: "]').getAttribute('aria-pressed'),

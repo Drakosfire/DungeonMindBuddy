@@ -30,12 +30,15 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
     const items=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
-    const title=items.map(a=>[a.name,...a.instructions.map(trigger)].join(' · ')).join(', ');
-    const label=focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name;
+    const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
+      ?draft.entities.find(entity=>entity.id===id)?.conditions??[]:[];
+    const title=[...conditions,...items.map(a=>[a.name,...a.instructions.map(trigger)].join(' · '))].join(', ');
+    const label=conditions[0]??(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
+    const count=items.length+conditions.length;
     return <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
-        aria-label={'Effects for '+actor} title={title||'Add ongoing effect'}
+        aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget})}>
-        {label?'◇ '+label+(items.length>1?' +'+(items.length-1):''):'◇+'}
+        {label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
     </button>;
   }
   function concentration(id:string) {
