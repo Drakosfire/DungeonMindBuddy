@@ -219,7 +219,7 @@ The mounted test composer carries one optional revision-bound reader per queued 
 
 The [World opening](../../src/application_state/agent_conversation/jev_retrieval_contract.py) can register Adventure suggestions alongside ordinary chat, saved reads, draft reads and existing operations. Registration requires the saved document and its private return channel. The same bounded Jev decision distinguishes a reviewable change from writing in conversation and identifies any need for independent evidence. Its input contains no placement, document ID or draft text. A tied vote, reply to an earlier revision or unoffered choice cannot start a new suggestion. The original decision and menu must match on replay.
 
-A suggestion uses the conversation writer and later placement checks. It grants no direct effect or prior approval. [Contract tests](../../tests/test_jev_retrieval_contract.py) use controlled decisions. The [shared runtime](../../apps/live_control_server/services/conversation_adventure.py) registers this option for an eligible Adventure document on the World path. The serving host still awaits cutover.
+A suggestion uses the conversation writer and later placement checks. It grants no direct effect or prior approval. [Contract tests](../../tests/test_jev_retrieval_contract.py) use controlled decisions. The [shared runtime](../../apps/live_control_server/services/conversation_placement.py) registers this option for an eligible Adventure document on the World path. The serving host still awaits cutover.
 
 ### C3 · Reserve the Adventure target on the original World turn
 
@@ -345,6 +345,28 @@ A [Build writer binding](../../src/application_state/agent_conversation/build_re
 [Proposal storage](../../src/application_state/build_proposal/world_suggestion.py) runs inside the completed answer transaction. One verified, inert proposed passage can open a Build review. A missing, ambiguous or unsupported passage stays in chat. A PostgreSQL savepoint isolates proposal insertion errors. The World turn stays authoritative for the original Markdown, editor, offered target, writer receipt and conversation. Reading or opening review rechecks those bindings. An injected constraint violation and a conflicting lock held through replay each left one readable answer and no proposal. The optional insert limits lock waits to 100 ms. A successful suggestion retained one record through replay. The controlled test bypasses live placement selection.
 
 World delivery and v5 active history carry an optional `build_suggestion_id` and `build_suggestion_basis`. The submitted primary work remains absent. [Projection](../../src/application_state/build_proposal/suggestion_reference.py) checks the World, thread, original turn, attempt and writer in one bounded batch. Only the review read verifies the full proposal. Historical Build acknowledgements retain their existing target. The [mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover delivery, a lost terminal, reload, navigation and a follow-up. No live Build offer is necessary to exercise those controlled replies.
+
+### C3 · Offer Build review in the shared host
+
+Build and Adventure now use [the same placement coordinator](../../apps/live_control_server/services/conversation_placement.py) in the replacement host. The v3 World opening sees definitions and dialogue. An explicit page suggestion can then use a matching saved page and one private editor reply. Jev selects a single location, including direction for paragraph insertions. A page append cannot conflict with an independent paragraph direction vote. A previous edit request cannot authorize another suggestion. No wording classifier runs on the host.
+
+[Streamed checks](../../tests/test_plan_jev_harness.py) cover a selection, ordinary chat, missing editor, changed visibility, stale page, unresolved location and failed placement call. Each keeps one saved answer on replay and allows the next question from Home in the same thread. A failed placement keeps private editor text out of the writer request.
+
+**Local Chromium development check.** On the replacement host with local operator access, ask “Give me one eerie line about a copper lamp on a deserted pier.” Then ask “Propose adding that line at the end of this page for review.” Reload, open the suggestion, compare the text with the original line, close it and ask “What would a player notice next?” Each run used a fresh disposable World. The final two review-only runs saved three first-attempt replies on one thread, sent one editor request on turn two with one 204 reply, and staged one page-end suggestion with the exact original text. No discovery, insertion, page save or unrelated action. The last reply continued the scene with a player choice. In two separate runs, choose Save instead of closing the review, reload the page a second time, then ask the follow-up. Both showed an applied receipt and committed revision 2 with the original paragraph and one exact addition. The first comparison incorrectly expected the receipt to omit its terminal LF. The repeat checked canonical Markdown, one revision increment and no working copy fallback. One of these two follow-ups started unnecessary discovery. Clean creative routing remains an open qualification risk alongside signed-in delivery.
+
+Requested and returned models matched. Jev 1.14.0 and gpt-6-luna counts show calls, input and output tokens, with cached writer input included in input. Prices were unavailable. Durations are recorded turn times in milliseconds. Both temporary databases were dropped after each run.
+
+| Run | Outcome | Jev | Writer | Cached | Turn ms |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Chat only on the edit | 3 / 2355 / 414 | 2 / 2122 / 363 | 0 | 2725, 3095 |
+| 2 | Same failure, conflicting paragraph direction and page end | 3 / 2357 / 414 | 2 / 2123 / 177 | 1081 | 1339, 1637 |
+| 3 | Review opened, harness tried to read a rich editor as an input | 3 / 2324 / 383 | 2 / 2204 / 223 | 0 | 1458, 2537 |
+| 4 | Unwanted second editor request and suggestion on the follow-up | 5 / 4066 / 658 | 3 / 3595 / 485 | 2246 | 2312, 1834, 2330 |
+| 5 | Follow-up no longer requested the editor but started discovery | 5 / 5063 / 783 | 3 / 3455 / 371 | 1123 | 1894, 1941, 2277 |
+| 6 | Final criteria, passed | 4 / 3252 / 493 | 3 / 3455 / 422 | 1123 | 1531, 1829, 2006 |
+| 7 | Repeat, passed | 4 / 3236 / 491 | 3 / 3443 / 411 | 1123 | 1533, 1744, 2284 |
+| 8 | Explicit Save, receipt LF mismatch in harness and unnecessary discovery | 5 / 5045 / 783 | 3 / 3467 / 426 | 1123 | 1376, 2613, 2330 |
+| 9 | Explicit Save, passed | 4 / 3244 / 491 | 3 / 3449 / 392 | 1123 | 1889, 1846, 1933 |
 
 ### C3 · Read a saved Build suggestion
 

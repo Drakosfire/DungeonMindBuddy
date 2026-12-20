@@ -47,13 +47,13 @@ def offer(editor, choice=BUILD_EDIT):
 def test_paragraph_requires_one_match_and_complete_answers(captured_page, choice):
     placement = offer(capture(captured_page), choice)
     votes = {q.name:"exclude" for q in placement.request.questions}
-    votes.update(target="paragraph", relation="after", scope="unscoped", text0="include")
+    votes.update(target="after", scope="unscoped", text0="include")
     assert placement.resolve(votes) is None
     assert placement.resolve(dict(votes, scope="named")) is None
     for i in range(2):
         qualified = dict(votes, scope="named", **{f"scope{i}": "include"})
         assert placement.resolve(qualified) == placement.catalog.target(f"passage{i+1}", "insert_after")
-        assert placement.resolve(dict(qualified, relation="unresolved")) is None
+        assert placement.resolve(dict(qualified, target="unresolved")) is None
         assert placement.resolve(dict(qualified, target="caret")) is None
     for invalid in ({}, dict(votes, text0="other"), dict(votes, text1="include")):
         with pytest.raises(ValueError, match="offered"):
@@ -64,7 +64,8 @@ def test_paragraph_requires_one_match_and_complete_answers(captured_page, choice
 def test_catalog_cannot_default_while_scope_is_unresolved(captured_page, key):
     placement = offer(capture(captured_page))
     votes = {q.name:"exclude" for q in placement.request.questions}
-    votes.update(target=key, relation="unresolved", scope="unscoped")
+    votes.update(target=key, scope="unscoped")
+    assert "relation" not in votes
     assert placement.resolve(votes) == key
     for scope in ("unresolved", "named"):
         assert placement.resolve(dict(votes, scope=scope)) is None
@@ -76,12 +77,12 @@ def test_selection_cannot_broaden_to_page_extent(captured_page):
     assert "moon" not in placement.request.model_dump_json()
     assert placement.resolve(dict(target="selection")) == "selection"
     assert placement.resolve(dict(target="unresolved")) is None
-    for key in ("page_end", "page_body", "caret", "paragraph"):
+    for key in ("page_end", "page_body", "caret", "before", "after"):
         with pytest.raises(ValueError, match="offered"):
             placement.resolve(dict(target=key))
 
 
-@pytest.mark.parametrize("target", ["page_body", "page_end", "paragraph", "caret"])
+@pytest.mark.parametrize("target", ["page_body", "page_end", "before", "caret"])
 def test_world_reservation_retains_only_chosen_location(captured_page, target):
     from types import SimpleNamespace
     from application_state.agent_conversation import types as t
@@ -101,9 +102,9 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     execution = SimpleNamespace(policy=SimpleNamespace(action=NativeWorldActionV1(intent=intent)), events=(opening,))
     location = BuildPlacement(opening, editor, question=intent.message, title="Shores", dialogue=())
     votes = {q.name:"exclude" for q in location.request.questions}
-    votes.update(target=target, relation="unresolved", scope="unscoped")
-    if target == "paragraph":
-        votes.update(relation="before", scope="named", scope1="include", text0="include")
+    votes.update(target=target, scope="unscoped")
+    if target == "before":
+        votes.update(scope="named", scope1="include", text0="include")
     proof = BuildReservation(turn_id=uuid4(), client_turn_id=client, attempt=1, title="Shores", dialogue=(),
         opening_id=opening.event_id, editor=editor, answers=votes, arguments_sha256=argument_digest(location, editor, votes),
         baseline=dict(expected_active_conversation_id=editor.conversation_id, expected_pointer_revision=1))
@@ -115,7 +116,7 @@ def test_world_reservation_retains_only_chosen_location(captured_page, target):
     assert reservation.origin.arguments_sha256 == proof.arguments_sha256
     assert reservation.page_body_offer == (editor.page_body_offer if target == "page_body" else None)
     assert reservation.page_end_offer == (editor.page_end_offer if target == "page_end" else None)
-    if target == "paragraph":
+    if target == "before":
         assert reservation.prose_target == location.catalog.target("passage2", "insert_before")
         assert work == dict(target="insert_before", passage="The moon is 🌘.", headings=["East"])
     else:
@@ -144,7 +145,7 @@ def test_only_offered_targets_and_original_choice(captured_page):
     for key in ("page_end", "page_body", "caret"):
         assert placement.resolve(dict(target=key)) == key
     narrow = offer(editor.model_copy(update=dict(page_end_offer=None, page_body_offer=None)))
-    for key in ("page_end", "page_body", "paragraph", "selection"):
+    for key in ("page_end", "page_body", "before", "after", "selection"):
         with pytest.raises(ValueError, match="offered"):
             narrow.resolve(dict(target=key))
     for choice in (None, EDITABLE_CHAT, ADVENTURE_EDIT):

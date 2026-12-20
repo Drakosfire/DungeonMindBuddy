@@ -285,9 +285,9 @@ class PlanJevDispatch:
                     fields["saved_origin"] = adapter.request.surface.surface_id
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
                     fields["draft_origin"] = adapter.request.surface.surface_id
-                    from .conversation_adventure import available
-                    if fields.get("saved_origin") == "plan" and available(adapter):
-                        fields["suggestion_origin"] = "plan"
+                    from .conversation_placement import available
+                    if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
+                        fields["suggestion_origin"] = fields["draft_origin"]
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1

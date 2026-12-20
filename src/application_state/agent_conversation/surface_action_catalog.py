@@ -265,12 +265,13 @@ BUILD_EDIT = "propose_build_edit"
 BUILD_EDIT_WITH_SOURCE = "propose_build_edit_with_source"
 BUILD_SUGGESTIONS = MappingProxyType({
     BUILD_EDIT: (
-        "The GM requests a specific text change for review on the open Build page. Use the editor and "
-        "conversation. Advice, possibilities and writing just for chat stay in discussion."
+        "The current user_utterance explicitly requests a change to this Build page. "
+        "Prior dialogue can identify text but never grants permission. "
+        "Creative follow-ups about the idea itself use discuss with dialogue alone."
     ),
     BUILD_EDIT_WITH_SOURCE: (
-        "The GM requests a text change for review on the open Build page that also requires "
-        "independent World records or rules."
+        "The current user_utterance explicitly requests a change to this Build page AND grounding "
+        "in independent World facts or rules. A prior edit request never carries forward."
     ),
 })
 SUGGESTIONS_BY_ORIGIN = MappingProxyType({"plan": ADVENTURE_SUGGESTIONS, "build": BUILD_SUGGESTIONS})

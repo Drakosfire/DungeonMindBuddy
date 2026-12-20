@@ -182,6 +182,7 @@
         "tests/test_plan_jev_harness.py::test_world_suggestion_reserves_only_its_original_turn",
         "tests/test_plan_jev_harness.py::test_world_build_writer_binding",
         "tests/test_plan_jev_harness.py::test_world_placement_channel",
+        "tests/test_plan_jev_harness.py::test_world_build_placement_channel",
         "tests/test_build_construction_stream.py::test_bound_draft_reply",
         "tests/test_plan_jev_harness.py::test_world_editable_drafts",
         "tests/test_jev_retrieval_contract.py::test_editable_chat_needs_a_current_offer_and_clear_vote",

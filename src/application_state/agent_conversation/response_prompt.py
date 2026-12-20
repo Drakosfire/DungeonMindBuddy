@@ -178,7 +178,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False,
+                            completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -275,6 +275,20 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "or observable detail while keeping the GM's constraints. Avoid near paraphrases. "
             "Keep commentary outside proposals. Do not combine alternatives in one segment or split a draft "
             "into multiple segments. Do not offer a page change or claim a save."),)
+    if build_review == "placed":
+        components += (ResponsePromptComponent("build_review", "1",
+            "The GM wants text for review on the open Build page. Use build_suggestion as editing context. "
+            "Give exactly one invented_idea proposal containing only the Markdown for the indicated location. "
+            "For selection give only the replacement. For page_body give the whole revised body. For page_end, "
+            "caret, insert_before or insert_after give just the new passage without copying nearby text. "
+            "Keep any explanation and factual support outside that proposal. Respect corrections and distinguish "
+            "proposed details from recorded events. Do not claim anything was placed, saved or approved."),)
+    elif build_review == "chat":
+        components += (ResponsePromptComponent("build_review_unavailable", "1",
+            "The requested page suggestion is unavailable for this reply. Help directly in chat. For creative "
+            "work give usable wording first. For factual work respect the limits of the records. Mention a "
+            "missing target only when it affects this request. Do not claim an edit or require the GM to "
+            "navigate, unlock, or paste text."),)
     if suggestion_unavailable:
         components += (ResponsePromptComponent("suggestion_unavailable", "1",
             "The GM requested an Adventure edit. No reviewable change was created. "
