@@ -11,11 +11,13 @@ import socket
 from evals.think_with_me import admission as a, c3, fixture
 from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN, readonly
 
-FAMILY = "buddy-think-shared-opening"
+FAMILY = "buddy-think-receipt-repeat"
 ARMS = {
     "control": "e617941ee30569d41e68acd93e2142e0d8e538fb",
     "candidate": "4d94003784bb9694671b0d69ea08f47bc597c1d0",
 }
+CAPTURE = "evals/think_with_me/c3_capture.py"
+CAPTURE_BLOB = "4d8733ee0fe84eb70e9a9b6a9ce1106600ce2f9f"
 EVIDENCE = c3.EVIDENCE
 SCHEMAS = {"app": "20261220_0293", "core": "0029_deletion_decision"}
 
@@ -23,7 +25,9 @@ SCHEMAS = {"app": "20261220_0293", "core": "0029_deletion_decision"}
 def inspect(gate, arm):
     if (
         Path.cwd().resolve() != a.ROOT.resolve()
-        or a.git("rev-parse", "HEAD") != ARMS[arm]
+        or a.git("show", "-s", "--format=%P", "HEAD") != ARMS[arm]
+        or a.git("diff", "--name-only", "--no-renames", ARMS[arm], "HEAD") != CAPTURE
+        or a.git("rev-parse", "HEAD:" + CAPTURE) != CAPTURE_BLOB
         or a.git("status", "--porcelain", "--untracked-files=all")
     ):
         raise ValueError("Require exact clean product and matching imports")
@@ -51,6 +55,7 @@ def inspect(gate, arm):
     }
     frozen.update(
         arms=ARMS,
+        capture_blob=CAPTURE_BLOB,
         launcher=gate.digest(Path(__file__)),
         python=platform.python_version(),
         dependencies=versions,
@@ -78,17 +83,17 @@ def plan_for(gate, arm):
         else {}
     )
     return dict(
-        baseline="shared-opening-e617941-v1",
+        baseline="shared-opening-e617941-v2",
         evidence_sha256=gate.digest(EVIDENCE),
         mode="comparison" if changes else "reproduction",
         freeze=frozen,
         inherit=sorted(set(actual) - changes.keys()),
         changes=changes,
         question="Where does host delivery first lose the GM's next step, control or continuity?",
-        prior_work="Historical unsolicited proposals and rejected E1 remain. The earlier entry registration was held before dispatch.",
+        prior_work="Preserve rejected E1 and the stopped shared-opening B01 control hard failure. Candidate unreached.",
         decision="Evaluate host delivery only. Preserve domain failures separately and in original scores. No routing or release claim.",
         success="Ten unassisted arc passes including reload, five intact pairs and no hard failures or unknowns.",
-        repeat_reason="One coordinated #7808 development comparison on identical shared routing.",
+        repeat_reason="Both receipts failed before reload after control B01. Clones removed. Full fresh paired schedule with corrected evaluator and prior B01 exposure disclosed.",
     )
 
 
