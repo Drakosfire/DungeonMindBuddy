@@ -415,7 +415,7 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
 
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None, writer_segments=None, writer_gaps=()):
+                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None):
     wants_saved = evidence.startswith("saved_")
     compare_saved = evidence == "saved_compare"
     if compare_saved:
@@ -801,7 +801,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
     renewals = []
     decisions = SelectEvidence()
-    wire = Answer(None, "", phase="final_answer")
+    if retry_probe:
+        # Racing HTTP requests must inspect their own adapter and lease.
+        from contextvars import ContextVar
+        current = ContextVar("retry_adapter")
+        class ConcurrentAnswer(Answer):
+            adapter = property(lambda self: current.get(), lambda self, value: current.set(value))
+        wire = ConcurrentAnswer(None, "", phase="final_answer")
+    else:
+        wire = Answer(None, "", phase="final_answer")
 
     if draft_offer:
         supplied = snapshot.copy()
@@ -825,7 +833,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
     harness = Harness(decision_transport=decisions, writer_transport=wire,
                       decision_api_key="synthetic", writer_api_key="synthetic")
-    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: harness)
+    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: harness if not retry_probe else
+                        Harness(decision_transport=decisions, writer_transport=wire,
+                                decision_api_key="synthetic", writer_api_key="synthetic"))
     import asyncio
     import httpx
     from apps.live_control_server.routes.live import router as live_router
@@ -1012,6 +1022,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             service, world, pointer, conversation, turns, 50, True, delivery)
         assert history_page.turns[-1].lifecycle_status == expected
         return history_page.turns[-1]
+
+    if retry_probe:
+        request = request.model_copy(update={"client_work_state":"none", "client_thread_id":request.turn_id})
+        return retry_probe(service=service, world=world, request=request, post=post,
+                           capture_pointer=capture_pointer, wire=wire, decisions=decisions)
 
     if evidence.startswith("kill_"):
         from tests.turn_worker_loss import qualify_loss

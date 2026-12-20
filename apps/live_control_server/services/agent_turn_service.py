@@ -7574,7 +7574,9 @@ def _accept_world_turn(
             if isinstance(exc, BuildClarificationChoiceUnavailable):
                 raise AgentTurnServiceError(str(exc), code="build_choice_unavailable", status_code=409, provider_dispatched=False) from exc
             if isinstance(exc, RetryUnavailableError):
-                raise AgentTurnServiceError(str(exc), code="build_retry_unavailable", status_code=409, provider_dispatched=False) from exc
+                code = ("discussion_retry_unavailable" if request.conversation_baseline and
+                        request.conversation_baseline.retry_discussion else "build_retry_unavailable")
+                raise AgentTurnServiceError(str(exc), code=code, status_code=409, provider_dispatched=False) from exc
             message = str(exc)
             if ("different submitted intent" in message or "legacy-receipt-unverifiable" in message
                     or "different conversation baseline" in message):
@@ -7782,6 +7784,27 @@ def execute_agent_turn(
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
+    discussion_retry = request.conversation_baseline and request.conversation_baseline.retry_discussion
+    if discussion_retry:
+        # Rehydrate only the pinned locator. The normal source owner still
+        # authorizes and checks revisions when Jev actually asks for it.
+        from application_state.agent_conversation.discussion_retry import intent as original_intent
+
+        try:
+            original = conversation_service.inspect_turn(world_id=canonical_world_id, turn_id=discussion_retry.turn_id)
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError("The saved question is unavailable.", code="discussion_retry_unavailable",
+                                        status_code=exc.status_code, provider_dispatched=False) from exc
+        prior = original_intent(original)
+        if (not isinstance(original, Turn) or not prior
+                or original.conversation_id != request.conversation_baseline.expected_active_conversation_id
+                or original.revision != discussion_retry.revision or prior.message != request.message
+                or prior.surface_id != request.surface.surface_id or prior.surface_instance_id != request.surface.instance_id
+                or request.origin_work is not None and request.origin_work != prior.origin_work):
+            raise AgentTurnServiceError("The saved question has changed.", code="discussion_retry_unavailable",
+                                        status_code=409, provider_dispatched=False)
+        request = request.model_copy(update={"origin_work": prior.origin_work})
+        submitted_request = request
     # A question-only retry stays under ordinary Build retry validation,
     # even if the original message used a Graph command.
     read_only_retry = conversation_graph_write.question_only_retry(request)
@@ -7812,7 +7835,7 @@ def execute_agent_turn(
     # An admitted GM can discuss work without a Graph write grant. Keep the
     # optional effect out of the opening entirely, including legacy discovery.
     # Explicit continuations and retries still verify their original authority.
-    if (request.retry_of is None and not answer and retained is None
+    if (not discussion_retry and request.retry_of is None and not answer and retained is None
             and (not _governed_graph_turn(request)
                  or getattr(native_principal, "role", None) != "gm"
                  or conversation_graph_write.has_write_authority(request, native_principal))):
@@ -9258,6 +9281,8 @@ def execute_agent_turn(
                             previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
                         previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
                         adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
+                if discussion_retry:
+                    adapter.revision_objective = None
                 if adapter.revision_objective is not None and callable(authorize_build_world):
                     adapter.revision_access = _pending_build_app_access(
                         canonical_world_id, authorize_build_world, native_principal)

@@ -22,6 +22,7 @@ class _Discussion(GovernedConversationRuntime):
         from .discussion_draft import draft_sink
         channel = draft_sink.get()
         if (channel is not None and adapter.request.world_question
+                and not (adapter.request.conversation_baseline and adapter.request.conversation_baseline.retry_discussion)
                 and channel.subject == adapter.native_principal.subject
                 and channel.client_turn_id == adapter.request.turn_id):
             adapter.draft_reader = channel

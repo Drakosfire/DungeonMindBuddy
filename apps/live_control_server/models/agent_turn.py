@@ -336,6 +336,11 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.conversation_baseline and self.conversation_baseline.retry_discussion and (
+            not self.world_question or self.client_work_state != "none" or self.working_text
+            or self.pending_scene or self.retry_of or self.continuation
+        ):
+            raise ValueError("Discussion retries cannot supply draft or action authority")
         if self.pending_scene and (not self.world_question or self.surface.surface_id != "plan"
                 or self.client_work_state != "none" or not self.pending_scene.compatible(self.origin_work) or self.working_text):
             raise ValueError("Pending card identity requires an independent Adventure turn")

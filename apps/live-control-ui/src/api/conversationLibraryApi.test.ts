@@ -259,6 +259,15 @@ it('accepts only bounded display lineage in the versioned active-message project
  const row={turn_id:tid,idempotency_key:tid,revision:2,sequence:1,status:'interrupted',user_text:'Question',assistant_text:null,citation_preview:null,reply_object:null,authored_references:null,provenance:{world_id:'world',surface_id:'build',primary_work:{kind:'build'}},retry_lineage:lineage};
  const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
  response(v);expect((await readActiveConversationMessages('world')).messages[0].retry_lineage).toEqual(lineage);
+ for(const surface_id of ['workspace','build','play','plan']){
+  const provenance={world_id:'world',surface_id,surface_instance_id:'origin',primary_work:{resolution:'absent',kind:null}};
+  response({...v,messages:[{...row,provenance}]});
+  expect((await readActiveConversationMessages('world')).messages[0].retry_lineage).toEqual(lineage);
+  for(const denied of [{surface_id:'unknown'},{surface_instance_id:''},{capability_reply:true},{direct_graph_write:true}]){
+   response({...v,messages:[{...row,provenance:{...provenance,...denied}}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+  }
+ }
  for(const bad of [{...lineage,eligible:true},{...lineage,root_id:next},{...lineage,successor_id:tid},{...lineage,ordinal:-1},{...lineage,successor_id:null}]){
   response({...v,messages:[{...row,retry_lineage:bad}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  }

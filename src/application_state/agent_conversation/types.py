@@ -6865,6 +6865,11 @@ class QuestionAnswer(StrictModel):
         return self
 
 
+class DiscussionRetry(StrictModel):
+    turn_id: UUID
+    revision: int = Field(strict=True, ge=1)
+
+
 class ConversationBaseline(StrictModel):
     """Host-only pointer observed when a user submitted a World turn."""
 
@@ -6873,9 +6878,12 @@ class ConversationBaseline(StrictModel):
 
     observed_reply_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     question_answer: QuestionAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
+    retry_discussion: DiscussionRetry | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_first_send(self):
+        if self.retry_discussion and (self.question_answer or self.expected_active_conversation_id is None):
+            raise ValueError("Retry requires the original active conversation")
         if self.question_answer and self.observed_reply_id is None:
             raise ValueError("An answer requires a visible question")
         if self.expected_active_conversation_id is None and self.observed_reply_id is not None:

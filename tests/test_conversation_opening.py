@@ -139,7 +139,7 @@ def _adapter(surface, access):
 
 
 @pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
-@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "unadmitted"])
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "discussion_retry", "withheld", "unadmitted"])
 def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
     from dataclasses import replace
     from application_state.agent_conversation.surface_action_catalog import CONNECT, opening_action_menu
@@ -148,6 +148,8 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
     from apps.live_control_server.services.pi_graph_connect import GraphConnect
 
     adapter = _adapter(surface, access)
+    if access == "discussion_retry":
+        adapter.request.conversation_baseline = SimpleNamespace(retry_discussion=object())
     binding = _connect_binding()
     executed = []
     monkeypatch.setattr(opening, "_claim_and_dispatch", lambda *args: executed.append(args))
