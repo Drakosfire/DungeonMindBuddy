@@ -5,7 +5,7 @@
 .lawyer .lawyer-question { background:var(--ui-background-chrome); padding:.65rem .85rem; border-radius:.7rem .7rem .1rem .7rem; max-width:88%; justify-self:end; white-space:pre-wrap; }
 .lawyer-prose,.lawyer-source blockquote { white-space:pre-wrap; }
 .lawyer .lawyer-cite { color:var(--ui-text-primary); font-size:.8rem; border-radius:1rem; min-height:1.65rem; min-width:1.65rem; margin-left:.3rem; padding:.1rem .35rem; border:1px solid var(--ui-accent-action); }
-.lawyer-source { background:var(--ui-background-chrome); padding:.85rem; border-left:3px solid var(--ui-accent-action); }
+.lawyer-source { min-width:0; background:var(--ui-background-chrome); padding:.85rem; border-left:3px solid var(--ui-accent-action); }
 .lawyer-source button { float:right; }
 .lawyer-source blockquote { margin-top:.6rem; font-family:Georgia,serif; font-size:1.05rem; }
 .lawyer form { display:flex; gap:.5rem; align-items:flex-end; }
@@ -27,3 +27,7 @@
   .lawyer-log { max-height:clamp(10rem,28dvh,18rem); }
 }
 .lawyer-log { overflow-anchor:none; overflow-wrap:anywhere; }
+.lawyer-source .lawyer-grid { max-width:100%; overflow-x:auto; margin-block:.5rem; }
+.lawyer-grid table { border-collapse:collapse; font-size:1rem; }
+.lawyer-grid :is(th,td) { border:1px solid currentColor; padding:.35rem .55rem; text-align:left; min-width:4ch; }
+.lawyer-grid th { background:var(--ui-background-chrome); color:var(--ui-accent-action); }

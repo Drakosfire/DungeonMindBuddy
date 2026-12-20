@@ -7,16 +7,17 @@ import re
 from time import perf_counter
 from typing import Annotated
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from . import published_rules as books
+from . import precision_local
 from .build_jev_writer import MODEL, ENDPOINT
 from .build_reply_writer import BuildAnswerObserver, generate_build_reply
 from .plan_jev_writer import PlanWriterProvider, _writer_transport
 from application_state.agent_conversation.source_writer_output import strict_json
 
-Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=800)]
+Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=precision_local.MAX_QUESTION)]
 log = logging.getLogger("uvicorn.error")
 
 
@@ -28,6 +29,14 @@ class Exchange(books.Closed):
 class Ask(books.Selection):
     question: Question
     history: list[Exchange] = Field(max_length=3)
+
+    @model_validator(mode="after")
+    def validate_limits(self):
+        if self.book != precision_local.BOOK and any(
+            len(q) > 800 for q in [self.question, *(item.question for item in self.history)]
+        ):
+            raise ValueError("Question exceeds the selected book limit")
+        return self
 
 
 class Claim(books.Closed):
@@ -131,6 +140,12 @@ async def write(ask, sources, emit, check, *, transport=None, api_key=None):
 
 
 async def search(ask):
+    if (ask.book == precision_local.BOOK) != (ask.edition == precision_local.EDITION):
+        raise books.EditionChanged()
+    if ask.book == precision_local.BOOK:
+        return await run_in_threadpool(precision_local.search, ask)
+    if not precision_local.hosted() and precision_local.location() is not None:
+        raise books.Unavailable()
     # A long scenario can bury the rule heading under incidental details.
     # Try a noun form as a search hint only, never as a source of rules.
     topic = re.search(r"\bconcentrat(?:ing|ion|e|ed|es)\b", ask.question, re.I)

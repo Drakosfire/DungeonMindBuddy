@@ -1,3 +1,4 @@
+import {PassageText} from './PassageText';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, getNativeGraphAccessGeneration} from '../api/liveApi';
 import {askBook, booksFor, StaleBook, validAnswer, type Book, type Turn} from './lawyerApi';
@@ -5,9 +6,17 @@ import './rulesReader.css';
 import './lawyer.css';
 import {useSavedRules} from './savedRules';
 
+const localPrecisionBook = 'precision_srd_521';
+
+// Precision independently pins physical pages. Its search label can be
+// inherited from an adjacent column and is not a verified citation.
+function physicalLocation(section: string) {
+  return section.match(/^PDF pp?\. [1-9]\d*(?:, [1-9]\d*)*(?= · |$)/)?.[0];
+}
+
 const gavel='https://imagedelivery.net/SahcvrNe_-ej4lTB6vsAZA/caa1004e-9a74-4e4b-ac83-c821abca0900/blogpost';
 
-export function RulesLawyer({world,owner}:{world:string;owner:string}) {
+export function RulesLawyer({world,owner,localReview=false}:{world:string;owner:string;localReview?:boolean}) {
   const preference=JSON.stringify(['lawyer-book',owner,world]);
   const [books,setBooks]=useState<Book[]>();
   const [edition,setEdition]=useState('');
@@ -26,6 +35,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
     setError(false);
     booksFor(world,request.signal).then(rows=>{
       if(request.signal.aborted)return;
+      if(localReview) rows=rows.filter(row=>row.book===localPrecisionBook);
       let last=null;
       try {last=localStorage.getItem(preference)} catch { /* optional */ }
       const replacement=rows.find(b=>b.book===refresh.current?.book);
@@ -40,7 +50,7 @@ export function RulesLawyer({world,owner}:{world:string;owner:string}) {
       setBooks(rows);
     }).catch(()=>{if(!request.signal.aborted)setError(true)});
     return ()=>request.abort();
-  },[preference,world,retry]);
+  },[preference,world,retry,localReview]);
   const selected=books?.find(b=>b.edition===edition);
   if(expired)return <p role="alert">Access changed. Reopen Rules Lawyer.</p>;
   return <section className="rules-reader lawyer" aria-label="Rules Lawyer">
@@ -167,7 +177,7 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
       'The answer couldn’t be verified. Your question is here to try again.'}</p>}
     {storageError&&<p role="alert">This browser couldn’t remember this conversation.</p>}
     <form onSubmit={e=>{e.preventDefault();void send()}}>
-      <textarea ref={input} autoFocus aria-label="Rules question" rows={2} maxLength={800} readOnly={!!pending}
+      <textarea ref={input} autoFocus aria-label="Rules question" rows={2} maxLength={book.questionLimit??800} readOnly={!!pending}
         value={pending?'':draft} placeholder={turns.length?'Ask a follow-up…':'Ask a rules question…'}
         onChange={e=>setThread({turns,draft:e.target.value})}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
@@ -185,6 +195,7 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
   const opener=useRef<HTMLButtonElement|null>(null);
   const preview=useRef<HTMLDivElement>(null);
   const {segments,passages}=turn.answer;
+  const native=book.book===localPrecisionBook;
   const passage=passages.find(p=>p.id===citation);
   useLayoutEffect(()=>{if(citation)preview.current?.focus()},[citation]);
   function close(){setCitation('');opener.current?.focus()}
@@ -195,17 +206,19 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
     {!segments.length&&<p>I couldn’t verify that in {book.title}. Try naming the specific rule or choose another book.</p>}
     {segments.map((s,i)=><p key={i} className="lawyer-prose">{displayText(s.text)}{s.sources.map(id=>{
       const n=passages.findIndex(p=>p.id===id)+1;
-      const page=passages[n-1].page;
+      const source=passages[n-1];
+      const location=native ? physicalLocation(source.section) : source.page && 'page '+source.page;
       return <button className="lawyer-cite" key={id} aria-expanded={citation===id}
-        aria-label={'Source '+n+(page?' · page '+page:'')} onClick={e=>{
+        aria-label={'Source '+n+(location?' · '+location:'')} onClick={e=>{
           opener.current=e.currentTarget;setCitation(old=>old===id?'':id);
         }}>{n}</button>;
     })}</p>)}
     {passage&&<div className="lawyer-source" ref={preview} tabIndex={-1} role="region" aria-label="Cited passage">
       <button onClick={close} aria-label="Close source">×</button>
-      <strong>{book.title}{passage.page?' · p. '+passage.page:''}</strong>
-      {passage.section&&<p>{passage.section}</p>}
-      <blockquote>{passage.text}</blockquote>
+      <strong>{book.title}{!native&&passage.page?' · p. '+passage.page:''}</strong>
+      {native ? <p>{physicalLocation(passage.section) ?? 'PDF page unavailable'}</p>
+        : passage.section && <p>{passage.section}</p>}
+      <blockquote><PassageText text={passage.text}/></blockquote>
     </div>}
   </article>;
 }
