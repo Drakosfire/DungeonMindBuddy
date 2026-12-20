@@ -291,10 +291,12 @@ other domains and external storage under their independent cleanup checks.
 
 ### Native deletion reader deployment
 
-Keep the DungeonMind source override, direct dependency, WorldKeeper and
-lockfile pins together. These candidate revisions are held under
-[DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
-Replace them with verified merge revisions before reader release.
+Pin Buddy and WorldKeeper to the same DungeonMind revision. The merged
+[WorldKeeper adapter](https://github.com/Drakosfire/WorldKeeper/pull/26)
+declares the [Core dependency](https://github.com/Drakosfire/DungeonMind/pull/348)
+directly. Resolve the lockfile without overriding its package metadata.
+[DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119)
+tracks production approval.
 Never serve native migration 0026 alone. Its guard can prevent ordinary
 World creation and publication. Require the coordinated atomic upgrade
 through 0029, including guard ownership, identity claims and decisions.
