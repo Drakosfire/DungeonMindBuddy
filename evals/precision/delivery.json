@@ -1,0 +1,23 @@
+{
+  "baseline": "reviewed-l-delivery-v1",
+  "evidence_sha256": "92abfed571ea37895c0d329365d88b1552897912dbbaf1aa9ba5a5c198266adf",
+  "freeze": {
+    "artifact": "fa4a8eca6836ff5522c659141be3fc81b7ba65049cf803cd262da8439c74f02c",
+    "queries": "58ab4b09098e4dce64d69ed5451d1f1db8176baa1f01c39c926b04d0c19947cf",
+    "writer": "off"
+  },
+  "inherit": [
+    "selection"
+  ],
+  "changes": {
+    "transport": {
+      "to": "full-text",
+      "why": "Resolve immutable unit identifiers to the actual guarded source request in memory."
+    }
+  },
+  "mode": "comparison",
+  "question": "Can every saved L packet reach the fast reader dispatch gate uncut with and without three full prior exchanges?",
+  "prior_work": "3F L covers 429 groups in 104 complete cases. Shared reader replay matched all 113 traces and a synthetic 276-passage request passed. The real serialized sizes with context remain unknown.",
+  "success": "Retain every passage and its heading, order and citation identity on all 113 questions. Require the real request to pass authorization in each case. Measure violations and byte sizes separately for empty history and three maximal ASCII exchanges.",
+  "decision": "Reject the delivery shape if any verified source is omitted or request rejected. Keep release and evidence promotion held."
+}

@@ -181,3 +181,30 @@ repeat_reason and a new report path. ARCHIVE contains 3B-full-srd and
 ```sh
 python -m evals.precision.binding_audit "$PLAN" "$ARCHIVE" "$REPORT"
 ```
+
+## Verify the local delivery boundary
+
+Use [OverMind #152](https://github.com/Drakosfire/DungeonOverMind/pull/152)
+and Buddy's locked application environment. The evaluator reads the approved
+SRD source artifact and saved L selections. No gold or archive ID enters
+the message. It checks the actual prepared request, calls the real authorizer
+and always denies transport. Require a known-not-sent event. The HTTP client
+has a mock transport and a dummy credential. There is no provider inference.
+
+For an authorized repeat, copy delivery.json and supply repeat_reason.
+ARCHIVE contains 3B-full-srd and 3F-precision. ARTIFACT is the pinned
+server-bundle inputs.json. Use a fresh private output path.
+
+```sh
+python -m evals.precision.delivery "$PLAN" "$ARCHIVE" "$ARTIFACT" "$REPORT"
+```
+
+Receipt cca37fbec5719275c82f950a. Initial construction exposed an intake
+limit and stopped. Corrected accounting kept 113 questions and reported
+three over 800 characters separately. For the 110 admitted questions, all
+source texts and headings survived and the last alias resolved. Zero
+dispatch rejections. Largest serialized body 99,372 bytes with no history
+and 125,890 with three maximum-length ASCII exchanges. This uses one
+selection per question. It does not measure combined follow-up retrieval,
+Unicode worst cases, answer quality or production latency. Full delivery
+remains unqualified while intake excludes questions.
