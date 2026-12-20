@@ -1,8 +1,9 @@
 import { WorldDeletionPanel } from "./WorldDeletionPanel";
 import { pendingDeletions, type Report } from "./worldDeletionWorkflow";
 import { WorldSelectionReview } from "./WorldSelectionReview";
-import { forgetHomeTarget } from "../home/homeContinuation";
-import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
+import { WORLD_CATALOG_CHANGED } from "../selectedWorld/worldSelectionNavigation";
+import { forgetHomeWorld, forgetHomeTarget } from "../home/homeContinuation";
+import { readLastBuildArticle, forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
@@ -161,6 +162,8 @@ export default function WorldLibrary(props: LibraryProps) {
 }
 
 function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: string; auth: ReturnType<typeof useHostedAuthStatus>}) {
+  // Recovery can reopen on a URL whose World lookup now fails after deletion.
+  const active = current ?? new URLSearchParams(window.location.search).get("world")?.trim();
   const [selected, setSelected] = useState(new Map<string, string>());
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -170,7 +173,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const [removed, setRemoved] = useState(new Set<string>());
   const [recovery, setRecovery] = useState(() => readRecovery(scope));
   function finishReview() {
-    if (current && removed.has(current)) {
+    if (active && removed.has(active)) {
       window.location.replace("/");
       return;
     }
@@ -183,7 +186,13 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     const gone = [...results].filter(([, state]) => state === "complete" || state === "finish_files").map(([id]) => id);
     if (!gone.length) return;
     setRemoved(previous => new Set([...previous, ...gone]));
-    for (const id of gone) announceWorkspaceInventoryChange(id);
+    if (auth.subject) forgetHomeWorld(auth.subject, new Set(gone));
+    for (const id of gone) {
+      const article = readLastBuildArticle(id);
+      if (article) forgetBuildArticle(id, article);
+      announceWorkspaceInventoryChange(id);
+    }
+    window.dispatchEvent(new Event(WORLD_CATALOG_CHANGED));
   }
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -334,7 +343,7 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
-    {panel && <WorldDeletionPanel scope={scope} current={current} selected={selected}
+    {panel && <WorldDeletionPanel scope={scope} current={active} selected={selected}
       recovery={panel === "recover" ? recovery ?? [] : undefined} busy={pending} setBusy={setPending} cancel={finishReview} applied={applyReport} />}
     <div hidden={!!target || !!panel}>
       {available && !recovery && <p role="alert">Enable session storage to check pending deletions.</p>}

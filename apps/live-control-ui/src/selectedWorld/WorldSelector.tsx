@@ -6,10 +6,8 @@ import { createWorldContainer, listWorldContainers, LiveApiError } from "../api/
 import { getAppLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import type { WorldContainerRecord } from "../api/types";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelectedWorld } from "./SelectedWorldContext";
-import { selectWorldFromLocation, worldScopedSurfaceHref } from "./worldSelectionNavigation";
+import { selectWorldFromLocation, worldScopedSurfaceHref, WORLD_CATALOG_CHANGED } from "./worldSelectionNavigation";
 import { canChangeWorld } from "./worldChangeGuard";
-
-const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
 
 export function WorldSelector({
   switchRef,

@@ -1,5 +1,6 @@
 import { adventureHref, isPrimaryAppPathname, navigatePrimaryAppHref, normalizeAppPathname } from "../chrome/appNavigation";
 
+export const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
 export const CREATE_WORLD_ANCHOR = "#create-world";
 export const CREATE_WORLD_HOME = `/${CREATE_WORLD_ANCHOR}`;
 
