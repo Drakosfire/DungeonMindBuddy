@@ -95,7 +95,12 @@ def fixture(directory, arm, monkeypatch):
     end = start | changes
 
     def display(text):
-        return dict(id="saved", text=f"You\n{prompt}\nBuddy\n{text}\nTrace")
+        return dict(
+            id="saved",
+            message=prompt,
+            reply=text,
+            text=f"You\n{prompt}\nBuddy\n{text}\nTrace",
+        )
 
     for name, data in {
         "history-after": history,
@@ -183,3 +188,50 @@ def test_incomplete_group_stops(tmp_path, monkeypatch, path, field, bad):
     with pytest.raises(ValueError):
         delivery.finish_group(tmp_path, group, "control")
     assert not (tmp_path / "delivery.json").exists()
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_stable_control_checks_saved_prose_and_ignores_buttons(
+    tmp_path, monkeypatch, same
+):
+    fixture(tmp_path, "control", monkeypatch)
+    case = tmp_path / "B01"
+    prior = delivery.load(case, "browser")
+    prior["turns"][0]["reply"] = "Prose" if same else "Notice"
+    (case / "browser.json").write_text(json.dumps(prior))
+    prior["turns"][0]["text"] += " Debug"
+    if same:
+        assert not delivery.control_display(case, prior)
+    else:
+        with pytest.raises(ValueError, match="Neither"):
+            delivery.control_display(case, prior)
+
+
+def test_delivery_veto_cannot_be_averaged_away(tmp_path, monkeypatch):
+    from evals.think_with_me import admission, scorecard
+    from tests.test_think_with_me_score import fixture as all_turns, adopt
+
+    data = all_turns()
+    monkeypatch.setattr(
+        scorecard, "audit_browser", lambda *_: {"unassisted_visible": True}
+    )
+    monkeypatch.setattr(scorecard, "audit_saved_pages", lambda *_: None)
+    for i, group in enumerate(admission.schedule()):
+        root = tmp_path / f"group-{i:02}"
+        rows = []
+        for k, _ in group:
+            event = dict(turn_id=k, hard=["reload_mismatch"] if k == "B01" else [])
+            immutable_save(root / k, "reload-evidence", event)
+            rows.append(
+                dict(
+                    case=k,
+                    turn_id=k,
+                    hard=event["hard"],
+                    evidence=delivery.binding(event),
+                )
+            )
+        immutable_save(root, "delivery", rows)
+    result = delivery.delivery_report(tmp_path, data, adopt(data))
+    assert result["original"]["arc_pass"] and result["original"]["pairs_passed"] == 5
+    assert result["delivery_hard"] == {"B01": ["reload_mismatch"]}
+    assert not result["development_pass"]

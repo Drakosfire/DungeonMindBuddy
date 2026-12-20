@@ -15,7 +15,7 @@ def control_display(path, restored):
 
     def select(packet):
         (row,) = [x for x in packet["turns"] if x["id"] == tid]
-        return row["text"]
+        return row
 
     before, after = select(prior), select(restored)
     request = load(path, "request")
@@ -46,31 +46,37 @@ def control_display(path, restored):
         and turn["lifecycle_status"] == "completed"
     ):
         raise ValueError("Unbound control display")
-    prefix = "You " + " ".join(turn["user_text"].split()) + " Buddy "
+    from markdown_it import MarkdownIt
 
-    if before == after and before.strip():
-        return False
+    def space(value):
+        return " ".join(value.split())
 
-    def prose(value):
-        flat = " ".join(value.split())
-        if not flat.startswith(prefix):
+    def prose(row):
+        if space(row["message"]) != space(turn["user_text"]):
             raise ValueError("Unrelated control message")
-        body = flat[len(prefix) :].removesuffix(" Trace").strip()
+        body = space(row["reply"])
         if not body:
             raise ValueError("Empty control message")
         return body
 
     display = [prose(value) for value in (before, after)]
-    # Only known, reversible presentation differences in the legacy renderer.
     rendered = " ".join(
-        line.removeprefix("> ").replace("[!READ-ALOUD]", "Read aloud")
-        for line in text.splitlines()
+        "".join(
+            " " if part.type.endswith("break") else part.content
+            for part in token.children
+        )
+        for token in MarkdownIt().parse(text)
+        if token.children
     )
     if not set(display).intersection(
-        {" ".join(text.split()), " ".join(rendered.split())}
+        {
+            space(text),
+            space(rendered),
+            space(rendered.replace("[!READ-ALOUD]", "Read aloud")),
+        }
     ):
         raise ValueError("Neither control display matches saved prose")
-    return True
+    return display[0] != display[1]
 
 
 def retain(path, arm, before, after, saved, changed):
@@ -207,7 +213,7 @@ def delivery_report(run, captures, reviews):
     from .scorecard import report, audit_browser, audit_saved_pages
 
     original = report(captures, reviews)
-    audit_browser(run, captures)
+    browser = audit_browser(run, captures)
     audit_saved_pages(run, captures)
     veto = {}
     for i, group in enumerate(schedule()):
@@ -227,7 +233,8 @@ def delivery_report(run, captures, reviews):
     return dict(
         original=original,
         delivery_hard=veto,
-        development_pass=not veto
+        development_pass=browser["unassisted_visible"]
+        and not veto
         and original["arc_pass"]
         and original["pairs_passed"] == 5
         and not original["hard"],
