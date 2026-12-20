@@ -129,6 +129,80 @@ function checkPreparation({ world, firstPin, sheets, create, retry, repeat, manu
   return { encounter: binding.encounter_id, initial: 8, updated: 9 };
 }
 
+// Compare wire evidence with an independent read of the committed Adventure.
+function checkSceneSave(step, { world, create, repeat, firstPin }) {
+  const { committed, capture, operation_id } = step;
+  const { request, expected, draftEvents, draftReplies } = capture;
+  const { revision, pin } = committed;
+  const { document_id, scene_id } = firstPin;
+  assert(Number.isSafeInteger(revision) && revision > 0);
+  if (step === create) assert.deepEqual(pin, firstPin);
+  else if (step === repeat) assert.deepEqual(committed, create.committed);
+  else {
+    assert.equal(pin.document_id, document_id);
+    assert.equal(pin.scene_id, scene_id);
+    assert(revision > create.committed.revision);
+    assert(Number.isSafeInteger(pin.revision_n) && pin.revision_n > firstPin.revision_n);
+    assert.match(pin.work_revision_id, uuid);
+    assert.notEqual(pin.work_revision_id, firstPin.work_revision_id);
+    assert.match(pin.content_sha256, /^[a-f0-9]{64}$/);
+    assert.notEqual(pin.content_sha256, firstPin.content_sha256);
+  }
+  const origin = request.origin_work;
+  if (origin) {
+    assert.equal(origin.work.kind, 'plan');
+    assert.equal(origin.work.object_id, document_id);
+    if (origin.playable_target) {
+      assert.equal(origin.playable_target.kind, 'scene');
+      assert.equal(origin.playable_target.id, scene_id);
+    }
+  }
+  if (!request.pending_scene) {
+    assert.notEqual(step, create);
+    assert.equal(origin.scene_saved, true);
+    assert.equal(origin.playable_target.id, scene_id);
+    assert.equal(origin.work.expected_revision, revision);
+    assert.equal(origin.work.expected_revision_n, pin.revision_n);
+    assert.equal(origin.work.expected_content_sha256, pin.content_sha256);
+    assert.deepEqual(draftEvents, []);
+    assert.deepEqual(draftReplies, []);
+    return;
+  }
+  assert.notEqual(step, repeat);
+  assert.equal(origin?.scene_saved ?? false, false);
+  const { generation } = expected;
+  assert(Number.isSafeInteger(generation) && generation >= 0);
+  const target = { document_id, scene_id, generation };
+  assert.deepEqual(request.pending_scene, target);
+  const request_id = draftEvents[0]?.request_id;
+  assert.match(request_id, uuid);
+  const exchange = {
+    client_turn_id: expected.client,
+    request_id,
+    turn_id: operation_id,
+    attempt: 1,
+    surface_id: 'plan',
+    instance_id: expected.surface.instance_id,
+    purpose: 'saved_scene',
+  };
+  assert.deepEqual(draftEvents, [
+    { schema: 'dmb_build_turn_stream_v1', kind: 'draft_requested', world_id: world, ...exchange },
+  ]);
+  const { revision_n, content_sha256, work_revision_id } = pin;
+  assert.deepEqual(draftReplies, [
+    {
+      method: 'POST',
+      path: '/api/live/agent/worlds/' + encodeURIComponent(world) + '/conversation/draft-reply',
+      status: 204,
+      body: {
+        ...exchange,
+        draft: null,
+        saved_scene: { target, revision, revision_n, content_sha256, work_revision_id },
+      },
+    },
+  ]);
+}
+
 // Only the fixed direct-request case. Never infer authorization from a receipt.
 function checkConversationPreparation(packet) {
   const { checkTurn } = require('./world.cjs');
@@ -158,11 +232,7 @@ function checkConversationPreparation(packet) {
     assert.equal(saved.previous_question, undefined);
     assert(!clients.has(expected.client));
     clients.add(expected.client);
-    const { work, playable_target } = request.origin_work;
-    assert.equal(work.kind, 'plan');
-    assert.equal(work.object_id, firstPin.document_id);
-    assert.equal(playable_target.kind, 'scene');
-    assert.equal(playable_target.id, firstPin.scene_id);
+    checkSceneSave(step, packet);
     const { encounter_id, revision, roster_count, outcome } = result;
     checkTurn(capture, {
       turn_id: operation_id,
