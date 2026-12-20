@@ -839,5 +839,5 @@ removed World. New and Load World remained legible and separate at
 1360×900 and 375×725. The explicit URL remained in place with the selector
 showing Unavailable. A peer drawer retained the surviving selection with
 three catalog requests total across opening and two removals. Interrupted
-receipt recovery used the original ID. 140 focused tests passed. Editors
+receipt recovery used the original ID. 142 focused tests passed. Editors
 still need separate handling to protect unsaved work.
