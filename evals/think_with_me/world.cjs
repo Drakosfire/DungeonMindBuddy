@@ -255,6 +255,26 @@ function checkPreview(saved, projected, expectedRoster) {
   }
   if ("citation_preview" in saved) {
     assert.deepEqual(projected, saved.citation_preview);
+    assert.equal(projected.status, "ready");
+    assert.equal(projected.surface_id, saved.provenance.surface_id);
+    const families = [
+      "native_source_citations",
+      "native_body_citations",
+      "native_clause_citations",
+      "native_assertion_citations",
+      "saved_source_citations",
+    ];
+    const claims = [
+      "session_summary",
+      "related_page_claim",
+      "session_record_claim",
+    ];
+    assert(
+      families.some(
+        (key) => Array.isArray(projected[key]) && projected[key].length,
+      ) || projected.answer_segments.some((part) => claims.includes(part.kind)),
+      "Uncited delivery must omit the preview",
+    );
     return;
   }
   const segments = projected.answer_segments;

@@ -90,7 +90,15 @@ function sample(s) {
     user_text: s.message,
     assistant_text: text,
     trace_ref: { turn_id: client },
-    ...(control ? {} : { citation_preview: { answer_segments } }),
+    ...(control
+      ? {}
+      : {
+          citation_preview: {
+            status: "ready",
+            surface_id: surface.surface_id,
+            answer_segments,
+          },
+        }),
     provenance: {
       world_id: world,
       surface_id: surface.surface_id,
@@ -439,6 +447,11 @@ test("plain history can describe uncited delivery but cannot introduce new claim
     schedule().find((step) => step.variant === "missing"),
   ).capture;
   checkTurn(base);
+  const duplicate = structuredClone(base);
+  duplicate.saved.citation_preview =
+    duplicate.terminal.saved_turn.citation_preview =
+      duplicate.history.messages[0].citation_preview;
+  assert.throws(() => checkTurn(duplicate), /Uncited delivery/);
   for (const mutate of [
     (p) => (p.status = "unavailable"),
     (p) => (p.surface_id = "play"),
