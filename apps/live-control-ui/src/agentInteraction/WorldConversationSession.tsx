@@ -315,7 +315,11 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   },[]);
   const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
-    && !earlier.loading && !earlier.messages.some(item=>!terminal(item.status))
+    // A confirmed conflict permits checking for a newer revision even
+    // while the old active-history poll can no longer see its saved rows.
+    // Archived turns remain in their original library thread. Locally owned
+    // requests still have to finish their own exact recovery before switching.
+    && !earlier.loading && (rows.some(row=>row.refused) || !earlier.messages.some(item=>!terminal(item.status)))
     && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
   const assigned=(page ?? selectionOnly)?.active_conversation_id===null && !!pointer?.expected_active_conversation_id;
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
@@ -365,7 +369,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
             askUser={{world,onDraft,question:item.result.user_question,
-              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)}}/>}
+              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)!==null}}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."

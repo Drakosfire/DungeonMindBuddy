@@ -727,6 +727,24 @@ it("keeps an earlier reply with its original thread during a switch",async () =>
   view.unmount();
 });
 
+it("a confirmed refusal can retire displaced active history without copying a running turn",async()=>{
+  const running=saved("running");
+  serveHistory({...page,messages:[running]});
+  render(host("plan"));
+  await screen.findByText("Checking for a saved reply…");
+  serveHistory(nextPage);
+  post.mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  send("A late thought.");
+  await screen.findByText(/Buddy kept your unsent text/);
+  expect(screen.queryByText(running.user_text)).toBeNull();
+  send("A new question.",true);
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
+  expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBeNull();
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+});
+
 it("retains a refusal arriving after an explicit thread switch without posting it again",async()=>{
   let refuse!:()=>void;
   post.mockImplementationOnce(()=>new Promise((_,reject)=>{

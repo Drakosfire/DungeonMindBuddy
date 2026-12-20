@@ -846,6 +846,29 @@ it.each(["stream","json","outage","empty"])("recovers future sends after a confi
   expect(textBetween).not.toHaveBeenCalled();
 });
 
+it.each(["choice","search"] as const)("retains a submitted %s once after refusal and refreshes the destination",async mode=>{
+  effect=mode;
+  render(shell("plan"));
+  send("Who keeps watch?");
+  const field=await screen.findByRole("textbox",{name:mode==="choice"?"Your answer":"Search hint"});
+  fireEvent.change(field,{target:{value:"The baker"}});
+  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  fireEvent.click(screen.getByRole("button",{name:mode==="choice"?"Send answer":"Search again"}));
+  await screen.findByText(/Buddy kept your unsent text/);
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getAllByText("The baker")).toHaveLength(1);
+  send("What happens tomorrow?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.expected_active_conversation_id).toBe(created.conversation_id);
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+});
+
 it("retires a stale answer without resubmitting it or losing the next Send",async()=>{
   effect="choice";
   render(shell("plan"));

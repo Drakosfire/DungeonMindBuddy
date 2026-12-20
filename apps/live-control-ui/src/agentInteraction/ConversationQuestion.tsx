@@ -30,7 +30,7 @@ export type QuestionCard = {
   onDraft?:(turn:string, present:boolean)=>void
   question: import('../api/conversationLibraryApi').UserQuestion
   world: string
-  send: (message:string, answer:import('../api/types').QuestionAnswer) => void
+  send: (message:string, answer:import('../api/types').QuestionAnswer) => boolean | void
 }
 
 function QuestionOptions({card}: {card: QuestionCard}) {
@@ -90,8 +90,11 @@ export function ChoiceQuestion({question, options, disabled, onReply, choiceUnav
       placeholder={searching ? "Name or distinguishing detail" : "Or write your own answer"} value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || !!choiceUnavailable}
-      onClick={()=>askUser ? askUser.send(answer.trim(), {question_turn:askUser.question.question_turn, action:searching?'search':'text'})
-        : onReply?.({answers:[answer.trim()]})}>{searching?'Search again':'Send answer'}</button>
+      onClick={()=>{
+        if (!askUser) return onReply?.({answers:[answer.trim()]})
+        const accepted=askUser.send(answer.trim(), {question_turn:askUser.question.question_turn, action:searching?'search':'text'})
+        if (accepted===true) setAnswer('')
+      }}>{searching?'Search again':'Send answer'}</button>
     {askUser && <button type="button" onClick={()=>askUser.send('Cancel request',
       {question_turn:askUser.question.question_turn, action:'cancel'})}>Cancel request</button>}
   </fieldset>
