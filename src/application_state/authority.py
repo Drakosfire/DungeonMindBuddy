@@ -75,6 +75,7 @@ FINGERPRINT_SCHEMA = "dmb_application_state_fingerprint_v1"
 # (domain name, fully qualified table, row-order column)
 _DOMAIN_TABLES: tuple[tuple[str, str, str], ...] = (
     ("workspace.purge_operation", "workspace.purge_operation", "operation_id"),
+    ("workspace.world_cancellation", "workspace.world_cancellation", "operation_id"),
     ("content.work_object", "content.work_object", "work_object_id"),
     ("content.work_revision", "content.work_revision", "work_revision_id"),
     ("content.working_copy", "content.working_copy", "work_object_id"),
