@@ -59,6 +59,12 @@ def claim_world_purge(*, actor_subject: str, world_id: str, operation_id: UUID,
             native_preview=native_preview, provider_preview=provider_preview,
             confirmation=confirmation, local=local,
         )
+        # confirm_local_world holds the managed World lock until commit.
+        # Recovery holds that same lock while expiring an unclaimed operation.
+        if conn.execute("""
+            SELECT 1 FROM workspace.expired_world_review WHERE world_id=%s AND operation_id=%s
+        """, (world_id, operation_id)).fetchone():
+            raise ApplicationStateConflictError("World review expired. Review deletion again.")
         inserted = conn.execute("""
             INSERT INTO workspace.purge_operation
                 (operation_id,owner_subject,world_id,space_id,request,native_preview,owner_preview,

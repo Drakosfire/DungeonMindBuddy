@@ -1,5 +1,5 @@
 import { authenticatedApiFetch } from "../api/liveApi";
-import { deletionPath, validConfirmation, validOperations, validRevision } from "../api/worldDeletionContract";
+import { deletionPath, validConfirmation, validOperations } from "../api/worldDeletionContract";
 
 export const retainedLabels = {
   objects: "Graph objects", assertions: "Assertions", evidence_refs: "Evidence references",
@@ -14,7 +14,7 @@ export const impactLabels = {
 };
 
 type Counts<T> = Readonly<Record<keyof T, number>>;
-export type Operation = Readonly<{world_id: string; operation_id: string; catalog_revision: string}>;
+export type Operation = Readonly<{world_id: string; operation_id: string}>;
 type World = Operation & Readonly<{
   name: string; affected: Counts<typeof impactLabels>; protected: Counts<typeof retainedLabels>;
 }>;
@@ -62,8 +62,8 @@ export async function previewDeletion(ids: readonly string[], signal?: AbortSign
     && Array.isArray(batch.worlds) && batch.worlds.length === expected.length);
   const worlds = batch.worlds.map((item: unknown, index): World => {
     check(record(item) && item.world_id === expected[index] && typeof item.operation_id === "string"
-      && validRevision(item.catalog_revision) && typeof item.name === "string" && item.name.trim());
-    return Object.freeze({world_id: expected[index], operation_id: item.operation_id, catalog_revision: item.catalog_revision, name: item.name,
+      && typeof item.name === "string" && item.name.trim());
+    return Object.freeze({world_id: expected[index], operation_id: item.operation_id, name: item.name,
       affected: counts(item.affected, impactLabels), protected: counts(item.protected, retainedLabels)});
   });
   check(validOperations(worlds.map(w => w.operation_id)));
@@ -85,8 +85,7 @@ async function submit(operations: readonly Operation[], confirmation?: string): 
   const operation_ids = operations.map(w => w.operation_id);
   const fallback = (state: Outcome) => new Map(world_ids.map(id => [id, state]));
   try {
-    const {response} = await post(confirmation ? {action:"confirm", world_ids, operation_ids, confirmation}
-      : {action:"recover", world_ids, operation_ids, catalog_revisions:operations.map(w => w.catalog_revision)});
+    const {response} = await post({action: confirmation ? "confirm" : "recover", world_ids, operation_ids, confirmation});
     const result: unknown = await response.json();
     check(record(result));
     if (confirmation && response.status === 409 && record(result.detail)

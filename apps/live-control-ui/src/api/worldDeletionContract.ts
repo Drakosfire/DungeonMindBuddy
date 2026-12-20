@@ -13,16 +13,11 @@ export function validConfirmation(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 }
 
-export function validRevision(value: unknown): value is string {
-  return typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value);
-}
-
 export function deletionRequest(body: Record<string, unknown> | null): boolean {
   if (!body || !distinct(body.world_ids, /^[a-z][a-z0-9_-]{0,62}$/)) return false;
   const fields = Object.keys(body).length;
   if (body.action === "preview") return fields === 2;
   if (!validOperations(body.operation_ids) || body.operation_ids.length !== body.world_ids.length) return false;
-  return (body.action === "recover" && fields === 4 && Array.isArray(body.catalog_revisions)
-      && body.catalog_revisions.length === body.world_ids.length && body.catalog_revisions.every(validRevision))
+  return (body.action === "recover" && fields === 3)
     || (body.action === "confirm" && fields === 4 && validConfirmation(body.confirmation));
 }

@@ -203,8 +203,7 @@ def test_batch_summary_only_exposes_reviewed_counts(stamp_dsn, tmp_path, monkeyp
     assert result["totals"]["citations"] == 0
     assert [row["world_id"] for row in result["worlds"]] == ["one", "two"]
     for row, item in zip(result["worlds"], items):
-        assert row.keys() == {"world_id", "name", "operation_id", "affected", "protected", "catalog_revision"}
-        assert row["catalog_revision"] == str(item.local.binding.catalog_revision)
+        assert row.keys() == {"world_id", "name", "operation_id", "affected", "protected"}
         assert row["name"] == "Elderwyld" and row["operation_id"] == str(item.operation_id)
         assert row["protected"]["citations"] == row["affected"]["adventures"] == 1
         assert item.provider["confirmation"] not in str(result)
@@ -295,27 +294,28 @@ def test_unclaimed_recovery_serializes_with_first_claim(stamp_dsn, tmp_path, mon
 
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
     late, claimed = _preview("late"), _preview("claimed")
-    revision = late.local.binding.catalog_revision
 
     def claim(item):
         claim_world_purge(actor_subject="owner", world_id=item.local.binding.managed_world_id,
                           operation_id=item.operation_id, expected=item.local, native_preview=item.native,
                           provider_preview=item.provider, confirmation=item.provider["confirmation"])
 
-    def recover(item, allowed, actor="owner", version=revision):
+    def recover(item, allowed, actor="owner"):
         key = item.local.binding.managed_world_id
         return asyncio.run(recover_world_batch(actor_subject=actor, operations={key:item.operation_id},
-                           allowed=frozenset(allowed), reviewed={key:version}, readback=lambda **kwargs: None))[key]
+                           allowed=frozenset(allowed), readback=lambda **kwargs: None))[key]
 
     assert recover(late, []) == "unavailable"
     assert recover(late, ["late"], "foreign") == "unavailable"
-    assert recover(late, ["late"], version=revision+1) == "unavailable"
     with psycopg.connect(stamp_dsn) as conn:
         conn.execute("SELECT FROM workspace.managed_world WHERE world_id='late' FOR UPDATE")
         assert recover(late, ["late"]) == "unavailable"
     assert review_local_world(actor_subject="owner", world_id="late") == late.local
     assert recover(late, ["late"]) == recover(late, ["late"]) == "not_started"
-    assert review_local_world(actor_subject="owner", world_id="late").binding.catalog_revision == revision+1
+    assert review_local_world(actor_subject="owner", world_id="late") == late.local
+    with psycopg.connect(stamp_dsn) as conn:
+        assert conn.execute("SELECT world_id, operation_id FROM workspace.expired_world_review").fetchall() == [
+            ("late", late.operation_id)]
     with pytest.raises(ApplicationStateConflictError):
         claim(late)
     claim(claimed)

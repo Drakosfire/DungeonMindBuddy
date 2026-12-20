@@ -21,33 +21,27 @@ class NativeReadback(Protocol):
         ...
 
 
-def _expire_unclaimed(actor: str, world: str, operation: UUID, reviewed_revision: int) -> Status:
+def _expire_unclaimed(actor: str, world: str, operation: UUID) -> Status:
     """Invalidate a late first submission under the same parent lock as claim_world_purge."""
     with locked_purge_binding(actor_subject=actor, world_id=world) as (conn, binding):
         # Re-read after taking the lock. A claim may have committed since _snapshot.
         # A different pending operation also requires its own receipt path.
-        if reviewed_revision > binding.catalog_revision or conn.execute("""
+        if conn.execute("""
             SELECT FROM workspace.purge_operation
             WHERE (owner_subject=%s AND operation_id=%s)
                OR ((world_id=%s OR space_id=%s) AND (cleaned_at IS NULL OR request->>'target_kind'='world'))
             LIMIT 1
         """, (actor, operation, world, binding.space_id)).fetchone() is not None:
             return Status.UNAVAILABLE
-        # The aggregate digest includes the binding and confirm_local_world
-        # compares it again while holding this lock. A higher revision already
-        # invalidates this consent, including after a lost recovery response.
-        if reviewed_revision == binding.catalog_revision:
-            if conn.execute("""
-                UPDATE workspace.managed_world SET revision=revision+1
-                WHERE world_id=%s AND owner_subject=%s AND revision=%s
-            """, (world, actor, reviewed_revision)).rowcount != 1:
-                return Status.UNAVAILABLE
+        conn.execute("""
+            INSERT INTO workspace.expired_world_review(world_id, operation_id)
+            VALUES (%s, %s) ON CONFLICT DO NOTHING
+        """, (world, operation))
     return Status.NOT_STARTED
 
 
 async def recover_world_batch(*, actor_subject: str, operations: dict[str, UUID],
-                              readback: NativeReadback, allowed: frozenset[str] | None = None,
-                              reviewed: dict[str, int] | None = None) -> dict[str, Status]:
+                              readback: NativeReadback, allowed: frozenset[str] | None = None) -> dict[str, Status]:
     """Retry the frozen owner selection. Always derive outcomes from durable state."""
     if isinstance(operations, dict):
         operations = operations.copy()
@@ -58,10 +52,10 @@ async def recover_world_batch(*, actor_subject: str, operations: dict[str, UUID]
         for key, state in states.items():
             if key not in allowed and state not in (Status.FINISH_FILES, Status.COMPLETE):
                 states[key] = Status.UNAVAILABLE
-            elif key in allowed and state == Status.UNAVAILABLE and reviewed and key in reviewed:
+            elif key in allowed and state == Status.UNAVAILABLE:
                 try:
                     states[key] = await to_thread.run_sync(
-                        _expire_unclaimed, actor_subject, key, operations[key], reviewed[key])
+                        _expire_unclaimed, actor_subject, key, operations[key])
                 except Exception as exc:
                     _LOG.warning("Unclaimed World review could not be expired: %s", type(exc).__name__)
     pending = {key: operations[key] for key, state in states.items() if state == Status.RECOVER_NATIVE}

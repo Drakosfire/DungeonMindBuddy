@@ -568,7 +568,7 @@ const worldReview = () => {
   const protectedCounts = Object.fromEntries(Object.keys(retainedLabels).map(key => [key, 0]));
   const affected = {...Object.fromEntries(Object.keys(impactLabels).map(key => [key, 0])),pages:2};
   return {eligible:{confirmation:"b".repeat(64), totals:{...affected,pages:4},
-    worlds:["a","w"].map((world_id,i)=>({world_id, catalog_revision:"3", name:i ? "Willow" : "Alpine", operation_id:crypto.randomUUID(),
+    worlds:["a","w"].map((world_id,i)=>({world_id, name:i ? "Willow" : "Alpine", operation_id:crypto.randomUUID(),
       affected, protected:{...protectedCounts,objects:1}}))},unavailable:[]};
 };
 
@@ -609,7 +609,7 @@ it("reviews hidden Worlds and recovers only the unfinished original operation af
   expect(screen.queryByText(/Check pending/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(3);
   expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({
-    action:"recover",catalog_revisions:["3"],world_ids:["w"],operation_ids:[review.eligible.worlds[1].operation_id]});
+    action:"recover",world_ids:["w"],operation_ids:[review.eligible.worlds[1].operation_id]});
 });
 
 it("cancels without submitting and refuses to send if recovery storage fails", async () => {

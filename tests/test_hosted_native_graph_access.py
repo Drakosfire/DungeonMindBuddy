@@ -9121,15 +9121,15 @@ def test_owner_deletion_default_disabled_and_transport(hosted):
     assert post("POST", path, json=body, session=None).status_code == 401
     assert post("POST", path, json=body, origin="https://foreign.example.test").status_code == 403
     assert post("POST", path+"?scope=all", json=body).status_code == 403
-    recovery = dict(body, action="recover", operation_ids=[str(uuid4())], catalog_revisions=["1"])
+    recovery = dict(body, action="recover", operation_ids=[str(uuid4())])
     large = dict(action="recover", world_ids=["w"*60 + str(n) for n in range(64)],
-                 operation_ids=[str(uuid4()) for _ in range(64)], catalog_revisions=["1"]*64)
-    for payload in (body, recovery, large, dict(body, operation_ids=recovery["operation_ids"], action="confirm", confirmation="a"*64)):
+                 operation_ids=[str(uuid4()) for _ in range(64)])
+    for payload in (body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
         response = post("POST", path, json=payload)
         assert response.status_code == 503, response.text
         assert response.json()["detail"]["code"] == "world_deletion_disabled"
     for payload in (dict(body, owner=OWNER), dict(body, world_ids=["managed"]*2),
-                    dict(recovery, operation_ids=[]), dict(recovery, operation_ids=["bad"]), dict(recovery, catalog_revisions=[]),
+                    dict(recovery, operation_ids=[]), dict(recovery, operation_ids=["bad"]),
                     dict(recovery, action="confirm"), dict(recovery, confirmation="a"*64)):
         assert post("POST", path, json=payload).status_code == 422
 
@@ -9192,15 +9192,26 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
     assert response.json()["unavailable"] == ["not-allowlisted"]
     summary = response.json()["eligible"]
     op = summary["worlds"][0]["operation_id"]
-    pairs = dict(world_ids=["managed"], operation_ids=[op])
-    recovery = dict(pairs, action="recover", catalog_revisions=[summary["worlds"][0]["catalog_revision"]])
-    confirm = dict(pairs, action="confirm", confirmation=summary["confirmation"])
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
     assert post("POST", path, json=dict(confirm, confirmation="0"*64)).status_code == 409
     with monkeypatch.context() as patch:
         patch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
         assert post("POST", path, json=confirm).status_code == 409
     assert calls == [("preview", OWNER, op)] * 2
+    assert post("POST", path, json=recovery).json() == {"managed": "not_started"}
+    assert post("POST", path, json=confirm).json() == {"managed": "unavailable"}
+    assert calls == [("preview", OWNER, op)] * 3
+    calls.clear()
+    fresh = post("POST", path, json=dict(action="preview", world_ids=["managed"]))
+    summary = fresh.json()["eligible"]
+    previous, op = op, summary["worlds"][0]["operation_id"]
+    assert previous != op
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
     assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    with psycopg.connect(application_state_dsn) as conn:
+        assert not conn.execute("SELECT FROM workspace.expired_world_review WHERE world_id='managed'").fetchall()
     assert post("POST", path, json=recovery).json() == {"managed": "complete"}
     assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
-    assert calls == [("preview", OWNER, op)] * 3 + [("dispatch", OWNER, op)]
+    assert calls == [("preview", OWNER, op)] * 2 + [("dispatch", OWNER, op)]

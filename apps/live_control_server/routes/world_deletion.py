@@ -52,13 +52,6 @@ class Operations(Selection):
 
 class Recover(Operations):
     action: Literal["recover"]
-    catalog_revisions: list[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")]] = Field(max_length=64)
-
-    @model_validator(mode="after")
-    def revisions(self):
-        if len(self.catalog_revisions) != len(self.world_ids):
-            raise ValueError("Expected one reviewed revision per World")
-        return self
 
 
 class Confirm(Operations):
@@ -81,11 +74,9 @@ async def world_deletion(body: Annotated[Preview | Confirm | Recover, Body(discr
         operations = None
         if isinstance(body, Operations):
             operations = dict(zip(body.world_ids, map(UUID, body.operation_ids), strict=True))
-            if isinstance(body, Recover):
-                reviewed = dict(zip(body.world_ids, map(int, body.catalog_revisions), strict=True))
+            if body.action == "recover":
                 return await recover_world_batch(actor_subject=actor, operations=operations,
-                                                 readback=provider.readback, allowed=allowed,
-                                                 reviewed=reviewed)
+                                                 readback=provider.readback, allowed=allowed)
         review = await to_thread.run_sync(partial(
             preview_world_batch, actor_subject=actor, world_ids=body.world_ids, allowed=allowed,
             preview=provider.preview, operations=operations,

@@ -20,7 +20,7 @@ export function pendingDeletions(scope: string): Pending[] {
       throw new Error("Invalid World recovery record.");
     }
     result.push({key, pairs: data.world_ids.map((world_id: string, i: number) =>
-      ({world_id, operation_id: data.operation_ids[i], catalog_revision:data.catalog_revisions[i]}))});
+      ({world_id, operation_id: data.operation_ids[i]}))});
   }
   return result;
 }
@@ -29,7 +29,6 @@ function save({key, pairs}: Pending) {
   if (!pairs.length) sessionStorage.removeItem(key);
   else sessionStorage.setItem(key, JSON.stringify({
     world_ids: pairs.map(w => w.world_id), operation_ids: pairs.map(w => w.operation_id),
-    catalog_revisions: pairs.map(w => w.catalog_revision),
   }));
 }
 

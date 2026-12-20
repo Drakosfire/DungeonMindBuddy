@@ -17,7 +17,7 @@ const confirmation = "a".repeat(64);
 const counts = (labels: object, n: number) => Object.fromEntries(Object.keys(labels).map(key => [key, n]));
 function fixture() {
   return {unavailable: ["blocked"], eligible: {confirmation, totals: counts(impactLabels, 3),
-    worlds: ["a", "b"].map((world_id, i) => ({world_id, catalog_revision:"7", name: "Same", operation_id: operations[i],
+    worlds: ["a", "b"].map((world_id, i) => ({world_id, name: "Same", operation_id: operations[i],
       affected: counts(impactLabels, i+1), protected: counts(retainedLabels, 1)}))}};
 }
 function sent() {
@@ -38,7 +38,7 @@ it("confirms only reviewed pairs once and recovers the unresolved operation", as
   await recoverDeletion(eligible!.worlds.filter(w => result.get(w.world_id) !== "complete"));
   expect(sent()).toEqual([{action:"preview",world_ids:ids},
     {action:"confirm",world_ids:["a","b"],operation_ids:operations,confirmation},
-    {action:"recover",catalog_revisions:["7"],world_ids:["b"],operation_ids:[operations[1]]}]);
+    {action:"recover",world_ids:["b"],operation_ids:[operations[1]]}]);
 });
 
 it("accepts an entirely blocked review", async () => {
@@ -46,10 +46,9 @@ it("accepts an entirely blocked review", async () => {
   expect((await previewDeletion(ids)).eligible).toBeNull();
 });
 
-it.each(["order","revision","operation","blocked","total","negative","missing","overflow","token"])("rejects invalid %s", async kind => {
+it.each(["order","operation","blocked","total","negative","missing","overflow","token"])("rejects invalid %s", async kind => {
   const review = fixture();
   const {worlds,totals} = review.eligible;
-  if (kind === "revision") worlds[0].catalog_revision = "0";
   if (kind === "order") worlds.reverse();
   if (kind === "operation") worlds[0].operation_id = operations[1];
   if (kind === "blocked") review.unavailable.push("b");
@@ -90,7 +89,7 @@ it("uses one review for 65 Worlds and reconciles only the lost group", async () 
   const scope = "account:many";
   for (const group of [[...selected.keys()].slice(0,64),["w64"]]) {
     fetchMock.mockResolvedValueOnce(Response.json({eligible:{confirmation,totals:counts(impactLabels, group.length),
-      worlds:group.map(world_id => ({world_id, catalog_revision:"7", name:"World", operation_id:crypto.randomUUID(),
+      worlds:group.map(world_id => ({world_id, name:"World", operation_id:crypto.randomUUID(),
         affected:counts(impactLabels,1), protected:counts(retainedLabels,0)}))},unavailable:[]}));
   }
   const review = await reviewSelection(selected,signal);
@@ -98,7 +97,7 @@ it("uses one review for 65 Worlds and reconciles only the lost group", async () 
   fetchMock.mockResolvedValueOnce(Response.json(Object.fromEntries([...selected.keys()].slice(0,64).map(id=>[id,"complete"]))))
     .mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce(Response.json({w64:"complete"}));
   await runDeletion(scope,review,[],signal,vi.fn());
-  expect(pendingDeletions(scope)[0].pairs).toEqual([{world_id:"w64",catalog_revision:"7",operation_id:review.worlds[64].operation_id}]);
+  expect(pendingDeletions(scope)[0].pairs).toEqual([{world_id:"w64",operation_id:review.worlds[64].operation_id}]);
   await runDeletion(scope,undefined,["w64"],signal,vi.fn());
   expect(pendingDeletions(scope)).toEqual([]);
   expect(sent().map(b=>[b.action,b.world_ids.length])).toEqual([
