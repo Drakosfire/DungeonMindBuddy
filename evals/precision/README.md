@@ -250,3 +250,34 @@ The bootstrap imports no evaluator and grants no publication authority.
 Use PYTHONPATH=src:. for the bare checkout, including the 3B preflight
 CLI. The L replay now includes live probes and the worker's independent
 verification in startup time. Compare per-question timings separately.
+
+## Qualifier mentions after support completion
+
+[OverMind #154](https://github.com/Drakosfire/DungeonOverMind/pull/154)
+registered the single forward step from a bound condition, exception,
+timing or scope field. Match a whole heading in both the proposal field
+and the physical unit. Prefer the longest heading at a word boundary and
+require a unique destination unit in H. Exclude self links. These text
+matches cannot establish semantic dependencies.
+
+Receipt 13019a6ad2eba13848e4fe98 reproduced 12,234 support additions and
+379/440 groups, 76/113 complete. Construction found 129 unique headings,
+167 condition and 18 exception match occurrences. The extra step traced
+371 added passages across packets. All 440 group flags were unchanged.
+**Reject this expansion.** It gives no recovery and increases volume.
+This says nothing about ambiguous or multi-unit destinations. Hold automatic
+promotion. Keep reviewed L as the reference.
+
+The prior support audit joined bodies with literal backslash-n pairs.
+Reproducing that convention gives median tokens 13,208 and 13,262.
+Using two actual newlines gives 12,754 and 12,777 respectively. Neither
+is a provider cost measurement. The summary reports both conventions.
+Nested gains compare to raw H. Incremental gains compare to H with support
+completion. Keep the per-question traces private.
+
+Only for a justified repeat, copy mentions.json with repeat_reason, use
+the same archive and tokenizer cache as the support audit and a fresh OUT.
+
+```sh
+python -m evals.precision.support_audit "$PLAN" "$ARCHIVE" "$OUT" --mentions
+```
