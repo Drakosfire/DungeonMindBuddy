@@ -279,3 +279,25 @@ it('toggles concentration directly for one participant and restores it with undo
   fireEvent.click(screen.getByText('Undo effect'));
   expect(toggle).toHaveAttribute('aria-pressed','true');
 });
+
+it.each([false,true])('keeps final decisions when concentration expires (inherited %s)',async inherited=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const record=manualCombatRecord();
+  const id=record.draft.entities[0].id;
+  const parent={id:'parent',name:'Timer',source_id:id,owner_id:null,concentration:false,
+    notes:'',rounds_left:1,target_ids:[id],summon_ids:[],instructions:[]};
+  record.draft.effects={pending:[],review_summons:[],recent:[],cursor:0,processed:0,
+    active:[...(inherited?[parent]:[]),{...parent,id:'ward',name:'Ward',concentration:true,
+      owner_id:inherited?'parent':null,rounds_left:inherited?null:1,
+      instructions:[{action:'reminder',timing:'round',whose:'round',instruction:'Last tick',
+        amount:'',dc:null,ends_on_success:false}]}]};
+  await open(record);
+  fireEvent.click(screen.getByText('Close round'));
+  expect(screen.queryByLabelText('Concentration for Crew')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Final concentration decisions for Crew'));
+  expect(screen.getByDisplayValue('Last tick')).toBeTruthy();
+  fireEvent.click(screen.getByText('Done'));
+  fireEvent.click(screen.getByLabelText('Close effects'));
+  expect(screen.getByLabelText('Concentration for Crew')).toHaveAttribute('aria-pressed','false');
+});

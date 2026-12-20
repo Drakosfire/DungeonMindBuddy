@@ -1,4 +1,4 @@
-import {beginEffect,endEffect} from './effectResolution';
+import {beginEffect,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
@@ -22,6 +22,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const state=draft?.effects;
   const pending=state?.pending.length??0;
   const active=state?.active??[];
+  const expired=expiredIds(active);
   const review=state?.review_summons.length??0;
   function close() {panel?.anchor.focus();open(null);}
   function row(id:string) {
@@ -42,12 +43,15 @@ export function useEffectControls<D extends AnyCombatDraft>(
       } catch(e){warn(String(e));}
     };
     return <div className="combat-effect-controls">
+      {focus&&expired.has(focus.id)?<button type="button" className="combat-concentration" disabled={disabled}
+        aria-haspopup="dialog" aria-label={'Final concentration decisions for '+actor}
+        onClick={e=>open({source:null,anchor:e.currentTarget})}>Resolve</button>:
       <button type="button" className="combat-concentration" disabled={disabled}
         aria-label={'Concentration for '+actor} aria-pressed={!!focus}
         title={focus?'End '+focus.name+(checking?' · Check pending':''):'Start concentration'}
         onClick={toggle}>
         <span aria-hidden="true">{focus?'✓':'○'}</span> <span className="focus-long">Concentration</span><span className="focus-short">Conc.</span>{checking&&' !'}
-      </button>
+      </button>}
       <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
         aria-label={'Effects for '+actor} title={title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget})}>
