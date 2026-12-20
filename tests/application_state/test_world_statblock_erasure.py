@@ -190,7 +190,7 @@ def test_world_provider_plan_rejects_old_snapshot(application_state_dsn, targets
             lock_world_statblocks(conn, targets)
 
 
-def _reserve(conn, targets, files=None):
+def _reserve(conn, targets, files=None, *, evidence=None):
     from application_state.mechanics_revisions.purge import world_statblock_manifest
 
     operation = uuid4()
@@ -201,7 +201,7 @@ def _reserve(conn, targets, files=None):
         (operation_id, owner_subject, world_id, space_id, request, native_preview, owner_preview,
          confirmation, request_sha256, preview_sha256, purge_id)
         VALUES (%s,'owner','elderwyld','native:eldyrwild',%s,'{"version":1}',%s,'{"confirmed":true}',%s,%s,%s)""",
-        (operation, Jsonb(request), Jsonb(dict(statblock_targets=manifest, statblock_files=files)),
+        (operation, Jsonb(request), Jsonb(evidence or dict(statblock_targets=manifest, statblock_files=files)),
          "a"*64, "b"*64, "purge:"+uuid4().hex*2))
     return operation
 

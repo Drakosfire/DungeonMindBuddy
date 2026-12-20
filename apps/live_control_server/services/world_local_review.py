@@ -1,0 +1,52 @@
+"""Bind active World content and statblock files to one local review."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+from application_state.errors import ApplicationStateConflictError
+from application_state.mechanics_revisions.purge import world_statblock_manifest
+from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
+from application_state.world_catalog.purge_content import lock_world_confirmation, world_content_stamp
+from apps.live_control_server.config import artifact_data_root
+from apps.live_control_server.services.statblock_saved_revision import StatblockPurgePreflight
+from apps.live_control_server.services.world_statblock_erasure import statblock_manifest
+from apps.live_control_server.services.world_statblock_inventory import (
+    confirm_world_statblocks, locked_statblock_review, plan_world_statblocks, provider_targets,
+)
+
+
+@dataclass(frozen=True)
+class LocalWorldReview:
+    binding: PurgeBinding
+    content_stamp: str
+    plans: tuple[StatblockPurgePreflight, ...]
+    files: dict
+
+
+def review_local_world(*, actor_subject: str, world_id: str) -> LocalWorldReview:
+    """Host-only evidence. Native proof and other external stores remain separate."""
+    with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+        with locked_statblock_review(artifact_data_root(), world_id) as review:
+            plans = plan_world_statblocks(conn, review)
+            targets = provider_targets(plans)
+            return LocalWorldReview(binding, world_content_stamp(conn, binding, reviewed_statblocks=targets),
+                                    plans, statblock_manifest(binding, review, targets))
+
+
+@contextmanager
+def confirm_local_world(*, actor_subject: str, world_id: str, expected: LocalWorldReview):
+    """Insert the World journal on the yielded transaction before releasing the store lock."""
+    if (actor_subject, world_id) != (expected.binding.owner_subject, expected.binding.managed_world_id):
+        raise ApplicationStateConflictError("World review belongs to another owner or World.")
+    with locked_statblock_review(artifact_data_root(), world_id) as review:
+        with locked_purge_binding(actor_subject=actor_subject, world_id=world_id) as (conn, binding):
+            if binding != expected.binding:
+                raise ApplicationStateConflictError("World binding changed. Review deletion again.")
+            lock_world_confirmation(conn, binding)
+            targets = confirm_world_statblocks(conn, review, expected.plans)
+            files = statblock_manifest(binding, review, targets)
+            stamp = world_content_stamp(conn, binding, reviewed_statblocks=targets)
+            if files != expected.files or stamp != expected.content_stamp:
+                raise ApplicationStateConflictError("World contents changed. Review deletion again.")
+            yield conn, dict(content_stamp=stamp, statblock_files=files,
+                             statblock_targets=world_statblock_manifest(world_id, targets))
