@@ -116,6 +116,29 @@ def test_locked_review_cannot_stall_selected_session(scene_case):
     assert open_record(catalog, "review").source.kind == "review"
 
 
+def test_review_link_projection_preserves_external_destinations_and_original_offsets():
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    target = f"/play?world={WORLD}&run={uuid4()}&evidence_revision=3"
+    owned = f"[Review](https://buddy.dungeonmind.net{target})"
+    external = f"[Example](https://example.org{target})"
+    source = f"{owned} or {external}"
+    projected, locate = retained_quote_locator(source)
+    assert projected == f"Review or {external}"
+    assert source[slice(*locate("Review"))] == owned
+
+
+def test_pasted_buddy_review_link_retains_only_visible_label(scene_case):
+    run, *_ = materialization_case(scene_case)
+    destination = f"/play?world={WORLD}&run={run}&evidence_revision=1"
+    review(run, final_thoughts=f"See [the ambush]({destination}) again.")
+    record = open_record(_completed_sessions(WORLD), "review")
+    assert records.visible_record(record)["passages"][0]["text"] == "See the ambush again."
+    assert records.witness(record, 0, "the ambush").quote == "the ambush"
+    with pytest.raises(ValueError):
+        records.witness(record, 0, destination)
+
+
 def test_quotes_only_from_visible_unique_text(scene_case, monkeypatch):
     run, *_ = materialization_case(scene_case)
     review(run, final_thoughts="Fox Fox 🐉 at dawn. Private tail.")
