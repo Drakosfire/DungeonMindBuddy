@@ -69,8 +69,8 @@ been proven on the live authority.
 ## Restricted World deletion rehearsal
 
 Use only the opt-in disposable native PG16 cluster and a separate
-disposable APP fixture. Pair DungeonMind 980eb67f (#348) with WorldKeeper
-7747dc00 (#26). Put both checkouts' src directories first on PYTHONPATH
+disposable APP fixture. Pair DungeonMind a27f6e7b (#348) with WorldKeeper
+20d82c31 (#26). Put both checkouts' src directories first on PYTHONPATH
 and set DMB_NATIVE_RECAP_TEST_CORE_ROOT to that DungeonMind checkout.
 The fixture upgrades the native database to the selected checkout's head.
 Require the 0027 guard, 0028 identity claims and 0029 decisions. Create an unprivileged NOLOGIN
