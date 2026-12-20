@@ -123,7 +123,26 @@ function reviewBarrier(page) {
   };
 }
 
-module.exports = { blockedSend, sendSnapshot, reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
+// Capture only the two speakers. Inspection controls and citation buttons
+// can change on reload without changing either person's words.
+function controlRows(nodes) {
+  function words(node) {
+    if (node.nodeType === 3) return node.textContent;
+    if (node.nodeType !== 1 || node.matches(
+      "button,[role=button],[aria-hidden=true],.world-plan-agent-conversation__speaker,.world-plan-agent-conversation__reply-heading"
+    ) || !node.checkVisibility({visibilityProperty:true,opacityProperty:true})) return "";
+    const text = Array.from(node.childNodes, words).join("");
+    return node.matches("p,li,br,div,h1,h2,h3,h4,h5,h6,th,td,blockquote,pre") ? text + "\n" : text;
+  }
+  return nodes.map(n => {
+    function speaker(role) {
+      const matches = n.querySelectorAll(".world-plan-agent-conversation__message--" + role);
+      return matches.length === 1 ? words(matches[0]).trim() : null;
+    }
+    return {id:n.dataset.turnId, text:n.innerText, message:speaker("user"), reply:speaker("assistant")};
+  });
+}
+module.exports = { controlRows, blockedSend, sendSnapshot, reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -209,7 +228,7 @@ async function main() {
     for await (const line of input) {
       try {
         const result = await command(JSON.parse(line));
-        result.turns = await turns.evaluateAll(nodes => nodes.map(n => ({id:n.dataset.turnId,sequence:n.dataset.conversationSequence,state:n.dataset.conversationState,text:n.innerText})));
+        result.turns = await turns.evaluateAll(shared ? nodes => nodes.map(n => ({id:n.dataset.turnId,sequence:n.dataset.conversationSequence,state:n.dataset.conversationState,text:n.innerText})) : controlRows);
         result.errors = errors.splice(0);
         result.alerts = await page.getByRole("alert").allTextContents();
         console.log(JSON.stringify(result));

@@ -85,12 +85,12 @@ def record_group(session, group, directory):
                 if arm == "candidate":
                     bind_browser(reload, client.get(route).raise_for_status().json())
                 immutable_save(dest, "reload", reload)
-                if arm:
-                    from .c3_capture import verify_reload
-                    verify_reload(session, pending_reload, reload)
-                    pending_reload.clear()
             history = client.get(route).raise_for_status().json()
             immutable_save(dest, "history-before", history)
+            if arm and case == "A07":
+                from .c3_capture import verify_reload
+                verify_reload(session, pending_reload, reload, dest, "reload-effects")
+                pending_reload.clear()
             if history["active_conversation_id"] != thread or (
                 previous is None and history["turns"]
             ):
@@ -256,7 +256,9 @@ def record_group(session, group, directory):
         with mount.journal.capture(directory / "final-reload"):
             restored = exchange(process, dict(reload=turn["turn_id"], body=BODY))
             immutable_save(directory, "final-browser", restored)
-            verify_reload(session, pending_reload, restored)
-            workflow.require_pinned_history(client.get(route).raise_for_status().json(),
-                                            previous, allow_interrupted=True)
-            immutable_save(directory, "final-effects", exchange(process, dict(drain=True))["effects"])
+            final_history = client.get(route).raise_for_status().json()
+            immutable_save(directory, "final-history", final_history)
+            verify_reload(session, pending_reload, restored, directory, "final-effects")
+            workflow.require_pinned_history(final_history, previous, allow_interrupted=True)
+        from .reload_evidence import finish_group
+        finish_group(directory, group, arm)

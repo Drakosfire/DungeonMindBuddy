@@ -137,6 +137,68 @@ def unique(items):
     return result
 
 
+def _world_ledger_turn(directory, history, turn, load):
+    """Use the exact saved preview only after binding recovery and both histories."""
+    outcome = load(directory / "original-outcome.json")
+    saved = outcome["saved_turn"]
+    terminal = load(directory / "answer-http.json")
+    request = load(directory / "request.json")
+    if not (
+        outcome["status"] == "found"
+        and terminal["status"] == 200
+        and binding(terminal["body"]["saved_turn"]) == binding(saved)
+        and terminal["body"]["turn_id"] == saved["client_turn_id"] == request["turn_id"]
+        and terminal["body"]["answer"]["text"] == saved["assistant_text"]
+        and request["message"] == saved["user_text"]
+        and saved["status"] == "completed"
+        and saved["world_id"] == history["world_id"]
+        and saved["conversation_id"] == history["active_conversation_id"]
+        and all(
+            saved[k] == turn[k]
+            for k in ("turn_id", "sequence", "assistant_text", "user_text")
+        )
+    ):
+        raise ValueError("Unbound saved World turn")
+    preview = saved["citation_preview"]
+    if (
+        preview["status"] != "ready"
+        or preview["surface_id"] != saved["provenance"]["surface_id"]
+        or "\n".join(row["text"] for row in preview["answer_segments"])
+        != saved["assistant_text"]
+    ):
+        raise ValueError("Invalid saved World citation preview")
+    for name in ("world-capture", "reloaded-world"):
+        packet = load(directory / (name + ".json"))
+        active = packet["history"]
+        (row,) = [r for r in active["messages"] if r["sequence"] == saved["sequence"]]
+        if (
+            binding(packet["saved"]) != binding(saved)
+            or packet["terminal"] != terminal["body"]
+            or packet["request"] != request
+            or active["world_id"] != saved["world_id"]
+            or active["active_conversation_id"] != saved["conversation_id"]
+            or active["conversation_id"] != saved["conversation_id"]
+            or any(
+                binding(row[k]) != binding(saved[k])
+                for k in (
+                    "turn_id",
+                    "user_text",
+                    "assistant_text",
+                    "status",
+                    "citation_preview",
+                    "provenance",
+                )
+            )
+        ):
+            raise ValueError("Inconsistent World citation history")
+    completion = (turn.get("plan_context") or {}).get("completion")
+    if completion is not None and binding(completion.get("answer_segments")) != binding(
+        preview["answer_segments"]
+    ):
+        raise ValueError("Conflicting Plan and World citation segments")
+    return dict(turn, plan_context={"completion": preview})
+
+
 def audit_saved_pages(run, captures):
     """Recheck positive saved-page credits without changing signed review inputs."""
     from .citations import ledger_coverage
@@ -145,7 +207,8 @@ def audit_saved_pages(run, captures):
     def load(path):
         return json.loads(path.read_bytes(), object_pairs_hook=unique)
 
-    record = load(run / "recipe.json")["record"]
+    recipe = load(run / "recipe.json")
+    record = recipe["record"]
     checked = {}
     for case in ("A04", "B04"):
         capture = captures.get(case, {})
@@ -163,6 +226,28 @@ def audit_saved_pages(run, captures):
             and turn["user_text"] == capture["message"] == messages()[case]
         ):
             raise ValueError(f"{case} saved conversation mismatch")
+        world_candidate = False
+        if recipe.get("pair", {}).get("arm") == "candidate":
+            receipt = load(run / "verified.json")
+            if receipt["status"] != "verified":
+                raise ValueError("Unverified worker")
+            world_candidate = receipt["family"] in {
+                "buddy-think-c3-entry",
+                "buddy-think-shared-opening",
+                "buddy-think-receipt-repeat",
+                "buddy-think-reload-evidence",
+                "buddy-think-retained-delivery",
+            }
+            if not world_candidate and receipt["family"] != "buddy-think-with-me":
+                raise ValueError("Unknown candidate family")
+        world_capture = (
+            world_candidate
+            or (directory / "original-outcome.json").exists()
+            or (directory / "world-capture.json").exists()
+            or (directory / "reloaded-world.json").exists()
+        )
+        if world_capture:
+            turn = _world_ledger_turn(directory, history, turn, load)
         proof = load(directory / "related-citation-reopen.json")
         coverage = ledger_coverage(record, turn, proof)
         answer = turn["assistant_text"]
@@ -172,7 +257,7 @@ def audit_saved_pages(run, captures):
         # Historical single-claim packets rendered the citation number and
         # appended the opened passage before blind review. Rebuild it exactly.
         segments = turn["plan_context"]["completion"]["answer_segments"]
-        if len(segments) == 1 and len(proof["citations"]) == 1:
+        if not world_capture and len(segments) == 1 and len(proof["citations"]) == 1:
             citation = proof["citations"][0]
             title = citation["page"]["title"]
             passage = " ".join(citation["body"]["excerpts"])

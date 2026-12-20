@@ -1,30 +1,59 @@
 # World deletion and shared object management
 
-Active · Desktop first · Buddy lifecycle owner
+Completed 2026-12-20 · Desktop first · Buddy lifecycle owner
 
 Open World Library from any surface, search for a group of Worlds, select
 all matches or individual rows, review the combined impact once and delete
 permanently. Keep unrelated Worlds usable. A failed item must be recoverable
 without repeating completed work. Never route World removal through Trash.
 
-## Release checkpoint · production WorldGraph on 0029
+## Release checkpoint · WorldGraph 0029 and APP 0289
 
-**Production supports search, selection and inventory review. Whole-World
-deletion is off.** The delivery record below is chronological. Earlier
+**Whole-World deletion is enabled in production.** Open World library,
+filter by name, select Worlds and choose **Review deletion**. Review
+the names and contents before confirming permanent deletion. The delivery record below is chronological. Earlier
 open items may have been resolved by later entries.
 
 * D1–D3 shipped through #7830 and #7848. D6 shared selection and conversation
   recovery shipped through #7841. [#8043](https://github.com/Drakosfire/DungeonMindBuddy/pull/8043)
   merged shared handling of confirmed outcomes. Both Libraries keep unresolved
-  selections. Production verification of that change is pending.
+  selections. The signed-in World Library kept both after a stale review.
 * D4–D5 passed isolated browser checks with dedicated test logins and simulated
   sign-in. [#8038](https://github.com/Drakosfire/DungeonMindBuddy/pull/8038)
   covers mixed active and unused Worlds, recovery of only the interrupted
   item, exit to Home and preservation of another tab's surviving selection.
-* D7 needs release and signed-in production proof. Use only newly created
-  disposable Worlds. Check cancellation, partial results, retry, reload,
-  cross-surface state and unrelated World survival. Record timing and
-  requests separately from the local handler samples. Clean up by exact ID.
+* D7 · [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50666981505)
+  passed readiness and authentication checks. Signed-in verification
+  covered search, Select all matching, hidden counts and Cancel. Two
+  browser previews of a two-World batch took 784 and 1,075 ms measured
+  from automation click to visible confirmation. Cancel kept both selected.
+  After a test Page was added, the old review returned 409. Fresh review
+  showed two Worlds and one Page. Confirmation returned in 1,185 ms with
+  two verified native receipts and local cleanup pending.
+
+### Production closeout · 2026-12-20
+
+[The roster grant correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/8136)
+resolved the permission failure even an empty roster encountered. The
+restricted policy passed ordinary access, same-World and unrelated-World
+PostgreSQL tests and a clean PG19 restore without production roles.
+
+**Check pending deletions** completed both original operations in 671 ms
+from browser automation click to visible result. Ten deletion endpoint
+requests across the exercise included previews, cancellation and recovery
+checks, with nine HTTP 200 responses and one stale review. Only two native
+decisions committed. The mixed one-item retry remains covered by #8038.
+Timings are single observations including browser automation overhead.
+
+Both rows showed Deleted. Done returned the active tab Home. After reload,
+search returned no matches. The signed-in Library listed 36 surviving
+entries. Across the managed catalog, all 139 other Worlds remained by count.
+Exact-ID checks found no test World, binding, Page, revision, working copy,
+graph head or native revision. Both cleanup receipts remain for recovery.
+
+An already open Build tab kept its displayed draft until reload, when the
+old URL showed World selection unavailable. Peer Home and Library refresh
+without forcing editors to discard unsaved work.
 
 ### Merged providers
 
@@ -50,11 +79,14 @@ Follow the [operator runbook](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.m
 and [release decision](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7661390099).
 The [production upgrade](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7892213155)
 through 0029 passed backup, isolated restore, restricted login and serving
-reader checks. Do not repeat the upgrade. Buddy APP was still on 0257.
-Obtain reader approval for #6844 and coordinate the APP release before
-granting settlement access. Verify the new reader and both dedicated
-logins. Keep deletion disabled until activation is approved. PDF recovery
-in #6845 is independent of World release.
+reader checks.
+[Buddy #8124](https://github.com/Drakosfire/DungeonMindBuddy/pull/8124#issuecomment-7892689052)
+released the paired readers after approval. The
+[APP deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50666203038/attempts/2)
+migrated 0257 through 0289. Both isolated restores passed, including
+protected record parity and forward recovery reads. Buddy verified the
+two dedicated logins against production. The operator then received
+separate activation approval. PDF recovery in #6845 remains independent.
 
 ## D1 · Audit
 
@@ -1050,3 +1082,27 @@ action. Three peer catalog requests covered opening and two removals.
 Local handler samples were 37–42 ms for preview, 167–169 ms for confirmation
 and 54–56 ms for recovery. These exclude network and rendering. Hosted
 authentication was simulated. Production verification remains pending.
+
+### Bulk deletion performance · APP sessions
+
+A hosted batch of 21 Worlds took 48.42 s from first journal confirmation
+to last cleanup timestamp. This excludes review and response delivery.
+Reuse idle APP sessions within one deletion request. Start a fresh checked
+transaction for every existing step, including the file outbox. Discard
+failed sessions. Keep settlement credentials and native access separate.
+
+On disposable PostgreSQL 16 with 21 initialized Worlds and one synthetic
+PDF each, the same service calls before and after the change opened 42 → 3
+APP connections for preview and 254 → 3 for confirmation including repeated
+review and cleanup. All 21 completed. Native connection counts stayed at
+21 and 63 respectively. Single local observations were 266 → 156 ms for
+preview and 1,910 → 799 ms for confirmation. Hosted workloads vary.
+
+### Bulk deletion performance · ordered confirmation
+
+Overlap the next World claim with the previous native dispatch. A rendezvous
+between workers allows one committed claim to wait for dispatch. Keep the
+draft store checks serial, the native source epoch writes serial, and the
+catalog cleanup after all dispatches. Recover ambiguous results by operation
+ID. The same disposable 21-World check completed all 21 in 649 ms including
+the fresh review, with three APP connections and 63 native connections.

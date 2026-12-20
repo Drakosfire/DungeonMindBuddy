@@ -78,7 +78,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,effectButton,
+  onChange,effectButton,concentrationButton,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -92,6 +92,7 @@ function RosterRow({
   active: boolean;
   disabled: boolean;
   effectButton?:React.ReactNode;
+  concentrationButton?:React.ReactNode;
   onChange: (entity: CombatEntity, damage?:number) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
@@ -106,7 +107,6 @@ function RosterRow({
   const [heal, setHeal] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [nameInput, setNameInput] = useState<string | null>(null);
-  const [conditionsInput, setConditionsInput] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editor = useRef<HTMLDialogElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
@@ -212,15 +212,14 @@ function RosterRow({
         {meterValue !== null && maximum !== null && <meter className="combat-roster-hp-meter" min={0} max={maximum} value={meterValue} aria-label={`Recorded HP for ${entity.name}`}/>}
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
-        {effectButton}
-        <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
-              value={conditionsInput ?? entity.conditions.join(", ")}
-              onBlur={() => setConditionsInput(null)}
-              onChange={event => {
-                const value = event.target.value;
-                const conditions = value.split(",").map(item => item.trim()).filter(Boolean);
-                setConditionsInput(update({conditions}) ? value : null);
-              }}/>
+        <div className="combat-condition-pills">
+          {entity.conditions.map(value => <span key={value} className="combat-roster-condition">
+            <span title={value}>{value}</span>
+            <button type="button" disabled={disabled} aria-label={`Remove ${value} from ${entity.name}`}
+              onClick={() => update({conditions: entity.conditions.filter(item => item !== value)})}>×</button>
+          </span>)}
+          {effectButton}
+        </div>
       </td>
       <td role="cell" className="combat-roster-note-preview" data-column="Notes">
         <textarea rows={1} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
@@ -230,6 +229,7 @@ function RosterRow({
         <button type="button" className="combat-icon" aria-label={entity.defeated ? `Restore ${entity.name}` : `Defeated: ${entity.name}`} aria-pressed={entity.defeated}
           title={entity.defeated ? "Return to action" : "Mark defeated"} disabled={disabled}
           onClick={() => update({defeated: !entity.defeated})}>{entity.defeated ? 'Restore' : '☠︎'}</button>
+        {concentrationButton}
         <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
           title="Remove from encounter" disabled={disabled} onClick={onRemove}>×</button>
         {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
@@ -244,7 +244,6 @@ function RosterRow({
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
             setEditing(false);
-            setConditionsInput(null);
             requestAnimationFrame(() => editTrigger.current?.focus({preventScroll: true}));
           }}
           onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}>
@@ -956,7 +955,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
                           canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
-                          effectButton={effects.row(entity.id)}
+                          effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}

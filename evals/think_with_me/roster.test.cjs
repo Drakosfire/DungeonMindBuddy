@@ -24,7 +24,7 @@ test('compare the rendered Tracker with the bound record on open and reload', as
     return `<tr><th>${input('Name', name)}<select aria-label="Team for ${name}"><option>enemy</option></select></th>
       <td>${name === "Scout" ? "" : '<span class="combat-roster-out">Waiting</span>'}${input('AC', 15)}${input('HP', hp)}${input('Maximum HP', 12)}
       ${input('Temp HP', 0)}${input('Initiative', init)}
-      <textarea aria-label="Notes for ${name}">Keep</textarea><textarea aria-label="Conditions for ${name}">Prone, Slow</textarea>
+      <textarea aria-label="Notes for ${name}">Keep</textarea><button aria-label="Effects for ${name}" aria-description="Prone, Slow">◇ Prone +1</button>
       <button aria-label="Defeated: ${name}" aria-pressed="${defeated}">X</button></td></tr>`;
   }
   await page.route(origin + '/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `
@@ -37,6 +37,9 @@ test('compare the rendered Tracker with the bound record on open and reload', as
   const response = await opening;
   const first = await observeRoster(page, response);
   check(first);
+  await page.getByLabel('Effects for Scout').evaluate(button=>button.setAttribute('aria-description','Prone'));
+  const missingCondition=await observeRoster(page,response);
+  assert.throws(()=>check(missingCondition));
   assert.throws(() => check({...first, url: first.url + '&world=other'}));
   assert.throws(() => check({...first, title: 'Wrong'}));
   assert.throws(() => check({...first, requestUrl: first.requestUrl.replace(binding.encounter_id, randomUUID())}));

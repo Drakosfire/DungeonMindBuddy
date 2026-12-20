@@ -10,6 +10,7 @@ from fastapi import APIRouter, Body, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from application_state.errors import ApplicationStateConflictError
+from application_state.world_catalog.purge_transactions import deletion_connections
 from apps.live_control_server.services import hosted_native_graph_access as access
 from apps.live_control_server.services.world_batch_confirmation import NativeDispatch, confirm_world_batch
 from apps.live_control_server.services.world_batch_preview import NativePreview, preview_world_batch
@@ -95,6 +96,11 @@ async def world_deletion(body: Annotated[Pending | Preview | Confirm | Recover, 
     provider = getattr(request.app.state, "world_deletion_provider", None)
     if not isinstance(provider, WorldDeletionProvider):
         raise HTTPException(503, detail={"code": "world_deletion_disabled"})
+    with deletion_connections():
+        return await _run(body, actor, provider)
+
+
+async def _run(body, actor: str, provider: WorldDeletionProvider):
     try:
         allowed = await to_thread.run_sync(access._owner_world_candidates, actor)
         if isinstance(body, Pending):

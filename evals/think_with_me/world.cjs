@@ -314,6 +314,7 @@ function checkTurn(
     completion,
   },
   expectedRoster,
+  recordReload = false,
 ) {
   const { world, client, surface, baseline, message } = expected;
   for (const id of [
@@ -419,6 +420,7 @@ function checkTurn(
       );
     }
   }
+  const matchesSaved = [];
   for (const display of [before, after]) {
     if (expectedRoster) {
       const verb = { created: "Created", reused: "Reused", updated: "Updated" }[
@@ -435,13 +437,14 @@ function checkTurn(
     assert.equal(display.sequence, saved.sequence);
     assert.equal(space(display.message), space(message));
     const text = space(display.text);
-    assert(
-      text &&
-        (text === space(saved.assistant_text) ||
-          text === rendered(saved.assistant_text)),
-    );
+    assert(text);
+    matchesSaved.push(text === space(saved.assistant_text) ||
+      text === rendered(saved.assistant_text));
   }
-  assert.equal(space(before.text), space(after.text));
+  const changed = space(before.text) !== space(after.text);
+  const discrepancy = changed || !matchesSaved.every(Boolean);
+  if (!recordReload) assert(!discrepancy);
+  else assert(first && completion);
   if (first) {
     assert.equal(first.request, message);
     if (first.sequence) assert.equal(Number(first.sequence), saved.sequence);
@@ -455,6 +458,7 @@ function checkTurn(
     assert.equal(space(completion.text), space(before.text));
   }
   return {
+    ...(recordReload ? { reloadMismatch: discrepancy } : {}),
     first_prose_ms: first?.ms ?? null,
     visible_ms: completion?.ms ?? null,
     turn: saved.turn_id,

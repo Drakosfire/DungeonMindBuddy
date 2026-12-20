@@ -109,7 +109,77 @@ async def capture_draft(mount, scope, receive, send):
     await mount.app(scope, observe, reply)
 
 
-def calls(trace, world, thread, turn):
+def _valid_call(events, prompts):
+    # Historical captures use their pinned evaluator. This collector separately
+    # appends provider_usage after recording the lifecycle response.
+    outcomes = [event["outcome"] for event in events]
+    if (
+        outcomes != ["authorized", "response_received", "response_received"]
+        or len(prompts) != 1
+    ):
+        return False
+    auth, receipt, usage = events
+    prompt = prompts[0]
+    sequence = [e.get("sequence") for e in (prompt, auth, receipt, usage)]
+    fields = ("input_tokens", "output_tokens", "duration_ms")
+    duration = usage.get("duration_ms")
+    return (
+        all(type(n) is int and n >= 0 for n in sequence)
+        and sequence == sorted(set(sequence))
+        and all(prompt.get(k) == auth[k] for k in ("provider", "model"))
+        and all(e.get(k) is None for e in (auth, receipt) for k in fields)
+        and all(type(usage.get(k)) is int for k in fields[:2])
+        and type(duration) in (int, float)
+        and 0 <= duration < float("inf")
+    )
+
+
+def _matches_usage(event, accounting):
+    # Placement and revision selection emit usage directly. Require a
+    # separate successful runtime record for the same GenerationEngine ID.
+    duration = event.get("duration_ms")
+    if (
+        event["outcome"] != "response_received"
+        or type(duration) not in (int, float)
+        or not 0 <= duration < float("inf")
+        or type(event.get("sequence")) is not int
+        or event["sequence"] < 0
+    ):
+        return False
+    matches = [
+        c
+        for c in accounting
+        if c.get("runtime_api_request_id")
+        == "generationengine:" + event["provider_attempt_id"]
+    ]
+    if len(matches) != 1:
+        return False
+    call = matches[0]
+    usage = call.get("usage") or {}
+    return (
+        call.get("status") == "ok"
+        and call.get("provider") == event["provider"]
+        and call.get("requested_model") == event["model"]
+        and call.get("response_model") == event["model"]
+        and usage.get("status") == "reported"
+        and all(
+            type(usage.get(k)) is int and usage[k] == event.get(k)
+            for k in ("input_tokens", "output_tokens")
+        )
+    )
+
+
+def _accounting(trace, client_id):
+    if (
+        trace.get("schema") != "dmb_agent_turn_trace_v1"
+        or trace.get("turn_id") != client_id
+        or trace.get("status") != "ok"
+    ):
+        raise ValueError("Missing or ambiguous runtime accounting")
+    return trace["model_calls"]
+
+
+def calls(trace, world, thread, turn, *, accounting=None):
     attempts = trace["attempts"]
     if (
         len(attempts) != 1
@@ -125,11 +195,16 @@ def calls(trace, world, thread, turn):
         turn,
     ):
         raise ValueError("Unrelated trace")
-    found = {}
+    found, events, prompts = {}, {}, {}
     for event in row["observations"]:
+        if event["kind"] == "prompt_reference":
+            prompts.setdefault(event.get("provider_attempt_id"), []).append(event)
         if event["kind"] != "provider_call":
             continue
-        key = event["provider_attempt_id"]
+        key = event.get("provider_attempt_id")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Missing call identity")
+        events.setdefault(key, []).append(event)
         call = found.setdefault(
             key, dict(provider=event["provider"], model=event["model"], outcomes=[])
         )
@@ -145,14 +220,42 @@ def calls(trace, world, thread, turn):
                 type(n) is not int or n < 0 or call.setdefault(field, n) != n
             ):
                 raise ValueError("Inconsistent token evidence")
+    singles = events.keys() - prompts.keys()
+    if singles and (not prompts or accounting is None):
+        raise ValueError("Uncorroborated usage")
+    if accounting is not None:
+        records = accounting()
+        expected = {"generationengine:" + key for key in found}
+        if (
+            len(records) != len(expected)
+            or {r.get("runtime_api_request_id") for r in records} != expected
+        ):
+            raise ValueError("Runtime attempt IDs differ from context trace")
+        if any(not _matches_usage(group[-1], records) for group in events.values()):
+            raise ValueError("Inconsistent runtime usage")
+        if singles:
+            first = next(iter(events))
+            jev = ("typesafe", "jev-1.14.0")
+            if (
+                first not in prompts
+                or (found[first]["provider"], found[first]["model"]) != jev
+                or any(
+                    len(events[k]) != 1
+                    or (found[k]["provider"], found[k]["model"]) != jev
+                    or events[k][0]["sequence"] <= events[first][-1]["sequence"]
+                    for k in singles
+                )
+            ):
+                raise ValueError("Invalid usage-only call")
     if (
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != "completed"
         or not found
+        or not prompts.keys() <= found.keys()
         or any(
-            c["outcomes"]
-            not in (["authorized", "response_received"], ["response_received"])
-            for c in found.values()
+            not _valid_call(group, prompts.get(key, []))
+            for key, group in events.items()
+            if key in prompts
         )
     ):
         raise ValueError("Incomplete provider trace")
@@ -197,7 +300,13 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         )
     ]:
         raise ValueError("Not one original completed attempt")
-    inventory = calls(trace, world, thread, tid)
+    inventory = calls(
+        trace,
+        world,
+        thread,
+        tid,
+        accounting=lambda: _accounting(answer["answer"]["trace"], key),
+    )
     immutable_save(dest, "provider-calls", inventory)
     if not inventory or visible["visible_ms"] is None:
         raise ValueError("Missing calls or visible timing")
@@ -262,19 +371,49 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         )
 
 
-def verify_reload(session, folders, browser):
+def verify_reload(session, folders, browser, directory, effect_name):
     mount, client, route, process = session
+    from .reload_evidence import control_display, load, retain
+
+    # Retain every World projection and drain the browser before any verdict.
+    try:
+        if mount.arm == "candidate":
+            capture_world_reload(client, route, process, folders)
+    except Exception as error:
+        # page.cjs drains on a command error and closes its input loop.
+        packet = error.args[0] if error.args else None
+        if isinstance(packet, dict) and "error" in packet and "effects" in packet:
+            immutable_save(directory, effect_name, packet["effects"])
+        else:
+            try:
+                drain = exchange(process, dict(drain=True))
+                immutable_save(directory, effect_name, drain["effects"])
+            except Exception as failure:
+                error.add_note(f"Could not drain browser after snapshot failure: {failure}")
+        raise
+    effects = exchange(process, dict(drain=True))["effects"]
+    immutable_save(directory, effect_name, effects)
+    if effects != {"complete": True, "events": []}:
+        raise ValueError("Incomplete final effect evidence")
+    if browser["priorEffects"] != {"complete": True, "events": []}:
+        raise ValueError("Incomplete reload effect evidence")
     if mount.arm == "control":
         for path in folders:
-            prior = json.loads((path / "browser.json").read_bytes())
+            changed = control_display(path, browser)
+            prior = load(path, "browser")
             tid = prior["visibleTurn"]
-
-            def select(packet):
-                return [x["text"] for x in packet["turns"] if x["id"] == tid]
-
-            if len(select(prior)) != 1 or select(browser) != select(prior):
-                raise ValueError("Control transcript changed on reload")
+            saved, = [r for r in load(path, "history-after")["turns"] if r["turn_id"] == tid]
+            retain(path, mount.arm, prior["turns"], browser["turns"], saved, changed)
         return
+    for path in folders:
+        packet = load(path, "reloaded-world")
+        measurement = exchange(process, dict(verify=packet))["measurement"]
+        immutable_save(path, "verified-display", measurement)
+        retain(path, mount.arm, packet["before"], packet["after"], packet["saved"],
+               measurement["reloadMismatch"])
+
+
+def capture_world_reload(client, route, process, folders):
     packets = [
         json.loads((path / "world-capture.json").read_bytes()) for path in folders
     ]
@@ -289,8 +428,6 @@ def verify_reload(session, folders, browser):
     for path, packet, display in zip(folders, packets, displays, strict=True):
         packet.update(after=display, history=active)
         immutable_save(path, "reloaded-world", packet)
-        measurement = exchange(process, dict(verify=packet))["measurement"]
-        immutable_save(path, "verified-display", measurement)
 
 
 def bind_browser(browser, history):
