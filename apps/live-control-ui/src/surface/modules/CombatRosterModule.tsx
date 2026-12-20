@@ -133,7 +133,7 @@ function RosterRow({
     if (action === "damage") {
       const absorbed = Math.min(entity.temp_hp, amount);
       const remaining = amount - absorbed;
-      onChange({...entity,temp_hp:entity.temp_hp-absorbed,hp:Math.max(0,hp-remaining)},amount);
+      onChange({...entity,temp_hp:entity.temp_hp-absorbed,hp:Math.max(Math.min(0,hp),hp-remaining)},amount);
       return;
     }
     update({ hp: maxHp === null ? hp + amount : Math.max(hp, Math.min(maxHp, hp + amount)) });
@@ -467,10 +467,13 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         const updated={...current,entities};
         return damage?damageCheck(updated,entityId,damage):updated;
       }
-      if (!entities.some(isCombatantInAction)) return effectBoundary(current,{...current, entities, active_turn_entity_id: null});
+      if (!entities.some(isCombatantInAction)) {
+        const empty={...current, entities, active_turn_entity_id:null};
+        return defeated?effectBoundary(current,empty):empty;
+      }
       // Step with the original round anchor before removing the current actor.
       const next = stepCombatTurn(current, 'next');
-      return effectBoundary(current,{...next, round: defeated ? next.round : current.round, entities});
+      return defeated?effectBoundary(current,{...next,entities}):{...next,round:current.round,entities};
     });
     if (applied && before && defeated && draftRef.current) {
       setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
