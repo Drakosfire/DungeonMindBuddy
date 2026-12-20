@@ -1,4 +1,4 @@
-import {createContext,createElement,useCallback,useContext,useLayoutEffect,useRef,useState,useSyncExternalStore,type Dispatch,type ReactNode,type SetStateAction} from 'react';
+import {createContext,createElement,useCallback,useContext,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type Dispatch,type ReactNode,type SetStateAction} from 'react';
 
 import {isWorldSelection} from "./authoredGraphReferences";
 import type {AuthoredReference} from "../api/types";
@@ -163,16 +163,78 @@ function useScopedDrafts<T extends WorldDraft>(owner:DraftStore<T>,worldId:strin
   return {composerDrafts:snapshot.drafts,setComposerDrafts,composerDraftWarning:snapshot.warning};
 }
 
+type DraftHandoff = {world:string|null;bind?:(from:string,to:string)=>void};
+const WorldHandoff=createContext<DraftHandoff|null>(null);
+
+/** The page and dock have different lifetimes. Only publish the save operation
+ * across that boundary, never the message, references or a submit callback. */
+export function WorldDraftHandoffProvider({world,children}:{world:string|null;children:ReactNode}) {
+  const value=useMemo<DraftHandoff>(()=>({world}),[world]);
+  return createElement(WorldHandoff.Provider,{value},children);
+}
+
+export function useWorldDraftBinding(world:string,drafts:ReturnType<typeof useWorldComposerDrafts>) {
+  const handoff=useContext(WorldHandoff);
+  // Null scope keeps these drafts in memory until thread selection resolves.
+  const [pending]=useState(()=>new DraftStore<WorldDraft>(validWorldDraft));
+  const {composerDrafts:staged,setComposerDrafts:stage}=useScopedDrafts(pending,null);
+  useLayoutEffect(()=>{
+    if (!handoff || handoff.world!==world) return;
+    handoff.bind=(from,to)=>{
+      if (from===to || !/^(build|plan):.+$/.test(from) || !to.startsWith(from.split(":")[0]+":")
+          || !validDestination(to)) return;
+      // Keep staged values separate until thread selection resolves. A
+      // staged clear shadows the previous text even after a first save.
+      // DraftStore applies functional updates synchronously. Several saves
+      // can finish in one React batch, so read the latest slots per move.
+      const staged=pending.snapshot(null).drafts;
+      const moves=new Map<string,string>();
+      drafts.setComposerDrafts(previous=>{
+        const saved={...previous},occupied={...previous,...staged};
+        for (let index=-1; ; index++) {
+          const slot=index<0 ? from : admittedKey(from,index);
+          if (!previous[slot] && !staged[slot]) break;
+          const target=composerSlots(occupied,to).available;
+          moves.set(slot,target);
+          occupied[target]=previous[slot] || staged[slot];
+          if (Object.hasOwn(previous,slot)) {
+            saved[target]=previous[slot];
+            delete saved[slot];
+          }
+        }
+        return moves.size ? saved : previous;
+      });
+      if (moves.size && Object.keys(staged).length) stage(previous=>{
+        const next={...previous};
+        for (const [slot,target] of moves) {
+          // A pending clear belonged to the previous occupant of this slot.
+          if (Object.hasOwn(previous,slot)) next[target]=previous[slot];
+          else delete next[target];
+          delete next[slot];
+        }
+        return next;
+      });
+    };
+    return ()=>{delete handoff.bind;};
+  },[handoff,world,drafts,pending,stage]);
+  return {staged,stage};
+}
+
 /** Move only this tab's unsent message, without subscribing the editor to typing. */
 export function useBindComposerDraft(worldId: string | null) {
   const owner = useContext(DraftOwner)?.text;
+  const handoff=useContext(WorldHandoff);
   return useCallback((from: string, to: string) => {
     if (!worldId) return;
+    if (handoff) {
+      if (handoff.world===worldId) handoff.bind?.(from,to);
+      return;
+    }
     owner?.update(worldId, drafts => {
       if (!drafts[from] || drafts[to]) return drafts;
       const next = { ...drafts, [to]: drafts[from] };
       delete next[from];
       return next;
     });
-  }, [owner, worldId]);
+  }, [owner, worldId, handoff]);
 }
