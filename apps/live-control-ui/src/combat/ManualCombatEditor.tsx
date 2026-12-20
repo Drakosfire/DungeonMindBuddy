@@ -194,7 +194,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
           <button disabled={disabled} onClick={()=>update({...draft,groups:draft.groups.filter(item=>item.id!==group.id)})}>Ungroup {group.label}</button>
         </div>)}
         <ManualCombatRosterTable draft={draft} profile={base.ruleset} disabled={disabled} projection={projection} sourceRegionId={sourceRegionId}
-          effectButton={effects.row} onTurnChange={turnChange}
+          effectButton={effects.row} concentrationButton={effects.concentration} onTurnChange={turnChange}
           onActorChange={actorChange} onParticipation={(id,participation)=>update(setManualParticipation(draft,id,participation))}
           onMove={move} onRemove={id=>{if(update(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
           onProject={(id,trigger)=>{sourceTrigger.current=trigger;setProjection(id);}} onError={setError}/>

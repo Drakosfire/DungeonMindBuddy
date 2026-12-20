@@ -15,7 +15,8 @@ function StatusField({actor,disabled,onChange}:{actor:ManualCombatActor;disabled
     onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>;
 }
 
-export function ManualCombatRosterTable({draft,profile,disabled,projection,sourceRegionId,onActorChange,onParticipation,onMove,onRemove,onProject,onError,onTurnChange,effectButton}:{
+export function ManualCombatRosterTable({draft,profile,disabled,projection,sourceRegionId,onActorChange,onParticipation,onMove,onRemove,onProject,onError,onTurnChange,effectButton,concentrationButton}:{
+  concentrationButton?:(id:string)=>React.ReactNode;
   effectButton?:(id:string)=>React.ReactNode;
   draft:ManualCombatDraft;profile:ManualCombatProfile;disabled:boolean;projection:string|null;sourceRegionId:string;
   onActorChange:(actor:ManualCombatActor)=>boolean;
@@ -56,6 +57,7 @@ export function ManualCombatRosterTable({draft,profile,disabled,projection,sourc
               <span>{actor.participation==='out_of_action'?'Out of action':active?'Current turn':'In action'}</span>
               <button disabled={disabled} aria-label={actor.participation==='in_action'?'Take out of action':'Return to action'}
                 onClick={()=>onParticipation(actor.id,actor.participation==='in_action'?'out_of_action':'in_action')} className="combat-icon" aria-pressed={actor.participation==='out_of_action'} title={actor.participation==='in_action'?'Take out of action':'Return to action'}>☠︎</button>
+              {concentrationButton?.(actor.id)}
               {actor.deleted_mechanics && <span>Statblock deleted</span>}
               {actor.mechanics_snapshot&&<button aria-label={`Project source for ${actor.name}`} aria-pressed={projection===actor.id} aria-controls={sourceRegionId}
                 onClick={event=>onProject(actor.id,event.currentTarget)}>Source</button>}
