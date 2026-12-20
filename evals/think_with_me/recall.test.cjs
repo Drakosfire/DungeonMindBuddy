@@ -361,6 +361,7 @@ test("hidden text, clipped replies, interrupted turns and competing sends cannot
     "clipped",
     "interrupted",
     "competing",
+    "peer",
     "unsubmitted",
     "offscreen",
   ]) {
@@ -383,6 +384,12 @@ test("hidden text, clipped replies, interrupted turns and competing sends cannot
         list.firstChild.dataset.conversationState = "interrupted";
     }, mode);
     await frames(page);
+    if (mode === "peer")
+      await page.locator("ol").evaluate((list) => {
+        const peer = list.firstChild.cloneNode(true);
+        peer.dataset.conversationSequence = "2";
+        list.append(peer);
+      });
     const result = await timer.evaluate((stop) => stop());
     assert(!result.first && !result.completion, mode);
   }

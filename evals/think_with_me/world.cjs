@@ -126,13 +126,15 @@ async function startTiming(page) {
       );
     }
 
-    function tick() {
-      if (invalid || !el.isConnected) return;
-      const current = rows().filter(
+    const eligible = () =>
+      rows().filter(
         (row) =>
           !row.dataset.conversationSequence ||
           Number(row.dataset.conversationSequence) > max,
       );
+    function tick() {
+      if (invalid || !el.isConnected) return;
+      const current = eligible();
       if (current.length > 1) {
         invalid = true;
         return;
@@ -208,7 +210,20 @@ async function startTiming(page) {
     return () => {
       document.removeEventListener("submit", submit, true);
       cancelAnimationFrame(frame);
-      return invalid || !el.isConnected ? {} : { first, completion };
+      const current = eligible();
+      if (invalid || !el.isConnected || current.length !== 1) return {};
+      const [row] = current;
+      if (
+        row.querySelector("[data-conversation-request]")?.innerText !== request
+      )
+        return {};
+      if (
+        completion &&
+        (row.dataset.conversationState !== "completed" ||
+          row.dataset.conversationSequence !== completion.sequence)
+      )
+        return {};
+      return { first, completion };
     };
   });
 }
