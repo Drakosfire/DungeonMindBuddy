@@ -321,3 +321,35 @@ def test_unclaimed_recovery_serializes_with_first_claim(stamp_dsn, tmp_path, mon
     claim(claimed)
     assert recover(claimed, ["claimed"]) == "recover_native"
     assert recover(replace(claimed, operation_id=uuid4()), ["claimed"]) == "unavailable"
+
+
+@pytest.mark.parametrize("broad_defaults", [False, True])
+def test_expiry_runtime_privileges(stamp_dsn, tmp_path, monkeypatch, broad_defaults):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    _preview("expiry")
+    migration = import_module("application_state.migrations.versions.20261219_0287_expired_world_review")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(stamp_dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            if not db.exec_driver_sql("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").first():
+                db.exec_driver_sql("CREATE ROLE dmb_app_runtime NOLOGIN")
+            db.exec_driver_sql("GRANT USAGE ON SCHEMA workspace TO dmb_app_runtime")
+            db.exec_driver_sql("ALTER DEFAULT PRIVILEGES REVOKE ALL ON TABLES FROM dmb_app_runtime, PUBLIC")
+            if broad_defaults:
+                db.exec_driver_sql("ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO dmb_app_runtime, PUBLIC")
+            migration.upgrade()
+            db.exec_driver_sql("SET LOCAL ROLE dmb_app_runtime")
+            db.exec_driver_sql("""INSERT INTO workspace.expired_world_review
+                VALUES ('expiry',gen_random_uuid()) ON CONFLICT DO NOTHING""")
+            assert db.exec_driver_sql("SELECT count(*) FROM workspace.expired_world_review").scalar_one() == 1
+            assert not db.exec_driver_sql("""SELECT has_table_privilege(current_user,
+                'workspace.expired_world_review', 'UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')""").scalar_one()
+            db.rollback()
+    finally:
+        engine.dispose()

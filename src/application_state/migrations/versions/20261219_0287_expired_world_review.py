@@ -14,7 +14,14 @@ def upgrade():
             world_id text NOT NULL REFERENCES workspace.managed_world(world_id) ON DELETE CASCADE,
             operation_id uuid NOT NULL,
             PRIMARY KEY (world_id, operation_id)
-        )
+        );
+        REVOKE ALL ON workspace.expired_world_review FROM PUBLIC;
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM pg_roles WHERE rolname='dmb_app_runtime') THEN
+                REVOKE ALL ON workspace.expired_world_review FROM dmb_app_runtime;
+                GRANT SELECT, INSERT ON workspace.expired_world_review TO dmb_app_runtime;
+            END IF;
+        END $$;
     """)
 
 
