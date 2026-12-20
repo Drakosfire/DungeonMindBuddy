@@ -134,7 +134,60 @@ def _valid_call(events, prompts):
     )
 
 
-def calls(trace, world, thread, turn):
+def _single_usage(event, accounting):
+    # Placement and revision selection emit usage directly. Require a
+    # separate successful runtime record for the same GenerationEngine ID.
+    duration = event.get("duration_ms")
+    if (
+        event["outcome"] != "response_received"
+        or (event["provider"], event["model"]) != ("typesafe", "jev-1.14.0")
+        or type(duration) not in (int, float)
+        or not 0 <= duration < float("inf")
+        or type(event.get("sequence")) is not int
+        or event["sequence"] < 0
+    ):
+        return False
+    matches = [
+        c
+        for c in accounting
+        if c.get("runtime_api_request_id")
+        == "generationengine:" + event["provider_attempt_id"]
+    ]
+    if len(matches) != 1:
+        return False
+    call = matches[0]
+    usage = call.get("usage") or {}
+    return (
+        call.get("status") == "ok"
+        and call.get("provider") == event["provider"]
+        and call.get("requested_model") == event["model"]
+        and call.get("response_model") == event["model"]
+        and usage.get("status") == "reported"
+        and all(
+            type(usage.get(k)) is int and usage[k] == event.get(k)
+            for k in ("input_tokens", "output_tokens")
+        )
+    )
+
+
+def _accounting(path, client_id):
+    rows = []
+    with path.open() as stream:
+        for line in stream:
+            if line.startswith("dmb_agent_turn_trace "):
+                row = json.loads(line.split(" ", 1)[1])
+                if row.get("turn_id") == client_id and row.get("model_calls"):
+                    rows.append(row)
+    if (
+        len(rows) != 1
+        or rows[0].get("schema") != "dmb_agent_turn_trace_v1"
+        or rows[0].get("status") != "ok"
+    ):
+        raise ValueError("Missing or ambiguous runtime accounting")
+    return rows[0]["model_calls"]
+
+
+def calls(trace, world, thread, turn, *, accounting=None):
     attempts = trace["attempts"]
     if (
         len(attempts) != 1
@@ -175,14 +228,31 @@ def calls(trace, world, thread, turn):
                 type(n) is not int or n < 0 or call.setdefault(field, n) != n
             ):
                 raise ValueError("Inconsistent token evidence")
+    singles = events.keys() - prompts.keys()
+    if singles and (not prompts or accounting is None):
+        raise ValueError("Uncorroborated usage")
+    if accounting is not None:
+        records = accounting()
+        expected = {"generationengine:" + key for key in found}
+        if (
+            len(records) != len(expected)
+            or {r.get("runtime_api_request_id") for r in records} != expected
+        ):
+            raise ValueError("Runtime attempt IDs differ from context trace")
+        if any(
+            len(events[k]) != 1 or not _single_usage(events[k][0], records)
+            for k in singles
+        ):
+            raise ValueError("Invalid usage-only call")
     if (
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != "completed"
         or not found
-        or prompts.keys() != found.keys()
+        or not prompts.keys() <= found.keys()
         or any(
             not _valid_call(group, prompts.get(key, []))
             for key, group in events.items()
+            if key in prompts
         )
     ):
         raise ValueError("Incomplete provider trace")
@@ -227,7 +297,13 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         )
     ]:
         raise ValueError("Not one original completed attempt")
-    inventory = calls(trace, world, thread, tid)
+    inventory = calls(
+        trace,
+        world,
+        thread,
+        tid,
+        accounting=lambda: _accounting(dest.parents[2] / "worker.log", key),
+    )
     immutable_save(dest, "provider-calls", inventory)
     if not inventory or visible["visible_ms"] is None:
         raise ValueError("Missing calls or visible timing")
