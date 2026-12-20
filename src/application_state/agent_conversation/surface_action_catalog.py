@@ -291,13 +291,27 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
     return menu
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=(), draft_origin=None, saved_origin=None):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
+                           capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
                                draft_origin=draft_origin, saved_origin=saved_origin)
+    # V2 changes only the meaning presented to Jev. The same optional reads
+    # and actions are admitted and decoded for both versions.
+    if world_opening_version == "v2":
+        if surface != "world":
+            raise ValueError("World opening criteria require World discussion")
+        menu["discuss"] = (
+            "Brainstorm possible complications, choices or outcomes, develop an idea, give advice, "
+            "clarify or write in chat. Use conversation alone for invention and requests to avoid lookup."
+        )
+        menu["read_source"] = (
+            "Answer from World records or rules. Identify people, check established facts, recall "
+            "what actually happened in play or ground a new idea in specific existing material."
+        )
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:

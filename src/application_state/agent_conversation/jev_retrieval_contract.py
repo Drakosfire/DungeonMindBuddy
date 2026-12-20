@@ -109,7 +109,7 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
-    world_opening_version: Literal["v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    world_opening_version: Literal["v1", "v2"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -339,7 +339,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         if history:
             state["prior_dialogue"] = history
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
-                                          draft_origin=request.draft_origin, saved_origin=request.saved_origin)
+                                          draft_origin=request.draft_origin, saved_origin=request.saved_origin,
+                                          world_opening_version=request.world_opening_version)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(

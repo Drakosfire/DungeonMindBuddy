@@ -12,14 +12,15 @@ from application_state.agent_conversation.jev_retrieval_contract import (
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
-def test_saved_work_is_a_distinct_optional_world_read(surface):
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_saved_work_is_a_distinct_optional_world_read(surface, version):
     from application_state.agent_conversation.jev_retrieval_contract import (
         NativeRetrievalDecisionInputV2, selected_draft_origin, selected_saved_origin, selected_world_action,
     )
     values = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0"*64,
         question="What happens here?", candidates=(), source_authority_status="unavailable",
         source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
-        world_opening_version="v1")
+        world_opening_version=version)
     empty = NativeRetrievalDecisionInputV2(**values)
     offered = NativeRetrievalDecisionInputV2(**values, saved_origin=surface, draft_origin=surface)
     opening = prepare_decision(offered)
@@ -655,6 +656,43 @@ def test_build_batch_distinguishes_whole_page_from_world_evidence():
     assert "Exclude for World facts" in choices["candidate_0"]
     assert "Exclude for World facts" not in choices["candidate_1"]
     assert "private" not in str(choices)
+
+
+@pytest.mark.parametrize("surface", [None, "build", "plan", "play"])
+def test_world_source_demand_preserves_the_original_wire_and_offers(surface):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="How might the chase end?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin=surface,
+        draft_origin=surface, capabilities=(GRAPH_CONNECT,) if surface else (),
+        allowed_operations=("discover_more", "finish_retrieval"))
+    prior = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v1")
+    current = c.NativeRetrievalDecisionInputV2(**args, world_opening_version="v2")
+    assert c.parse_native_retrieval_input(current.model_dump(mode="json", by_alias=True),
+                                          surface_id="world") == current
+    assert current.digest != prior.digest
+    first, second = map(prepare_decision, (prior, current))
+    assert first.state == second.state == {"surface": "world", "user_utterance": args["question"]}
+    old, = first.questions
+    new, = second.questions
+    assert new.name == old.name == "requested_work" and old.options == new.options
+    assert old.option_descriptions["discuss"] == (
+        "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.")
+    assert old.option_descriptions["read_source"] == (
+        "The user needs World evidence about lore, people, events, sources, rules or their connections.")
+    assert "possible complications" in new.option_descriptions["discuss"]
+    assert "actually happened" in new.option_descriptions["read_source"]
+    for key in set(new.options) - {"discuss", "read_source"}:
+        assert old.option_descriptions[key] == new.option_descriptions[key]
+    for parent, choice, other in ((prior, old, current), (current, new, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": first.state, "questions": {
+            choice.name: {"type": "choice", "instructions": choice.question,
+                          "criteria": dict(choice.option_descriptions)}}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
 
 
 @pytest.mark.parametrize("action", [False, True])

@@ -1477,6 +1477,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if evidence == "source":
         assert len(renewals) == 1
     instructions = json.loads(wire.calls[0].content)["instructions"]
+    opening = json.loads(decisions.calls[0].content)["questions"]["requested_work"]
+    assert "possible complications" in opening["criteria"]["discuss"]
     assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
     if draft and draft.get("requested_change"):
         assert "A question about story possibilities" not in instructions
