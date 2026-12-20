@@ -1,4 +1,5 @@
 import {useLayoutEffect,useRef,useState} from "react";
+import {observeRecovery} from "./recoverySchedule";
 import {openConversation} from "../api/conversationLibraryApi";
 import {clientKey,type Row} from "./conversationController";
 
@@ -6,6 +7,7 @@ export type PeerSelection = {
   key:string;
   snapshot:Awaited<ReturnType<typeof openConversation>>;
   restoreFocus:boolean;
+  retained?:boolean;
 };
 
 // The channel carries no authority or user data. Only this tab's authenticated
@@ -14,6 +16,7 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
     rows:readonly Row[], announce:boolean, install:(selection:PeerSelection)=>void) {
   const channel=useRef<BroadcastChannel | undefined>(undefined);
   const [hint,invalidate]=useState(0);
+  const refused=rows.filter(row=>row.refused).length;
   const handled=useRef(0);
   const announced=useRef(false);
   const latest=useRef(install);
@@ -35,17 +38,33 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
   },[announce]);
 
   useLayoutEffect(()=>{
-    if (!idle || revision===undefined || hint===handled.current) return;
-    const abort=new AbortController();
-    const timer=setTimeout(()=>abort.abort(),10_000);
-    void openConversation(world,abort.signal).then(snapshot=>{
-      if (abort.signal.aborted) return;
-      handled.current=hint;
-      if (snapshot.pointer_revision>revision)
-        latest.current({key:clientKey(),snapshot,restoreFocus:false});
-    }).catch(()=>{
-      // A failed optional read cannot retire this owner or block typing.
-    }).finally(()=>clearTimeout(timer));
-    return ()=>{clearTimeout(timer);abort.abort();};
-  },[world,revision,idle,hint,rows]);
+    const version=hint+refused;
+    if (!idle || revision===undefined || version===handled.current) return;
+    const originalRevision=revision;
+    let live=true;
+    let stop:(()=>void)|undefined;
+    let pending:AbortController|undefined;
+    async function refresh():Promise<undefined> {
+      if (!live || pending) return;
+      const abort=new AbortController();
+      pending=abort;
+      const timer=setTimeout(()=>abort.abort(),10_000);
+      try {
+        const snapshot=await openConversation(world,abort.signal);
+        abort.signal.throwIfAborted();
+        handled.current=version;
+        stop?.();
+        if (snapshot.pointer_revision>originalRevision)
+          latest.current({key:clientKey(),snapshot,restoreFocus:false});
+      } catch {
+        // Retry a known conflict on the existing bounded, read-only schedule.
+        if (live && refused) stop ??= observeRecovery(refresh,()=>{});
+      } finally {
+        pending=undefined;
+        clearTimeout(timer);
+      }
+    }
+    void refresh();
+    return ()=>{live=false;stop?.();pending?.abort();};
+  },[world,revision,idle,hint,rows,refused]);
 }

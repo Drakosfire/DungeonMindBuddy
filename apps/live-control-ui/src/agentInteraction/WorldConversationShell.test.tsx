@@ -799,6 +799,76 @@ it("isolates a refused choice and accepts a follow-up while the next answer is p
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
 });
 
+it.each(["stream","json","outage","empty"])("recovers future sends after a confirmed %s pointer conflict without redirecting the refused turn",async mode=>{
+  const regular=history.getMockImplementation()!;
+  if (mode==="empty") history.mockImplementation(async()=>respond({
+    schema:"dmb_active_conversation_messages_v5",world_id:"world",conversation_state:"absent",
+    active_conversation_id:null,conversation_id:null,pointer_revision:3,messages:[],next_before_sequence:null,
+  }));
+  const view=render(shell("build"));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  const outcome=vi.mocked(getWorldTurnOutcome);
+  if (mode==="outage") outcome.mockRejectedValueOnce(new Error("Unavailable"));
+  outcome.mockResolvedValue({status:"unseen"});
+  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+  history.mockImplementation(regular);
+  let rejected!:DiscussionRequest;
+  vi.mocked(apiFetch).mockImplementationOnce(async(_path,init,decode,dispatch)=>{
+    rejected=JSON.parse(String(init?.body));
+    dispatch!();
+    const detail={code:"conversation_changed"};
+    if (mode==="json") throw new LiveApiError("changed",409,detail);
+    const data={schema:"dmb_build_turn_stream_v1",client_turn_id:rejected.turn_id,kind:"error",status:409,detail};
+    return decode!(new Response("data: "+JSON.stringify(data)+"\n\n",{headers:{"Content-Type":"text/event-stream"}}),()=>{});
+  });
+  send("Keep this on the first thread.",true);
+  if (mode==="outage") {
+    await screen.findByText("Buddy couldn’t check the saved reply.");
+    expect(screen.getByText("Keep this on the first thread.")).toBeVisible();
+    fireEvent.focus(window);
+  }
+  await screen.findByText(/Buddy kept your unsent text/);
+  expect(outcome.mock.calls[0].slice(0,3)).toEqual(["world",rejected.turn_id,mode==="empty"?null:thread]);
+  expect(screen.queryByText("Check reply")).toBeNull();
+  expect(apiFetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getAllByText("Keep this on the first thread.")).toHaveLength(1);
+  view.rerender(shell("play"));
+  send("Imagine a moonlit garden.");
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].turn_id).not.toBe(rejected.turn_id);
+  expect(requests[0].conversation_baseline).toEqual({expected_pointer_revision:4,
+    expected_active_conversation_id:created.conversation_id,observed_reply_id:null});
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["choice","search"] as const)("retains a submitted %s once after refusal and refreshes the destination",async mode=>{
+  effect=mode;
+  render(shell("plan"));
+  send("Who keeps watch?");
+  const field=await screen.findByRole("textbox",{name:mode==="choice"?"Your answer":"Search hint"});
+  fireEvent.change(field,{target:{value:"The baker"}});
+  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+  effect=undefined;
+  vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  fireEvent.click(screen.getByRole("button",{name:mode==="choice"?"Send answer":"Search again"}));
+  await screen.findByText(/Buddy kept your unsent text/);
+  fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+  expect(screen.getAllByText("The baker")).toHaveLength(1);
+  send("What happens tomorrow?");
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.expected_active_conversation_id).toBe(created.conversation_id);
+  expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+});
+
 it("retires a stale answer without resubmitting it or losing the next Send",async()=>{
   effect="choice";
   render(shell("plan"));

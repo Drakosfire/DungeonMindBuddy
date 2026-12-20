@@ -59,6 +59,19 @@ export function WorldConversationSession(props:Props) {
   const retain=useRetainUnsent();
   const [active,setActive] = useState<{owner:Session;selection?:Destination}>();
   const sessions = useRef(new Set<Session>()).current;
+  // A refusal can arrive after a manual switch while other rows are still
+  // under observation. Retain its text once, including across World teardown.
+  const retainedKeys=useRef(new Set<string>()).current;
+  function takeRefusal(row:Row) {
+    if (!row.refused || retainedKeys.has(row.key)) return false;
+    retainedKeys.add(row.key);
+    return true;
+  }
+  function keep(texts:string[]) {
+    if (!texts.length) return;
+    if (retain) retain(world,texts);
+    else setUnsent(old=>[...old,...texts]);
+  }
   const command=useRef<Selection | undefined>(undefined);
   function start(selection?:Destination) {
     command.current?.retire?.();
@@ -73,10 +86,10 @@ export function WorldConversationSession(props:Props) {
     return () => {
       command.current?.retire?.();
       for (const session of sessions) {
-        // Only queued messages are known never to have reached the server.
+        // Queued and explicitly refused messages have no saved turn.
         // Retain their text in the original World, never as a new submission.
         retain?.(world,session.snapshot()
-          .filter(row=>row.observation==="queued" || row.observation==="held")
+          .filter(row=>takeRefusal(row) || row.observation==="queued" || row.observation==="held")
           .map(row=>row.text));
         session.dispose();
       }
@@ -103,15 +116,15 @@ export function WorldConversationSession(props:Props) {
     const previous = active.owner;
     // Unsubmitted messages have no durable identity yet. Preserve their text
     // in this World, without sending to either side of the pointer change.
-    const held = previous.snapshot().filter(row => previous.cancel(row.key));
+    const held = previous.snapshot().filter(row => takeRefusal(row) || previous.cancel(row.key));
     const retained = [...held.map(row => row.text),...staged.filter(Boolean)];
-    if (retain) retain(world,retained);
-    else if (retained.length) setUnsent(old => [...old,...retained]);
+    keep(retained);
     // A switch retires the view. Finish observing dispatched requests against
     // their captured thread until they settle or exhaust the recovery budget.
     const release = () => {
+      keep(previous.snapshot().filter(takeRefusal).map(row=>row.text));
       if (previous.snapshot().some(row => row.observation !== "settled"
-          && row.observation !== "cancelled" && row.recovery !== "paused")) return;
+          && row.observation !== "cancelled" && (row.recovery !== "paused" || row.memoryOnly))) return;
       unsubscribe();
       sessions.delete(previous);
       previous.dispose();
@@ -300,15 +313,19 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
       return next;
     });
   },[]);
+  const conflict=rows.some(row=>row.refused);
   const idle=expanded && resolved && !questionDrafts.size && !library && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
-    && !earlier.loading && !earlier.messages.some(item=>!terminal(item.status))
-    && rows.every(row=>row.observation==="cancelled" || row.observation==="settled");
+    // A refused send can displace a stale view even when old history is
+    // still running. select() keeps exact lookups with the retired owner.
+    && !earlier.loading && (conflict || !earlier.messages.some(item=>!terminal(item.status)))
+    && rows.every(row=>row.observation==="cancelled" || row.observation==="settled"
+      || (conflict && (row.observation==="uncertain" || row.observation==="checking")));
   const assigned=(page ?? selectionOnly)?.active_conversation_id===null && !!pointer?.expected_active_conversation_id;
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
     (resolved && !!selection && !peer) || assigned,next=>{
       if (owner.snapshot()!==rows || input.current?.value) return;
-      select({...next,restoreFocus:document.activeElement===input.current});
+      select({...next,retained:conflict,restoreFocus:document.activeElement===input.current});
     });
   function choose(command?:ResumeConversationCommand) {
     if (!pointer) return;
@@ -323,6 +340,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         pointer={pointer && {revision:pointer.expected_pointer_revision,activeId:pointer.expected_active_conversation_id}}
         continueDisabledReason={!pointer ? "Checking the current conversation." : null}
         onContinue={async command => choose(command)}/>}
+    {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
     {switching && <span role="status">{unconfirmed
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."
       : "Opening conversation…"}</span>}
@@ -351,7 +369,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
           && item.result.user_question?.surfaces.includes(origin.surface) && questionState(rows,id) !== "retired" &&
           <ConversationQuestion disabled={questionState(rows,id) === "pending"}
             askUser={{world,onDraft,question:item.result.user_question,
-              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)}}/>}
+              send:(text,answer)=>owner.accept(text,origin,observedReply,undefined,answer)!==null}}/>}
         {item.row ? <ConversationDeliveryStatus row={item.row} owner={owner}/>
           : item.status !== "completed" && <span role="status">{
             item.status === "failed" ? "Buddy couldn’t finish this reply."

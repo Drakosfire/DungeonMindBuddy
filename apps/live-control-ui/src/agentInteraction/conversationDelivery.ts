@@ -90,6 +90,10 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   };
 }
 
+// A typed pointer conflict still needs an exact lookup. A prior delivery
+// with this key may already have a durable result.
+export class ConversationChanged extends Error {}
+
 export type ScopeCheck = (account: string, world: string) => boolean;
 
 function check(delivery: DiscussionLookup, current: ScopeCheck, signal: AbortSignal) {
@@ -171,6 +175,8 @@ export function discussionTransport(current: ScopeCheck, stream = true): Submit 
         if (error.status === 409 && error.code === "question_answer_stale") throw new QuestionUnavailable("stale");
         if (error.status === 403 && error.code === "question_denied") throw new QuestionUnavailable("denied");
       }
+      if (!text && error instanceof LiveApiError && error.status===409 && error.code==="conversation_changed")
+        throw new ConversationChanged();
       const found = await readDiscussion(delivery, current, signal);
       if (!found) throw error;
       return found;

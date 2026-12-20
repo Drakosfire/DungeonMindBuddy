@@ -5,7 +5,7 @@ import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOri
 import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {newConversationRequestFingerprint} from "./conversationSelection";
-import {getWorldAgentNewConversationStatus,postWorldAgentNewConversation,apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
+import {LiveApiError,getWorldAgentNewConversationStatus,postWorldAgentNewConversation,apiFetch,getWorldTurnOutcome,authenticatedApiFetch} from "../api/liveApi";
 import {postSavedDiscussion} from "../api/worldTurnApi";
 
 vi.mock("../api/liveApi",async original => ({
@@ -352,6 +352,23 @@ it("recovers a delayed first winner when a distinct send loses the empty pointer
   expect(new Set(post.mock.calls.map(([r])=>r.turn_id)).size).toBe(3);
   expect(screen.getAllByText("What about the bridge?")).toHaveLength(1);
   expect(screen.getByRole("button",{name:"Check reply"})).toBeEnabled();
+});
+
+it.each(["found","wrong code","wrong status","malformed"])("keeps exact recovery authoritative on a pointer error (%s)",async mode=>{
+  const error=new LiveApiError("Changed",mode==="wrong status"?503:409,
+    {code:mode==="wrong code"?"turn_idempotency_conflict":"conversation_changed"});
+  post.mockRejectedValueOnce(error);
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async()=>{
+    if (mode==="found") return {status:"found",saved_turn:response(post.mock.calls[0][0],1).saved_turn};
+    if (mode==="malformed") return {status:"unseen",saved_turn:{}};
+    return {status:"unseen"};
+  });
+  render(host("plan"));
+  send("A locked gate.");
+  if (mode==="found") await screen.findByText("Answer 1");
+  else await screen.findByText("Check reply");
+  expect(screen.queryByText(/before this message could be sent|kept your unsent/)).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
 });
 
 it("keeps an ambiguous first outcome pending without using a contradictory unseen response",async()=>{
@@ -708,6 +725,75 @@ it("keeps an earlier reply with its original thread during a switch",async () =>
   expect(screen.getByText("New thread.")).toBeVisible();
   expect(post.mock.calls.map(([r]) => r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
   view.unmount();
+});
+
+it.each([true,false])("preserves the original lookup through a later refusal (paused %s)",async paused=>{
+  const lookup=vi.mocked(getWorldTurnOutcome);
+  lookup.mockResolvedValue({status:"unseen"});
+  post.mockRejectedValueOnce(new Error("Lost response"))
+    .mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  render(host("plan"));
+  send("An uncertain earlier turn.");
+  await screen.findByText("Check reply");
+  const first=post.mock.calls[0][0].turn_id;
+  const storageKey=Object.keys(localStorage).find(key=>key.endsWith(first))!;
+  const bytes=localStorage.getItem(storageKey);
+  expect(JSON.parse(bytes!)).toMatchObject({conversation:id,revision:3});
+  if (paused) {
+    const online=vi.spyOn(navigator,"onLine","get").mockReturnValue(false);
+    try {
+      fireEvent(window,new Event("offline"));
+      await screen.findByText(/Checks paused/);
+    } finally { online.mockRestore(); }
+  }
+  serveHistory(nextPage);
+  send("Conflicting turn.");
+  await screen.findByText(/Buddy kept your unsent text/);
+  expect(localStorage.getItem(storageKey)).toBe(bytes);
+  expect(screen.queryByText("An uncertain earlier turn.")).toBeNull();
+  send("Who is approaching?",true);
+  await screen.findByText("Answer 3");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,id,nextId]);
+  expect(lookup.mock.calls.every(([,key,original])=>key!==first || original===id)).toBe(true);
+});
+
+it("a confirmed refusal can retire displaced active history without copying a running turn",async()=>{
+  const running=saved("running");
+  serveHistory({...page,messages:[running]});
+  render(host("plan"));
+  await screen.findByText("Checking for a saved reply…");
+  serveHistory(nextPage);
+  post.mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  send("A late thought.");
+  await screen.findByText(/Buddy kept your unsent text/);
+  expect(screen.queryByText(running.user_text)).toBeNull();
+  send("A new question.",true);
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
+  expect(post.mock.calls[1][0].conversation_baseline.observed_reply_id).toBeNull();
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+});
+
+it("retains a refusal arriving after an explicit thread switch without posting it again",async()=>{
+  let refuse!:()=>void;
+  post.mockImplementationOnce(()=>new Promise((_,reject)=>{
+    refuse=()=>reject(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  }));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  create.mockResolvedValue(created);
+  render(host("play"));
+  send("Old question.");
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  serveHistory(nextPage);
+  fireEvent.click(await ready());
+  send("Fresh question.");
+  await screen.findByText("Answer 2");
+  await act(async()=>refuse());
+  fireEvent.click(await screen.findByText(/Unsent text from earlier conversations/));
+  expect(screen.getAllByText("Old question.")).toHaveLength(1);
+  expect(screen.getByText("Answer 2")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
 });
 
 it("an earlier unanswered lookup cannot veto New conversation",async () => {

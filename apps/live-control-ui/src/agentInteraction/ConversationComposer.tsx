@@ -50,6 +50,7 @@ function status(row:Row) {
     case "sending": return "Sending…";
     case "cancelled": return "Cancelled before sending.";
     case "settled":
+      if (row.refused) return "The conversation changed before this message could be sent.";
       if (row.questionFailure === "stale") return "That question has already changed. No action was taken.";
       if (row.questionFailure === "denied") return "Buddy couldn’t use that answer here. No action was taken.";
       if (row.saved?.status === "failed") return "Buddy couldn’t finish this reply.";
