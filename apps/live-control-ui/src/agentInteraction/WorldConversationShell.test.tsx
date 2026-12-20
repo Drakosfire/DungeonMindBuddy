@@ -26,7 +26,7 @@ import {BuddyApp} from "../BuddyApp";
 import {WorldConversationHost} from "./WorldConversationHost";
 import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
-import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
+import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldRegistrationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
@@ -2317,10 +2317,10 @@ function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=fals
 }
 
 it("requires a fresh workspace registration after an account switch in the same World",async()=>{
-  const host=(key:string,documentId="bridge")=><WorldAgentConversationProvider worldId={scope.world}>
+  const host=(key:string,documentId="bridge")=><WorldRegistrationProvider worldId={scope.world}>
     <SavedBuild key={key} revision={3} documentId={documentId}/>
     <RegisteredWorldConversation worldId={scope.world} surface="build"/>
-  </WorldAgentConversationProvider>;
+  </WorldRegistrationProvider>;
   const view=render(host("first"));
   scope.subject="next-gm";
   view.rerender(host("first","other-page"));
@@ -2340,10 +2340,10 @@ it("requires a fresh workspace registration after an account switch in the same 
 });
 
 it.each(["bad\u0000id","bad\ud800id"])("omits malformed saved IDs without losing Send (%#)",async documentId=>{
-  render(<WorldAgentConversationProvider worldId={scope.world}>
+  render(<WorldRegistrationProvider worldId={scope.world}>
     <SavedBuild revision={3} documentId={documentId}/>
     <RegisteredWorldConversation worldId={scope.world} surface="build"/>
-  </WorldAgentConversationProvider>);
+  </WorldRegistrationProvider>);
   send("Make up a traveler.");
   await screen.findByText("Reply 1");
   expect(requests[0].origin_work).toBeUndefined();

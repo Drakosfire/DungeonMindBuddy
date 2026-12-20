@@ -9,7 +9,7 @@ import type { AppRouteKey } from "./chrome/appChromeConfig";
 import { placement, type ConversationHostProps } from "./agentInteraction/WorldConversationHost";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
-import { useWorldAgentConversationState, WorldAgentConversation, WorldAgentConversationProvider } from "./agentInteraction/WorldAgentConversation";
+import { useWorldRegistrations, WorldAgentConversation, WorldAgentConversationProvider, WorldRegistrationProvider } from "./agentInteraction/WorldAgentConversation";
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
 import { AgentInteractionChrome } from "./agentInteraction/AgentInteractionChrome";
 import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProjectionHostAdapter";
@@ -21,9 +21,10 @@ import type { WorkspaceBinding } from "./agentInteraction/WorldConversationSessi
 type WorkspaceProps = ConversationHostProps & { projectionReuse?: GraphProjectionReuse };
 
 function PageRegistration({worldId,children}:{worldId:string|null;children:ReactNode}) {
-  const inherited=useWorldAgentConversationState();
+  const inherited=useWorldRegistrations();
   if (inherited) return children;
-  return <WorldAgentConversationProvider worldId={worldId}>{children}</WorldAgentConversationProvider>;
+  const Provider = guestBuildActive() ? WorldAgentConversationProvider : WorldRegistrationProvider;
+  return <Provider worldId={worldId}>{children}</Provider>;
 }
 
 export function LocalWorkspace(props:WorkspaceProps) {
@@ -34,7 +35,7 @@ export function LocalWorkspace(props:WorkspaceProps) {
 export function WorldWorkspaceLayout({route,workspace,pageAdmitted,projectionReuse,children,Conversation}:WorkspaceProps & {
   Conversation?:ComponentType<{workspaceRoute?:AppRouteKey;workspace?:WorkspaceBinding;surface:"build"|"plan"|"play"|"other";pendingRoute?:"build"|"plan"|"play";worldId:string|null;worldName?:string}>;
 }) {
-  const hosted = useWorldAgentConversationState();
+  const hosted = useWorldRegistrations();
   const selectedWorld = useSelectedWorld();
   const guestBuild = guestBuildActive();
   const buddyAvailable = !guestBuild || (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1" && (route !== "play" || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1")

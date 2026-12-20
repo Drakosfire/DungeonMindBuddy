@@ -17,6 +17,8 @@ on:
       - apps/live-control-ui/src/App.test.tsx
       - apps/live-control-ui/src/App.guestEntry.test.tsx
       - apps/live-control-ui/src/App.sessionStartup.test.tsx
+      - apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx
+      - apps/live-control-ui/src/selectedWorld/SelectedWorldContext.tsx
       - apps/live-control-ui/src/api/conversation*.ts
       - apps/live-control-ui/src/api/buildConstructionStream.ts
       - apps/live-control-ui/src/api/worldTurnApi.ts

@@ -4,7 +4,7 @@ import type {AppRouteKey} from "../chrome/appChromeConfig";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {WorldDraftHandoffProvider} from "./conversationComposerDrafts";
 import {ConversationWorldAccess} from "./ConversationWorldAccess";
-import {RegisteredWorldConversation,WorldAgentConversationProvider} from "./WorldAgentConversation";
+import {RegisteredWorldConversation,WorldRegistrationProvider} from "./WorldAgentConversation";
 import {WorldConversationDock} from "./WorldConversationDock";
 import type {WorkspaceBinding} from "./WorldConversationSession";
 
@@ -32,13 +32,13 @@ export function WorldConversationHost({route,pageAdmitted,children,workspace}:Co
     : auth.status==="authenticated" && auth.subject ? "hosted" : null;
   const scope=JSON.stringify([auth.status,auth.subject,mode]);
   return <ConversationWorldAccess key={scope} route={route} mode={mode}>
-    {(worldId,access,discovering,startDiscovery)=><WorldAgentConversationProvider worldId={worldId}>
+    {(worldId,access,discovering,startDiscovery)=><WorldRegistrationProvider worldId={worldId}>
       <WorldDraftHandoffProvider world={worldId}>
         <WorldConversationDock reader={children} onOpen={discovering ? startDiscovery : undefined} available={discovering || (!!worldId && mode!==null)}>
           {access}
           <RegisteredWorldConversation {...placement(route,pageAdmitted,workspace)} worldId={worldId}/>
         </WorldConversationDock>
       </WorldDraftHandoffProvider>
-    </WorldAgentConversationProvider>}
+    </WorldRegistrationProvider>}
   </ConversationWorldAccess>;
 }

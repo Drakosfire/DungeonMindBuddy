@@ -34,7 +34,9 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
     assert {"ci/contracts.json", "apps/live-control-ui/src/agentInteraction/**",
             "apps/live-control-ui/src/LocalWorkspace.tsx", "apps/live-control-ui/src/BuddyApp.tsx",
             "apps/live-control-ui/src/App.tsx", "apps/live-control-ui/src/App.test.tsx",
-            "apps/live-control-ui/src/App.guestEntry.test.tsx", "apps/live-control-ui/src/App.sessionStartup.test.tsx"} <= set(paths)
+            "apps/live-control-ui/src/App.guestEntry.test.tsx", "apps/live-control-ui/src/App.sessionStartup.test.tsx",
+            "apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx",
+            "apps/live-control-ui/src/selectedWorld/SelectedWorldContext.tsx"} <= set(paths)
     assert {
         "apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx",
         "apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx",
@@ -60,6 +62,7 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
     assert argv[:3] == ["npm", "test", "--"]
     assert {
         "src/App.test.tsx", "src/App.guestEntry.test.tsx", "src/App.sessionStartup.test.tsx",
+        "src/selectedWorld/WorldOwnerApp.integration.test.tsx",
         "src/agentInteraction/WorldConversationShell.test.tsx",
         "src/agentInteraction/WorldConversationSession.test.tsx",
         "src/agentInteraction/conversationController.test.tsx",

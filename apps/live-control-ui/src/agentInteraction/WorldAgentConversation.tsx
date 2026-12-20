@@ -62,10 +62,8 @@ type PlanRegistration = WorldPlanAgentConversationProps & {
 type SceneRegistration = Registration<PlaySceneEditBridge> & {discussion?: SceneDraft};
 interface Registration<T> { account?:string|null; token: symbol; value: T; unavailableReason?: string | null }
 
-interface WorldConversationRegistry {
+interface WorldRegistrations {
   worldId: string | null;
-  controllerRequested: boolean;
-  requestController: () => void;
   sceneEditor: SceneRegistration | null;
   registerSceneEditor: (token: symbol, bridge: PlaySceneEditBridge, discussion?:SceneDraft) => void;
   unregisterSceneEditor: (token: symbol) => void;
@@ -78,6 +76,40 @@ interface WorldConversationRegistry {
   unregisterPlan: (token: symbol) => void;
   registerPlay: (token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason?: string | null, account?:string|null) => void;
   unregisterPlay: (token: symbol) => void;
+}
+
+type ProviderProps = { children: ReactNode; worldId: string | null };
+const Registrations = createContext<WorldRegistrations | null>(null);
+
+export function useWorldRegistrations() { return useContext(Registrations); }
+
+function useRegistrations(worldId: string | null): WorldRegistrations {
+  const [sceneEditor, setSceneEditor] = useState<SceneRegistration | null>(null);
+  const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge, discussion?:SceneDraft) => setSceneEditor({ token, value, discussion }), []);
+  const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
+  const [plan, setPlan] = useState<Registration<PlanRegistration> | null>(null);
+  const [build, setBuild] = useState<Registration<BuildConversationRegistration> | null>(null);
+  const registerBuild = useCallback((token: symbol, value: BuildConversationRegistration, account?:string|null) => setBuild({ token, value, account }), []);
+  const unregisterBuild = useCallback((token: symbol) => setBuild(current => current?.token === token ? null : current), []);
+  const [play, setPlay] = useState<Registration<AdmittedWorldPlayConversationContext | null> | null>(null);
+  const registerPlan = useCallback((token: symbol, value: PlanRegistration, account?:string|null) => setPlan({ token, value, account }), []);
+  const unregisterPlan = useCallback((token: symbol) => setPlan((current) => current?.token === token ? null : current), []);
+  const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null, account?:string|null) => setPlay({ token, value, unavailableReason, account }), []);
+  const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
+  return useMemo(() => ({worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay}),
+    [worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay]);
+}
+
+export function WorldRegistrationProvider({children,worldId}: ProviderProps) {
+  const registrations = useRegistrations(worldId);
+  return <Registrations.Provider value={registrations}>{children}</Registrations.Provider>;
+}
+
+// Guest Plan sessions retain their own controller. Personal Worlds register
+// capabilities above the page and own their history, recovery and drafts there.
+interface WorldConversationRegistry extends WorldRegistrations {
+  controllerRequested: boolean;
+  requestController: () => void;
   composerDrafts: Record<string, string>;
   composerDraftWarning: string | null;
   setComposerDrafts: Dispatch<SetStateAction<Record<string, string>>>;
@@ -92,31 +124,22 @@ interface WorldConversationRegistry {
 
 const Registry = createContext<WorldConversationRegistry | null>(null);
 
-export function WorldAgentConversationProvider({ children, worldId }: { children: ReactNode; worldId: string | null }) {
+export function WorldAgentConversationProvider({ children, worldId }: ProviderProps) {
+  const registrations = useRegistrations(worldId);
   const [controllerWorld, setControllerWorld] = useState<string | null>(null);
   const controllerRequested = worldId !== null && controllerWorld === worldId;
   const requestController = useCallback(() => setControllerWorld(worldId), [worldId]);
-  const [sceneEditor, setSceneEditor] = useState<SceneRegistration | null>(null);
-  const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge, discussion?:SceneDraft) => setSceneEditor({ token, value, discussion }), []);
-  const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
-  const [plan, setPlan] = useState<Registration<PlanRegistration> | null>(null);
-  const [build, setBuild] = useState<Registration<BuildConversationRegistration> | null>(null);
-  const registerBuild = useCallback((token: symbol, value: BuildConversationRegistration, account?:string|null) => setBuild({ token, value, account }), []);
-  const unregisterBuild = useCallback((token: symbol) => setBuild(current => current?.token === token ? null : current), []);
-  const [play, setPlay] = useState<Registration<AdmittedWorldPlayConversationContext | null> | null>(null);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(worldId);
   const [history, setHistory] = useState<WorldAgentConversationHistoryResponse | null>(null);
   const requestOwner = useConversationRequestOwner();
   const [pendingTurn, setPendingTurn] = useState<{ surface: "plan" | "play" | "build"; turnId: string } | null>(null);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
-  const registerPlan = useCallback((token: symbol, value: PlanRegistration, account?:string|null) => setPlan({ token, value, account }), []);
-  const unregisterPlan = useCallback((token: symbol) => setPlan((current) => current?.token === token ? null : current), []);
-  const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null, account?:string|null) => setPlay({ token, value, unavailableReason, account }), []);
-  const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
-  const value = useMemo(() => ({ worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay,
+  const value = useMemo(() => ({ ...registrations, controllerRequested, requestController,
     composerDrafts, setComposerDrafts, composerDraftWarning, history, setHistory, requestOwner, pendingTurn, setPendingTurn, historyRefreshNonce, setHistoryRefreshNonce }),
-  [worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
-  return <Registry.Provider value={value}>{children}</Registry.Provider>;
+  [registrations, controllerRequested, requestController, composerDrafts, setComposerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
+  return <Registrations.Provider value={registrations}>
+    <Registry.Provider value={value}>{children}</Registry.Provider>
+  </Registrations.Provider>;
 }
 
 // A surviving workspace must never acquire a different account's authority.
@@ -135,7 +158,7 @@ function useRegistrationAccount() {
 export function useWorldAgentConversationState(): WorldConversationRegistry | null { return useContext(Registry); }
 
 export function WorldPlanConversationRegistration(props: PlanRegistration) {
-  const registry = useContext(Registry);
+  const registry = useWorldRegistrations();
   const token = useRef(Symbol("world-plan-conversation"));
   const account=useRegistrationAccount();
   useLayoutEffect(() => {
@@ -148,7 +171,7 @@ export function WorldPlanConversationRegistration(props: PlanRegistration) {
 
 /** A Play route may publish only the Run admitted by its current native projection. */
 export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null): void {
-  const registry = useContext(Registry);
+  const registry = useWorldRegistrations();
   const token = useRef(Symbol("world-play-conversation"));
   const account=useRegistrationAccount();
   const worldId = context?.worldId ?? null;
@@ -173,7 +196,7 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
 }
 
 export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null, readWorkingTarget?: ReadWorkingTarget, localDraftKey?: string) {
-  const registry = useContext(Registry);
+  const registry = useWorldRegistrations();
   const token = useRef(Symbol("world-build-conversation"));
   const account=useRegistrationAccount();
   useLayoutEffect(() => {
@@ -184,7 +207,7 @@ export function usePublishWorldBuildConversation(context: SavedWorldBuildConvers
 }
 
 export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge, discussion?:SceneDraft): void {
-  const registry = useContext(Registry);
+  const registry = useWorldRegistrations();
   const token = useRef(Symbol("play-scene-editor"));
   useLayoutEffect(() => {
     if (!registry) return;
@@ -248,7 +271,7 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
 /** The composer binds a capability, never a snapshot, to the queued message. */
 export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace"> | WorkspaceBinding, account:string, world:string, admissionDraftKey?:string):WorkspaceBinding {
   const surface = typeof binding === "string" ? binding : binding.origin.surface;
-  const registry = useContext(Registry);
+  const registry = useWorldRegistrations();
   const auth = useHostedAuthStatus();
   const sameWorld = typeof binding === "string" && registry?.worldId === world && account === conversationAccount(auth.status,auth.subject);
   const plan = sameWorld && surface === "plan" && registry.plan?.account===account ? registry.plan.value : undefined;
@@ -400,7 +423,8 @@ export function RegisteredWorldConversation({surface,worldId,pendingRoute,worksp
 }) {
   const auth = useHostedAuthStatus();
   const account = conversationAccount(auth.status,auth.subject);
-  if (!account || !worldId || guestBuildActive()) return null;
+  const registrations = useWorldRegistrations();
+  if (!account || !worldId || registrations?.worldId !== worldId || guestBuildActive()) return null;
   return <ScopedRegistration key={JSON.stringify([account,worldId])}
     account={account} worldId={worldId} surface={surface} pendingRoute={pendingRoute}
     workspaceRoute={workspaceRoute}
@@ -441,23 +465,26 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
     : {...registration,admissionDraftKey:empty.draftKey};
   // No page capability until admission. Keep the original route's composer
   // available while the editor publishes its final document identity.
-  return <WorldAgentConversation surface={current} worldId={worldId}/>;
+  return <BoundWorldConversation workspace={current}/>;
+}
+
+export function BoundWorldConversation({workspace}:{workspace:WorkspaceBinding}) {
+  const registrations=useWorldRegistrations();
+  const auth=useHostedAuthStatus();
+  const account=conversationAccount(auth.status,auth.subject);
+  const world=registrations?.worldId;
+  if (!account || !world || guestBuildActive() || workspace.account!==account || workspace.world!==world) return null;
+  return <WorldConversationSession key={JSON.stringify([account,world])}
+    account={account} world={world} workspace={workspace}/>;
 }
 
 export function WorldAgentConversation({ surface, worldId, worldName }: {
-  surface: WorldConversationSurface | WorkspaceBinding;
+  surface: WorldConversationSurface;
   worldId: string | null;
   worldName?: string;
 }) {
   const registry = useContext(Registry);
-  const auth = useHostedAuthStatus();
   if (!worldId || !registry || registry.worldId !== worldId) return null;
-  if (typeof surface !== "string") {
-    const account = conversationAccount(auth.status,auth.subject);
-    if (!account || guestBuildActive() || surface.world !== worldId || surface.account !== account) return null;
-    return <WorldConversationSession key={JSON.stringify([account,worldId])}
-      account={account} world={worldId} workspace={surface}/>;
-  }
   return <ScopedWorldConversation key={worldId} surface={surface} worldId={worldId}
     worldName={worldName} registry={registry} />;
 }
