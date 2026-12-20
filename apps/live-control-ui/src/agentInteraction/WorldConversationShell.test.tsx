@@ -213,6 +213,68 @@ function placed(place:typeof placements[number]) {
   return place==="fourth" ? fourth() : place==="empty" ? shell("play",false) : shell(place,true,false);
 }
 
+it.each(placements)("keeps the saved conversation draft bound to its turn through %s and back",async place=>{
+  const start=render(shell("build"));
+  send("Draft the Meat Mind variant.");
+  await screen.findByText("Reply saved.");
+  start.unmount();
+  const turn=saved[0].turn_id;
+  Object.assign(saved[0],{conversation_draft_available:true,variant_draft_reviewed:true});
+  const url="/api/live/agent/worlds/world/conversations/"+thread+"/drafts/"+turn;
+  const normal=history.getMockImplementation()!;
+  const reads:RequestInit[]=[];
+  history.mockImplementation(async (path,init,...rest)=>{
+    if (String(path)!==url) return normal(path,init,...rest);
+    reads.push(init!);
+    return respond(init?.method==="PUT" ? {revision:3,markdown:"It wants freedom."}
+      : {revision:2,markdown:"Trapped under the city.",variant_review_ids:[choiceKey]});
+  });
+  const peer=peerChannel();
+  const view=render(placed(place));
+  const open=await screen.findByRole("button",{name:"Open draft"});
+  expect(open.closest("[data-conversation-reply]")).toBeNull();
+  expect(reads).toHaveLength(0);
+  fireEvent.click(open);
+  const draft=await screen.findByRole("textbox",{name:"Draft Markdown"});
+  expect(await screen.findByRole("button",{name:"Review statblock variant"})).toBeVisible();
+  fireEvent.change(draft,{target:{value:"It wants freedom."}});
+  view.rerender(shell("plan"));
+  history.mockClear();
+  await peer.hint();
+  expect(history).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox",{name:"Draft Markdown"})).toHaveValue("It wants freedom.");
+  expect(screen.queryByRole("button",{name:"Review statblock variant"})).toBeNull();
+  send("Could the party negotiate?",true);
+  await screen.findByText("Reply 2");
+  expect(reads).toHaveLength(1);
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
+  expect(JSON.stringify(requests[1])).not.toContain("It wants freedom.");
+  fireEvent.click(screen.getByRole("button",{name:"Save draft"}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Save draft"})).toBeDisabled());
+  expect(reads).toHaveLength(2);
+  await waitFor(()=>expect(history.mock.calls.some(([path])=>String(path).includes("/active/messages"))).toBe(true));
+  expect(reads[1].method).toBe("PUT");
+  expect(JSON.parse(String(reads[1].body))).toEqual({expected_revision:2,markdown:"It wants freedom."});
+  expect(requests).toHaveLength(2);
+});
+
+it("keeps the composer available when the reviewed variant is ambiguous",async()=>{
+  const start=render(shell("build"));
+  send("Save the reviewed variant.");
+  await screen.findByText("Reply saved.");
+  start.unmount();
+  saved[0].variant_approval_requested=true;
+  const view=render(fourth());
+  const find=await screen.findByRole("button",{name:"Find reviewed statblock"});
+  history.mockImplementationOnce(async()=>respond({status:"ambiguous"}));
+  fireEvent.click(find);
+  await screen.findByText(/More than one reviewed variant/);
+  expect(history.mock.calls.at(-1)?.[0]).toBe("/api/live/agent/worlds/world/conversations/"+thread+"/turns/"+saved[0].turn_id+"/variant-approval");
+  view.rerender(shell("play"));
+  send("What might it want?");
+  await screen.findByText("Reply 2");
+});
+
 it.each(placements)("reopens only the saved statblock revision and requested passage from %s",async place=>{
   const view=render(shell("build"));
   send("What can the Meat Mind do?");

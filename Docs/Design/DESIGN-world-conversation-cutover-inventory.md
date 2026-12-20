@@ -263,6 +263,12 @@ The [World transcript](../../apps/live-control-ui/src/agentInteraction/WorldConv
 
 This recovers existing references. New statblock discovery through the shared opening and signed-in proof remain open. The existing Build by-name test fails before the first simulated response at the pending native query assertion, including on main at 5b32ec84535. Preserve that failure for the selection and discovery checks.
 
+### C3 · Saved draft and variant review
+
+[Shared draft review](../../apps/live-control-ui/src/agentInteraction/WorldDraftReview.tsx) opens a marked Build draft or an approval handoff using its original World, conversation and turn. The [draft editor](../../apps/live-control-ui/src/agentInteraction/ConversationDraftEditor.tsx) owns revisions, corrections and explicit confirmation. The current workspace supplies an optional placement bridge. Offer insertion only on the matching saved Build page and verify the captured World and document before placement.
+
+The [host checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise a saved draft from all registrations, navigation with unsaved Markdown, a follow-up that excludes those edits, an explicit revision-checked save and ambiguous approval. A peer refresh waits while editing. The conversation stays available. [Server checks](../../tests/test_surface_native_build_ordinary.py) cover existing Build draft creation, review and correction separately. These checks use simulated transports. New draft creation through the shared opening and signed-in review remain open.
+
 ### C3 · Saved retry history
 
 The [shared session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) collapses a failed or interrupted attempt only when the observed successor points back to it in the same conversation and chain. Keep the later attempt at its saved sequence. Preserve unrelated messages, even when their wording matches exactly. The [previous attempts viewer](../../apps/live-control-ui/src/agentInteraction/ConversationRetryAttempts.tsx) reads the chain on demand using its saved identity. Closing it retires nested trace inspection. History grants no execution authority. See the admission and dock checks below for discussion retries.
