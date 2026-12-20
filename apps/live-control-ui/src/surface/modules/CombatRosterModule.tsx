@@ -1,3 +1,6 @@
+import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
+import {effectBoundary} from '../../combat/effectTiming';
+import {damageCheck} from '../../combat/effectResolution';
 import {CombatDuplicateMenu,duplicateCombatant,type MenuPosition} from '../../combat/CombatDuplicate';
 import {CombatReference} from "../../players/CombatReference";
 import { createPortal } from "react-dom";
@@ -75,7 +78,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,
+  onChange,effectButton,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -88,7 +91,8 @@ function RosterRow({
   worldId: string | null;
   active: boolean;
   disabled: boolean;
-  onChange: (entity: CombatEntity) => boolean;
+  effectButton?:React.ReactNode;
+  onChange: (entity: CombatEntity, damage?:number) => boolean;
   onSetActive: () => void;
   onRemove: () => void;
   onDuplicate: (unlinked:boolean) => string|void;
@@ -129,7 +133,7 @@ function RosterRow({
     if (action === "damage") {
       const absorbed = Math.min(entity.temp_hp, amount);
       const remaining = amount - absorbed;
-      update({ temp_hp: entity.temp_hp - absorbed, hp: Math.max(0, hp - remaining) });
+      onChange({...entity,temp_hp:entity.temp_hp-absorbed,hp:Math.max(0,hp-remaining)},amount);
       return;
     }
     update({ hp: maxHp === null ? hp + amount : Math.max(hp, Math.min(maxHp, hp + amount)) });
@@ -202,6 +206,7 @@ function RosterRow({
         {meterValue !== null && maximum !== null && <meter className="combat-roster-hp-meter" min={0} max={maximum} value={meterValue} aria-label={`Recorded HP for ${entity.name}`}/>}
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
+        {effectButton}
         <textarea disabled={disabled} placeholder="Conditions" rows={1} aria-label={`Conditions for ${entity.name}`}
               value={conditionsInput ?? entity.conditions.join(", ")}
               onBlur={() => setConditionsInput(null)}
@@ -409,7 +414,9 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
       const nextDraft = update(current);
+      guardLinks(nextDraft);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
+      effects.track(current,nextDraft);
       draftRef.current = nextDraft; setDraft(nextDraft); setError(null); return true;
     } catch (caught) {setError(String(caught)); return false;}
   }
@@ -450,19 +457,20 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     } catch (caught) {setError(String(caught));}
   }
 
-  function updateEntity(entityId: string, replacement: CombatEntity) {
+  function updateEntity(entityId: string, replacement: CombatEntity, damage?:number) {
     const before = draftRef.current;
     const actor = before?.entities.find(item => item.id === entityId);
     const defeated = actor && !actor.defeated && replacement.defeated;
     const applied = updateDraft(current => {
       const entities = current.entities.map(entity => entity.id === entityId ? replacement : entity);
       if (current.active_turn_entity_id !== entityId || isCombatantInAction(replacement)) {
-        return {...current, entities};
+        const updated={...current,entities};
+        return damage?damageCheck(updated,entityId,damage):updated;
       }
-      if (!entities.some(isCombatantInAction)) return {...current, entities, active_turn_entity_id: null};
+      if (!entities.some(isCombatantInAction)) return effectBoundary(current,{...current, entities, active_turn_entity_id: null});
       // Step with the original round anchor before removing the current actor.
       const next = stepCombatTurn(current, 'next');
-      return {...next, round: defeated ? next.round : current.round, entities};
+      return effectBoundary(current,{...next, round: defeated ? next.round : current.round, entities});
     });
     if (applied && before && defeated && draftRef.current) {
       setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
@@ -637,7 +645,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function advance(direction: "next" | "previous") {
-    updateDraft(current => stepCombatTurn(current, direction));
+    updateDraft(current => effectBoundary(current,stepCombatTurn(current,direction),direction));
   }
 
   function sortInitiative(rollEnemies = false) {
@@ -759,6 +767,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const saveStatus = pendingSave.current ? busy === "save" ? "Saving…" : "Unconfirmed"
     : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
+  const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
+    draftRef.current===before&&updateDraft(()=>next));
   const controls = (
     <section ref={!toolbar && visibleRecord && visibleDraft ? turnRailRef : undefined}
       onKeyDown={toolbar ? event => {
@@ -814,6 +824,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
             <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
             {next && <> <span aria-label="Next">→</span> {next.name}</>}
           </span>
+          {effects.rail}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
           <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0}>Next turn</button>
         </div>
@@ -936,7 +947,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
                           canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
-                          onChange={(updated) => updateEntity(entity.id, updated)}
+                          effectButton={effects.row(entity.id)}
+                          onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
                           onRemove={() => removeEntity(entity.id)}

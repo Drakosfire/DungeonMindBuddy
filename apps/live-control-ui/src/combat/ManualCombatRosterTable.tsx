@@ -15,7 +15,8 @@ function StatusField({actor,disabled,onChange}:{actor:ManualCombatActor;disabled
     onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();}}/>;
 }
 
-export function ManualCombatRosterTable({draft,profile,disabled,projection,sourceRegionId,onActorChange,onParticipation,onMove,onRemove,onProject,onError,onTurnChange}:{
+export function ManualCombatRosterTable({draft,profile,disabled,projection,sourceRegionId,onActorChange,onParticipation,onMove,onRemove,onProject,onError,onTurnChange,effectButton}:{
+  effectButton?:(id:string)=>React.ReactNode;
   draft:ManualCombatDraft;profile:ManualCombatProfile;disabled:boolean;projection:string|null;sourceRegionId:string;
   onActorChange:(actor:ManualCombatActor)=>boolean;
   onParticipation:(id:string,participation:ManualCombatActor['participation'])=>void;
@@ -48,6 +49,7 @@ export function ManualCombatRosterTable({draft,profile,disabled,projection,sourc
               <button aria-label={`Move ${actor.name} later`} disabled={disabled||participating.at(-1)?.id===actor.id||actor.participation!=='in_action'} onClick={()=>onMove(actor.id,1)}>↓</button>
             </div>
 
+            {effectButton?.(actor.id)}
             <ManualCombatValueInput label={`Name for ${actor.name}`} kind="name" value={actor.name} maxLength={160} disabled={disabled}
               onValue={value=>onActorChange({...actor,name:String(value)})}/>
             <div className="manual-combat-participant-actions">
