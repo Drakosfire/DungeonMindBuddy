@@ -470,6 +470,7 @@
       "apps/live-control-ui/src/playSurface/startRunAttempt.test.ts",
       "apps/live-control-ui/src/preparedTables/PreparedTablesTool.test.tsx",
       "apps/live-control-ui/src/preparedTables/preparedTables.test.ts",
+      "apps/live-control-ui/src/rulesLookup/PassageText.test.tsx",
       "apps/live-control-ui/src/rulesLookup/RulesAnswerEvidence.test.tsx",
       "apps/live-control-ui/src/rulesLookup/RulesHistoricalCitation.test.tsx",
       "apps/live-control-ui/src/rulesLookup/RulesLookupTool.recovery.test.tsx",

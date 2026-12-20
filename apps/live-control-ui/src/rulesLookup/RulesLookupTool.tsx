@@ -37,7 +37,9 @@ export default function RulesLookupTool({memory}: {memory?: RulesMemory} = {}) {
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : undefined;
   const owner = auth.status === 'local_operator' ? 'local' : auth.subject;
-  if (memory && auth.status === "authenticated" && owner && worldId) return <RulesLawyer key={JSON.stringify([owner,worldId])} owner={owner} world={worldId} />;
+  const localReview = import.meta.env.DEV && import.meta.env.VITE_PRECISION_REVIEW === "true"
+    && auth.status === "local_operator";
+  if (memory && (auth.status === "authenticated" || localReview) && owner && worldId) return <RulesLawyer localReview={localReview} key={JSON.stringify([owner,worldId])} owner={owner} world={worldId} />;
   const preference = owner && worldId ? JSON.stringify(['rules-source',auth.status,owner,worldId]) : null;
   return <RulesSession preference={preference} key={JSON.stringify([worldId, preference, !!memory])} worldId={worldId} memory={memory} />;
 }
