@@ -52,6 +52,8 @@ type DiscussionExcerpt = {
 };
 type SceneDraft = DiscussionExcerpt & {runId:string; revision:number; sceneId:string};
 type PlanRegistration = WorldPlanAgentConversationProps & {
+  visibleScene?:string;
+  currentGeneration?:()=>number;
   displayedSavedScene?:string;
   cardDraft?:DiscussionExcerpt & {documentId:string};
 };
@@ -254,11 +256,39 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const instance = plan?.surfaceInstanceId ?? build?.savedSource?.surfaceInstanceId
     ?? build?.localDraftKey ?? play?.surfaceInstanceId;
   const origin = useMemo(() => ({surface,instance:clientKey()}), [surface,account,world,instance]);
+  const sceneId=plan?.visibleScene;
+  const documentId=plan?.documentId;
+  const edit=plan?.draftGeneration;
+  const save=useMemo(() => {
+    if (!sceneId || !marker(sceneId,"scene") || !documentId || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(documentId)
+        || edit===undefined || !Number.isSafeInteger(edit) || edit<0) return;
+    const target=Object.freeze({document_id:documentId,scene_id:sceneId,generation:edit});
+    let mounted:PlanRegistration|undefined;
+    return {target, update(value?:PlanRegistration){ mounted=value; },
+      receipt(bound:Origin){
+        if (!mounted || mounted.worldId!==world || mounted.documentId!==documentId
+            || bound.instance!==origin.instance || bound.surface!=="plan" || bound.pendingScene!==target
+            || mounted.currentGeneration?.()!==edit || guestBuildActive()) return null;
+        if (mounted.savedDirty || mounted.saveInFlight) return undefined;
+        const pin=mounted.snapshotPin;
+        if (!mounted.pageReady || !pin || pin.worldId!==world || pin.documentId!==documentId
+            || mounted.displayedSavedScene!==sceneId || pin.objectRevision!==mounted.revision
+            || !positiveRevision(pin.objectRevision) || !positiveRevision(pin.revisionN)
+            || !digest(pin.contentSha256)) return null;
+        return {target,revision:pin.objectRevision,revision_n:pin.revisionN,
+          work_revision_id:pin.workRevisionId,content_sha256:pin.contentSha256};
+      }};
+  },[origin,world,sceneId,documentId,edit]);
+  useLayoutEffect(()=>{
+    save?.update(plan);
+    return ()=>save?.update();
+  },[save,plan]);
   const [generation, refresh] = useState(0);
   const live = useRef<{reader?:DraftReader; scene?:DiscussionExcerpt; target?:ReadWorkingTarget}>({});
   const draftReader = useMemo<DraftReader | undefined>(() => {
-    if (!source && !activeScene) return;
+    if (!source && !activeScene && !save) return;
     const reader:DraftReader = {
+      receipt:save?.receipt,
       current(bound) {
         if (live.current.reader !== reader || guestBuildActive()
             || bound.surface !== surface || bound.instance !== origin.instance) return false;
@@ -273,7 +303,7 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
       },
     };
     return reader;
-  }, [account,world,surface,source,activeScene,origin,generation,plan?.selectionGeneration,plan?.draftGeneration]);
+  }, [account,world,surface,source,activeScene,origin,save,generation,plan?.selectionGeneration,plan?.draftGeneration]);
   useLayoutEffect(() => {
     live.current = {reader:draftReader, scene:activeScene, target:source};
     const retire = () => {
@@ -301,7 +331,10 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   try {
     saved=savedOrigin(world,build?.savedSource,plan,registry?.play?.unavailableReason ? undefined : play);
   } catch { /* An unavailable registration cannot veto the message. */ }
-  return {account,world,origin:saved ? {...origin,saved} : origin,draftReader,
+  const pendingScene=save && plan?.pageReady && (plan.savedDirty || plan.saveInFlight) ? save.target : undefined;
+  if (pendingScene && saved && (saved.work.object_id!==pendingScene.document_id
+      || ("playable_target" in saved && saved.playable_target && saved.playable_target.id!==pendingScene.scene_id))) saved=undefined;
+  return {account,world,origin:{...origin,...(pendingScene && {pendingScene}),...(saved && {saved})},draftReader,
     draftKey:identity ? draftKey : admissionDraftKey ?? draftKey};
 }
 
