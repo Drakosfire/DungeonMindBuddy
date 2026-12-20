@@ -1478,6 +1478,41 @@ describe("CombatRosterModule", () => {
   });
 
 
+  it('retains the original condition on invalid or cancelled recurring setup',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',conditions:['Burning','Prone']}]}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    await screen.findByLabelText('Effects for Mage');
+    const launcher=screen.getByLabelText('Effects for Mage');
+    const configure=()=>{
+      click('Burning');
+      fireEvent.click(screen.getByText('Effect options'));
+      click('+ Recurring step');
+      fireEvent.change(screen.getByLabelText('Amount or dice'),{target:{value:'1d6'}});
+    };
+    const save=()=>fireEvent.click(within(screen.getByRole('dialog')).getByText('Save'));
+    configure();
+    save();
+    expect(screen.getByRole('alert')).toHaveTextContent('Add targets');
+    expect(launcher).toHaveAttribute('aria-description','Burning, Prone');
+    click('Close effects');
+    configure();
+    click('+ Add targets');
+    fireEvent.click(screen.getByLabelText('Mage'));
+    save();
+    expect(launcher).toHaveAttribute('aria-description','Prone');
+    expect(screen.getByText('◇ Burning')).toBeVisible();
+    fireEvent.click(launcher);
+    expect(screen.getByLabelText('Condition name')).toHaveValue('');
+    expect(screen.queryByText('End Burning')).toBeNull();
+    click('Close effects');
+  });
+
   it('ends simple effects directly from the panel or pill and supports undo',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
