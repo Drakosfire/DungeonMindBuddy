@@ -57,7 +57,10 @@ export function WorldConversationSession(props:Props) {
   const retain=useRetainUnsent();
   const [active,setActive] = useState<{owner:Session;selection?:Selection}>();
   const sessions = useRef(new Set<Session>()).current;
+  const command=useRef<Selection | undefined>(undefined);
   function start(selection?:Selection) {
+    command.current?.retire?.();
+    command.current=selection;
     const owner:Session = createRecoveringConversation(account,world,
       (a,w) => sessions.has(owner) && account === a && world === w, 60_000);
     sessions.add(owner);
@@ -66,6 +69,7 @@ export function WorldConversationSession(props:Props) {
   useLayoutEffect(() => {
     start();
     return () => {
+      command.current?.retire?.();
       for (const session of sessions) {
         // Only queued messages are known never to have reached the server.
         // Retain their text in the original World, never as a new submission.

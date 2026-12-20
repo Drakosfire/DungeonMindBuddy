@@ -96,7 +96,9 @@ beforeEach(()=>{
     return {schema:"dmb_agent_new_conversation_response_v1",world_id:scope.world,conversation_id:active,
       active_conversation_id:active,pointer_revision:revision};
   });
-  history.mockImplementation(async () => ({response:Response.json({
+  history.mockImplementation(async url => ({response:Response.json(String(url).includes("view=selection")
+    ? {...head,active_conversation_id:active,pointer_revision:revision,next_turn_sequence:saved.length+1}
+    : {
     schema:"dmb_active_conversation_messages_v5",world_id:scope.world,conversation_state:"active",
     active_conversation_id:active,conversation_id:active,pointer_revision:revision,messages:saved,next_before_sequence:null,
   })}) as Awaited<ReturnType<typeof authenticatedApiFetch>>);
@@ -386,6 +388,7 @@ it("keeps a competing selection out of New conversation until both identity and 
   let competing=true;
   history.mockImplementation(async url=>{
     if (!String(url).includes("view=selection")) return respond({},503);
+    if (!vi.mocked(postWorldAgentNewConversation).mock.calls.length) return respond(head);
     const created=await vi.mocked(postWorldAgentNewConversation).mock.results[0]!.value;
     return respond({...head,active_conversation_id:competing ? thread : created.conversation_id,pointer_revision:4});
   });
