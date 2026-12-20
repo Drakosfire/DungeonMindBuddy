@@ -60,7 +60,7 @@ export async function confirmedNewConversationStatus(value: unknown, worldId: st
 // New command may use a newer baseline. Never rebind an existing message to it.
 async function creationBaseline(world:string, from:Thread, scope:AbortSignal):Promise<Thread> {
   const read=new AbortController();
-  const timer=setTimeout(()=>read.abort(),1500);
+  const timer=setTimeout(()=>read.abort(),10_000);
   try {
     const signal=AbortSignal.any([scope,read.signal]);
     const head=await Promise.race([
@@ -73,10 +73,9 @@ async function creationBaseline(world:string, from:Thread, scope:AbortSignal):Pr
     )) throw new Error("Inconsistent conversation selection");
     return {expected_active_conversation_id:head.active_conversation_id,expected_pointer_revision:head.pointer_revision};
   } catch (error) {
-    // A failing history service must not veto New. The server still compares
-    // the last verified pointer under lock. Never bypass an access refusal.
-    if (read.signal.aborted || error instanceof TypeError ||
-        (error instanceof LiveApiError && error.status>=500)) return from;
+    // Only a completed library outage can use the last verified baseline.
+    // A timeout can include a pending authorization refusal or session renewal.
+    if (error instanceof LiveApiError && !error.code && error.status>=500) return from;
     throw error;
   } finally {
     clearTimeout(timer);

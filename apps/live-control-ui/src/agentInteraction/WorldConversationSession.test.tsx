@@ -549,7 +549,7 @@ it.each([401,403])("honors %i headers before a stalled error body during New con
   }
 });
 
-it("bounds a stalled lookup and ignores its late result after one creation",async()=>{
+it("keeps text local when a stalled selection expires and ignores a late response",async()=>{
   render(host("plan"));
   const button=await ready();
   let release!:()=>void;
@@ -564,12 +564,12 @@ it("bounds a stalled lookup and ignores its late result after one creation",asyn
   try {
     fireEvent.click(button);
     send("Who tends the garden?");
-    await act(async()=>{await vi.advanceTimersByTimeAsync(1500);});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(10_001);});
     await act(async()=>release());
-    expect(create).toHaveBeenCalledOnce();
-    expect(create.mock.calls[0][1]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id});
-    expect(post).toHaveBeenCalledOnce();
-    expect(post.mock.calls[0][0].conversation_baseline.expected_active_conversation_id).toBe(nextId);
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText("Who tends the garden?")).toBeVisible();
+    expect(screen.getByRole("textbox")).toBeEnabled();
   } finally {
     vi.useRealTimers();
   }

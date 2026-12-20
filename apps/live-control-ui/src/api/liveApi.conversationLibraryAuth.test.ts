@@ -14,6 +14,40 @@ it('uses session CSRF for naming and refuses remote dispatch',async()=>{
  let {library}=await modules();const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({status:'active',csrf_token:'synthetic-csrf'})).mockResolvedValueOnce(Response.json(meta));await library.renameConversation('world-one',id,'Work',0);expect(new Headers(fetch.mock.calls[1][1]?.headers).get('X-DMB-Graph-CSRF')).toBe('synthetic-csrf');
  vi.restoreAllMocks();const foreign=await modules('https://outside.invalid');foreign.live.setNativeGraphAccessToken('synthetic-library-token');const untouched=vi.spyOn(globalThis,'fetch');await expect(foreign.library.listConversations('world-one','all')).rejects.toThrow(/loopback/);expect(untouched).not.toHaveBeenCalled();
 });
+it.each([401,403])('never creates a thread while local session recovery is waiting for HTTP %i details',async status=>{
+  const {live}=await modules();
+  const {selectThread}=await import('../agentInteraction/conversationSelection');
+  let release!:()=>void;
+  const waiting=new Promise<void>(resolve=>{release=resolve;});
+  const denied=Response.json({},{status});
+  const stalled=vi.spyOn(denied,"clone").mockImplementation(()=>{
+    const response=Response.json({},{status});
+    vi.spyOn(response,"json").mockImplementation(async()=>{await waiting;return {};});
+    return response;
+  });
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockResolvedValueOnce(Response.json({status:"active",csrf_token:"test-csrf"}))
+    .mockResolvedValueOnce(denied)
+    .mockImplementation(async()=>Response.json({}));
+  await live.ensureNativeGraphSession();
+  vi.useFakeTimers();
+  try {
+    const command=selectThread('world-one',{expected_pointer_revision:3,expected_active_conversation_id:id});
+    const observed=command.verify(new AbortController().signal).catch(()=>undefined);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(stalled).toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([
+      '/api/live/agent/local-session',
+      '/api/live/agent/worlds/world-one/conversations/active/messages?view=selection',
+    ]);
+    release();
+    await observed;
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    release();
+    vi.useRealTimers();
+  }
+});
 it('does not attach credentials to near-miss library paths',async()=>{
  const {live}=await modules();live.setNativeGraphAccessToken('synthetic-library-token');const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json({}));for(const path of ['/api/live/agent/worlds/world-one/conversations-extra','/api/live/agent/worlds/world-one/conversations/not-id/name','/api/live/agent/worlds/world-one/conversations/'+id+'/name-extra'])await live.authenticatedApiFetch(path);fetch.mock.calls.forEach(call=>expect(new Headers(call[1]?.headers).has('Authorization')).toBe(false));
 });
