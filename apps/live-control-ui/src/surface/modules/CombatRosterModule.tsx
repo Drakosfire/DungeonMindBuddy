@@ -78,7 +78,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,effectButton,concentrationButton,
+  onChange,effectButton,concentrationButton,editCondition,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -92,6 +92,7 @@ function RosterRow({
   active: boolean;
   disabled: boolean;
   effectButton?:React.ReactNode;
+  editCondition?:(id:string,value:string,anchor:HTMLElement)=>void;
   concentrationButton?:React.ReactNode;
   onChange: (entity: CombatEntity, damage?:number) => boolean;
   onSetActive: () => void;
@@ -214,7 +215,9 @@ function RosterRow({
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
         <div className="combat-condition-pills">
           {entity.conditions.map(value => <span key={value} className="combat-roster-condition">
-            <span title={value}>{value}</span>
+            {editCondition?<button type="button" className="combat-effect-name" title={value}
+              aria-haspopup="dialog" disabled={disabled} onClick={e=>editCondition(entity.id,value,e.currentTarget)}>{value}</button>
+              :<span title={value}>{value}</span>}
             <button type="button" disabled={disabled} aria-label={`Remove ${value} from ${entity.name}`}
               onClick={() => update({conditions: entity.conditions.filter(item => item !== value)})}>×</button>
           </span>)}
@@ -955,7 +958,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
                           canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
-                          effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
+                          editCondition={effects.editCondition} effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}
