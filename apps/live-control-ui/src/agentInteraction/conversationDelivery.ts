@@ -5,6 +5,7 @@ import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstruc
 import {postSavedDiscussion} from "../api/worldTurnApi";
 import {accentPreview,buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
+import {isAuthoredReferences} from "./authoredGraphReferences";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
 import {decodeRetryContext} from "../api/conversationRetryApi";
@@ -120,6 +121,8 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
       }
     }
   }
+  const selections=saved.attachments.filter(row=>row.kind==="authored_references");
+  const references=selections.length===1 ? selections[0].value : undefined;
   const actions=saved.attachments.filter(row=>row.kind==="action");
   const [drafts]=actions;
   const basis=saved.build_suggestion_basis;
@@ -137,6 +140,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     && positive(drafts.draft_count) && drafts.draft_count<=128 ? drafts.draft_count : undefined;
   return {
     ...retryDetails,
+    ...(isAuthoredReferences(references,world) && {authored_references:references}),
     ...(accent && {accent_preview:accent}),
     ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),

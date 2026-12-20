@@ -452,6 +452,34 @@ it.each(placements)("keeps the saved conversation draft bound to its turn throug
   expect(requests).toHaveLength(2);
 });
 
+it("shows the original message selections across workspaces without reading or forwarding them",async()=>{
+  const view=render(shell("plan"));
+  send("Which route is safer?");
+  await screen.findByText("Reply 1");
+  view.unmount();
+  const scope={managed_world_id:"world",native_world_id:"native",binding_version:1};
+  saved[0].authored_references={schema:"dmb_authored_references_v2",references:[
+    {...scope,schema:"dmb_authored_graph_reference_v1",graph_revision:"revision",node_id:"gate",label:"Gate"},
+    {...scope,schema:"dmb_authored_source_reference_v1",knowledge_revision:"k",source_artifact_id:"book",
+      source_revision_id:"v1",evidence_ref_id:"ref",content_sha256:"b".repeat(64),selection_kind:"section",
+      section_id:"a".repeat(64),label:"Map notes"},
+  ]};
+  const loaded=render(shell("play"));
+  const references=await screen.findByRole("region",{name:"Message references"});
+  expect(references.previousElementSibling).toHaveTextContent("Which route is safer?");
+  expect(references).toHaveTextContent("@Map notes");
+  expect(references.closest("[data-conversation-reply]")).toBeNull();
+  expect(screen.queryByRole("button",{name:/Remove reference|@ Reference/})).toBeNull();
+  loaded.rerender(fourth());
+  await screen.findByRole("button",{name:"Inspect Gate"});
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+  send("Give me a twist.",true);
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("Map notes");
+  expect(requests[1]).not.toHaveProperty("authored_references");
+  expect(screen.getAllByRole("region",{name:"Message references"})).toHaveLength(1);
+});
+
 it.each(["delivered","lost","unavailable"] as const)("offers only a confirmed browser preview (%s)",async mode=>{
   const view=render(shell("build"));
   effect=mode==="unavailable"?"bad-accent":"accent";

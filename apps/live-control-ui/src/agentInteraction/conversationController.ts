@@ -36,6 +36,7 @@ export type SavedReply = Readonly<{
   user_question?: import("../api/conversationLibraryApi").UserQuestion;
   previous_question?: string;
   graph_write_receipt?: import("../api/types").ConversationGraphWriteReceipt;
+  authored_references?: import("../api/types").AuthoredReferenceInput;
   accent_preview?: import("../ui/appearanceSettings").AppearanceAccent;
   prepared_roster?: import("../api/conversationLibraryApi").PreparedRoster;
   saved_passage?: import("../api/types").SavedPassageLink;

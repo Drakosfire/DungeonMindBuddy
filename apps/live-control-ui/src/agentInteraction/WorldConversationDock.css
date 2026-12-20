@@ -68,6 +68,23 @@
   background: var(--ui-border-subtle);
   white-space: pre-wrap;
 }
+.world-conversation-history [data-conversation-request] + .surface-graph-reference-input {
+  margin: -.25rem 0 .75rem auto;
+  max-width: 92%;
+}
+.world-conversation-history .surface-graph-reference-input__chips {
+  justify-content: flex-end;
+}
+.world-conversation-history .surface-graph-reference-input__chip {
+  border-color: var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  padding-block: .125rem;
+}
+.world-conversation-history .surface-graph-reference-input__chip button {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .world-chat-drafts {
   display: flex;
   flex-wrap: wrap;
