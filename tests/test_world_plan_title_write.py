@@ -80,6 +80,8 @@ def test_title_only_commit_keeps_content_revision_and_replays(
     assert revision.revision_n == original.revision_n
     replay = commit(tmp_path, obj, prepared, title="Renamed title")
     assert replay.registry_revision == saved.registry_revision
+    assert replay.work_revision_id == saved.work_revision_id == str(original.work_revision_id)
+    assert replay.revision_n == saved.revision_n == original.revision_n
 
 
 def test_title_and_body_commit_atomically_and_omission_retains_title(

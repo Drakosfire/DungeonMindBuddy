@@ -24,6 +24,7 @@ import {
 vi.mock("./components/WorldPlanAgentConversation", () => ({
   WorldPlanAgentConversation: (props: Record<string, unknown>) => <output data-testid="agent-state">{JSON.stringify({
     worldId: props.worldId, documentId: props.documentId, revision: props.revision,
+    pin: props.snapshotPin, displayed: props.displayedSavedScene,
     target: props.playableTarget, basis: props.playableTargetBasis, stale: props.playableTargetStale,
     editTarget: props.playableEditTarget, dirty: props.savedDirty, saveInFlight: props.saveInFlight,
   })}</output>,
@@ -195,6 +196,7 @@ function installApiMocks(
       committed_revision: savedRevision,
       committed_record: { ...record, content_status: "committed", revision: savedRevision },
       normalized_content_sha256: committedDigest,
+      revision_n: 2, work_revision_id: "811dca41-e054-4265-af4d-a95842d24f16",
       writer_ok: true,
       writer_phase: "commit",
       diagnostics: [],
@@ -512,8 +514,25 @@ it("admits the first draft scene as an Ask target only after it is saved", async
   selectArrival();
   expect(agentState()).toMatchObject({target: null, basis: null});
   await savePlan();
+  await waitFor(() => expect(agentState()).toMatchObject({displayed:"scene:arrival",
+    pin:{worldId,documentId,objectRevision:6,revisionN:2,contentSha256:committedDigest,
+      workRevisionId:"811dca41-e054-4265-af4d-a95842d24f16"}}));
   selectArrival();
   expect(agentState()).toMatchObject({target: {kind: "scene", id: "scene:arrival"}, basis: {revision: 6}});
+});
+
+it.each([true,false])("publishes the current card after autosave only with a matching revision (matches=%s)",async matches=>{
+  const {apis}=await mountOwner();
+  await openCards();
+  const commit=apis.commit.getMockImplementation()!;
+  if(!matches)apis.commit.mockImplementationOnce(async request=>({...await commit(request),committed_revision:1}));
+  act(()=>{liveEditor().commands.insertContent("Autosave witness ");});
+  expect(agentState().displayed).toBeUndefined();
+  await waitFor(()=>expect(agentState()).toMatchObject({dirty:false,saveInFlight:false,revision:6}),{timeout:3000});
+  expect(apis.commit).toHaveBeenCalledTimes(1);
+  if(matches)expect(agentState()).toMatchObject({displayed:"scene:arrival",
+    pin:{worldId,documentId,objectRevision:6,revisionN:2,contentSha256:committedDigest}});
+  else expect(agentState().pin).toBeUndefined();
 });
 
 it("indexes only the changed scene tree during an ordinary edit", async () => {

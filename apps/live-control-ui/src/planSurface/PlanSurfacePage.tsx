@@ -623,25 +623,25 @@ function matchesActivePlan(snapshot: WorldOwnedPlanSnapshotV2, worldId: string, 
     && record.revision === snapshot.loaded_revision;
 }
 
+function verifiedCardBasis(
+  worldId:string, documentId:string, revision:number, contentSha256:string,
+  {work_revision_id:workRevisionId, revision_n:revisionN}:Pick<WorldOwnedPlanSnapshotV2,"work_revision_id"|"revision_n">,
+): WorldPlanCardBasis {
+  const basis = { status:"verified" as const, revision, contentSha256 };
+  if (typeof workRevisionId !== "string" || !isCanonicalUuid(workRevisionId)
+      || typeof revisionN !== "number" || !Number.isSafeInteger(revisionN) || revisionN <= 0
+      || typeof contentSha256 !== "string" || !CANONICAL_SHA256_RE.test(contentSha256)) return basis;
+  return {...basis, pin:{worldId, documentId, objectRevision:revision, workRevisionId, revisionN, contentSha256}};
+}
+
 function worldPlanCardBasisFromSnapshot(
   snapshot: WorldOwnedPlanSnapshotV2,
   hasPendingWrite = false,
 ): WorldPlanCardBasis {
   if (hasPendingWrite) return { status: "unavailable" };
   if (snapshot.record.content_status === "committed") {
-    return {
-      status: "verified",
-      revision: snapshot.loaded_revision,
-      contentSha256: snapshot.content_sha256,
-      ...(typeof snapshot.work_revision_id === "string" && isCanonicalUuid(snapshot.work_revision_id)
-        && typeof snapshot.revision_n === "number" && Number.isSafeInteger(snapshot.revision_n)
-        && snapshot.revision_n > 0 && typeof snapshot.content_sha256 === "string" && CANONICAL_SHA256_RE.test(snapshot.content_sha256)
-        ? { pin: {
-            worldId: snapshot.record.world_id, documentId: snapshot.record.document_id,
-            objectRevision: snapshot.loaded_revision, workRevisionId: snapshot.work_revision_id,
-            revisionN: snapshot.revision_n, contentSha256: snapshot.content_sha256,
-          } } : {}),
-    };
+    return verifiedCardBasis(snapshot.record.world_id, snapshot.record.document_id, snapshot.loaded_revision,
+      snapshot.content_sha256, snapshot);
   }
   if (snapshot.record.content_status === "draft") return { status: "server-draft" };
   return { status: "unavailable" };
@@ -2078,11 +2078,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       if (isCurrent()) {
         setLastSavedAt(committedAt);
         setTourPlanSave(committedAt?{dispatchScope:tourDispatch,worldId,documentId:exactId,revision:committed.registry_revision,digest:committed.normalized_content_sha256,observedAt:committedAt}:null);
-        setSavedBasis({
-          status: "verified",
-          revision: committed.registry_revision,
-          contentSha256: committed.normalized_content_sha256,
-        });
+        const pinMatches = committed.committed_record.revision === committed.registry_revision
+          && committed.committed_revision === committed.registry_revision
+          && committed.committed_record.content_status === "committed";
+        setSavedBasis(verifiedCardBasis(worldId, exactId, committed.registry_revision,
+          committed.normalized_content_sha256, pinMatches ? committed : {}));
       }
       pendingWriteRef.current = null;
       const latest = readDocumentDraft(worldId, draftScope, exactId);
@@ -3911,6 +3911,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
         draftGeneration={editGenerationRef.current}
         selectionGeneration={selectionGeneration}
         snapshotPin={savedBasis.status === "verified" ? savedBasis.pin : undefined}
+        displayedSavedScene={cardsViewActive && focusedCardEditable && navigationSceneId && !savedPlanDirty
+          && selectableTargetKeys.has(worldPlanCardTargetKey({kind:"scene",id:navigationSceneId}))
+          ? navigationSceneId : undefined}
         savedDirty={savedPlanDirty}
         pageReady={status === "ready"}
         saveInFlight={saving || pendingWriteRef.current !== null}
