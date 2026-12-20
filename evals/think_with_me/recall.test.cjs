@@ -199,6 +199,25 @@ test("complete matrix and conservative failures", () => {
       String(mutate),
     );
   }
+  const mid = structuredClone(evidence);
+  mid["cross/R02"].review.names = [];
+  assert.deepEqual(
+    report(mid)
+      .rows.filter((s) => s.status === "fail")
+      .map((s) => s.key),
+    ["cross/R02"],
+  );
+  const fmt = mid["cross/R03"];
+  const rich = "- **" + fmt.capture.saved.assistant_text + "**";
+  fmt.capture.saved.assistant_text =
+    fmt.capture.terminal.answer.text =
+    fmt.capture.history.messages[0].assistant_text =
+      rich;
+  fmt.review.answerHash = sha(rich);
+  assert.equal(
+    report(mid).rows.find((s) => s.key === "cross/R03").status,
+    "pass",
+  );
   delete evidence["cross/R04"];
   assert.equal(report(evidence).first, "cross/R04");
 });
@@ -260,6 +279,16 @@ test("browser separates preview, durable prose and pinned passage", async (t) =>
     };
   }, saved);
   assert.equal((await visible(page, 1)).text, quote);
-  assert.equal((await reopen(page, saved, 0)).visibleQuote, quote);
+  saved.citation_preview.answer_segments.unshift({
+    ...saved.citation_preview.answer_segments[0],
+    text: "Other quote",
+  });
+  await page.locator("button").evaluate((b) => {
+    b.before(b.cloneNode(true));
+    const original = window.fetch;
+    window.fetch = (url) => original(url.replace("/0/read", "/1/read"));
+  });
+  e.opened[0].data.segment_index = 1;
+  assert.equal((await reopen(page, saved, 1)).visibleQuote, quote);
   assert.equal((await visible(page, 1)).text, quote);
 });

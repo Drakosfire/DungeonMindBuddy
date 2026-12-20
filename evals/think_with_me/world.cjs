@@ -4,6 +4,24 @@ const { createHash } = require("node:crypto");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const space = (text) => text.replace(/\s+/gu, " ").trim();
 
+// Keep raw saved equality above rendering. Strip only presentation tokens.
+const markdown =
+  require("../../apps/live-control-ui/node_modules/markdown-it")();
+function rendered(raw) {
+  return space(
+    markdown
+      .parse(raw, {})
+      .map((t) =>
+        t.children
+          ? t.children
+              .map((x) => (x.type.endsWith("break") ? " " : x.content))
+              .join("")
+          : t.content,
+      )
+      .join(" "),
+  );
+}
+
 function completed(page, sequence) {
   assert(Number.isSafeInteger(sequence) && sequence > 0);
   return page
@@ -178,8 +196,14 @@ function checkTurn({
   for (const display of [before, after]) {
     assert.equal(display.sequence, saved.sequence);
     assert.equal(space(display.message), space(message));
-    assert.equal(space(display.text), space(saved.assistant_text));
+    const text = space(display.text);
+    assert(
+      text &&
+        (text === space(saved.assistant_text) ||
+          text === rendered(saved.assistant_text)),
+    );
   }
+  assert.equal(space(before.text), space(after.text));
   if (first) {
     assert.equal(first.request, message);
     if (first.sequence) assert.equal(Number(first.sequence), saved.sequence);
@@ -214,9 +238,19 @@ async function reopen(page, saved, index, timeout = 5000) {
   const row = completed(page, saved.sequence);
   const label =
     "Read " + labels[source] + " · " + title + " · " + ended_at.slice(0, 10);
+  const occurrence = saved.citation_preview.answer_segments
+    .slice(0, index)
+    .filter(
+      (s) =>
+        s.kind === "session_record_claim" &&
+        s.source === source &&
+        s.title === title &&
+        s.ended_at.slice(0, 10) === ended_at.slice(0, 10),
+    ).length;
   const button = row
     .locator("[data-conversation-reply]")
-    .getByRole("button", { name: label, exact: true });
+    .getByRole("button", { name: label, exact: true })
+    .nth(occurrence);
   const [response] = await Promise.all([
     page.waitForResponse(
       (r) =>

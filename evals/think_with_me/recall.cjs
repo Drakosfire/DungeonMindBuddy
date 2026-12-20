@@ -101,9 +101,9 @@ function schedule(inventory = pages) {
 }
 
 // GM/evaluator codes meanings (positive claims only). Never classify by substring.
-function grade(step, e) {
+function grade(step, e, identity = checkTurn(e.capture)) {
   const { review: r, capture: c } = e;
-  const identity = checkTurn(c);
+
   assert.equal(c.request.message, step.message);
   assert.equal(e.origin, step.page);
   const surface =
@@ -162,7 +162,8 @@ function report(evidence, inventory = pages) {
     const e = evidence[step.key];
     if (!e) return { ...step, status: "unreached" };
     try {
-      const { thread, turn, visible_ms } = grade(step, e);
+      const identity = checkTurn(e.capture);
+      const { thread, turn, visible_ms } = identity;
       const prior = groups.get(step.group);
       assert(!turns.has(turn), "reused turn");
       if (prior) {
@@ -180,6 +181,7 @@ function report(evidence, inventory = pages) {
         sequence: e.capture.saved.sequence,
         world: e.capture.saved.world_id,
       });
+      grade(step, e, identity);
       return { ...step, status: "pass", visible_ms };
     } catch (err) {
       return { ...step, status: "fail", reason: err.message };
