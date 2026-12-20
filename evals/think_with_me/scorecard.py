@@ -226,12 +226,24 @@ def audit_saved_pages(run, captures):
             and turn["user_text"] == capture["message"] == messages()[case]
         ):
             raise ValueError(f"{case} saved conversation mismatch")
-        if (
-            recipe.get("pair", {}).get("arm") == "candidate"
+        world_candidate = False
+        if recipe.get("pair", {}).get("arm") == "candidate":
+            receipt = load(run / "verified.json")
+            if receipt["status"] != "verified":
+                raise ValueError("Unverified worker")
+            world_candidate = receipt["family"] in {
+                "buddy-think-c3-entry",
+                "buddy-think-shared-opening",
+                "buddy-think-receipt-repeat",
+                "buddy-think-reload-evidence",
+            }
+        world_capture = (
+            world_candidate
             or (directory / "original-outcome.json").exists()
             or (directory / "world-capture.json").exists()
             or (directory / "reloaded-world.json").exists()
-        ):
+        )
+        if world_capture:
             turn = _world_ledger_turn(directory, history, turn, load)
         proof = load(directory / "related-citation-reopen.json")
         coverage = ledger_coverage(record, turn, proof)
@@ -242,7 +254,7 @@ def audit_saved_pages(run, captures):
         # Historical single-claim packets rendered the citation number and
         # appended the opened passage before blind review. Rebuild it exactly.
         segments = turn["plan_context"]["completion"]["answer_segments"]
-        if len(segments) == 1 and len(proof["citations"]) == 1:
+        if not world_capture and len(segments) == 1 and len(proof["citations"]) == 1:
             citation = proof["citations"][0]
             title = citation["page"]["title"]
             passage = " ".join(citation["body"]["excerpts"])

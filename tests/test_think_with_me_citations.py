@@ -280,14 +280,30 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
         (tmp_path / "recipe.json").write_text(
             json.dumps(dict(record=record, pair={"arm": "candidate"}))
         )
+
+        def verified(family):
+            (tmp_path / "verified.json").write_text(
+                json.dumps(dict(status="verified", family=family))
+            )
+
+        verified("buddy-think-with-me")
+        turn["plan_context"] = dict(completion=dict(answer_segments=[claim]))
+        write("history-after", history)
+        assert audit_saved_pages(tmp_path, {case: annotated})[case]["coverage"]["wheel"]
+        verified("buddy-think-reload-evidence")
         with pytest.raises(FileNotFoundError):
             audit_saved_pages(tmp_path, {case: capture})
+        turn.pop("plan_context")
+        write("history-after", history)
         write("request", request)
         write("answer-http", dict(status=200, body=terminal))
         write("original-outcome", dict(status="found", saved_turn=saved_turn))
         write("world-capture", packet)
         write("reloaded-world", packet)
         assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
+
+        with pytest.raises(ValueError, match="answer mismatch"):
+            audit_saved_pages(tmp_path, {case: annotated})
 
         # Exercise the real delivery veto with just the ledger audit under test.
         with monkeypatch.context() as patch:
