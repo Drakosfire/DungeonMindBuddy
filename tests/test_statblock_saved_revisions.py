@@ -775,7 +775,14 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
 
     p = revision_case
     _managed_world()
+    assert p.client.post(p.url, json=p.request).json()["state"] == "committed"
     accept_test_creature(p.root, p.request["definition"], number=42)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO mechanics_revision.pdf_portrait
+            (statblock_id,world_id,draft_id,review_id,jpeg) VALUES
+            (%s,'elderwyld',%s,gen_random_uuid(),%s),
+            ('sb_other','other',gen_random_uuid(),gen_random_uuid(),%s)""",
+            (p.revision.statblock_id, p.draft.draft_id, b'jpeg', b'kept'))
     world = p.draft.world_id
     with inventory.locked_statblock_review(p.root, world) as review:
         with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, binding):
@@ -832,6 +839,39 @@ def test_world_provider_retries_only_unconfirmed_revisions(revision_case, applic
     else:
         assert not erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert calls == expected
+    with pytest.raises(ApplicationStateConflictError, match="provider cleanup"):
+        erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    assert draft_path.exists()
     assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert erasure.erase_world_provider_statblocks(**args, verified_receipt=receipt)
     assert calls == expected + (expected[:1] if loss == "provider" else expected[1:])
+
+    from application_state.world_catalog.purge_saved_work import finish_active_world_cleanup
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        with pytest.raises(psycopg.errors.CheckViolation, match="provider cleanup"):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    unlink = type(draft_path).unlink
+
+    def interrupt(path, *a, **kw):
+        if path == draft_path:
+            raise OSError("interrupted last draft")
+        return unlink(path, *a, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(draft_path), "unlink", interrupt)
+        with pytest.raises(erasure.drafts.ThreatDraftStoreError, match="Cannot verify draft storage"):
+            erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    erasure.erase_world_statblock_files(**args, verified_receipt=receipt)
+    assert all(not (p.root / name).exists() for name, _ in manifest["files"])
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (1,)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.pdf_portrait").fetchone() == (2,)
+        finish_active_world_cleanup(binding, operation, receipt)
+        finish_active_world_cleanup(binding, operation, receipt)
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.operation").fetchone() == (0,)
+        assert conn.execute("SELECT jpeg FROM mechanics_revision.pdf_portrait").fetchall() == [(b'kept',)]
+        assert conn.execute("SELECT count(*) FROM mechanics_revision.purge WHERE complete").fetchone() == (2,)

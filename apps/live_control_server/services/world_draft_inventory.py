@@ -57,7 +57,7 @@ def review_draft_batch(
 
 
 @contextmanager
-def locked_draft_batch(root: Path, world_ids: set[str]):
+def locked_draft_batch(root: Path, world_ids: set[str], *, removed_index: frozenset[str] = frozenset()):
     directory = store.threat_drafts_root(root)
     try:
         component = root
@@ -66,7 +66,7 @@ def locked_draft_batch(root: Path, world_ids: set[str]):
             if component.is_symlink():
                 raise store.ThreatDraftStoreError("Linked draft store", status_code=409)
         with store._store_lock(root):
-            batch = _scan(root, directory, world_ids)
+            batch = _scan(root, directory, world_ids, removed_index)
             yield batch
     except store.ThreatDraftStoreError:
         raise
@@ -75,7 +75,7 @@ def locked_draft_batch(root: Path, world_ids: set[str]):
 
 
 def _scan(
-    root: Path, directory: Path, world_ids: set[str],
+    root: Path, directory: Path, world_ids: set[str], removed_index: frozenset[str],
 ) -> tuple[dict[str, WorldDraftInventory], dict[str, set[str]]]:
     paths = {}
     store_id = None
@@ -130,7 +130,8 @@ def _scan(
             continue
         if key in fences or statblock in fenced_ids:
             blockers[world].add("Finish the pending statblock deletion.")
-        if statblock is not None and (key not in indexed or not isinstance(draft, store.ThreatDraftV2)):
+        if statblock is not None and ((key not in indexed and key not in removed_index)
+                                      or not isinstance(draft, store.ThreatDraftV2)):
             blockers[world].add("Verify the saved statblock origin before deletion.")
         files[world].append(DraftFile(
             key, draft.version, sha256(data).hexdigest(), key in indexed, key in archived, ref,

@@ -112,10 +112,22 @@ def erase_world_statblock_files(*, actor_subject: str, world_id: str, operation_
         """, (operation_id, actor_subject, world_id, binding.space_id, Jsonb(verified_receipt))).fetchone()
         if not row:
             raise ApplicationStateConflictError("Expected the current World removal receipt.")
-        with locked_statblock_review(root, world_id) as review:
-            current = statblock_manifest(binding, review)
+        records = conn.execute("""
+            SELECT statblock_id,world_id,draft_id,draft_version,expected_revision_id,provider_confirmed
+            FROM mechanics_revision.purge WHERE world_operation_id=%s
+        """, (operation_id,)).fetchall()
+        if any(not record[5] for record in records):
+            raise ApplicationStateConflictError("Statblock provider cleanup remains.")
+        if not isinstance(row[0], dict) or not isinstance(row[0].get("indexed"), list):
+            raise ApplicationStateConflictError("Expected confirmed statblock files.")
+        removed_index = frozenset(str(r[2]) for r in records).intersection(row[0]["indexed"])
+        with locked_statblock_review(root, world_id, removed_index=removed_index) as review:
+            # A retry may already have removed a prefix of the draft files.
+            remaining = {item.draft_id for item in review.drafts.files}
+            reserved = tuple(PurgeTarget(*r[:5]) for r in records if str(r[2]) in remaining)
+            current = statblock_manifest(binding, review, reserved)
             _check_remaining(root, row[0], current)
-            targets = {item.draft_id for item in review.drafts.files}
+            targets = remaining.union(removed_index)
             children = len(review.candidates) + len(review.jobs)
             # Paths come only from the current locked inventory, never the stored JSON.
             for relative, _ in current["files"][:children]:
@@ -131,6 +143,9 @@ def erase_world_statblock_files(*, actor_subject: str, world_id: str, operation_
             after = drafts._load_index(root)
             if targets.intersection(after.draft_ids) or targets.intersection(after.archived_draft_ids):
                 raise ApplicationStateConflictError("Draft index still contains removed statblocks.")
+            if records:
+                conn.execute("SELECT workspace.ack_world_statblock_files(%s,%s,%s,%s,%s)",
+                             (operation_id, actor_subject, world_id, Jsonb(verified_receipt), Jsonb(row[0])))
 
 
 def erase_world_provider_statblocks(*, actor_subject: str, world_id: str, operation_id: UUID,
