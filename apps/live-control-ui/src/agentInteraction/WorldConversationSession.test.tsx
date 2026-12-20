@@ -1017,6 +1017,55 @@ it("retires a stale retry without pausing the next message or polling a refused 
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
 });
 
+it("restores an unresolved retry for exact inspection only, including its original parent",async()=>{
+  const {row,context}=failedDiscussion();
+  post.mockImplementationOnce(()=>new Promise(()=>{}));
+  const view=render(host("build"));
+  fireEvent.click(await screen.findByRole("button",{name:"Retry answer"}));
+  await waitFor(()=>expect(post).toHaveBeenCalledOnce());
+  const request=post.mock.calls[0][0];
+  const slot=Object.keys(localStorage).find(k=>k.endsWith(request.turn_id))!;
+  const stored=localStorage.getItem(slot)!;
+  expect(JSON.parse(stored).retry).toEqual({turn_id:row.turn_id,revision:row.revision});
+  expect(stored).not.toContain(row.user_text);
+  view.unmount();
+  const receipt=response(request,2).saved_turn;
+  const outcome=(parent:string)=>{
+    const edge={root_id:parent,ordinal:1,predecessor_id:parent,successor_id:null};
+    return {status:"found",saved_turn:{...receipt,retry_lineage:edge,
+      retry_context:{...context,...edge,revision:2,turn_id:receipt.turn_id,eligible:false,reason:"existing_result"}}};
+  };
+  const lookup=vi.mocked(getWorldTurnOutcome);
+  lookup.mockResolvedValue(outcome(crypto.randomUUID()));
+  render(host("play"));
+  fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+  await screen.findByText(/couldn’t check the saved reply/);
+  expect(screen.queryByText("Answer 2")).toBeNull();
+  expect(screen.queryByRole("button",{name:"Retry answer"})).toBeNull();
+  expect(localStorage.getItem(slot)).toBe(stored);
+  lookup.mockResolvedValue(outcome(row.turn_id));
+  fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+  await screen.findByText("Answer 2");
+  expect(screen.getAllByText(row.user_text)).toHaveLength(1);
+  expect(localStorage.getItem(slot)).toBeNull();
+  expect(post).toHaveBeenCalledOnce();
+});
+
+it("switches after a refused retry without claiming to have kept unsent text",async()=>{
+  const {row}=failedDiscussion();
+  render(host("plan"));
+  const retry=await screen.findByRole("button",{name:"Retry answer"});
+  serveHistory(nextPage);
+  post.mockRejectedValueOnce(new LiveApiError("Changed",409,{code:"conversation_changed"}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+  fireEvent.click(retry);
+  await waitFor(()=>expect(screen.queryByText(row.user_text)).toBeNull());
+  expect(screen.queryByText(/kept your unsent text|Unsent text from earlier/)).toBeNull();
+  send("A fresh idea");
+  await screen.findByText("Answer 2");
+  expect(post.mock.calls.map(([r])=>r.conversation_baseline.expected_active_conversation_id)).toEqual([id,nextId]);
+});
+
 function retryHistory() {
   const seed=saved("failed");
   const provenance={...seed.provenance,surface_id:"build",primary_work:{kind:"build"}};

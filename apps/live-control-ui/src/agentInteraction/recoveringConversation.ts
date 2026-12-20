@@ -36,7 +36,8 @@ export function createRecoveringConversation(account:string, world:string, curre
     pending.set(key,record);
     try {
       const bytes = JSON.stringify({origin:{surface:origin.surface,instance:origin.instance},conversation:delivery.baseline.expected_active_conversation_id,
-        revision:delivery.baseline.expected_pointer_revision});
+        revision:delivery.baseline.expected_pointer_revision,
+        ...(delivery.baseline.retry_discussion && {retry:delivery.baseline.retry_discussion})});
       saveConversationRequest(localStorage,prefix+key,bytes);
       record.bytes = bytes;
     } catch {
@@ -174,7 +175,11 @@ export function createRecoveringConversation(account:string, world:string, curre
         const bytes = localStorage.getItem(storageKey);
         if (!bytes) continue;
         const data = JSON.parse(bytes);
-        const {origin,revision} = data;
+        const {origin,revision,retry} = data;
+        if ("retry" in data && (!conversation || data.conversation!==conversation
+          || typeof retry?.turn_id!=="string" || !uuid.test(retry.turn_id)
+          || !Number.isSafeInteger(retry.revision) || retry.revision<1)) continue;
+        const retryDiscussion=retry && {turn_id:retry.turn_id,revision:retry.revision};
         if (!Number.isSafeInteger(revision) || revision < 0 || revision > thread.expected_pointer_revision
             || (conversation === null
               ? data.conversation !== null || revision !== thread.expected_pointer_revision
@@ -186,10 +191,11 @@ export function createRecoveringConversation(account:string, world:string, curre
         const candidate = data.conversation === null && conversation ? conversation : undefined;
         const record:Pending = {bytes, candidate, verifyFirst:conversation === null,
           lookup:{account,world,message:{key,origin},baseline:{...thread,
+            ...(retryDiscussion && {retry_discussion:retryDiscussion}),
             expected_active_conversation_id:data.conversation,observed_reply_id:null}}};
         pending.set(key,record);
         if (candidate) watch(key,record);
-        else if (!owner.observe(key,origin)) pending.delete(key);
+        else if (!owner.observe(key,origin,retryDiscussion)) pending.delete(key);
       } catch { /* Keep unreadable entries intact and continue scanning. */ }
     }
   }

@@ -293,9 +293,9 @@ export function createConversation(
       return true;
     },
     // A retained key may reserve a first send, never supply transcript text.
-    observe(key:string, origin:Origin) {
+    observe(key:string, origin:Origin, retryDiscussion?:Retry) {
       if (disposed || !thread || rows.some(row => row.key === key)) return false;
-      publish([...rows,{key, origin, text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
+      publish([...rows,{key, origin, ...(retryDiscussion && {retryDiscussion}), text:"", observedReply:null, lookupOnly:true, observation:"uncertain"}]);
       return true;
     },
     note(key: string, patch: Pick<Row, "recovery" | "memoryOnly">) {

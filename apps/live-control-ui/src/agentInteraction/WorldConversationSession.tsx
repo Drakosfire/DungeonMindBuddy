@@ -372,7 +372,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
     (resolved && !!selection && !peer) || assigned,next=>{
       if (owner.snapshot()!==rows || input.current?.value) return;
-      select({...next,retained:conflict,restoreFocus:document.activeElement===input.current});
+      select({...next,retained:rows.some(row=>row.refused && !row.retryDiscussion),restoreFocus:document.activeElement===input.current});
     });
   function choose(command?:ResumeConversationCommand) {
     if (!pointer) return;
