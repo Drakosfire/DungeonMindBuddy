@@ -674,3 +674,32 @@ including replay of the batch. A PDF added after claim prevented native
 removal and left the APP World and pending journal intact. That case
 still needs the native cancellation decision in Core #342. No provider
 registration, production pin change or live migration.
+
+### D5 / D7 · Isolated Library recovery, 2026-12-19
+
+Playwright drove the built Home and World Library with a synthetic session.
+A temporary bridge passed lookup, catalog and deletion requests through
+the hosted FastAPI test client to real APP and native databases using the
+paired versions above, Buddy server 5b5b7205f46 and a local adaptation of
+#6845 for nested World previews. This bypassed production authentication
+and transport. Only the test app registered the provider.
+
+* Create three disposable owner Worlds with one native PDF each. Select two,
+  filter one out of view and review. Both names and the combined impact
+  (two sources, 858 bytes) appeared above one permanent confirmation. The
+  current World warning and action labels remained visible at 1360×900 and
+  375×725 in the dark theme.
+* Interrupt native receipt reads on the second dispatch. The first completed,
+  the second showed Graph receipt pending. Restore reads, close the original
+  tab and open the Library in a fresh tab. Only the second request appeared
+  for recovery. The browser submitted its original operation ID. Exactly two
+  dispatches occurred overall. Only the third World remained in APP and its
+  native head was unchanged.
+* Starting in the first World returned to Home without a World parameter.
+  Starting in the third preserved its URL and Continue link. In that run
+  the test client took 75 ms for preview, 204 ms for confirmation and 53 ms
+  for recovery. These are individual local samples.
+
+Still required before claiming live success are released readers and recovery,
+the native cancellation decision, production registration after the release
+gates, and signed-in verification with new disposable Worlds.
