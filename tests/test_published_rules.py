@@ -418,3 +418,51 @@ def test_published_rules_precision_merged_limit_before_dispatch(monkeypatch):
         return [json.loads(event) async for event in lawyer.events(ask, check)]
 
     assert asyncio.run(consume()) == [{"kind": "unavailable"}]
+
+
+def test_published_rules_hosted_precision(tmp_path, monkeypatch, server):
+    import tempfile
+    from pathlib import Path
+    from rules_precision import local_worker as worker
+    from apps.live_control_server.services import precision_local as local
+
+    monkeypatch.setenv("DMB_AUTH_MODE", "hosted_dms")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
+    monkeypatch.setenv("DMB_PRECISION_PRIVATE_DIR", "/ignored")
+    reserved = {**book, "book": worker.BOOK, "edition": "b"*64}
+    def catalog():
+        server.append(httpx.Response(200, json={"books": [book, reserved]}))
+        return [b["book"] for b in rules.catalog()["books"]]
+
+    with tempfile.TemporaryDirectory() as private:
+        directory = Path(private)
+        monkeypatch.setattr(local, "HOSTED", directory)
+        _, fixture, path = precision_fixture(tmp_path)
+        monkeypatch.setattr(local, "EDITION", fixture.edition)
+        assert catalog() == ["future"]
+        with worker.server(directory, lambda q: None):
+            assert catalog() == ["future"]
+            (directory / "inputs.json").write_bytes(path.read_bytes())
+            assert catalog() == [worker.BOOK, "future"]
+            full = [{**book, "book": str(i), "edition": f"{i:064x}"} for i in range(256)]
+            server.append(httpx.Response(200, json={"books": full}))
+            assert len(rules.catalog()["books"]) == 257
+            server.append(httpx.Response(503))
+            assert rules.catalog()["books"][0]["title"].endswith("Precision L")
+        assert catalog() == ["future"]
+
+
+def test_published_rules_mismatched_identity(monkeypatch):
+    import asyncio
+    from apps.live_control_server.services import rules_lawyer as lawyer
+    from apps.live_control_server.services import precision_local as local
+
+    def unexpected(*args):
+        pytest.fail("Mismatched identity reached a backend")
+
+    monkeypatch.setattr(local, "search", unexpected)
+    monkeypatch.setattr(rules, "retrieve", unexpected)
+    for name, edition in [(local.BOOK, selection.edition), ("future", local.EDITION)]:
+        ask = lawyer.Ask(book=name, edition=edition, question="Check?", history=[])
+        with pytest.raises(rules.EditionChanged):
+            asyncio.run(lawyer.search(ask))

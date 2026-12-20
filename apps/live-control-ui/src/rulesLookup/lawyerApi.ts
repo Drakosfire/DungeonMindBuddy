@@ -10,7 +10,7 @@ const text = (v:unknown, limit:number) => typeof v === 'string' && !!v.trim() &&
 
 export async function booksFor(world:string,signal:AbortSignal) {
   const {books} = await apiFetch<{books:Book[]}>('/api/live/rules/books?'+new URLSearchParams({world_id:world}),{signal,cache:'no-store'});
-  if (!Array.isArray(books) || books.length>256 || books.some(b=>!digest(b.edition) || !text(b.book,96)
+  if (!Array.isArray(books) || books.length>257 || books.some(b=>!digest(b.edition) || !text(b.book,96)
     || (b.questionLimit!==undefined && b.questionLimit!==1600) || !text(b.title,256) || !Array.isArray(b.examples) || b.examples.some(q=>!text(q,800)))
     || new Set(books.map(b=>b.edition)).size !== books.length) throw Error('Invalid book catalog');
   return books;
