@@ -36,7 +36,8 @@ class WorldBatchPreview:
 def preview_world_batch(*, actor_subject: str, world_ids: list[str], allowed: frozenset[str],
                         preview: NativePreview) -> WorldBatchPreview:
     """Host passes current access candidates. Never hold APP locks during provider calls."""
-    if (not world_ids or any(not isinstance(key, str) or not key or key.strip() != key or "\x00" in key
+    if (not isinstance(world_ids, list) or not world_ids
+            or any(not isinstance(key, str) or not key or key.strip() != key or "\x00" in key
                              for key in world_ids) or len(set(world_ids)) != len(world_ids)):
         raise ApplicationStateValidationError("Expected distinct exact World IDs.")
     requested = tuple(world_ids)

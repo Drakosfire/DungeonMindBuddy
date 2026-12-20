@@ -272,3 +272,17 @@ def test_batch_preview_scans_once_and_isolates_blocked_worlds(stamp_dsn, tmp_pat
     assert not calls
     with psycopg.connect(stamp_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM workspace.purge_operation").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("invalid", ["ab", {"a": 1}, [], ["a", "a"], ["a", " b"], ["a", None]])
+def test_batch_preview_rejects_malformed_selection_before_scan(monkeypatch, invalid):
+    from application_state.errors import ApplicationStateValidationError
+    from apps.live_control_server.services import world_batch_preview as batch
+
+    def unexpected(**kwargs):
+        pytest.fail("invalid selection reached storage or native preview")
+
+    monkeypatch.setattr(batch, "review_local_selection", unexpected)
+    with pytest.raises(ApplicationStateValidationError):
+        batch.preview_world_batch(actor_subject="owner", world_ids=invalid,
+                                  allowed=frozenset({"a", "b"}), preview=unexpected)
