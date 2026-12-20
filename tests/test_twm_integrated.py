@@ -96,3 +96,29 @@ def test_construct_verifies_mounted_child(monkeypatch, tmp_path):
 
     monkeypatch.setattr(runner, "readonly", database)
     assert pair.construct() == {"app_clone": 1, "matched_schemas": 1}
+
+
+@pytest.mark.parametrize("change", ["parent", "merge", "file", "blob", "dirty", None])
+def test_only_reviewed_capture_on_product(monkeypatch, change):
+    def git(*args):
+        base = runner.ARMS["candidate"]
+        return {
+            "show": base + " " + base
+            if change == "merge"
+            else ("other" if change == "parent" else base),
+            "diff": runner.CAPTURE + ("\\nsrc/unexpected" if change == "file" else ""),
+            "rev-parse": "wrong" if change == "blob" else runner.CAPTURE_BLOB,
+            "status": "modified" if change == "dirty" else "",
+        }[args[0]]
+
+    monkeypatch.setattr(runner.a, "git", git)
+
+    def reached(gate):
+        raise RuntimeError("verified product")
+
+    monkeypatch.setattr(runner.a, "inspect", reached)
+    with pytest.raises(
+        ValueError if change else RuntimeError,
+        match="exact clean" if change else "verified product",
+    ):
+        runner.inspect(None, "candidate")
