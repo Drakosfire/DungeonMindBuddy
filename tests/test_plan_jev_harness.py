@@ -306,6 +306,7 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
     from hashlib import sha256
     markdown = "A secret lantern flickers. ![Sky](dmb-media:private-locator)"
     if surface == "plan":
+        origin = dict(origin, scene_saved=True)
         markdown = ("<!-- dmb-playable-element:v1 kind=scene id=scene:bell -->\n## Bell\n" + markdown
             + "\n<!-- dmb-playable-element:v1 kind=scene id=scene:other -->\n## Elsewhere\nHidden sibling.")
     if surface != "play":
@@ -1249,6 +1250,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
+            ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if session_kind == "review":

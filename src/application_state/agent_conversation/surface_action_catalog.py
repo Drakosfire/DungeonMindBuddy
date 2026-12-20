@@ -154,7 +154,21 @@ CONNECT = Capability(
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal, trace_links=frozenset({"assertion_id"}),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
+from . import roster_commit
+from .roster_question import PendingRoster, SheetReply
+
+PREPARE = Capability(
+    roster_commit.KEY,
+    "Prepare or update the linked combat roster now, using the opponents and counts in the focused "
+    "Adventure card and saved creature sheets. The user requests this actual change. Never start play.",
+    "Discuss the fight, propose opponents, preview a roster or explain how to prepare it. No change.",
+    "Prepare the linked roster without starting combat.",
+    PendingRoster, SheetReply, roster_commit.verified_change,
+    ("plan", "build", "play", "workspace"),
+    atomic=AtomicEffect(roster_commit.Prepare, roster_commit._commit, roster_commit._read,
+                        roster_commit.PreparedRoster, "prepared_roster"),
+)
+CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE)})
 
 
 def verified_change(turn):

@@ -84,7 +84,7 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
 export type SavedDiscussionOrigin =
   | {work:import("./types").WorldBuildAgentTurnRequestV1["primary_work"]}
   | {work:import("./types").WorldPlanAgentTurnRequestV1["primary_work"];
-      playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1}
+      playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1; scene_saved?:true}
   | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_target:import("./types").WorldPlayTarget};
 
 export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {

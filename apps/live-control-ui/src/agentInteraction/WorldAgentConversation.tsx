@@ -212,6 +212,8 @@ function savedOrigin(world:string, build?:SavedWorldBuildConversationContext|nul
         || basis.contentSha256!==pin.contentSha256 || !marker(target.id,target.kind))) return;
     return {work:{kind:"plan",object_id:pin.documentId,expected_revision:pin.objectRevision,
         expected_revision_n:pin.revisionN,expected_content_sha256:pin.contentSha256},
+      ...(target?.kind==="scene" && plan.pageReady && !plan.savedDirty && !plan.saveInFlight
+        && {scene_saved:true as const}),
       ...(target && {playable_target:{schema:"dmb_plan_playable_target_v1",kind:target.kind,id:target.id}})};
   }
   const edition=play?.contentBasis;

@@ -15,6 +15,30 @@ def _connect_binding():
     return binding
 
 
+@pytest.mark.parametrize("condition", ["owner", "guest", "hosted_guest", "foreign", "wrong_owner",
+                                        "retry", "unadmitted", "dirty", "no_card", "lost_access", "away"])
+def test_roster_offer_is_optional_and_an_answer_can_return_without_a_new_offer(condition):
+    from application_state.agent_conversation.surface_action_catalog import PREPARE, conversation_work
+
+    adapter = _adapter("workspace" if condition == "away" else "plan", condition)
+    req = adapter.request
+    req.world_question, req.working_text, req.client_work_state = True, None, "none"
+    req.origin_work = None if condition in ("no_card", "away") else SimpleNamespace(scene_saved=condition != "dirty")
+    if condition == "hosted_guest":
+        adapter.native_principal.auth_method = "hosted_guest"
+    if condition == "wrong_owner":
+        adapter.native_principal.managed_world_id = "foreign"
+    if condition != "lost_access":
+        adapter.authorize_saved_context = lambda _: None
+    assert (PREPARE.key in opening.available(adapter)) == (condition == "owner")
+    assert conversation_work(PREPARE.key, {PREPARE.key: .5}) == "discuss"
+    assert conversation_work(PREPARE.preview_key, {PREPARE.preview_key: 1.}) == "discuss"
+    if condition == "away":
+        req._admission = SimpleNamespace(question_turn=uuid4(), question_capability=PREPARE.key)
+        assert opening.Opening(adapter, []).pending()
+        assert PREPARE.key not in opening.available(adapter)
+
+
 def test_production_registration_has_one_owner_per_choice_and_answer():
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
 

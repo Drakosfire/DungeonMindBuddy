@@ -6,10 +6,9 @@ from psycopg.rows import dict_row
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from .action_change import PreparedRoster
-from .conversation_objective import Dispatch, Transition, actor_key
-from .surface_action_catalog import AtomicEffect
 
 if TYPE_CHECKING:
+    from .conversation_objective import Dispatch
     from application_state.combat_encounters.scene_roster import PrepareSceneRosterRequest
 
 KEY = "prepare_combat"
@@ -18,7 +17,7 @@ ANSWER = "Combat is ready on this Adventure card."
 
 @dataclass(frozen=True)
 class Prepare:
-    dispatch: Dispatch
+    dispatch: "Dispatch"
     request: "PrepareSceneRosterRequest"
     pointer_revision: int
 
@@ -62,6 +61,7 @@ def _read(conn, world, conversation, answers):
 def _commit(conn, turn, command, subject, answer):
     from application_state.combat_encounters.scene_roster_store import prepare_in_transaction
     from application_state.content.repository import get_work_object
+    from .conversation_objective import actor_key
     from .repository import get_world_state
     from .types import DiscussionOriginWorkV1
 
@@ -99,7 +99,7 @@ def _commit(conn, turn, command, subject, answer):
     origin = DiscussionOriginWorkV1.model_validate(row[0])
     origin.validate_origin("plan")
     work, target = origin.work, origin.playable_target
-    if (target is None or target.kind != "scene" or target.id != pin.scene_id
+    if (not origin.scene_saved or target is None or target.kind != "scene" or target.id != pin.scene_id
             or work.object_id != str(pin.document_id) or work.expected_revision_n != pin.revision_n
             or work.expected_content_sha256 != pin.content_sha256):
         raise ApplicationStateConflictError("Combat preparation belongs to a different Adventure card")
@@ -115,12 +115,21 @@ def _commit(conn, turn, command, subject, answer):
                           roster_count=result.roster_count, outcome=result.outcome)
 
 
-EFFECT = AtomicEffect(Prepare, _commit, _read, PreparedRoster, "prepared_roster")
+def verified_change(turn):
+    result = getattr(turn, "prepared_roster", None)
+    return result.change if result else None
+
+
+class SheetsUnavailable(ApplicationStateConflictError):
+    """The exact saved sources failed before any turn or roster write."""
 
 
 def complete(service, turn, *, subject, admission, request, authorize):
-    """Hold accepted mechanics before opening APP and until the answer is committed."""
+    from contextlib import ExitStack
+    from application_state.errors import ApplicationStateError
+    from apps.live_control_server.integrations.dungeonmind_statblocks.errors import StatblockIntegrationError
     from application_state.combat_encounters.scene_roster_store import guarded_roster
+    from .conversation_objective import Dispatch, Transition, actor_key
     from .service import ConversationAdmission
     from .types import TurnResult, world_turn_key
 
@@ -140,6 +149,11 @@ def complete(service, turn, *, subject, admission, request, authorize):
                         turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text=ANSWER)
     transition = Transition(capability=KEY, actor_key=actor, previous_question=admission.question_turn,
                             outcome="committed")
-    with guarded_roster(world_id=turn.world_id, request=request, authorize=recheck) as checked:
+    with ExitStack() as stack:
+        try:
+            checked = stack.enter_context(guarded_roster(world_id=turn.world_id, request=request, authorize=recheck))
+        except (ApplicationStateError, StatblockIntegrationError, ValueError, OSError, KeyError) as exc:
+            raise SheetsUnavailable("Could not verify the saved roster sources") from exc
+        # Keep the guard through commit. Never turn an uncertain commit into a no-change answer.
         return service.complete_objective_turn(result, transition, subject=subject,
             command=Prepare(dispatch, checked, admission.pointer_revision))

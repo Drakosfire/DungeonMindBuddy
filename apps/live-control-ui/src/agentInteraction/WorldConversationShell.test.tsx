@@ -1130,7 +1130,19 @@ function SavedRun() {
   return null;
 }
 
-function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
+it("offers a saved scene for preparation only with a settled card and keeps dirty Send available",async()=>{
+  const view=render(savedView("plan",3,false,true));
+  send("How could the fight unfold?");
+  await screen.findByText("Reply 1");
+  expect(requests[0].origin_work).toMatchObject({scene_saved:true,playable_target:{id:"scene:bell"}});
+  view.rerender(savedView("plan"));
+  send("What would change at night?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].origin_work).not.toHaveProperty("scene_saved");
+  expect(textBetween).not.toHaveBeenCalled();
+});
+
+function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=false) {
   const pin={worldId:scope.world,documentId:"crossing",objectRevision:revision,workRevisionId:"edition",
     revisionN:4,contentSha256:"b".repeat(64)};
   return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted Conversation={RegisteredWorldConversation}>
@@ -1140,7 +1152,7 @@ function savedView(route:"build"|"plan"|"play",revision=3,stale=false) {
         playableTarget={{kind:"scene",id:"scene:bell"}} playableTargetStale={stale}
         playableTargetBasis={{revision,contentSha256:pin.contentSha256}}
         editBridge={null} draftGeneration={1} selectionGeneration={0}
-        savedDirty pageReady={false} saveInFlight/>}
+        savedDirty={!clean} pageReady={clean} saveInFlight={!clean}/>}
   </WorldWorkspaceLayout></StrictMode>;
 }
 
