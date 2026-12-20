@@ -1,10 +1,10 @@
 # Combat — Ongoing Effects
 
-**Active · December 19, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
+**Shipped · December 19, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
 
 ## At the table
 
-From a combatant row, start a named effect. Show the name and next trigger in the row only while relevant. Open the name for source, affected creatures, linked summons, instructions and end conditions. Use the existing turn controls and keep the roster visible. Surface each due decision once, with explicit GM actions. The GM may defer a decision and recover it after reopening.
+From a combatant row, start a named effect. The row shows the effect name. Hover for timing or open the effect for the next trigger on touch screens. Open the name for source, affected creatures, linked summons, instructions and end conditions. Use the existing turn controls and keep the roster visible. Surface each due decision once, with explicit GM actions. The GM may defer a decision and recover it after reopening.
 
 Concentration belongs to its caster. An effect can require concentration, recur, or do both. A caster may sustain several dependent effects. Confirm replacement with a preview of everything that would end. End dependent effects together, cancel their pending prompts and show linked creatures for GM cleanup. Never delete a creature or end unrelated effects by inference. A summon has its own turn, even if its controller concentrates.
 
@@ -18,3 +18,23 @@ Concentration belongs to its caster. An effect can require concentration, recur,
 ## Ownership
 
 Buddy owns encounter state and GM decisions. RulesIngestion Stage B binds evidence. Its optional A-prime trigger and duration annotations support retrieval. They do not establish executable timing or authorize changing combat. Keep automatic ingestion promotion and rules execution out of scope. Use explicit GM inputs and preserve links to available source details.
+
+## Delivery evidence
+
+The six reviewed changes cover [ownership](https://github.com/Drakosfire/DungeonMindBuddy/pull/8033), [persistence](https://github.com/Drakosfire/DungeonMindBuddy/pull/8036), [decisions](https://github.com/Drakosfire/DungeonMindBuddy/pull/8039), [turn timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/8042), [the panel](https://github.com/Drakosfire/DungeonMindBuddy/pull/8046) and [both rosters](https://github.com/Drakosfire/DungeonMindBuddy/pull/8047).
+
+[Serving overlay #8049](https://github.com/Drakosfire/DungeonMindBuddy/pull/8049) passed 134 focused frontend tests, both TypeScript projects and 83 backend tests including an isolated PostgreSQL save conflict and reopen. The broader Combat run passed 296 of 297. The saved mechanics retry test also failed on unchanged 590bb008 and passed in isolation.
+
+[Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50590269484) and [forward-only activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50590517288) succeeded. BUDDY_LIVE confirmed f2dc44b65b9730153346e20ba92cd40f503f4c23. Preserve forward recovery because the predecessor rejects drafts containing effects.
+
+Signed-in production checks used the separate encounter [TEST] Ongoing Effects 8047 in the published C5 test World. Both widths used the standard roster. Manual profiles were exercised in automated tests.
+
+| Scenario | 1440 × 900 | 390 × 844 |
+| --- | --- | --- |
+| Concentration | Reopened a pending check for 2 damage. DC 10 success kept Moon Ward and Ember. A second hit and failure ended both. Wolf stayed for review. | Repeated the two hits, reopen, success, failure and summon review. |
+| Recurring damage | Ash took 3 at turn start. Undo restored 20 HP and the decision. Reapplication, reload and Back then Next left 17 HP. | A deferred ending save and the next damage were both visible. A failed save kept Burn. Undo restored 17 HP and the decision. Reapplication and replay left 14 HP. |
+| Ending save | Success at turn end stopped prompts on the next affected turn. | Success stopped prompts on the next affected turn. Reopening preserved 14 HP. |
+
+Replacing Moon Ward previewed Ember, Ash and Wolf. Sun Ward replaced it and Wolf’s unrelated Scout effect survived. The GM ended Sun Ward explicitly.
+
+The GM enters DCs and dice totals. For damage tracked outside the standard HP control, use the concentration detail to queue a check without changing a resource twice. Undo applies to the latest effect change before another edit or reload.

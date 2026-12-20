@@ -7,7 +7,6 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Combat — Ongoing Effects](ROADMAP-combat-ongoing-effects.md) | Active. Shared concentration and recurring effects, #7680 and #7684. |
 | [World deletion and shared object management](ROADMAP-world-management.md) | Active. Shared selection, permanent World removal and recoverable batches. |
 | [Conversation first](ROADMAP-conversation-first.md) | Active. One shared conversation module, uninterrupted intake and creative qualification across Build, Prep and Run. |
 | [Conversation latency](ROADMAP-conversation-latency.md) | Active. Restore trace inspection and measure desktop Send through visible preparation and reply delivery. |
@@ -22,6 +21,8 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | [Right Action benchmark harness](ROADMAP-right-action-benchmark-harness.md) | The local Build and Plan baseline is complete. Broader signed-in qualification and evidence coverage remain. |
 
 ## Completed delivery
+
+- [Combat — Ongoing Effects](ROADMAP-combat-ongoing-effects.md#delivery-evidence) shipped 2026-12-19. Concentration and recurring effects share the same GM controls.
 
 - [Semantic character interpretation](ROADMAP-semantic-character-interpretation.md#delivery-evidence) shipped 2026-12-18. Players, pinned combat references, saved creature details, cited availability and level-free sheets. Keep explicit review and the compatible rollback reader.
 
