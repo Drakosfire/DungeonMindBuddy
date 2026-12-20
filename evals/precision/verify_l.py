@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 from .score_routes import read_packets
@@ -23,6 +24,14 @@ def compare_l(queries, evaluation, reference, candidate):
             raise ValueError(f"Question misalignment at index {i}")
         if set(expected) != set(row):
             raise ValueError(f"Trace schema changed at index {i}")
+        for key in TIMES:
+            value = row.get(key)
+            if (
+                type(value) not in (int, float)
+                or value < 0
+                or (type(value) is float and not math.isfinite(value))
+            ):
+                raise ValueError(f"Packet {i} invalid timing {key}")
         for key in sorted(expected.keys() - TIMES):
             if json.dumps(expected[key], sort_keys=True, allow_nan=False) != json.dumps(
                 row[key], sort_keys=True, allow_nan=False

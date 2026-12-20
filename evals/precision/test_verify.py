@@ -103,3 +103,7 @@ class ReviewedParity(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 check(rows)
+        for key in ("elapsed_ms", "scorer_ms"):
+            for bad in (None, True, -1, float("nan"), float("inf"), "2"):
+                with self.assertRaisesRegex(ValueError, "invalid timing"):
+                    check([dict(row, **{key: bad})])
