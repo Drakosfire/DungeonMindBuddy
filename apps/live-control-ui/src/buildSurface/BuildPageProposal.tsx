@@ -6,10 +6,27 @@ import type {BuildComposeBridge,CapturedBuildInsertion,SavedProposalProjection} 
 import {buildProposalMarkdown} from './buildProposalMarkdown';
 import {SurfacePageProposal,SurfaceProposalReview} from '../surface/SurfacePageProposal';
 
-export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,inspector,citations}: {
+import {useHostedAuthStatus} from '../auth/HostedAuthGate';
+import {conversationAccount} from '../agentInteraction/conversationRequestStorage';
+import {guestBuildActive,reusableGuestBuildWorld} from '../guestWorld/guestBuildSession';
+
+type Props={
   record:BuildProposalRecord;bridge:BuildComposeBridge;sourceKey:string;requestKey:number;
   inspector:ReactNode;citations?:ReactNode;onStatus:(text:string)=>void;onComplete:(state:'applied'|'discarded')=>void;
-}) {
+};
+
+export function BuildPageProposal(props:Props) {
+  const auth=useHostedAuthStatus();
+  const {record}=props;
+  const world=record.reservation.basis.world_id;
+  const account=guestBuildActive() ? (reusableGuestBuildWorld()?.worldId===world ? "guest" : null)
+    : conversationAccount(auth.status,auth.subject);
+  // Never adopt an earlier cache entry whose author is unknown.
+  const cacheKey=account && "dmb:proposal-review-draft:v2:"+JSON.stringify([account,world,record.action_id]);
+  return <ScopedProposal key={cacheKey} {...props} cacheKey={cacheKey}/>;
+}
+
+function ScopedProposal({record,bridge,sourceKey,requestKey,onStatus,onComplete,inspector,citations,cacheKey}:Props & {cacheKey:string|null}) {
   const [review,setReview]=useState<BuildProposalReview|null>(null);
   const [placement,setPlacement]=useState<CapturedBuildInsertion|null>(null);
   const [text,setText]=useState('');const [error,setError]=useState<string|null>(null);
@@ -59,12 +76,12 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
       : bridge.restore(basis,body,end,prose);
   }
   const picker=useRef<AbortController|null>(null);
-  const cacheKey=`dmb:proposal-review-draft:v1:${world}:${record.action_id}`;
   function cache(markdown:string,revision:number){
+    if(!cacheKey)return;
     try{sessionStorage.setItem(cacheKey,JSON.stringify({reservation:record.request_fingerprint,revision,markdown}));}
     catch{setError('This browser could not retain the unsaved suggestion. Save before reloading.');}
   }
-  function clearCache(){try{sessionStorage.removeItem(cacheKey);}catch{/* The durable review remains authoritative. */}}
+  function clearCache(){try{if(cacheKey)sessionStorage.removeItem(cacheKey);}catch{/* The durable review remains authoritative. */}}
   useEffect(()=>{
     active.current=true;const current=++epoch.current;
     setPlacement(null);setReview(null);setError(null);setConflict(false);setBusy(false);
@@ -83,7 +100,7 @@ export function BuildPageProposal({record,bridge,sourceKey,requestKey,onStatus,o
         callbacks.current.onStatus(saved.state==='applying'?'Check insertion':'Review suggestion on page');
         if(saved.state==='editing'){
           try{
-            const raw=sessionStorage.getItem(cacheKey);const local=raw?JSON.parse(raw):null;
+            const raw=cacheKey && sessionStorage.getItem(cacheKey);const local=raw?JSON.parse(raw):null;
             if(local?.reservation===record.request_fingerprint&&typeof local.markdown==='string'){
               setText(local.markdown);setConflict(local.revision!==saved.revision&&local.markdown!==saved.markdown);
             }

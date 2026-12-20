@@ -16,6 +16,8 @@ import {proposalReview,type BuildProposalReview} from '../api/buildProposalRevie
 import type {BuildProposalRecord,BuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
 import {captureProseTargetCatalog,resolveProseTarget} from '../documentEditing/proseTargetCatalog';
 import {canonical} from '../shared/sourcePassageProtocol';
+const account=vi.hoisted(()=>({subject:'first'}));
+vi.mock('../auth/HostedAuthGate',()=>({useHostedAuthStatus:()=>({status:"authenticated",subject:account.subject})}));
 vi.mock('../api/buildProposalReviewApi',()=>({proposalReview:vi.fn()}));
 vi.mock('../api/buildGraphReferenceReviewApi',async importOriginal=>({
   ...await importOriginal<typeof import('../api/buildGraphReferenceReviewApi')>(),
@@ -129,6 +131,25 @@ it('stages outside editor JSON, edits and keeps once at its original position wi
  const md=tiptapJsonToSemanticMarkdown(editor.getJSON());expect(md.indexOf('Before')).toBeLessThan(md.indexOf('An authored revision.'));expect(md.indexOf('An authored revision.')).toBeLessThan(md.indexOf('After'));
  expect(saved.markdown).toContain('An authored revision.');expect(complete).toHaveBeenCalledTimes(1);
  act(()=>editor.commands.undo());expect(editor.getJSON()).toEqual(before);
+});
+it('isolates private suggestion edits after a change of account on the same action',async()=>{
+ const box=()=>screen.findByRole('textbox',{name:'Suggestion text'});
+ sessionStorage.setItem('dmb:proposal-review-draft:v1:world:action',JSON.stringify({
+   reservation:record.request_fingerprint,revision:1,markdown:'Unknown owner.'}));
+ const view=render(<Review/>);
+ try{
+  expect(await box()).toHaveTextContent('A proposed custom.');
+  await writeSuggestion('First author private edit.');
+  account.subject='second';
+  view.rerender(<Review/>);
+  expect(await box()).toHaveTextContent('A proposed custom.');
+  expect(screen.queryByText('First author private edit.')).toBeNull();
+  await writeSuggestion('Second author private edit.');
+  account.subject='first';
+  view.rerender(<Review/>);
+  expect(await box()).toHaveTextContent('First author private edit.');
+  expect(saved.markdown).toBe(record.proposal!.replacement_markdown);
+ }finally{account.subject='first';}
 });
 it('retains unsaved suggestion typing through remount without entering page content',async()=>{
  const before=editor.getJSON();const view=render(<Review/>);await screen.findByRole('textbox',{name:'Suggestion text'});
