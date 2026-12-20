@@ -38,3 +38,15 @@ it.each([
 it('rejects stale end requests', () => {
   expect(() => planEffectEnd([spell], 'missing')).toThrow(/no longer active/);
 });
+
+it('ends sibling branches together and lists their shared summon once', () => {
+  const first = {...bite, summon_ids: ['wolf']};
+  const second = {...first, id: 'howl'};
+  const root = {...spell, summon_ids: []};
+  const effects = [second, root, first, wound, independent];
+  validateEffectLinks(effects, actors);
+  expect(planEffectEnd(effects, root.id)).toEqual({
+    ended: [second, root, first, wound], remaining: [independent], reviewSummons: ['wolf'],
+  });
+  expect(planEffectEnd(effects, first.id).remaining).toEqual([second, root, independent]);
+});
