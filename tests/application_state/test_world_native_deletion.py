@@ -414,9 +414,11 @@ def test_pdf_upload_during_unrelated_world_removal(owned, stamp_dsn, monkeypatch
 def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, native_core_dsn, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as source
     from tests.application_state.test_purge_journal import _insert
+    from apps.live_control_server.services.world_container_registry import create_world_container
     from tests.test_demo_j1_native_world_source_admission import _committed_source, _admit
 
-    world, record = _committed_source(tmp_path, provisioned=True)
+    reserved = create_world_container(name="Publication race", owner_subject="owner")
+    world, record = _committed_source(tmp_path, provisioned=True, world=reserved)
     space = world.native_graph_binding.native_world_id
     repo = PostgresNativeSourceEvidenceRepository(PostgresDatabase(native_core_dsn))
     monkeypatch.setattr(source, "_repository", lambda: repo)
@@ -426,7 +428,11 @@ def test_world_claim_after_genesis_blocks_text_publication(tmp_path, stamp_dsn, 
     def claim_after_genesis(**kwargs):
         heads.append(repo.get_head(space))
         with psycopg.connect(stamp_dsn) as conn:
-            _insert(conn, world.world_id, space, target_kind="world")
+            # Simulate a reservation reviewed before genesis. The native provider
+            # will reject retirement, but publication must stop while the claim exists.
+            _insert(conn, world.world_id, space, target_kind="world", target_id=space,
+                    catalog_revision=1, binding_version=world.native_graph_binding.binding_version,
+                    absent_provisioning_id=world.native_graph_binding.provisioning_id)
         return publish(**kwargs)
 
     monkeypatch.setattr(source, "publish_native_text_source_evidence", claim_after_genesis)

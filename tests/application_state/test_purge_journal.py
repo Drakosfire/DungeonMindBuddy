@@ -344,3 +344,119 @@ def test_publication_refuses_a_snapshot_that_can_hide_a_committed_claim(applicat
         assert writer.execute(check).fetchone() is None
         with pytest.raises(WorldRemovalPending):
             lock_world_publication(writer, "stale", "native:stale")
+
+
+def test_reservation_claim_and_terminal_cleanup_require_exact_catalog_identity(application_state_dsn):
+    from application_state.world_catalog.service import save_world
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    record = _catalog().records[3].model_copy(update={"owner_subject": "owner", "access_grants": []})
+    save_world(record, expected_revision=0)
+    active = _catalog().records[0].model_copy(update={"owner_subject": "owner", "access_grants": []})
+    save_world(active, expected_revision=0)
+    world = record.world_id
+    binding = record.native_graph_binding
+    space = binding.native_world_id
+    exact = dict(target_kind="world", target_id=space, catalog_revision=1,
+                 binding_version=binding.binding_version, absent_provisioning_id=binding.provisioning_id)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        for invalid in (
+            dict(target_kind="world"), dict(exact, absent_provisioning_id=None),
+            dict(exact, absent_provisioning_id="provision:" + "e"*32),
+            dict(exact, binding_version=binding.binding_version+1), dict(exact, catalog_revision=2),
+            dict(exact, expected_revision_id="revision"), dict(exact, target_id="other"),
+            dict(exact, target_kind="entity"),
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+                _insert(conn, world, space, **invalid)
+        for wrong_world in (active.world_id, "missing"):
+            with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+                _insert(conn, wrong_world, space, target_kind="world")
+        other = active.native_graph_binding.native_world_id
+        with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+            _insert(conn, active.world_id, other, **dict(exact, target_id=other))
+
+        with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+            _insert(conn, world, other, **dict(exact, target_id=other))
+        conn.execute("UPDATE workspace.managed_world SET owner_subject='neighbor' WHERE world_id=%s", (world,))
+        with pytest.raises(psycopg.errors.CheckViolation, match="reservation"):
+            _insert(conn, world, space, **exact)
+        conn.execute("UPDATE workspace.managed_world SET owner_subject='owner' WHERE world_id=%s", (world,))
+
+        _insert(conn, world, space, **exact)
+        _assert_downgrade_refused(application_state_dsn)
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        operation, = conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            RETURNING operation_id""").fetchone()
+        remove = "SELECT workspace.remove_world_catalog(%s,'owner',%s,%s,1,%s)"
+        args = (operation, world, space, binding.binding_version)
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(remove, args)
+        for rollback in (True, False):
+            with conn.transaction(force_rollback=rollback):
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+                conn.execute("SELECT workspace.remove_world_images(%s,'owner',%s)", (operation, world))
+                conn.execute(remove, args)
+                assert conn.execute("SELECT world_id FROM workspace.managed_world").fetchall() == [(active.world_id,)]
+            remaining = conn.execute("SELECT 1 FROM workspace.managed_world WHERE world_id=%s", (world,))
+            assert (remaining.fetchone() is not None) == rollback
+            assert conn.execute("SELECT cleaned_at IS NULL FROM workspace.purge_operation").fetchone() == (rollback,)
+
+
+def _assert_downgrade_refused(dsn):
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import DBAPIError
+
+    migration = import_module("application_state.migrations.versions.20261219_0288_world_reservation_cleanup")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            with pytest.raises(DBAPIError, match="Cannot reinterpret a journaled World reservation"):
+                migration.downgrade()
+            db.rollback()
+            assert db.exec_driver_sql("""SELECT count(*) FROM pg_trigger
+                WHERE tgrelid='workspace.purge_operation'::regclass
+                  AND tgname='check_world_reservation' AND tgenabled='O'""").scalar_one() == 1
+            assert db.exec_driver_sql("SELECT count(*) FROM workspace.purge_operation").scalar_one() == 1
+    finally:
+        engine.dispose()
+
+
+def test_reservation_migration_preserves_existing_function_privileges(application_state_dsn):
+    from importlib import import_module
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+
+    migration = import_module("application_state.migrations.versions.20261219_0288_world_reservation_cleanup")
+    engine = create_engine("postgresql+psycopg://", creator=lambda: psycopg.connect(application_state_dsn))
+    try:
+        with engine.connect() as db, Operations.context(MigrationContext.configure(db)):
+            migration.downgrade()
+            db.exec_driver_sql("REVOKE EXECUTE ON FUNCTION workspace.remove_world_images FROM PUBLIC")
+
+            def functions():
+                return db.exec_driver_sql("""
+                    SELECT oid, proowner, proacl, prosecdef, proconfig, prosrc FROM pg_proc
+                    WHERE pronamespace='workspace'::regnamespace AND prosrc LIKE '%%b.status=''active''%%'
+                    ORDER BY oid
+                """).all()
+
+            before = functions()
+            migration.upgrade()
+            after = functions()
+            assert [row[:-1] for row in before] == [row[:-1] for row in after]
+            assert sum(a != b for a, b in zip(before, after, strict=True)) == 10
+            assert not db.exec_driver_sql("""SELECT has_function_privilege('public',
+                'workspace.check_world_reservation()', 'EXECUTE')""").scalar_one()
+            migration.downgrade()
+            assert functions() == before
+            db.rollback()
+    finally:
+        engine.dispose()
