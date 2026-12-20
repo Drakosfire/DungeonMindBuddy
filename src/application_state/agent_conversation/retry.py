@@ -221,9 +221,47 @@ def _settled_observed_build_proposal(conn, turn, *, lock=False):
         return False
 
 
+def rules_blocker(conn, turn, *, lock):
+    from .rules_authority_events import (
+        RulesExecutionV1,
+        RulesProviderAuthorizedV1,
+        RulesProviderOutcomeV1,
+    )
+
+    for payload, binding in conn.execute(
+        "SELECT payload,accepted_binding FROM agent.turn_rules_execution WHERE turn_id=%s"
+        + (" FOR UPDATE" if lock else ""),
+        (turn.turn_id,),
+    ).fetchall():
+        rules = RulesExecutionV1.model_validate_json(json.dumps(payload))
+        if (rules.scope.world_id, rules.scope.conversation_id, rules.scope.turn_id) != (
+            turn.world_id,
+            turn.conversation_id,
+            turn.turn_id,
+        ):
+            return "unverified"
+        if binding is not None or rules.state not in {"failed", "unused"}:
+            return "existing_result"
+        final = {
+            e.provider_attempt_id: e.status
+            for e in rules.events
+            if isinstance(e, RulesProviderOutcomeV1)
+        }
+        if any(
+            final.get(e.provider_attempt_id) not in {"answered", "tool_calls"}
+            for e in rules.events
+            if isinstance(e, RulesProviderAuthorizedV1)
+        ):
+            return "unknown_outcome"
+    return None
+
+
 def _settled(conn, turn, *, lock=False):
     if turn.status not in {"failed", "interrupted"} or turn.completion is not None:
         return "not_terminal"
+    from . import discussion_retry
+    if discussion_retry.intent(turn) is not None:
+        return discussion_retry.settled(conn, turn, lock=lock)
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import uses_build_source_observation
 
@@ -288,37 +326,9 @@ def _settled(conn, turn, *, lock=False):
         return "unknown_outcome"
     if send_again and outcomes.get(decision.controller_attempt_id) != "response_received":
         return "unverified"
-    from .rules_authority_events import (
-        RulesExecutionV1,
-        RulesProviderAuthorizedV1,
-        RulesProviderOutcomeV1,
-    )
-
-    for payload, binding in conn.execute(
-        "SELECT payload,accepted_binding FROM agent.turn_rules_execution WHERE turn_id=%s"
-        + (" FOR UPDATE" if lock else ""),
-        (turn.turn_id,),
-    ).fetchall():
-        rules = RulesExecutionV1.model_validate_json(json.dumps(payload))
-        if (rules.scope.world_id, rules.scope.conversation_id, rules.scope.turn_id) != (
-            turn.world_id,
-            turn.conversation_id,
-            turn.turn_id,
-        ):
-            return "unverified"
-        if binding is not None or rules.state not in {"failed", "unused"}:
-            return "existing_result"
-        final = {
-            e.provider_attempt_id: e.status
-            for e in rules.events
-            if isinstance(e, RulesProviderOutcomeV1)
-        }
-        if any(
-            final.get(e.provider_attempt_id) not in {"answered", "tool_calls"}
-            for e in rules.events
-            if isinstance(e, RulesProviderAuthorizedV1)
-        ):
-            return "unknown_outcome"
+    blocker = rules_blocker(conn, turn, lock=lock)
+    if blocker:
+        return blocker
     records = conn.execute(
         "SELECT payload FROM agent.build_proposal WHERE world_id=%s AND conversation_id=%s AND payload->'reservation'->'origin'->>'durable_turn_id'=%s"
         + (" FOR UPDATE" if lock else ""),
@@ -420,13 +430,19 @@ def _page_edges(conn, world, conversation, ids):
     }
 
 
+def _world_discussion(turn):
+    from .discussion_retry import intent
+    return intent(turn) is not None
+
+
 def library_contexts(conn, world, conversation, turns):
     metadata = [getattr(turn, "envelope", turn) for turn in turns]
-    ids = [meta.turn_id for meta in metadata if _supports_context(meta)]
+    ids = [meta.turn_id for turn, meta in zip(turns, metadata, strict=True)
+           if _supports_context(meta) or _world_discussion(turn)]
     edges = _page_edges(conn, world, conversation, ids)
     return [
         _context(conn, turn, meta, *edges[meta.turn_id], active=False)
-        if meta.turn_id in edges else None
+        if meta.turn_id in edges and (_supports_context(meta) or any(edges[meta.turn_id])) else None
         for turn, meta in zip(turns, metadata, strict=True)
     ]
 
@@ -437,9 +453,10 @@ def saved_turn_retries(conn, world, conversation, turns, *, active):
     edges = _page_edges(conn, world, conversation, [meta.turn_id for meta in metadata])
     for turn, meta in zip(turns, metadata, strict=True):
         incoming, outgoing = edges[meta.turn_id]
+        show_discussion = (incoming or outgoing or meta.status in {"failed", "interrupted"}) and _world_discussion(turn)
         retry_context = (
             _context(conn, turn, meta, incoming, outgoing, active=active)
-            if _supports_context(meta) else None
+            if _supports_context(meta) or show_discussion else None
         )
         lineage = None
         if incoming or outgoing:
@@ -454,7 +471,7 @@ def saved_turn_retries(conn, world, conversation, turns, *, active):
 
 def context(conn, turn, *, active):
     meta = getattr(turn, "envelope", turn)
-    if not _supports_context(meta):
+    if not _supports_context(meta) and not _world_discussion(turn):
         return None
     return _context(conn, turn, meta, *_edges(conn, meta), active=active)
 
@@ -617,6 +634,12 @@ def read_discussion_retry_input(world, conversation, turn_id, revision):
 
 
 def validate_predecessor(conn, submission, capability=None):
+    baseline = getattr(submission, "conversation_baseline", None)
+    if baseline and baseline.retry_discussion:
+        from . import discussion_retry
+        if capability is not None:
+            raise RetryUnavailableError("A discussion retry cannot carry authoring authority")
+        return discussion_retry.validate(conn, submission, baseline.retry_discussion)
     intent = submission.submitted_intent_v2
     reference = intent.retry_of if isinstance(intent, BuildGraphIntentV1) else None
     if reference is None:

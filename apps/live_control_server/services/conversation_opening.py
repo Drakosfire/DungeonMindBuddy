@@ -20,6 +20,9 @@ class Binding:
     can_start: Callable | None = None
 
     def allows(self, request, principal):
+        baseline = getattr(request, "conversation_baseline", None)
+        if getattr(baseline, "retry_discussion", None):
+            return False
         return request.surface.surface_id in self.capability.surfaces and self.eligible(request, principal)
 
 

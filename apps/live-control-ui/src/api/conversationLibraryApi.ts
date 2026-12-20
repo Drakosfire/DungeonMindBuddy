@@ -1,4 +1,4 @@
-import {isConversationLifecycle} from './types';
+import {discussionSurfaces,isConversationLifecycle} from './types';
 export type SavedStatblockPdfSources = {
   scope: import('./nativeGraphInspection').InspectionPin;
   support: { assertion_id: string; evidence_ref_id: string }[];
@@ -428,7 +428,12 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || !isConversationGraphWriteReceipt(t.graph_write_receipt, t.provenance))) throw new Error('Saved Graph write receipt is invalid.');
     if ('retry_lineage' in t) {
       const r=t.retry_lineage;
-      if (v.schema!=='dmb_active_conversation_messages_v5' || t.provenance?.surface_id!=='build' || t.provenance?.primary_work?.kind!=='build'
+      const origin=t.provenance;
+      const build=origin?.surface_id==='build' && origin?.primary_work?.kind==='build';
+      const discussion=discussionSurfaces.includes(origin?.surface_id) && origin?.primary_work?.resolution==='absent'
+        && origin.primary_work.kind==null && !origin.capability_reply && !origin.direct_graph_write
+        && typeof origin.surface_instance_id==='string' && origin.surface_instance_id.trim();
+      if (v.schema!=='dmb_active_conversation_messages_v5' || !(build || discussion)
         || !exactObject(r,['root_id','predecessor_id','successor_id','ordinal']) || !uuid(r.root_id)
         || !(r.predecessor_id===null || uuid(r.predecessor_id)) || !(r.successor_id===null || uuid(r.successor_id))
         || !Number.isSafeInteger(r.ordinal) || r.ordinal<0 || r.predecessor_id===t.turn_id || r.successor_id===t.turn_id
@@ -481,6 +486,13 @@ export function validateMessageLinks(messages:ActiveConversationMessages["messag
     if (!r) continue;
     const predecessor=r.predecessor_id ? byId.get(r.predecessor_id) : null;
     const successor=r.successor_id ? byId.get(r.successor_id) : null;
+    if (predecessor) {
+      const a=predecessor.provenance, b=row.provenance;
+      const authoring=a.primary_work?.kind==='build';
+      if (authoring!==(b.primary_work?.kind==='build') || (!authoring &&
+        (a.surface_id!==b.surface_id || a.surface_instance_id!==b.surface_instance_id)))
+        throw new Error('Saved retry origin does not match its predecessor.');
+    }
     if (predecessor && (!predecessor.retry_lineage || predecessor.retry_lineage.root_id!==r.root_id
       || predecessor.retry_lineage.successor_id!==row.turn_id || predecessor.retry_lineage.ordinal+1!==r.ordinal
       || predecessor.sequence>=row.sequence)) throw new Error('Saved retry lineage does not match its predecessor.');
