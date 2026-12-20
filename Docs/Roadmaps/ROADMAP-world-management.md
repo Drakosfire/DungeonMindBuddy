@@ -528,3 +528,13 @@ Resume local work serially across the shared catalog and draft index.
 After catalog retirement, drain only the operation’s conversation evidence.
 Report the resulting durable states in selection order. Never use recovery
 to issue a new native deletion. The live adapter remains on hold.
+
+D5 · First submission uses batch_confirmation over the ordered, eligible
+server-side World previews. Never reconstruct trusted previews from browser
+input. confirm_world_batch snapshots those previews, checks aggregate
+consent before any writes and serializes fresh local claims. Only the
+caller that successfully committed a new claim can invoke the trusted
+native dispatch adapter. Reconcile every outcome from the journal.
+An uncertain claim commit with no native receipt still needs the upstream
+terminal cancellation proof. Never authorize a second delete from silence.
+Production adapter wiring and the confirmation UI remain outstanding.
