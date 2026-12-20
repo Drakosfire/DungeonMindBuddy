@@ -6,6 +6,7 @@ from typing import Literal
 from unicodedata import normalize
 from uuid import UUID
 
+from application_state.agent_conversation.model_markdown import retained_quote_locator
 from application_state.combat_encounters.scene_roster import (
     ExpectedEncounter, PlanScenePin, PrepareSceneRosterRequest, SceneRosterRow,
 )
@@ -104,7 +105,7 @@ async def _check(action, body, names, proposal):
     return await decide_arguments(action, request, project)
 
 
-def _validate(answer, body, names):
+def _validate(answer, visible, names, locate):
     if not isinstance(answer, dict) or set(answer) != {"rows"} or not isinstance(answer["rows"], list):
         raise ValueError("Invalid roster answer")
     rows = answer["rows"]
@@ -119,16 +120,19 @@ def _validate(answer, body, names):
                 or any(not isinstance(a, str) or a not in names for a in aliases)
                 or len(set(aliases)) != len(aliases)):
             raise ValueError("Invalid saved creature or quantity")
-        if not isinstance(quote, str) or not quote.strip() or body.find(quote) < 0 or body.find(quote) != body.rfind(quote):
+        if not isinstance(quote, str) or not quote.strip() or quote not in visible:
+            raise ValueError("No visible card passage")
+        span = locate(quote)
+        if span is None:
             raise ValueError("No unique card passage")
-        spans.append((body.index(quote), body.index(quote) + len(quote)))
+        spans.append(span)
     singles = [r["creatures"][0] for r in rows if len(r["creatures"]) == 1]
     if len(singles) != len(set(singles)):
         raise ValueError("Repeated roster identity")
-    spans.sort()
-    if any(left[1] > right[0] for left, right in zip(spans, spans[1:])) or sum(r["count"] for r in rows) > 100:
+    ordered = sorted(spans)
+    if any(left[1] > right[0] for left, right in zip(ordered, ordered[1:])) or sum(r["count"] for r in rows) > 100:
         raise ValueError("Invalid roster composition")
-    return rows, {}
+    return (rows, spans), {}
 
 
 async def select_roster(action, *, operation_id, pin, body, title, expected, mechanics):
@@ -136,22 +140,29 @@ async def select_roster(action, *, operation_id, pin, body, title, expected, mec
     entries = list(islice(mechanics, 257))
     if len(entries) > 256 or not 0 < len(body) <= 8000:
         raise ValueError("No bounded roster offer")
+    visible, locate = retained_quote_locator(body, saved_citations=True)
+    if not visible.strip() or len(visible) > 8000:
+        raise ValueError("No bounded visible card")
+    if any(len(name) > 160 for name, _, _ in entries):
+        raise ValueError("Invalid saved creature name")
+    entries = [(retained_quote_locator(name, saved_citations=True)[0], draft, locator)
+               for name, draft, locator in entries]
     names = {f"creature_{i}": name for i, (name, _, _) in enumerate(entries)}
     if any(not name.strip() or len(name) > 160 for name in names.values()):
         raise ValueError("Invalid saved creature name")
     aliases = dict(type="string", enum=list(names)) if names else dict(type="string")
     row = _closed(creatures=dict(type="array", items=aliases), count=dict(type="integer"), quote=dict(type="string"))
-    proposal = await resolve_arguments(action, {"card": body, "creatures": names},
+    proposal, spans = await resolve_arguments(action, {"card": visible, "creatures": names},
         instructions=_INSTRUCTIONS, schema=_closed(rows=dict(type="array", items=row)),
-        name="scene_roster", effort="low", validate=lambda answer: _validate(answer, body, names))
-    checks = await _check(action, body, names, proposal)
+        name="scene_roster", effort="low", validate=lambda answer: _validate(answer, visible, names, locate))
+    checks = await _check(action, visible, names, proposal)
     matches, gaps = [], []
     for index, item in enumerate(proposal):
         quote, count = item["quote"], item["count"]
-        start = body.index(quote)
+        start, end = spans[index]
         keys = {_name_key(names[a]) for a in item["creatures"]}
         options = tuple(SheetChoice(name, SceneRosterRow(draft_id=draft, locator=locator, count=count,
-                        start=start, end=start + len(quote), quote=quote))
+                        start=start, end=end, quote=body[start:end]))
                         for name, draft, locator in entries if _name_key(name) in keys)
         decision = checks[f"group_{index}"]
         if decision == "unique" and len(options) == 1:
