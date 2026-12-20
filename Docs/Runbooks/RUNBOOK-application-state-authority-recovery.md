@@ -13,7 +13,12 @@ recovery backup. Record the current table grants. Before routing traffic to
 any image that uses roster receipts, run the
 [receipt grant](../../deploy/production/grant-scene-roster-receipt.sql)
 as the App table owner with psql error stopping enabled. The existing runtime
-role needs combat schema usage. The grant adds SELECT and INSERT on the receipt
+role needs combat schema usage. From 0268 onward, verify that the runtime can
+also read the parent encounter and World IDs in `combat.scene_template`, use
+the `workspace` schema, execute `workspace.check_world_write(text, boolean)`
+and read the World claim in `workspace.purge_operation`. Migration 0262 grants
+function execution only if the role already exists. Check these prerequisites
+again after a role recreation. The grant adds SELECT and INSERT on the receipt
 table only. Manual encounter creation and cancellation also need this read
 access to detect operation conflicts. If broader write privileges are detected, stop and have the owner
 review direct, inherited and PUBLIC grants before retrying. Keep receipts
