@@ -21,7 +21,7 @@ import {clientKey,terminal} from "./conversationController";
 import type {DraftReader, Origin, Row} from "./conversationController";
 import {createRecoveringConversation} from "./recoveringConversation";
 import {selectThread,type Selection} from "./conversationSelection";
-import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
+import {useWorldLibrary} from "./useWorldLibrary";
 import {usePeerSelection,type PeerSelection} from "./usePeerSelection";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
@@ -191,8 +191,6 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const [page,setPage] = useState<ActiveConversationMessages>();
   const [selectionOnly,setSelectionOnly] = useState<ActiveSelection>();
   const resolved = !!page || !!selectionOnly;
-  const [library,setLibrary] = useState(false);
-  useLayoutEffect(()=>{if (!expanded) setLibrary(false);},[expanded]);
   const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
   const [attempt,retry] = useState(0);
@@ -452,7 +450,10 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   useLayoutEffect(()=>{setPickerSlot(undefined);},[draftKey,expanded]);
   const setPickerOpen=(open:boolean)=>setPickerSlot(open ? draftKey : undefined);
   const conflict=rows.some(row=>row.refused);
-  const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library && !handoff?.pending.messages.length
+  const library=useWorldLibrary(world,pointer,expanded,
+    rows.some(row=>row.observation!=="settled" && row.observation!=="cancelled")
+      || earlier.messages.some(item=>!terminal(item.status)),select);
+  const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library.open && !handoff?.pending.messages.length
     && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
     // A refused send can displace a stale view even when old history is
     // still running. select() keeps exact lookups with the retired owner.
@@ -465,19 +466,15 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       if (owner.snapshot()!==rows || input.current?.value) return;
       select({...next,retained:rows.some(row=>row.refused && !row.retryDiscussion),restoreFocus:document.activeElement===input.current});
     });
-  function choose(command?:ResumeConversationCommand) {
-    if (!pointer) return;
-    select(selectThread(world,pointer,command));
+  function choose() {
+    if (pointer) select(selectThread(world,pointer));
   }
   return <section className="world-conversation-session" aria-label="World conversation">
     <nav aria-label="Conversation controls">
       <button type="button" disabled={!pointer} onClick={() => choose()}>New conversation</button>
-      <button type="button" onClick={() => setLibrary(true)}>Saved conversations</button>
+      <button type="button" onClick={library.show}>Saved conversations</button>
     </nav>
-    {expanded && library && <Library worldId={world} onClose={() => setLibrary(false)}
-        pointer={pointer && {revision:pointer.expected_pointer_revision,activeId:pointer.expected_active_conversation_id}}
-        continueDisabledReason={!pointer ? "Checking the current conversation." : null}
-        onContinue={async command => choose(command)}/>}
+    {expanded && library.open && <Library {...library.props}/>}
     {peer?.retained && !rows.length && <p role="status">The conversation changed. Buddy kept your unsent text in this tab.</p>}
     {switching && <span role="status">{unconfirmed
       ? "Buddy couldn’t confirm the switch. Messages here haven’t been sent."

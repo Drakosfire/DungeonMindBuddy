@@ -589,7 +589,15 @@ The [library](../../apps/live-control-ui/src/agentInteraction/ConversationLibrar
 
 [Library tests](../../apps/live-control-ui/src/agentInteraction/ConversationLibrary.test.tsx) exercise failed reads, rename, bulk changes and retry. [Export checks](../../apps/live-control-ui/src/agentInteraction/conversationExport.test.ts) inject rejected trace and prompt reads and verify the file excludes exception text.
 
-In local Chromium at 1420 and 390 pixels, a controlled 503 on the list request showed an operation-specific notice. Retry loaded the list and closing the dialog retained the editable question. No model dispatch. The replacement library still needs single and bulk lifecycle controls before cutover.
+In local Chromium at 1420 and 390 pixels, a controlled 503 on the list request showed an operation-specific notice. Retry loaded the list and closing the dialog retained the editable question. No model dispatch. The [replacement session](../../apps/live-control-ui/src/agentInteraction/useWorldLibrary.ts) now supplies single and bulk operations to this same library.
+
+### C3 · Changes to saved conversations
+
+Archive, restore from Trash and permanent deletion use the original World, target, command and expected pointer. The existing library owns explicit retry and selection. A ten-second write timeout stops a batch on the current target with its command intact. The GM can retry the same action or clear the selection and return to the composer. After a verified change, the next turn checks the new pointer against active history. If the response is lost, a read checks for the original selection or its expected one-step transition. If a pending write could remove the active conversation, the check waits for the transition. A stalled operation on a different conversation can continue against the verified unchanged selection. It cannot certify the action or authorize a replay. Closing during a write leaves the input usable. Another tab’s competing selection cannot inherit the question.
+
+[Mounted session tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) use controlled receipts to verify single and bulk actions, lost deletion acknowledgement, closing during archive, in-flight reply protection, a competing selection and preservation of unsent text. No hosted data was changed.
+
+Local Chromium at 1420 and 390 pixels exercised Archive from the rendered conversation menu with controlled library responses. The action updated the list. Closing the dialog kept the unsent text and editable composer. The deletion controls were visible and untouched. The disposable databases were removed.
 
 ### Shared conversation regression checks
 
