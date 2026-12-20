@@ -165,3 +165,21 @@ test("a vanished composer stops recovery and retains the missing Send observatio
     return true;
   });
 });
+
+test("control records visible prose independently of review and trace controls", async t => {
+  const browser = await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<article data-turn-id="a">
+    <div class="world-plan-agent-conversation__message--user"><p>Ask</p></div>
+    <div class="world-plan-agent-conversation__message--assistant"><div class="world-plan-agent-conversation__reply-heading">Buddy</div><p>Prose<button>1</button></p><span hidden>Hidden</span><button>Trace</button></div>
+    </article>`);
+  const read = () => page.locator("article").evaluateAll(require("./page.cjs").controlRows);
+  const [before] = await read();
+  assert.equal(before.message, "Ask");
+  assert.equal(before.reply, "Prose");
+  await page.getByText("Trace").evaluate(el => el.textContent = "Close trace");
+  const [after] = await read();
+  assert.notEqual(before.text, after.text);
+  assert.equal(before.reply, after.reply);
+});

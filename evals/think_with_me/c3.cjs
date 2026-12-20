@@ -40,4 +40,4 @@ async function finish(page, sequence, handle) {
     await handle.dispose();
   }
 }
-module.exports = { selectors, startTiming, finish, snapshot, checkTurn };
+module.exports = { selectors, startTiming, finish, snapshot, checkTurn: packet => checkTurn(packet, undefined, true) };
