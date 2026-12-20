@@ -212,7 +212,14 @@ function RosterRow({
         {meterValue !== null && maximum !== null && <meter className="combat-roster-hp-meter" min={0} max={maximum} value={meterValue} aria-label={`Recorded HP for ${entity.name}`}/>}
       </td>
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
-        {effectButton}
+        <div className="combat-condition-pills">
+          {entity.conditions.map(value => <span key={value} className="combat-roster-condition">
+            <span title={value}>{value}</span>
+            <button type="button" disabled={disabled} aria-label={`Remove ${value} from ${entity.name}`}
+              onClick={() => update({conditions: entity.conditions.filter(item => item !== value)})}>×</button>
+          </span>)}
+          {effectButton}
+        </div>
       </td>
       <td role="cell" className="combat-roster-note-preview" data-column="Notes">
         <textarea rows={1} maxLength={4096} disabled={disabled} placeholder="Notes" aria-label={`Notes for ${entity.name}`}
