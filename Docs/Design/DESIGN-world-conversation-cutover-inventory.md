@@ -121,6 +121,20 @@ The opening includes the current message and at most three complete recent pairs
 
 [Contract checks](../../tests/test_jev_retrieval_contract.py) compare empty, authorized and draft menus and historical replay. The [durable harness](../../tests/test_plan_jev_harness.py) inspects serialized decisions, reads, dispatch counts and exact recovery for Build, the Adventure document, the active session and the neutral workspace using simulated model transports. This is a change to the shared opening before the second owner is registered. Recheck both owners against this boundary. The authorized Graph command grammar, work-bound authoring paths and live qualification remain open.
 
+**Opening v2.** Only the descriptions of discussion and World lookup change. Jev distinguishes original possibilities from claims that require records. The choice names, explicit constraints, effects, follow-up decisions, authorization and three-pair limit stay the same. The [wire tests](../../tests/test_jev_retrieval_contract.py) reconstruct both versions, reject substituted criteria and keep older unversioned decisions readable. No additional call or phrase matching.
+
+**Watchtower repeat on cc2b64ec5aa with v2.** The [same four turns](#c3--story-possibilities-and-campaign-facts) used Jev 1.14.0 and gpt-6-luna in the local Chromium host. The first three used one Jev call and one writer call each. No discovery, saved page reads or draft requests. The creative opener went from four calls to two, 4,423 to 1,453 input tokens and 704 to 222 output tokens. It took 2,634 ms after 2,603 ms on v1. The GM switched before delivery, retained the correction during play, and could read the next reply at 390 × 844. After reload the factual question triggered discovery and a single statement of uncertainty. All four turns completed on first attempts in the original thread. Only conversation records and the explicitly started run changed. The paired totals went from 12 to 10 calls, 15,748 to 12,264 input tokens and 2,228 to 1,549 output tokens. This single trace cannot establish a latency or quality improvement.
+
+| v2 local check | Calls | Reported ms | Input | Output | Writer cached / uncached |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build opener | 2 | 2634 | 1453 | 222 | 0 / 859 |
+| Adventure correction | 2 | 2026 | 2054 | 320 | 0 / 1244 |
+| Active play | 2 | 1934 | 2131 | 218 | 0 / 1357 |
+| Recall after reload | 4 | 1839 | 6626 | 789 | 0 / 1463 |
+| Separate Adventure lookup | 4 | 2028 | 4317 | 584 | 0 / 1044 |
+
+**Adventure lookup control.** A fresh World’s open Adventure omitted Lysandro. The question “Who is Lysandro and what happened with him?” found the ferryman and the hidden copper bell in Salt Road. Reloading and opening the citation showed both sentences from saved revision 2. One completed first attempt, one page read, no draft request or domain change. Both four-call lookups used three Jev calls and one writer call. Requested and returned models matched. Jev cache counts and costs unavailable. Both database pairs were dropped. These checks used local operator access. Signed-in proof and qualification remain open.
+
 ### C3 · Campaign records independent of the page
 
 The [Play reader](../../src/application_state/play/campaign_session.py) accepts a selection from the ended-session index. It reads the current ended review in the selected World in one read-only snapshot. A reopened, superseded or trashed selection requires fresh discovery. Notes and closing reflections stay separate from the optional original playable revision and the roster captured at session creation. An absent receipt leaves preparation unknown. A captured empty selection establishes only that the GM selected no roster at creation.
