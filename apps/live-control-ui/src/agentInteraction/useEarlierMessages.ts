@@ -1,4 +1,4 @@
-import {useLayoutEffect,useMemo,useRef,useState} from "react";
+import {useCallback,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {terminal} from "./conversationController";
 import {observeRecovery} from "./recoverySchedule";
 import {readActiveConversationMessages,validateMessageLinks,type ActiveConversationMessages} from "../api/conversationLibraryApi";
@@ -58,10 +58,33 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
     pending.current?.abort();
     pending.current = undefined;
   },[]);
+  const alignedTop = useRef<number | undefined>(undefined);
   function onScroll() {
     const node = viewport.current;
-    if (node) following.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 4;
+    if (!node || node.scrollTop === alignedTop.current) return;
+    alignedTop.current = undefined;
+    following.current = node.scrollHeight - node.clientHeight - node.scrollTop <= 4;
   }
+  const followLatest = useCallback(() => {
+    const node = viewport.current;
+    if (!node || !following.current || !node.clientHeight) return;
+    const reply = node.querySelector<HTMLElement>(":scope > ol > li:last-child > [data-conversation-reply]");
+    const bounds = reply?.getBoundingClientRect();
+    const bottom = node.scrollHeight - node.clientHeight;
+    // Keep the first line of a tall reply in view. A short reply can share
+    // the remaining space with its question and any result controls.
+    const top = bounds?.height ? node.scrollTop + bounds.top - node.getBoundingClientRect().top : bottom;
+    node.scrollTop = Math.max(0, Math.min(top, bottom));
+    // Our own scroll event above the bottom is still following the reply.
+    alignedTop.current = node.scrollTop;
+  }, []);
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!visible || !node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(followLatest);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [visible,followLatest]);
   useLayoutEffect(() => {
     if (!visible) return;
     const saved = anchor.current;
@@ -70,9 +93,10 @@ export function useEarlierMessages(world:string,updates:readonly unknown[],page?
     if (!node) return;
     if (saved && node.contains(saved.element)) {
       node.scrollTop += saved.element.getBoundingClientRect().top - saved.top;
+      alignedTop.current = undefined;
       onScroll();
-    } else if (following.current) node.scrollTop = Math.max(0,node.scrollHeight - node.clientHeight);
-  },[older,page,updates,visible]);
+    } else followLatest();
+  },[older,page,updates,visible,followLatest]);
 
   async function load() {
     if (!page || !cursor || pending.current) return;

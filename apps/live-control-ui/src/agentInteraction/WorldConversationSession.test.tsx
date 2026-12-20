@@ -943,6 +943,50 @@ it("rejects contradictory retry links across page boundaries",async () => {
   expect(screen.queryByText("The clock broke.")).toBeNull();
 });
 
+it("keeps the latest answer readable on resize without moving a reader in scrollback", async () => {
+  let resize: (() => void) | undefined;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private notify: () => void) {}
+    observe(node: Element) {
+      if (node.getAttribute("aria-label") === "Message history") resize = this.notify;
+    }
+    disconnect() { if (resize === this.notify) resize = undefined; }
+  });
+  try {
+    const view = render(host("build"));
+    await ready();
+    const viewport = screen.getByRole("region",{name:"Message history"});
+    let height = 500;
+    let top = 420;
+    Object.defineProperties(viewport,{scrollHeight:{get:()=>height},clientHeight:{value:100}});
+    send("Show the moon.");
+    const reply = await screen.findByText("Answer 1");
+    vi.spyOn(reply,"getBoundingClientRect").mockImplementation(() =>
+      new DOMRect(0,top - viewport.scrollTop,200,height - top));
+    expect(viewport.scrollTop).toBe(400);
+    expect(resize).toBeDefined();
+    height = 900;
+    top = 620;
+    resize!();
+    expect(viewport.scrollTop).toBe(620);
+    // Programmatic scrolling to the first line of a tall reply still follows.
+    fireEvent.scroll(viewport);
+    top = 700;
+    resize!();
+    expect(viewport.scrollTop).toBe(700);
+    fireEvent.scroll(viewport,{target:{scrollTop:50}});
+    resize!();
+    expect(viewport.scrollTop).toBe(50);
+    fireEvent.scroll(viewport,{target:{scrollTop:800}});
+    height = 1000;
+    top = 940;
+    resize!();
+    expect(viewport.scrollTop).toBe(900);
+    view.unmount();
+    expect(resize).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it("follows new replies until the reader scrolls back and resumes at the bottom",async () => {
   render(host("build"));
   await ready();
