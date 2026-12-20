@@ -1,5 +1,6 @@
 import {isConversationLifecycle} from "../api/types";
 import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
+import {savedStatblockHref} from "../statblocks/savedStatblockLocation";
 import {ConversationRetryAttempts} from "./ConversationRetryAttempts";
 import {WorldReplyTrace} from "./WorldReplyTrace";
 import {WorldDockControls} from "./WorldDockControls";
@@ -21,6 +22,11 @@ import type {ResumeConversationCommand} from "../api/conversationLibraryApi";
 import {usePeerSelection,type PeerSelection} from "./usePeerSelection";
 import {useEarlierMessages} from "./useEarlierMessages";
 import {observeRecovery} from "./recoverySchedule";
+
+const StatblockEvidence = deferredComponent(
+  async () => ({default:(await import("../planSurface/components/SavedStatblockPdfEvidence")).SavedStatblockPdfEvidence}),
+  "statblock sources", {reloadAfterLoadFailure:false,loadingFallback:()=>null},
+);
 
 const CitedAnswer = deferredComponent(
   async () => ({default:(await import("../planSurface/components/SavedCitationAnswer")).SavedCitationAnswer}),
@@ -269,7 +275,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
     const saved = new Map<string, {
       sequence:number; text:string; answer:string|null; status:RowStatus; row?:Row;
       conversation:string|null; revision:number; source?:Origin;
-      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage">
+      result:Pick<ActiveConversationMessages["messages"][number],"graph_write_receipt"|"prepared_roster"|"saved_passage"|"user_question"|"retry_lineage"|"saved_statblocks">
         & Pick<NonNullable<Row["saved"]>,"citation_preview">;
     }>();
     for (const turn of earlier.messages) {
@@ -409,6 +415,13 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
               <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>
             </div>
           : <p data-conversation-reply="">{item.answer ?? item.row?.preview}</p>}
+        {item.status === "completed" && item.result.saved_statblocks?.map((sheet,index)=>
+          <div key={`${sheet.draft_id}:${sheet.revision_id}:${index}`}>
+            <a href={savedStatblockHref({worldId:sheet.world_id,draftId:sheet.draft_id,revisionId:sheet.revision_id})}>
+              Open {sheet.name} statblock
+            </a>
+            {expanded && sheet.pdf_sources && <StatblockEvidence sources={sheet.pdf_sources}/>}
+          </div>)}
         {item.status === "completed" && item.result.prepared_roster &&
           <PreparedRosterResult receipt={item.result.prepared_roster}/>}
         {item.status === "completed" && (item.result.graph_write_receipt || item.result.saved_passage) &&
