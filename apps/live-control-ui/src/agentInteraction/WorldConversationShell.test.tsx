@@ -1737,8 +1737,8 @@ it("keeps one dock, the same form and keyboard focus through page controls, plac
 
 const sibling={...managedWorld,world_id:"elsewhere",name:"Elsewhere"};
 
-it("keeps the active World on bare Home and back without consulting a remembered link",async()=>{
-  worldAccess(false);
+it.each([false,true])("keeps the active World on bare Home and back without consulting a remembered link (local %s)",async operator=>{
+  worldAccess(operator);
   const view=render(app("/build?world=world"));
   fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
   await screen.findByText("App Build page");
@@ -1748,19 +1748,20 @@ it("keeps the active World on bare Home and back without consulting a remembered
   send("Who was there?");
   await screen.findByText("Reply 1");
   localStorage.setItem("buddy:home-continuation:gm",JSON.stringify({worldName:sibling.name,href:"/build?world=elsewhere",worldId:"elsewhere"}));
+  vi.mocked(listWorldContainers).mockClear();
   view.rerender(app("/"));
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
   send("And who stayed behind?",true);
+  expect(listWorldContainers).not.toHaveBeenCalled();
   view.rerender(app("/build?world=world"));
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toBe(input);
   await act(async()=>release());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.surface_id])).toEqual([["world","build"],["world","workspace"]]);
-  expect(listWorldContainers).not.toHaveBeenCalled();
 });
 
-it("accepts messages and typing during bare Home discovery and delivers once to the only verified World",async()=>{
-  worldAccess(false);
+it.each([false,true])("accepts messages and typing during bare Home discovery and delivers once to the only verified World (local %s)",async operator=>{
+  worldAccess(operator);
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   render(app("/"));
@@ -1770,12 +1771,17 @@ it("accepts messages and typing during bare Home discovery and delivers once to 
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
+  // StrictMode cancels the first discovery on mount. Only the live request can deliver.
+  expect(vi.mocked(listWorldContainers).mock.calls.filter(([signal])=>!signal?.aborted)).toHaveLength(1);
+  vi.mocked(listWorldContainers).mockClear();
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>r.message)).toEqual(["Who did we face last session?","Was the lookout there?"]);
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveValue("Another thought");
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
   expect(screen.getAllByText("Who did we face last session?")).toHaveLength(1);
+  expect(listWorldContainers).not.toHaveBeenCalled();
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
 });
 
 it("delivers a queued question even when the dock closes before World verification",async()=>{
@@ -1858,23 +1864,26 @@ it("keeps pending requests through a failed list, an empty list and a mismatched
   expect(requests.map(r=>r.message)).toEqual(["Which threats remain?","Include the one from the docks."]);
 });
 
-it("requires a new choice if verification failed and only a different World remains",async()=>{
-  worldAccess(false);
+it.each([false,true])("requires a new choice if verification failed and only a different World remains (local %s)",async operator=>{
+  worldAccess(operator);
   vi.mocked(listWorldContainers).mockResolvedValue({...catalog,records:[managedWorld,sibling]});
   vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Revoked"));
   render(app("/"));
   openDock();
   send("A private question for Elsewhere.");
-  fireEvent.click(await screen.findByRole("button",{name:"Elsewhere"}));
-  vi.mocked(listWorldContainers).mockResolvedValue(catalog);
+  const elsewhere=await screen.findByRole("button",{name:"Elsewhere"});
+  vi.mocked(listWorldContainers).mockClear().mockResolvedValue(catalog);
+  fireEvent.click(elsewhere);
   fireEvent.click(await screen.findByRole("button",{name:"Check Worlds again"}));
   await act(async()=>{});
   expect(requests).toHaveLength(0);
   expect(history).not.toHaveBeenCalled();
-  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
   fireEvent.click(screen.getByRole("button",{name:"Test World"}));
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.owner_scope.world_id)).toEqual(["world"]);
+  expect(listWorldContainers).toHaveBeenCalledTimes(operator ? 3 : 1);
+  expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 2);
 });
 
 it.each(["list","verification"])("offers recovery after a stalled %s and ignores the late result",async stage=>{

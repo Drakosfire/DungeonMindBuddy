@@ -18,15 +18,15 @@ export const useWorldHandoff=()=>useContext(Handoff);
 
 type Props={
   route:string;
-  signedIn:boolean;
+  mode:"hosted"|"local_operator"|null;
   children:(worldId:string|null,access:ReactNode,discovering:boolean)=>ReactNode;
 };
 
 // Account lifetime. An unscoped page can continue a verified session but
 // cannot infer a destination from persisted links or from message wording.
-export function ConversationWorldAccess({route,signedIn,children}:Props) {
+export function ConversationWorldAccess({route,mode,children}:Props) {
   const {worldId,unscoped,checking}=useConversationWorld();
-  const implicit=signedIn && unscoped;
+  const implicit=mode!==null && unscoped;
   const [active,setActive]=useState<string|null>(null);
   const [pending,setPending]=useState(empty);
   const [held,setHeld]=useState<string[]>([]);
@@ -64,27 +64,31 @@ export function ConversationWorldAccess({route,signedIn,children}:Props) {
     const deadline=setTimeout(()=>{request.abort();setFailed(true);},8_000);
     async function resolve() {
       let id=chosen;
-      if (!id) {
+      if (id) intended.current=id;
+      if (!id || mode==="local_operator") {
         const {records}=await listWorldContainers(signal);
         if (signal.aborted) return;
         if (records.some(item=>!item.world_id.trim() || !item.name.trim())
           || new Set(records.map(item=>item.world_id)).size!==records.length) throw new Error("Invalid World list");
         // Losing access to the intended World cannot silently select another.
-        if (records.length!==1 || (intended.current && intended.current!==records[0]!.world_id)) {
+        if (id) {
+          if (!records.some(item=>item.world_id===id)) throw new Error("World access changed");
+        } else if (records.length!==1 || (intended.current && intended.current!==records[0]!.world_id)) {
           setChoices(records);
           return;
-        }
-        id=records[0]!.world_id;
+        } else id=records[0]!.world_id;
       }
       intended.current=id;
-      const verified=await getHostedWorldContainer(id,signal);
-      if (signal.aborted) return;
-      if (verified.world_id!==id) throw new Error("World identity changed");
+      if (mode==="hosted") {
+        const verified=await getHostedWorldContainer(id,signal);
+        if (signal.aborted) return;
+        if (verified.world_id!==id) throw new Error("World identity changed");
+      }
       setActive(id);
     }
     void resolve().catch(()=>{if (!signal.aborted) setFailed(true);}).finally(()=>clearTimeout(deadline));
     return ()=>{clearTimeout(deadline);request.abort();};
-  },[discovering,chosen,attempt]);
+  },[discovering,chosen,attempt,mode]);
 
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;
