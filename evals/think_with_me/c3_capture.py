@@ -110,11 +110,9 @@ async def capture_draft(mount, scope, receive, send):
 
 
 def _valid_call(events, prompts):
-    # Older captures have a single receipt. The current collector separately
+    # Historical captures use their pinned evaluator. This collector separately
     # appends provider_usage after recording the lifecycle response.
     outcomes = [event["outcome"] for event in events]
-    if outcomes in (["authorized", "response_received"], ["response_received"]):
-        return True
     if (
         outcomes != ["authorized", "response_received", "response_received"]
         or len(prompts) != 1
@@ -181,7 +179,7 @@ def calls(trace, world, thread, turn):
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != "completed"
         or not found
-        or (prompts and prompts.keys() != found.keys())
+        or prompts.keys() != found.keys()
         or any(
             not _valid_call(group, prompts.get(key, []))
             for key, group in events.items()

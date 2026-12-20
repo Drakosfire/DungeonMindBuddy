@@ -95,7 +95,12 @@ def test_calls():
         attempt=1,
         capture_status="complete",
         terminal_status="completed",
-        observations=[dict(event, outcome="authorized"), event],
+        observations=[
+            dict(event, kind="prompt_reference", sequence=0),
+            dict(event, outcome="authorized", sequence=1, input_tokens=None),
+            dict(event, sequence=2, input_tokens=None),
+            dict(event, sequence=3, output_tokens=5, duration_ms=12),
+        ],
     )
     obj = dict(world_id="w", turn_id="t", attempts=[attempt])
 
@@ -315,6 +320,16 @@ def test_separate_usage_receipt():
         bad[idx].update(change)
         with pytest.raises(ValueError):
             read(bad)
-    for bad in [first[1:], first + [first[-1]], [first[0]] + first, first[2:]]:
+    for bad in [
+        first[1:],
+        first + [first[-1]],
+        [first[0]] + first,
+        first[2:],
+        first[:-1],
+        first[:2] + first[3:],
+        first + series("b", 5)[:-1],
+        [first[-1]],
+        [first[1], first[2]],
+    ]:
         with pytest.raises(ValueError):
             read(bad)
