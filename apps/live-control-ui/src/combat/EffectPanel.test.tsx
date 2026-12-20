@@ -26,8 +26,12 @@ it('tracks damage, adjudicates a check and ends concentration',()=>{
   click('Start effect');
   fill('Damage taken','8');
   click('Queue check only');
+  fill('DC','10000');
+  click('Save this occurrence');
+  expect(screen.getByRole('alert').textContent).toContain('DC');
   fill('DC','14');
   click('Save this occurrence');
+  expect(screen.queryByText('Save this occurrence')).toBeNull();
   click('Failure');
   expect(screen.queryByText('End Fog')).toBeNull();
   expect(screen.getByText(/failure 14/)).toBeTruthy();
@@ -47,4 +51,11 @@ it('requires targets and distinguishes round steps from turns',()=>{
   click('End Scorch');
   click('Confirm end');
   expect(screen.queryByText('End Scorch')).toBeNull();
+});
+
+it('distinguishes creatures with the same name by roster position',()=>{
+  const {draft}=manualCombatRecord();
+  draft.entities.push({...draft.entities[0],id:'second'});
+  render(<EffectPanel draft={draft} source="second" close={()=>{}} commit={()=>true}/>);
+  expect(screen.getAllByLabelText('Crew · #1')[0]).not.toBe(screen.getAllByLabelText('Crew · #2')[0]);
 });

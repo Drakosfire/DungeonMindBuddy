@@ -5,9 +5,15 @@ import {planEffectEnd,type EffectInstruction,type OngoingEffect} from './ongoing
 
 export type Change = (make:()=>AnyCombatDraft)=>boolean;
 
+export function actorLabel(draft:AnyCombatDraft,id:string) {
+  const index=draft.entities.findIndex(a=>a.id===id);
+  const name=draft.entities[index]?.name;
+  return draft.entities.some((a,i)=>i!==index&&a.name===name)?name+' · #'+(index+1):name;
+}
+
 export function consequence(draft:AnyCombatDraft,id:string) {
   const plan=planEffectEnd(draft.effects!.active,id);
-  const names=(ids:string[])=>ids.map(key=>draft.entities.find(a=>a.id===key)?.name).join(', ');
+  const names=(ids:string[])=>ids.map(key=>actorLabel(draft,key)).join(', ');
   const targets=[...new Set(plan.ended.flatMap(row=>row.target_ids))];
   return 'Ends '+plan.ended.map(row=>row.name).join(', ')+'. '+
     (targets.length?'Releases '+names(targets)+'. ':'')+
@@ -60,7 +66,7 @@ export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;so
   const pick=(field:'target_ids'|'summon_ids')=>draft.entities.map(actor=>
     <label key={actor.id}><input type="checkbox" checked={item[field].includes(actor.id)}
       onChange={e=>patch({[field]:e.target.checked?[...item[field],actor.id]:item[field].filter(id=>id!==actor.id)})}/>
-      {actor.name}</label>);
+      {actorLabel(draft,actor.id)}</label>);
   return <form onSubmit={e=>{
     e.preventDefault();
     if(change(()=>{
@@ -81,7 +87,7 @@ export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;so
       <textarea aria-label="Notes" maxLength={1000} value={item.notes} onChange={e=>patch({notes:e.target.value})}/>
       <select aria-label="Owner" value={item.owner_id??''} onChange={e=>patch({owner_id:e.target.value||null})}>
         <option value="">Independent</option>{active.map(row=><option key={row.id} disabled={blocked.has(row.id)}
-          value={row.id}>Ends with {row.name} · {draft.entities.find(a=>a.id===row.source_id)?.name}</option>)}</select>
+          value={row.id}>Ends with {row.name} · {actorLabel(draft,row.source_id)}</option>)}</select>
       <fieldset><legend>Linked summons</legend>{pick('summon_ids')}</fieldset>
     </details>
     {item.instructions.map((step,i)=><Instruction key={i} step={step}

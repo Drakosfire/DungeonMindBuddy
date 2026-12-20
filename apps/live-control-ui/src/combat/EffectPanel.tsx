@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AnyCombatDraft} from './ManualCombatTypes';
-import {EffectAuthor,consequence,trigger,type Change} from './EffectAuthor';
+import {actorLabel,EffectAuthor,consequence,trigger,type Change} from './EffectAuthor';
 import {damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
@@ -11,13 +11,13 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
   const [resource,choose]=useState('');
   const parent=draft.effects!.active.find(item=>item.id===row.effect_id)!;
   const action=promptAction(parent,row);
-  const actor=draft.entities.find(item=>item.id===row.actor_id)!;
+  const dirty=edited.dc!==row.dc||edited.amount!==row.amount||edited.instruction!==row.instruction;
   const amount=action==='damage'||action==='healing';
   const apply=(result:'success'|'failure'|'applied'|'skipped')=>change(()=>resolvePrompt(
     result==='skipped'?draft:editPrompt(draft,edited),row.id,
     {result,resource,value:amount?Number(edited.amount):undefined}));
   return <fieldset>
-    <legend>{actor.name} · {parent.name} · {action}</legend>
+    <legend>{actorLabel(draft,row.actor_id)} · {parent.name} · {action}</legend>
     {row.damage!==null&&<strong>{row.damage} damage</strong>}
     <input aria-label="This instruction" value={edited.instruction} maxLength={160}
       onChange={e=>set({...edited,instruction:e.target.value})}/>
@@ -37,7 +37,7 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
     {action==='save'?<><button onClick={()=>apply('success')}>Success</button>
       <button onClick={()=>apply('failure')}>Failure</button></>:<button onClick={()=>apply('applied')}>{amount?'Apply':'Done'}</button>}
     <button onClick={()=>apply('skipped')}>Skip</button>
-    {edited!==row&&<button onClick={()=>change(()=>editPrompt(draft,edited))}>Save this occurrence</button>}
+    {dirty&&<button onClick={()=>change(()=>editPrompt(draft,edited))}>Save this occurrence</button>}
   </fieldset>;
 }
 
@@ -53,7 +53,7 @@ export function EffectPanel({draft,source,commit,close}:{
   const expired=expiredIds(active);
   const shown=active.filter(row=>!source||row.source_id===source||row.target_ids.includes(source)||row.summon_ids.includes(source));
   const [adding,add]=useState(!!source&&!shown.length);
-  const name=(id:string)=>draft.entities.find(actor=>actor.id===id)?.name;
+  const name=(id:string)=>actorLabel(draft,id);
   const change:Change=make=>{
     try {
       if(!commit(make())) throw new Error('Could not save. Check the encounter and try again.');
