@@ -320,6 +320,27 @@ export function suggestionBasis(value:unknown,world:string):value is SuggestionB
     && Number.isSafeInteger(b.object_revision) && b.object_revision>0 && Number.isSafeInteger(b.revision_n) && b.revision_n>0
     && typeof b.content_sha256==="string" && /^[a-f0-9]{64}$/.test(b.content_sha256);
 }
+type BuildBasis=import("./types").WorldBuildAgentTurnRequestV1["primary_work"];
+export type BuildSuggestionReference={
+  action:string;turn:string;revision:number;documentId:string;pageRevision:string|null;contentSha256:string|null;
+};
+export function buildSuggestionBasis(value:unknown):value is BuildBasis {
+  if(!exactObject(value,["kind","object_id","expected_revision","expected_content_sha256"])) return false;
+  const b=value as BuildBasis;
+  return b.kind==="build" && typeof b.object_id==="string" && !!b.object_id.trim()
+    && Number.isSafeInteger(b.expected_revision) && b.expected_revision>0
+    && typeof b.expected_content_sha256==="string" && /^[a-f0-9]{64}$/.test(b.expected_content_sha256);
+}
+export function buildSuggestionReference(row:ActiveConversationMessages["messages"][number]):BuildSuggestionReference|undefined {
+  const {build_suggestion_id:action,build_suggestion_basis:basis,turn_id:turn,revision}=row;
+  const work=row.provenance.primary_work;
+  if(!action) return;
+  if(basis) return {action,turn,revision,documentId:basis.object_id,
+    pageRevision:String(basis.expected_revision),contentSha256:basis.expected_content_sha256};
+  if(work.kind==="build" && work.object_id) return {action,turn,revision,documentId:work.object_id,
+    pageRevision:work.revision,contentSha256:work.content_sha256};
+}
+
 export type SuggestionReference=Pick<ActiveConversationMessages["messages"][number],
   "turn_id"|"idempotency_key"|"sequence"|"revision"|"user_text"|"assistant_text"|"plan_review_state"|"plan_suggestion_id"|"plan_suggestion_basis">
   & {provenance?:import("./types").AgentConversationTurnProvenanceV1};
@@ -328,7 +349,7 @@ export type SuggestionReference=Pick<ActiveConversationMessages["messages"][numb
 export interface ActiveConversationMessages {
   schema: 'dmb_active_conversation_messages_v4' | 'dmb_active_conversation_messages_v5'; world_id: string; conversation_state: 'active' | 'absent';
   conversation_id: string | null; active_conversation_id: string | null; pointer_revision: number;
-  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; build_suggestion_id?: string; plan_suggestion_id?: string; plan_suggestion_basis?: SuggestionBasis; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; conversation_draft_count?: number; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
+  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; build_suggestion_id?: string; build_suggestion_basis?: BuildBasis; plan_suggestion_id?: string; plan_suggestion_basis?: SuggestionBasis; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; conversation_draft_count?: number; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
 // A tab can outlive the worker that validated its active history. A focus hint
@@ -424,7 +445,7 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
     || (v.conversation_state === 'active' ? !uuid(v.conversation_id) || v.active_conversation_id !== v.conversation_id
       : v.conversation_id !== null || v.active_conversation_id !== null || v.messages.length !== 0 || v.next_before_sequence !== null)) throw new Error('Active message page has a different owner.');
   let last = 0; for (const t of v.messages) {
-if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_count') ? ['conversation_draft_count'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_id') ? ['build_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_id') ? ['plan_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_basis') ? ['plan_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
+if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_count') ? ['conversation_draft_count'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_id') ? ['build_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_basis') ? ['build_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_id') ? ['plan_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_basis') ? ['plan_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
       || before !== undefined && t.sequence >= before || !isConversationLifecycle(t.status)
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
@@ -456,7 +477,17 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
     if ('plan_suggestion_basis' in t && (!('plan_suggestion_id' in t) || !suggestionBasis(t.plan_suggestion_basis,world)
       || t.provenance.primary_work?.resolution!=='absent' || t.provenance.primary_work.kind!=null))
       throw new Error('Invalid Adventure suggestion origin.');
-    if ('build_suggestion_id' in t && (v.schema !== 'dmb_active_conversation_messages_v5'
+    if ('build_suggestion_basis' in t) {
+      // A damaged optional link cannot suppress the saved answer.
+      if (v.schema!=='dmb_active_conversation_messages_v5' || t.status!=='completed'
+          || t.provenance.surface_id!=='build' || t.provenance.surface_resolution!=='resolved'
+          || t.provenance.primary_work?.resolution!=='absent' || t.provenance.primary_work.kind!=null
+          || t.build_suggestion_id!==t.idempotency_key || !buildSuggestionBasis(t.build_suggestion_basis)
+          || t.provenance.direct_graph_write || t.provenance.capability_reply || t.conversation_draft_count) {
+        delete t.build_suggestion_id;
+        delete t.build_suggestion_basis;
+      }
+    } else if ('build_suggestion_id' in t && (v.schema !== 'dmb_active_conversation_messages_v5'
       || !uuid(t.build_suggestion_id) || t.status !== 'completed' || t.provenance.surface_id !== 'build'
       || t.provenance.surface_resolution !== 'resolved' || t.provenance.primary_work?.kind !== 'build'
       || t.provenance.primary_work.resolution !== 'resolved' || typeof t.provenance.primary_work.object_id !== 'string'

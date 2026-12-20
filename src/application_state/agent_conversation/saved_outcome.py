@@ -205,7 +205,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_count):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, suggestion=None, draft_count=0, delivery_status=None, client_thread_id=None,
+    plan_action_id=None, suggestion=None, build_link=None, draft_count=0, delivery_status=None, client_thread_id=None,
     user_question=None, previous_question=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
@@ -223,8 +223,13 @@ def project_saved_turn(
     roster = getattr(meta, "prepared_roster", None) if completed else None
     passage = saved_passage_link(meta) if completed else None
     preview = delivery_preview(turn) if completed and isinstance(turn, types.Turn) else None
+    attachments = list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0))
+    if completed and build_link:
+        attachments.append(dict(kind="action", family="build_authoring",
+                                action_id=build_link["build_suggestion_id"], turn_id=str(meta.turn_id)))
     return {
         "schema": "dmb_saved_turn_v1",
+        **(build_link if completed and build_link else {}),
         **(suggestion or {}),
         "world_id": meta.world_id,
         "conversation_id": str(meta.conversation_id),
@@ -247,7 +252,7 @@ def project_saved_turn(
         "failure_code": meta.failure_code,
         "provenance": meta.provenance.model_dump(mode="json"),
         **({"citation_preview": preview} if preview else {}),
-        "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_count if completed else 0)),
+        "attachments": attachments,
         "trace_ref": {"turn_id": str(meta.turn_id)},
         "retry_context": retry_context,
         "retry_lineage": retry_lineage,

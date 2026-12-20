@@ -3,7 +3,7 @@ import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import {apiFetch, getWorldTurnOutcome} from "../api/liveApi";
 import {matchesTerminalReply, type DiscussionRequest} from "../api/buildConstructionStream";
 import {postSavedDiscussion} from "../api/worldTurnApi";
-import {suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
+import {buildSuggestionBasis,suggestionBasis,isConversationGraphWriteReceipt,isPreparedRoster,isSavedPassage,validQuestion,validSavedStatblocks} from "../api/conversationLibraryApi";
 import {readSavedCitationPreview} from "../api/savedCitationPreview";
 import {isConversationLifecycle} from "../api/types";
 import {LiveApiError} from "../api/liveTransport";
@@ -121,6 +121,16 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
   }
   const actions=saved.attachments.filter(row=>row.kind==="action");
   const [drafts]=actions;
+  const basis=saved.build_suggestion_basis;
+  const original=message.origin.saved?.work;
+  const build:SavedReply["build"]=message.origin.surface==="build" && saved.status==="completed"
+    && !direct && !capability && !retry && actions.length===1 && drafts.family==="build_authoring"
+    && drafts.turn_id===saved.turn_id && drafts.action_id===saved.idempotency_key
+    && saved.build_suggestion_id===saved.idempotency_key && buildSuggestionBasis(basis)
+    && original?.kind==="build" && original.object_id===basis.object_id
+    && original.expected_revision===basis.expected_revision && original.expected_content_sha256===basis.expected_content_sha256
+    ? {action:saved.idempotency_key,turn:saved.turn_id,revision:saved.revision,documentId:basis.object_id,
+       pageRevision:String(basis.expected_revision),contentSha256:basis.expected_content_sha256} : undefined;
   const count=saved.status==="completed" && !direct && !capability && !suggestion
     && actions.length===1 && drafts.family==="chat_drafts" && drafts.turn_id===saved.turn_id
     && positive(drafts.draft_count) && drafts.draft_count<=128 ? drafts.draft_count : undefined;
@@ -128,6 +138,7 @@ export function decodeDiscussion(delivery: DiscussionLookup, saved: unknown): Sa
     ...retryDetails,
     ...(count && {conversation_draft_count:count}),
     ...(suggestion && {suggestion}),
+    ...(build && {build}),
     ...(saved.status === "completed" && validSavedStatblocks(saved.saved_statblocks,world)
       && {saved_statblocks:saved.saved_statblocks}),
     ...(saved.status === "completed" && saved.citation_preview != null && {

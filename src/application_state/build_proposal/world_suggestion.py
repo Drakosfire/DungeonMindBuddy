@@ -1,4 +1,5 @@
 """Store a reviewable copy of one verified World passage, without another writer."""
+from contextlib import contextmanager
 import logging
 
 from psycopg import Error
@@ -55,6 +56,18 @@ def _original(turn, writer):
         updated_at=turn.completed_at, claim_expires_at=turn.completed_at, authorization=authorization, proposal=proposal)
 
 
+@contextmanager
+def optional_proposal(conn):
+    """Restore the caller's timeout on success. A failed savepoint restores it on rollback."""
+    from psycopg.rows import tuple_row
+
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cursor:
+        previous = cursor.execute("SHOW lock_timeout").fetchone()[0]
+        cursor.execute("SET LOCAL lock_timeout = '100ms'")
+        yield
+        cursor.execute("SELECT set_config('lock_timeout', %s, true)", (previous,))
+
+
 def store(conn, turn):
     """An optional proposal can fail independently inside the answer transaction."""
     writer = _writer(turn)
@@ -62,18 +75,13 @@ def store(conn, turn):
         return
     try:
         record = _original(turn, writer)
-        with conn.transaction():
-            # A savepoint rolls back a failed INSERT but cannot end a lock wait.
-            # Restore the caller's timeout on success. Rollback restores it on failure.
-            previous = conn.execute("SHOW lock_timeout").fetchone()[0]
-            conn.execute("SET LOCAL lock_timeout = '100ms'")
+        with optional_proposal(conn):
             conn.execute(
                 """INSERT INTO agent.build_proposal(action_id,world_id,conversation_id,idempotency_key,revision,payload)
                    VALUES(%s,%s,%s,%s,1,%s)""",
                 (record.action_id, turn.world_id, turn.conversation_id, turn.idempotency_key,
                  Jsonb(record.model_dump(mode="json"))),
             )
-            conn.execute("SELECT set_config('lock_timeout', %s, true)", (previous,))
     except (ValueError, Error) as exc:
         # Never log the underlying exception. Validation and SQL errors may contain private draft text.
         logging.getLogger(__name__).warning("Build suggestion unavailable for turn %s (%s, %s)",

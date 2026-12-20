@@ -431,6 +431,11 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
                     AND o.world_id=%s AND o.conversation_id=%s""",
                 ([row["turn_id"] for row in page], world, conversation, world, conversation),
             ).fetchall()}
+    if metadata and retry_lineage:
+        from application_state.build_proposal.suggestion_reference import message_links
+        links = message_links(conn, world, conversation, page)
+        for row in page:
+            row["build_link"] = links.get(row["turn_id"])
     with storage_phase("history_message_projection"):
         messages = _project_message_rows(page, world, conversation, metadata, references, lineage,
                                          include_suggestions=retry_lineage)
@@ -469,6 +474,9 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                     message["conversation_draft_available"] = True
             if include_suggestions and (action := _build_suggestion_id(row, provenance)):
                 message["build_suggestion_id"] = action
+            elif (include_suggestions and row.get("build_link") and provenance.primary_work.resolution == "absent"
+                    and provenance.surface_resolution == "resolved"):
+                message.update(row["build_link"])
             if suggestion := row["plan_suggestion"]:
                 if suggestion["state"] in ("applied", "discarded"):
                     message["plan_review_state"] = suggestion["state"]
@@ -756,6 +764,8 @@ def _project_saved_turns(conn, world, owner, turns):
               AND revision = draft_number GROUP BY turn_id""",
             (world, conversation, draft_candidates),
         ).fetchall())
+    from application_state.build_proposal.suggestion_reference import saved_links
+    build_links = saved_links(conn, world, conversation, turns) if active else {}
     delivery = repository.history_delivery_overrides(conn, world, metadata)
     retries = saved_turn_retries(conn, world, conversation, turns, active=active)
     return [
@@ -768,6 +778,7 @@ def _project_saved_turns(conn, world, owner, turns):
             retry_context=retry_context,
             retry_lineage=lineage,
             **plan_receipt(conn, turn, active=active),
+            build_link=build_links.get(meta.turn_id),
             draft_count=draft_counts.get(meta.turn_id, 0),
         )
         for turn, meta, (retry_context, lineage) in zip(turns, metadata, retries, strict=True)

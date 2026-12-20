@@ -1,22 +1,19 @@
 import {useEffect,useLayoutEffect,useState} from "react";
 import {readBuildSuggestion,type BuildProposalRecord} from "../api/buildDocumentProposalApi";
 import type {VariantPagePlacement} from "./ConversationDraftEditor";
-import type {ActiveConversationMessages} from "../api/conversationLibraryApi";
+import type {BuildSuggestionReference} from "../api/conversationLibraryApi";
 import {BuildPageProposal} from "../buildSurface/BuildPageProposal";
 import {BuildProposalCitations,BuildPrompt} from "../planSurface/components/BuildProposalEvidence";
 
-type Message=ActiveConversationMessages["messages"][number];
-
 export function BuildSuggestion({world,conversation,pointer,message,target,onDraft,close}:{
-  world:string; conversation:string; pointer:number; message:Message; target:VariantPagePlacement;
+  world:string; conversation:string; pointer:number; message:BuildSuggestionReference; target:VariantPagePlacement;
   onDraft:(key:string,editing:boolean)=>void; close:()=>void;
 }) {
   const [proposal,setProposal]=useState<BuildProposalRecord>();
   const [outcome,setOutcome]=useState<"applied"|"discarded"|"inserted">();
   const [failed,setFailed]=useState(false);
   const {documentId,bridge}=target;
-  const {build_suggestion_id:action,turn_id:turn,revision,provenance}=message;
-  const work=provenance.primary_work;
+  const {action,turn,revision,pageRevision,contentSha256}=message;
   useLayoutEffect(()=>{
     if (failed || outcome) return;
     const key="build-review:"+turn;
@@ -33,7 +30,7 @@ export function BuildSuggestion({world,conversation,pointer,message,target,onDra
       try {
         const {record,review_state}=await readBuildSuggestion({
           world,conversation,turn,revision,action,documentId,pointer,
-          pageRevision:work.revision,contentSha256:work.content_sha256,
+          pageRevision,contentSha256,
         },signal);
         if (signal.aborted) return;
         if (review_state==="applied" || review_state==="discarded") setOutcome(review_state);
@@ -45,7 +42,7 @@ export function BuildSuggestion({world,conversation,pointer,message,target,onDra
     }
     void open();
     return ()=>controller.abort();
-  },[action,world,conversation,turn,revision,documentId,pointer,work.revision,work.content_sha256]);
+  },[action,world,conversation,turn,revision,documentId,pointer,pageRevision,contentSha256]);
 
   if (outcome) return <p role="status">{outcome==="discarded" ? "Suggestion discarded."
     : outcome==="inserted" ? "Inserted into the draft." : "Suggestion applied to the page."}</p>;

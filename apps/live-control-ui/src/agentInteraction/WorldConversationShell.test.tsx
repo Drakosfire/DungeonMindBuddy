@@ -90,6 +90,7 @@ const choiceKey="718d230c-1c12-4795-b4ab-8ef21ef13614";
 let effect:"drafts"|"sheet"|"foreign-sheet"|"roster"|"graph"|"passage"|"choice"|"search"|"preview"|undefined;
 let cited:Awaited<ReturnType<typeof savedCitationPreviewFixture>>|undefined;
 let nextSuggestion:ReturnType<typeof authoredFixture>|undefined;
+let nextBuild:{turn:string;action:string}|undefined;
 let loseTerminal = false;
 let barrier:Promise<void> | undefined;
 let requestDraft:Promise<void> | undefined;
@@ -99,7 +100,7 @@ const receipts:unknown[]=[];
 const drafts:unknown[] = [];
 beforeEach(()=>{
   cited=undefined;
-  nextSuggestion=undefined;
+  nextSuggestion=nextBuild=undefined;
   loseTerminal=false;
   effect=undefined;
   scope.routing=false;
@@ -140,12 +141,16 @@ beforeEach(()=>{
     const thread = active;
     const offer=nextSuggestion;
     nextSuggestion=undefined;
-    const turn_id = offer?.origin.turn_id ?? crypto.randomUUID();
-    const answer = offer?.replacement_markdown ?? cited?.answer ?? "Reply " + requests.length;
+    const build=nextBuild;
+    nextBuild=undefined;
+    const turn_id = build?.turn ?? offer?.origin.turn_id ?? crypto.randomUUID();
+    const answer = build ? "The suggestion is ready." : offer?.replacement_markdown ?? cited?.answer ?? "Reply " + requests.length;
     const row = {turn_id,citation_preview:cited?.preview ?? null,user_text:message,assistant_text:answer,sequence:requests.length,
       idempotency_key:crypto.randomUUID(),revision:2,status:"completed",provenance:{
         world_id:scope.world,surface_id:surface.surface_id,surface_instance_id:surface.instance_id,
         surface_resolution:"resolved",primary_work:{resolution:"absent"}}};
+    if (build) Object.assign(row,{idempotency_key:build.action,revision:4,
+      build_suggestion_id:build.action,build_suggestion_basis:request.origin_work?.work});
     if (offer) Object.assign(row,{idempotency_key:offer.origin.idempotency_key,revision:3,
       plan_suggestion_id:offer.origin.action_id,plan_suggestion_basis:offer.origin.basis});
     if (effect==="sheet" || effect==="foreign-sheet") {
@@ -183,7 +188,7 @@ beforeEach(()=>{
       conversation:{conversation_id:thread},answer:{text:answer},saved_turn:{...row,...(answerTo?{previous_question:answerTo}:{}),
         schema:"dmb_saved_turn_v1",client_thread_id:key,client_turn_id:key,world_id:scope.world,
         conversation_id:thread,trace_ref:{turn_id},attachments:offer?[{turn_id,kind:"action",family:"plan_authoring",
-          action_id:offer.origin.action_id}]:chatDrafts?[{turn_id,kind:"action",family:"chat_drafts",draft_count:2}]:[]}};
+          action_id:offer.origin.action_id}]:build?[{turn_id,kind:"action",family:"build_authoring",action_id:build.action}]:chatDrafts?[{turn_id,kind:"action",family:"chat_drafts",draft_count:2}]:[]}};
     const stream = new ReadableStream<Uint8Array>({async start(controller) {
       const emit = (event:object) => controller.enqueue(new TextEncoder().encode("data: "+JSON.stringify({
         schema:"dmb_build_turn_stream_v1",client_turn_id:key,...event})+"\n\n"));
@@ -1591,7 +1596,7 @@ it.each(["graph","passage"] as const)("keeps the original %s receipt and Undo ac
   expect(requests).toHaveLength(2);
 });
 
-it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discarded"])(
+it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discarded","delivered","lost","reloaded"])(
   "opens a saved Build proposal only on its exact page (%s)",async mode=>{
   vi.stubGlobal("crypto",webcrypto);
   const page=new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>Before</p><p>After</p>"});
@@ -1640,9 +1645,25 @@ it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discard
   const current=(id="bridge")=><StrictMode><WorldWorkspaceLayout route="build" pageAdmitted Conversation={RegisteredWorldConversation}>
     <SavedBuild revision={3} documentId={id} bridge={bridge}/>
   </WorldWorkspaceLayout></StrictMode>;
-  const view=render(current("another"));
+  const live=["delivered","lost","reloaded"].includes(mode);
+  const editable=mode==="edit"||live;
+  if (live) {
+    saved.length=0;
+    nextBuild={turn,action};
+    loseTerminal=mode==="lost";
+  }
+  let view=render(current(live?"bridge":"another"));
   const control={name:"Review Build suggestion"};
   try{
+    if (live) {
+      await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+      send("Add a lamp.");
+      await screen.findByRole("button",control);
+      if (mode==="reloaded") {
+        view.unmount();
+        view=render(current("another"));
+      } else view.rerender(current("another"));
+    }
     await screen.findByText("The suggestion is ready.");
     expect(screen.queryByRole("button",control)).toBeNull();
     view.rerender(current());
@@ -1659,7 +1680,7 @@ it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discard
       await act(async()=>release());
       view.rerender(current());
       await screen.findByRole("button",control);
-    }else if(mode==="edit"){
+    }else if(editable){
       await screen.findByRole("textbox",{name:"Suggestion text"});
       expect(restore).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByRole("button",{name:"Close suggestion review"}));
@@ -1667,14 +1688,14 @@ it.each(["edit","navigated","stale","wrong turn","wrong page","applied","discard
     }else if(mode==="applied"||mode==="discarded"){
       await screen.findByText(mode==="applied"?"Suggestion applied to the page.":"Suggestion discarded.");
     }else await screen.findByText("Buddy couldn’t verify this saved suggestion.");
-    expect(operations).toEqual(mode==="edit"?["open"]:[]);
-    if (mode!=="edit") expect(restore).not.toHaveBeenCalled();
+    expect(operations).toEqual(editable?["open"]:[]);
+    if (!editable) expect(restore).not.toHaveBeenCalled();
     expect(change).not.toHaveBeenCalled();
     expect(JSON.stringify(page.getJSON())).toEqual(captured.editorJson);
     send("Why a copper lamp?");
     await screen.findByText("Reply saved.");
     expect(opens).toHaveLength(1);
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(live?2:1);
   }finally{
     release();
     view.unmount();
