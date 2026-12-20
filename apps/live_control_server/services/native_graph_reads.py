@@ -549,7 +549,8 @@ def _resolve_episode_campaign_focus(shape, objects, assertions, read, *, selecti
 def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
-                  measure_work=None, resolve_event_source_scope=False, authored_only=False):
+                  measure_work=None, resolve_event_source_scope=False, authored_only=False,
+                  world_attachments=False):
     _require_gm(principal)
     from apps.live_control_server.services.hosted_native_graph_access import require_guest_read_access
     require_guest_read_access(principal, managed_world_id)
@@ -575,6 +576,9 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     if authored_references is not None and any(
             (ref.native_world_id, ref.binding_version) != (bound.native_world_id, bound.binding_version)
             for ref in object_selections(authored_references)):
+        if world_attachments:
+            return None, NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
+                reason='native_graph_binding_unavailable')
         raise ValueError('Authored reference World binding changed')
     if source_context is not None:
         if repository is not None and repository is not source_context.repository:
@@ -659,14 +663,21 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         prefetch_entities(at_revision, (entity_id,), context)
         return entities_by_revision[at_revision, entity_id]
 
+    unavailable_nodes = set()
     if authored_references is not None:
         for ref in object_selections(authored_references):
             if repo.get_revision(space, ref.graph_revision) is None:
+                if world_attachments:
+                    unavailable_nodes.add(ref.node_id)
+                    continue
                 raise ValueError('Authored selection snapshot is unavailable')
             origin = (pinned if ref.graph_revision == revision_id else
                 statements._context(repo, space, ref.graph_revision, None, 'gm', scope_mode='world'))
             selected = read_entity(ref.graph_revision, ref.node_id, origin)
             if not selected.found or selected.completeness.status != 'complete':
+                if world_attachments:
+                    unavailable_nodes.add(ref.node_id)
+                    continue
                 raise ValueError('Authored entity is unavailable in its selection snapshot')
     if authored_only:
         gaps, discovered = [], ()
@@ -734,6 +745,12 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     targets = []
     if authored_references is not None:
         for ref in object_selections(authored_references):
+            if ref.node_id in unavailable_nodes:
+                missing = 'native_authored_entity_unavailable'
+                gaps.append(missing)
+                targets.append(NativeAuthoredTargetV1(node_id=ref.node_id, selection_revision_id=ref.graph_revision,
+                    matches=(), assertion_matches=(), status='unavailable', gap_codes=(missing,)))
+                continue
             target_matches, target_assertions, target_gaps, entities = _entity_catalog(
                 (ref.node_id,), pinned, space=space, revision_id=revision_id,
                 scope_mode=scope_mode, campaign_id=campaign_id, read_entity=read_entity,

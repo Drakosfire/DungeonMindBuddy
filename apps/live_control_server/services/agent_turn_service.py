@@ -6046,7 +6046,7 @@ def _submitted_turn_intent(
     )
     if request.world_question:
         return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work,
-                                     pending_scene=request.pending_scene)
+                                     authored_references=request.authored_references, pending_scene=request.pending_scene)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -7806,10 +7806,12 @@ def execute_agent_turn(
                 or original.conversation_id != request.conversation_baseline.expected_active_conversation_id
                 or original.revision != discussion_retry.revision or prior.message != request.message
                 or prior.surface_id != request.surface.surface_id or prior.surface_instance_id != request.surface.instance_id
-                or request.origin_work is not None and request.origin_work != prior.origin_work):
+                or request.origin_work is not None and request.origin_work != prior.origin_work
+                or request.authored_references is not None and request.authored_references != prior.authored_references):
             raise AgentTurnServiceError("The saved question has changed.", code="discussion_retry_unavailable",
                                         status_code=409, provider_dispatched=False)
-        request = request.model_copy(update={"origin_work": prior.origin_work})
+        request = request.model_copy(update={"origin_work": prior.origin_work,
+                                             "authored_references": prior.authored_references})
         submitted_request = request
     # A question-only retry stays under ordinary Build retry validation,
     # even if the original message used a Graph command.
@@ -8605,7 +8607,7 @@ def execute_agent_turn(
             NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
         defer_discussion = ((request.surface.surface_id == 'play' or request.world_question) and (
-            durable_turn is None and request.retry_of is None and request.authored_references is None
+            durable_turn is None and request.retry_of is None and (request.world_question or request.authored_references is None)
             or type(retained_pending) is NativePlayWorldPendingV1
         ))
         resumes_plan = type(retained_pending) is NativePlanGraphQueryPendingV1

@@ -387,6 +387,9 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         from .build_related_pages import ROLE, records
         from .world_session_answers import selected_records, writer_records
         from .world_statblock_selection import writer_records as sheet_records
+        from .authored_graph_references import model_reference_choices
+        if selections := model_reference_choices(execution):
+            frame["selected_references"] = selections
         if sheets := sheet_records(execution):
             frame["saved_statblocks"] = sheets
         if selected_records(execution):
@@ -562,6 +565,9 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 keys.add("saved_statblocks")
             if selected_records(execution):
                 keys.add("completed_sessions")
+            from .authored_graph_references import model_reference_choices
+            if model_reference_choices(execution):
+                keys.add("selected_references")
             if requested_saved_origin(execution):
                 keys.add("saved_work")
             if execution.policy.action.intent.working_text is not None or requested_draft_origin(execution):

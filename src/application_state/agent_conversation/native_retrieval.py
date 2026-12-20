@@ -702,7 +702,12 @@ def validate_decision_phases(execution):
     from .authored_graph_references import (
         native_references, object_selections, AuthoredSourceReferenceV1, BuildAuthoredReferenceAuthorizedV2, BuildAuthoredReferenceReadV2)
     references = native_references(execution) if native_action is not None else None
+    from .authored_graph_references import world_preparation, WorldSourceUnavailableV1
+    from .native_plan_statements import NativePlanQueryUnavailableV1
+    prepared = world_preparation(execution) if references else None
     pending_author_nodes = {ref.node_id for ref in object_selections(references)}
+    if prepared and type(prepared.query) is NativePlanQueryUnavailableV1:
+        pending_author_nodes.clear()
     pending_author_sources = {index for index, ref in enumerate(() if references is None else references.references)
                               if isinstance(ref, AuthoredSourceReferenceV1)}
     retrieval_started = False
@@ -825,7 +830,9 @@ def validate_decision_phases(execution):
                                 and event.play_intent_opening is True)
                 if play_opening and (native_action is None or native_action.surface_id != "play" or auth is not None):
                     raise ValueError("Play intent authorization requires the first Play decision")
-                if ((pending_author_nodes or pending_author_sources) and not play_opening
+                world_opening = (native_action is not None and native_action.surface_id == "world"
+                                 and type(event) is NativeRetrievalAuthorizedV1 and event.sequence == 0)
+                if ((pending_author_nodes or pending_author_sources) and not play_opening and not world_opening
                         and not isinstance(event, t.PlanRequestedWorkAuthorizedV1)):
                     raise ValueError('Native retrieval requires settled author-requested reads')
                 semantic_auth = isinstance(event, t.PlanRequestedWorkAuthorizedV1)
@@ -1001,7 +1008,18 @@ def validate_decision_phases(execution):
             selected = event
             if event.operation == "finish_retrieval":
                 retrieval_finished = True
-        elif isinstance(event, t.NativeAuthoredSourceReadV1):
+        elif isinstance(event, WorldSourceUnavailableV1) and event.authorization_event_id is not None:
+            key = (BuildAuthoredReferenceAuthorizedV2, event.authorization_event_id)
+            if not prepared or key not in pending_sources or event.reference_index >= len(references.references):
+                raise ValueError("Unavailable World object lacks its pending read")
+            pending_sources.remove(key)
+            node = getattr(references.references[event.reference_index], "node_id", None)
+            if node not in pending_author_nodes:
+                raise ValueError("Unavailable World object differs from its pending selection")
+            pending_author_nodes.remove(node)
+        elif isinstance(event, (t.NativeAuthoredSourceReadV1, WorldSourceUnavailableV1)):
+            if prepared and event.reference_index not in pending_author_sources:
+                raise ValueError("World source selection was already resolved")
             if references is None or writer is not None or (
                 retrieval_finished and not (type(selected) is NativePlayIntentSelectedV1
                     and not selected.defers_source_reads)

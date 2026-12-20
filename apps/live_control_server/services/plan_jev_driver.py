@@ -413,6 +413,10 @@ class PlanJevDriver:
             self._refresh_related_catalog()
         observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
+        if adapter.request.world_question and adapter.request.authored_references:
+            from .native_authored_references import acquire, capture_input
+            capture_input(adapter)
+            acquire(adapter)
 
     def _apply_admitted(self, dispatch, selected):
         measure = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)

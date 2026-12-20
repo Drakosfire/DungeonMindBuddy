@@ -350,7 +350,7 @@ class AgentTurnRequest(BaseModel):
             self.origin_work.validate_origin(self.surface.surface_id)
         if self.surface.surface_id == "workspace" and (
             not self.world_question or self.selected_knowledge is not None
-            or self.authored_references is not None or self.build_authored_references is not None
+            or self.build_authored_references is not None
         ):
             raise ValueError("A workspace origin only identifies an independent World conversation")
         if self.working_text is not None:
@@ -392,7 +392,13 @@ class AgentTurnRequest(BaseModel):
                     or getattr(self.plan_context_policy, "schema_", None) != "dmb_plan_context_policy_v2"):
                 raise ValueError("Explicit Plan operation requires its actual saved Plan and current native policy")
         if self.authored_references is not None:
-            if self.surface.surface_id == 'play':
+            if self.world_question:
+                if (self.owner_scope is None or self.owner_scope.kind != "world"
+                        or self.selected_knowledge is not None or self.graph_selection is not None
+                        or self.native_statement_selection is not None or self.build_authored_references is not None
+                        or self.plan_context_policy is not None or not self.authored_references.references):
+                    raise ValueError("World references require the original independent World question")
+            elif self.surface.surface_id == 'play':
                 if (self.owner_scope is None or self.owner_scope.kind != 'world'
                         or self.primary_work is None or self.primary_work.kind != 'run'
                         or self.play_target is None or self.graph_request.mode != 'world'
