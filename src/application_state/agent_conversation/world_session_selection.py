@@ -4,11 +4,10 @@ from uuid import UUID
 
 from pydantic import Field
 
-from .model_markdown import project_retained_source_markdown
 from .native_play_source_settlement import NativePlaySourceSettledV1
 from .native_statement_input import Strict
 from .rules_authority_types import canonical_sha256
-from .world_session_records import SessionRecord
+from .world_session_records import SessionRecord, visible_session_title
 
 
 PREFIX = "completed-session:"
@@ -49,7 +48,7 @@ def candidates(events):
     return tuple(
         RetrievalCandidate(
             handle=handle,
-            label=f"{project_retained_source_markdown(row.title) or 'Session'} · ended {row.ended_at.isoformat()}",
+            label=f"{visible_session_title(row)} · ended {row.ended_at.isoformat()}",
             kind=DESCRIPTIONS[kind],
         )
         for handle, (row, kind) in choices(catalog(events)).items() if handle not in opened

@@ -1385,6 +1385,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             for session in settlement.world_sessions.sessions:
                 for call in [*decisions.calls, *wire.calls]:
                     assert str(session.run_id) not in call.content.decode()
+                    assert b"private-scope" not in call.content
                     assert b"Private session note" not in call.content and b"Private closing thoughts" not in call.content
         assert not readonly_batch_enabled(execution, before_sequence=settlement.sequence)
         assert readonly_batch_enabled(execution, before_sequence=settlement.sequence + 1)
@@ -2048,6 +2049,13 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
 
     monkeypatch.setattr(editions, "WORLD", "managed")
     monkeypatch.setattr(sessions, "WORLD", "managed")
+    if surface == "build":
+        from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+        from uuid import uuid4
+
+        title = "A" * 176 + f" [prior](/play?world=private-scope&run={uuid4()}&evidence_revision=2)"
+        monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(
+            markdown=f"# {title}\n\n{V2_SOURCE_MARKDOWN}"))
     run = sessions.ended_session("The ferryman joined.", "The Watcher stayed home.")
     actual = campaign_session.read_campaign_session
     opened = []
@@ -2079,6 +2087,10 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     assert read["include_preparation"] == (kind == "preparation")
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
+    if surface == "build":
+        from application_state.agent_conversation.world_session_records import visible_record
+        assert len(event.record.session.title) == 240
+        assert "private-scope" not in visible_record(event.record)["title"]
     if kind == "stale":
         assert event.record is None
         assert not any(e.kind == "native_read_batch_concluded_v1"
