@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from application_state.errors import ApplicationStateConflictError
 from application_state.mechanics_revisions.purge import world_statblock_manifest
 from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
-from application_state.world_catalog.purge_content import lock_world_confirmation, world_content_stamp
+from application_state.world_catalog.purge_content import lock_world_confirmation, review_world_content
 from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services.statblock_saved_revision import StatblockPurgePreflight
 from apps.live_control_server.services.world_statblock_erasure import statblock_manifest
@@ -19,6 +19,8 @@ from apps.live_control_server.services.world_statblock_inventory import (
 class LocalWorldReview:
     binding: PurgeBinding
     content_stamp: str
+    name: str
+    counts: dict[str, int]
     plans: tuple[StatblockPurgePreflight, ...]
     files: dict
 
@@ -29,8 +31,9 @@ def review_local_world(*, actor_subject: str, world_id: str) -> LocalWorldReview
         with locked_statblock_review(artifact_data_root(), world_id) as review:
             plans = plan_world_statblocks(conn, review)
             targets = provider_targets(plans)
-            return LocalWorldReview(binding, world_content_stamp(conn, binding, reviewed_statblocks=targets),
-                                    plans, statblock_manifest(binding, review, targets))
+            content = review_world_content(conn, binding, reviewed_statblocks=targets)
+            return LocalWorldReview(binding, content.stamp, content.name, content.counts, plans,
+                                    statblock_manifest(binding, review, targets))
 
 
 @contextmanager
@@ -45,10 +48,11 @@ def confirm_local_world(*, actor_subject: str, world_id: str, expected: LocalWor
             lock_world_confirmation(conn, binding)
             targets = confirm_world_statblocks(conn, review, expected.plans)
             files = statblock_manifest(binding, review, targets)
-            stamp = world_content_stamp(conn, binding, reviewed_statblocks=targets)
-            if files != expected.files or stamp != expected.content_stamp:
+            content = review_world_content(conn, binding, reviewed_statblocks=targets)
+            if (files != expected.files or content.stamp != expected.content_stamp
+                    or content.name != expected.name or content.counts != expected.counts):
                 raise ApplicationStateConflictError("World contents changed. Review deletion again.")
-            yield conn, _inventory(stamp, files, world_id, targets)
+            yield conn, _inventory(content.stamp, files, world_id, targets)
 
 
 def local_inventory(review: LocalWorldReview) -> dict:
