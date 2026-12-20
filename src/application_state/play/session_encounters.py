@@ -209,8 +209,34 @@ def cancel_creation(*, world_id, run_id, request, authorize=None):
         return _canceled(conn, world_id, run_id, request)
 
 
+def _initialize_effects(body, actor_map):
+    """Carry prepared effects into fresh play without replaying prior events."""
+    state = body.get("effects")
+    if state is None:
+        return
+    state.update(cursor=0, processed=0, pending=[], recent=[], review_summons=[])
+    for effect in state["active"]:
+        effect["source_id"] = actor_map[effect["source_id"]]
+        for field in ("target_ids", "summon_ids"):
+            effect[field] = [actor_map[actor] for actor in effect[field]]
+
+
 def initialize_draft(record, *, fresh_ids=False):
     """Preview and initialize with the same policy; only typed maximum HP heals."""
+    from pydantic import ValidationError
+    if not fresh_ids and record.draft.effects is not None:
+        # A short preparation ID may occur in hundreds of links. Validate
+        # the actual UUID-width representation before offering this start.
+        try:
+            _initialize_draft(record, fresh_ids=True)
+        except ValidationError as exc:
+            raise ApplicationStateValidationError(
+                "Prepared effects exceed fresh encounter limits. Reduce links before starting."
+            ) from exc
+    return _initialize_draft(record, fresh_ids=fresh_ids)
+
+
+def _initialize_draft(record, *, fresh_ids):
     from uuid import uuid4
     from application_state.combat_encounters.types import CombatEncounterDraft
     from application_state.combat_encounters.manual_encounters import ManualEncounterRecord, ManualEncounterDraft, empty_manual_draft
@@ -232,6 +258,7 @@ def initialize_draft(record, *, fresh_ids=False):
                 group['id'] = str(uuid4())
             group['member_ids'] = [actor_map[member] for member in group['member_ids']]
         body['turn'] = empty_manual_draft(record.ruleset, record.draft.title).turn.model_dump(mode='json')
+        _initialize_effects(body, actor_map)
         return ManualEncounterDraft.model_validate(body), actor_map, changes
     body = record.draft.model_dump(mode='json')
     actor_map = {actor['id']: str(uuid4()) if fresh_ids else actor['id'] for actor in body['entities']}
@@ -253,6 +280,7 @@ def initialize_draft(record, *, fresh_ids=False):
     for group in body['groups']:
         group['member_ids'] = [actor_map[member] for member in group['member_ids']]
     body.update(round=1, active_turn_entity_id=None, round_start_entity_id=None, provenance=[])
+    _initialize_effects(body, actor_map)
     return CombatEncounterDraft.model_validate(body), actor_map, changes
 
 

@@ -449,3 +449,74 @@ def test_draft_utf8_budget_is_explicit_and_validation_does_not_mutate_the_input(
     with pytest.raises(ValidationError, match="700 KiB"):
         ManualEncounterDraft.model_validate(payload)
     assert payload == before
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
+    from application_state.combat_encounters.types import CombatEncounterDraft
+
+    if manual:
+        draft = record().draft
+    else:
+        draft = CombatEncounterDraft(title="Crossing", entities=[dict(id="crew-a", order=1, name="A")])
+    payload = draft.model_dump(mode="json", by_alias=True)
+    assert "effects" not in payload
+    step = dict(action="save", timing="end", whose="target", instruction="Break free",
+                amount="", dc=12, ends_on_success=True)
+    effect = dict(id="a", source_id="crew-a", target_ids=["crew-a"], summon_ids=[],
+                  concentration=True, name="Focus", owner_id=None, notes="", rounds_left=2,
+                  instructions=[step])
+    check = dict(id="hit", effect_id="a", actor_id="crew-a", instruction_index=None,
+                 damage=5, dc=None, amount="", instruction="Concentration")
+    repeat = dict(check, id="repeat", instruction_index=0, damage=None)
+    result = dict(id="done", effect_name="Prior", actor_name="Removed", instruction="Heal",
+                  result="applied", value=3)
+    state = dict(active=[effect], pending=[check, repeat], recent=[result], cursor=2,
+                 processed=3, review_summons=[])
+    payload["effects"] = state
+    reopened = type(draft).model_validate_json(json.dumps(payload))
+    assert reopened.model_dump(mode="json", by_alias=True) == payload
+
+    from types import SimpleNamespace
+    from application_state.play.session_encounters import initialize_draft
+    source = record().model_copy(update={"draft": reopened}) if manual else SimpleNamespace(draft=reopened)
+    fresh, mapping, _ = initialize_draft(source, fresh_ids=True)
+    assert mapping["crew-a"] != "crew-a"
+    assert fresh.effects.active[0].source_id == mapping["crew-a"]
+    assert fresh.effects.active[0].target_ids == [mapping["crew-a"]]
+    assert fresh.effects.pending == fresh.effects.recent == []
+    assert fresh.effects.cursor == fresh.effects.processed == 0
+    assert reopened.model_dump(mode="json", by_alias=True) == payload
+    for change in [
+        dict(active=[effect, dict(effect, id="b")]),
+        dict(active=[dict(effect, owner_id="a")]),
+        dict(active=[dict(effect, source_id="missing")]),
+        dict(active=[dict(effect, target_ids=["crew-a", "crew-a"])]),
+        dict(active=[dict(effect, concentration=False)]),
+        dict(active=[dict(effect, instructions=[dict(step, timing="round")])]),
+        dict(active=[dict(effect, instructions=[dict(step, action="damage")])]),
+        dict(review_summons=["gone"]), dict(cursor=4), dict(cursor=True),
+        dict(pending=[dict(check, id="done")]), dict(pending=[dict(check, damage=None)]),
+        dict(pending=[dict(repeat, instruction_index=1)]), dict(pending=[dict(repeat, actor_id="gone")]),
+        dict(pending=[dict(check, effect_id="missing")]),
+    ]:
+        with pytest.raises(ValidationError):
+            type(draft).model_validate(dict(payload, effects={**state, **change}))
+
+
+def test_manual_preview_rejects_effect_links_that_exceed_fresh_id_budget():
+    from application_state.play.session_encounters import initialize_draft, ApplicationStateValidationError
+
+    ids = [str(i) for i in range(100)]
+    active = [dict(id=i, name="Ward", source_id=i, target_ids=ids, summon_ids=ids,
+                   owner_id=None, concentration=True, notes="", rounds_left=None,
+                   instructions=[]) for i in ids]
+    prepared = record()
+    draft = ManualEncounterDraft(title="Many wards", entities=[participant(i) for i in ids],
+                                 effects=dict(active=active, pending=[], recent=[], review_summons=[],
+                                              cursor=0, processed=0))
+    source = prepared.model_copy(update={"draft": draft})
+    with pytest.raises(ApplicationStateValidationError, match="fresh encounter limits"):
+        initialize_draft(source)
+    with pytest.raises(ValidationError, match="700 KiB"):
+        initialize_draft(source, fresh_ids=True)

@@ -12,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from application_state.combat_encounters.effects import EncounterEffects
 from application_state.combat_encounters.rulesets import CombatRulesetConfig
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
 from application_state.world_mechanics.types import MechanicsLocator
@@ -293,6 +294,7 @@ class CombatEncounterDraft(BaseModel):
     active_turn_entity_id: str | None = Field(default=None, max_length=128)
     round_start_entity_id: str | None = Field(default=None, max_length=128)
     queue_model: Literal["circular_barrel_v1"] = "circular_barrel_v1"
+    effects: EncounterEffects | None = Field(default=None, exclude_if=lambda value: value is None)
     entities: list[CombatEntity] = Field(default_factory=list, max_length=100)
     groups: list[CombatGroup] = Field(default_factory=list, max_length=100)
     provenance: list[CombatEncounterProvenance] = Field(default_factory=list, max_length=100)
@@ -313,6 +315,8 @@ class CombatEncounterDraft(BaseModel):
         if len(orders) != len(set(orders)):
             raise ValueError("combatant order values must be unique")
         id_set = set(ids)
+        if self.effects is not None:
+            self.effects.check_roster(id_set)
         if self.active_turn_entity_id is not None and self.active_turn_entity_id not in id_set:
             raise ValueError("active turn must reference a combatant in this encounter")
         if any(entity.waiting_to_enter and entity.id == self.active_turn_entity_id for entity in self.entities):
