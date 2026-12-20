@@ -121,3 +121,26 @@ class ReaderStartup(TestCase):
                 select_reviewed(dict(data, **{key: []}))
         select_reviewed(data)
         self.assertTrue(data["without_srd_routes"])
+
+
+class Restart(TestCase):
+    def test_only_remove_dead_socket(self):
+        from pathlib import Path
+        import socket
+        import tempfile
+        from rules_precision.hosted_worker import clear_stale
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "precision.sock"
+            clear_stale(path)
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(path))
+                listener.listen()
+                with self.assertRaises(RuntimeError):
+                    clear_stale(path)
+            clear_stale(path)
+            self.assertFalse(path.exists())
+            path.touch()
+            with self.assertRaises(ValueError):
+                clear_stale(path)
+            self.assertTrue(path.is_file())
