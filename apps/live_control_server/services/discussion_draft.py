@@ -7,9 +7,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from application_state.agent_conversation.plan_authoring import PlanAuthoringOpeningCapture, PlanAuthoringComposedSnapshotV1
-from application_state.agent_conversation.plan_composed_targeting import ComposedPlanPlacementCatalogV1
-from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
+from application_state.agent_conversation.adventure_placement import AdventureCapture
 from application_state.agent_conversation.types import (
     StrictModel, WorkingText, WorldDiscussionOrigin, SavedSceneReply, world_turn_key,
 )
@@ -31,25 +29,6 @@ class AdventureTarget(StrictModel):
                 and capture.conversation_id == self.conversation_id
                 and capture.expected_pointer_revision == self.pointer_revision
                 and capture.idempotency_key == world_turn_key(world, client_turn_id))
-
-
-class AdventureCapture(StrictModel):
-    capture: PlanAuthoringOpeningCapture
-    catalog: PlanPlacementCatalogV2 | None
-
-    @model_validator(mode="after")
-    def bound_placement(self):
-        if self.capture.saved_reply is not None:
-            raise ValueError("Saved clarification is a separate operation")
-        if isinstance(self.capture, PlanAuthoringComposedSnapshotV1):
-            if self.catalog is not None:
-                raise ValueError("Composed locations are derived from the saved layout")
-            ComposedPlanPlacementCatalogV1.freeze(self.capture)
-        elif self.catalog is None:
-            raise ValueError("Missing Adventure locations")
-        else:
-            self.catalog.require_original(self.capture, complete=True)
-        return self
 
 
 class DraftReply(StrictModel):
