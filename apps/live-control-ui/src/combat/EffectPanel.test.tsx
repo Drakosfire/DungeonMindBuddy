@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import {useState} from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import {manualCombatRecord} from './ManualCombat.testSupport';
+import {manualCombatRecord,sideCombatRecord} from './ManualCombat.testSupport';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 
@@ -85,4 +85,27 @@ it('keeps search separate from Enter to start concentration without targets',asy
   await user.click(screen.getByLabelText('Effect name'));
   await user.keyboard('{Enter}');
   expect(screen.getByText('End Ward')).toBeTruthy();
+});
+
+it('keeps targets and summons distinct after filtering and closing the pickers',()=>{
+  const {draft}=sideCombatRecord();
+  const commit=vi.fn(()=>true);
+  render(<EffectPanel draft={draft} source={draft.entities[0].id} close={()=>{}} commit={commit}/>);
+  fill('Effect name','Ward');
+  click('+ Add targets');
+  fireEvent.click(screen.getByLabelText('Crew'));
+  fill('Search targets','watch');
+  click('Done with targets');
+  click('Notes, owner & summons');
+  click('+ Add summons');
+  fireEvent.click(screen.getByLabelText('Watcher'));
+  fill('Search summons','crew');
+  click('Done with summons');
+  click('Notes, owner & summons');
+  click('Start effect');
+  expect(commit).toHaveBeenCalledWith(expect.objectContaining({
+    effects:expect.objectContaining({active:[expect.objectContaining({
+      target_ids:[draft.entities[0].id],summon_ids:[draft.entities[1].id],
+    })]}),
+  }));
 });
