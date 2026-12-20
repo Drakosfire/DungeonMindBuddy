@@ -695,6 +695,7 @@ def hosted(monkeypatch, request):
         collection_authorizers={
             ("GET", COLLECTION): access.hosted_owner_collection,
             ("POST", f"{COLLECTION}/inventory"): access.hosted_owner_inventory,
+            ("POST", f"{COLLECTION}/deletion"): access.hosted_owner_deletion,
         },
     )
     unrelated_calls = []
@@ -9110,3 +9111,90 @@ def test_published_rules_question_requires_world_owner(hosted, monkeypatch):
     response = hosted.client.request("POST", path, json=body)
     assert response.status_code == 200, response.text
     assert response.json() == {"kind":"answer", "passages":[], "segments":[]}
+
+
+def test_owner_deletion_default_disabled_and_transport(hosted):
+    path = COLLECTION + "/deletion"
+    body = dict(action="preview", world_ids=["managed"])
+    post = hosted.client.request
+    assert post("POST", path, json=body, session=None).status_code == 401
+    assert post("POST", path, json=body, origin="https://foreign.example.test").status_code == 403
+    assert post("POST", path+"?scope=all", json=body).status_code == 403
+    recovery = dict(body, action="recover", operation_ids=[str(uuid4())])
+    large = dict(action="recover", world_ids=["w"*60 + str(n) for n in range(64)],
+                 operation_ids=[str(uuid4()) for _ in range(64)])
+    for payload in (body, recovery, large, dict(recovery, action="confirm", confirmation="a"*64)):
+        response = post("POST", path, json=payload)
+        assert response.status_code == 503, response.text
+        assert response.json()["detail"]["code"] == "world_deletion_disabled"
+    for payload in (dict(body, owner=OWNER), dict(body, world_ids=["managed"]*2),
+                    dict(recovery, operation_ids=[]), dict(recovery, operation_ids=["bad"]),
+                    dict(recovery, action="confirm"), dict(recovery, confirmation="a"*64)):
+        assert post("POST", path, json=payload).status_code == 422
+
+
+def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_dsn, monkeypatch, tmp_path):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.world_catalog import service
+    from apps.live_control_server.routes.world_deletion import WorldDeletionProvider
+    from apps.live_control_server.services.world_local_review import local_inventory
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.private_conversation_stamp(text,text,text) FROM PUBLIC")
+        conn.execute("REVOKE EXECUTE ON FUNCTION workspace.guest_graph_blocked(text,text,text) FROM PUBLIC")
+    service.save_world(_record("managed", OWNER, "native:managed"), expected_revision=0)
+    counts = dict(objects=0, assertions=0, evidence_refs=0, source_records=0, source_bytes=0,
+                  citations=0, publications=0, revisions=0, receipts=0)
+    calls = []
+
+    def preview(*, actor_subject, operation_id, local):
+        from dataclasses import asdict
+        calls.append(("preview", actor_subject, str(operation_id)))
+        request = dict(asdict(local.binding), operation_id=str(operation_id), target_kind="world",
+                       target_id=local.binding.space_id, expected_revision_id="head",
+                       inventory_sha256=canonical_sha256(local_inventory(local)))
+        native = dict(schema_version="dm_deletion_preview_v1", request=request)
+        native["preview_sha256"] = canonical_sha256(native)
+        provider = dict(owner_id=actor_subject, target=dict(space_id=local.binding.space_id), blockers=[],
+                        authority_version=native["preview_sha256"], affected=counts, protected_shared=counts,
+                        confirmation="private-confirmation", purge_id="purge:"+operation_id.hex*2)
+        return native, provider
+
+    def dispatch(*, actor_subject, operation_id):
+        calls.append(("dispatch", actor_subject, str(operation_id)))
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            key, digest, version = conn.execute("""SELECT purge_id,request_sha256,preview_sha256
+                FROM workspace.purge_operation WHERE operation_id=%s""", (operation_id,)).fetchone()
+            receipt = dict(request_sha256=digest, preview_sha256=version, purge_id=key)
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s WHERE operation_id=%s",
+                         (canonical_sha256(receipt), operation_id))
+            conn.execute("UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
+                         (Jsonb(receipt), operation_id))
+
+    def unexpected(**kwargs):
+        pytest.fail("unexpected readback")
+
+    hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
+    path = COLLECTION + "/deletion"
+    post = hosted.client.request
+    response = post("POST", path, json=dict(action="preview", world_ids=["managed", "not-allowlisted"]))
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "private-confirmation" not in response.text
+    assert response.json()["unavailable"] == ["not-allowlisted"]
+    summary = response.json()["eligible"]
+    op = summary["worlds"][0]["operation_id"]
+    recovery = dict(action="recover", world_ids=["managed"], operation_ids=[op])
+    confirm = dict(recovery, action="confirm", confirmation=summary["confirmation"])
+    assert post("POST", path, json=dict(confirm, confirmation="0"*64)).status_code == 409
+    with monkeypatch.context() as patch:
+        patch.setenv(HOSTED_WORLD_ACCESS_ENV, json.dumps({"foreign": [OWNER]}))
+        assert post("POST", path, json=confirm).status_code == 409
+    assert calls == [("preview", OWNER, op)] * 2
+    assert post("POST", path, json=confirm).json() == {"managed": "complete"}
+    assert post("POST", path, json=recovery).json() == {"managed": "complete"}
+    assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
+    assert calls == [("preview", OWNER, op)] * 3 + [("dispatch", OWNER, op)]

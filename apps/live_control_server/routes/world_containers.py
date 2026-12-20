@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from application_state.world_catalog.purge import WorldLibraryImpact
+from apps.live_control_server.routes.world_deletion import router as deletion_router
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.services.world_container_registry import (
@@ -26,6 +27,7 @@ from apps.live_control_server.services.world_graph_binding import (
 )
 
 router = APIRouter(prefix="/api/live", tags=["world-containers"])
+router.include_router(deletion_router)
 
 
 @router.get("/world-containers", response_model=WorldContainersListResponse)

@@ -34,7 +34,7 @@ class WorldBatchPreview:
 
 
 def preview_world_batch(*, actor_subject: str, world_ids: list[str], allowed: frozenset[str],
-                        preview: NativePreview) -> WorldBatchPreview:
+                        preview: NativePreview, operations: dict[str, UUID] | None = None) -> WorldBatchPreview:
     """Host passes current access candidates. Never hold APP locks during provider calls."""
     if (not isinstance(world_ids, list) or not world_ids
             or any(not isinstance(key, str) or not key or key.strip() != key or "\x00" in key
@@ -47,7 +47,7 @@ def preview_world_batch(*, actor_subject: str, world_ids: list[str], allowed: fr
     for key in requested:
         item = local.get(key)
         if item is not None:
-            operation = uuid4()
+            operation = operations[key] if operations is not None else uuid4()
             try:
                 result = preview(actor_subject=actor_subject, operation_id=operation, local=item)
                 if result is not None:
