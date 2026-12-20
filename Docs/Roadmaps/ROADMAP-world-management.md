@@ -657,3 +657,20 @@ pins can collect the test but cannot execute the adapter. Verified foreign
 owner rejection, no creation on missing space, stable review with no claim,
 PDF bytes and record count, consent change on upload and expired operation
 exclusion. No native commit, production migration or pin changes here.
+
+D4 · First dispatch is private to the successful claim path. The adapter
+reads the immutable APP intent and nested WorldKeeper preview, verifies
+the local inventory digest, and rechecks the owner binding and pending
+claim under lock through native confirmation. Release the locks before
+pinning the acknowledgement. Store only an independently read receipt
+matching that pin. A reconnect needs receipt-only readback. #6845 should
+use worldkeeper_preview for World targets and share store_verified_receipt.
+
+On the paired isolated databases, confirmed removal deleted the target
+World, its native PDF and its APP catalog entry. An unrelated owner kept
+the same native head and identical PDF bytes. Both ordinary dispatch and
+a dropped native commit reply completed with one native confirmation,
+including replay of the batch. A PDF added after claim prevented native
+removal and left the APP World and pending journal intact. That case
+still needs the native cancellation decision in Core #342. No provider
+registration, production pin change or live migration.

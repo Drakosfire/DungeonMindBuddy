@@ -307,3 +307,26 @@ def test_world_batch_reuses_bounded_workers_after_failure(monkeypatch):
     )) == states
     assert not started.broken and peak == 3
     assert sorted(calls) == sorted(operations.values())
+
+
+def test_verified_receipt_storage_requires_exact_owner_operation_and_pin(application_state_dsn):
+    from dungeonmind.domain.canonical import canonical_sha256
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.world_catalog.purge_journal import pin_receipt_sha256, store_verified_receipt
+
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn)
+        operation, purge = conn.execute("SELECT operation_id,purge_id FROM workspace.purge_operation").fetchone()
+    receipt = dict(request_sha256="a"*64, preview_sha256="b"*64, purge_id=purge)
+    args = dict(actor_subject="owner", operation_id=operation, purge_id=purge, receipt=receipt)
+    with pytest.raises(ApplicationStateIntegrityError):
+        store_verified_receipt(**args)
+    pin_receipt_sha256(purge, canonical_sha256(receipt), actor_subject="owner", operation_id=operation)
+    for wrong in (dict(actor_subject="foreign"), dict(operation_id=uuid4()), dict(purge_id="purge:"+"c"*64),
+                  dict(receipt=None), dict(receipt=dict(receipt, changed=True))):
+        with pytest.raises(ApplicationStateIntegrityError):
+            store_verified_receipt(**(args | wrong))
+    store_verified_receipt(**args)
+    store_verified_receipt(**args)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT receipt, cleaned_at FROM workspace.purge_operation").fetchone() == (receipt,None)
