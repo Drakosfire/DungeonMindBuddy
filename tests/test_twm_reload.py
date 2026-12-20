@@ -102,6 +102,8 @@ def fixture(directory, arm, monkeypatch, before="Notice", after="Prose"):
             text=f"You\n{prompt}\nBuddy\n{text}\nTrace",
         )
 
+    saved = row.copy()
+    saved["status"] = saved.pop("lifecycle_status")
     for name, data in {
         "history-after": history,
         "request": request,
@@ -124,7 +126,7 @@ def fixture(directory, arm, monkeypatch, before="Notice", after="Prose"):
         "app-after": tables,
         "browser-effects": clean,
         "db-effects": dict(before=start, after=end, changes=changes),
-        "world-capture": dict(saved=row, before={"text": before}),
+        "world-capture": dict(saved=saved, before={"text": before}),
     }.items():
         immutable_save(case, name, data)
     immutable_save(directory, "final-history", history)

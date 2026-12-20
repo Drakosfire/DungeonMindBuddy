@@ -59,7 +59,9 @@ class Lab:
         if route.endswith("context-trace"):
             result = self.trace
         if route.endswith("turn-outcome"):
-            result = dict(status="found", saved_turn=self.history["turns"][-1])
+            saved = self.history["turns"][-1].copy()
+            saved["status"] = saved.pop("lifecycle_status")
+            result = dict(status="found", saved_turn=saved)
         return httpx.Response(
             200, json=result, request=httpx.Request("GET", "http://test")
         )
@@ -259,3 +261,33 @@ def test_reject_incomplete_and_foreign_failure_evidence(tmp_path, monkeypatch):
             interrupted.projection(final, turn, arm)
     with pytest.raises(ValueError):
         interrupted.projection({"turns": []}, turn, "control")
+
+
+def test_stream_must_end_in_one_correlated_error(tmp_path, monkeypatch):
+    simulate(tmp_path, monkeypatch)
+    d = tmp_path / "control" / "group-05" / "B06"
+    turn = load(d, "history-after")["turns"][0]
+    wire = load(d, "plan-wire-response")
+    wire["content_type"] = "text/event-stream; charset=utf-8"
+    body = load(d, "answer-http")["body"]
+    event = dict(
+        schema="dmb_build_turn_stream_v1",
+        client_turn_id="client-B06",
+        kind="error",
+        status=503,
+        detail=body["detail"],
+    )
+
+    def check(*events):
+        raw = "".join("data: " + json.dumps(e) + "\n\n" for e in events)
+        wire["raw_body_hex"] = raw.encode().hex()
+        (d / "plan-wire-response.json").write_text(json.dumps(wire))
+        interrupted.verify(d, turn)
+
+    check(event)
+    with pytest.raises(ValueError, match="terminal 503"):
+        check(dict(event, kind="result", response=body))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        check(event, event)
+    with pytest.raises(ValueError, match="another request"):
+        check(dict(event, client_turn_id="other"))

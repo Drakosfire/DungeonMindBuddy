@@ -34,6 +34,8 @@ def terminal(path, turn):
             i for i, e in enumerate(events) if e.get("kind") in ("error", "result")
         ] != [len(events) - 1]:
             raise ValueError("Ambiguous interruption stream")
+        if events[-1].get("kind") != "error" or events[-1].get("status") != 503:
+            raise ValueError("Expected terminal 503 error")
     elif wire["content_type"].split(";")[0].strip().lower() != "application/json":
         raise ValueError("Unknown interruption transport")
     browser = load(path, "browser")

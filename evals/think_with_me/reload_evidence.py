@@ -178,6 +178,10 @@ def finish_group(directory, cases, arm):
         path = directory / case
         event = load(path, "reload-evidence")
         (turn,) = [t for t in saved["turns"] if t["turn_id"] == event["turn_id"]]
+        status_key = (
+            "status" if arm == "candidate" and turn["lifecycle_status"] == "completed"
+            else "lifecycle_status"
+        )
         if (
             event["arm"] != arm
             or turn["user_text"] != prompt
@@ -185,7 +189,7 @@ def finish_group(directory, cases, arm):
                 turn[k] != event["saved"][k]
                 for k in ("turn_id", "sequence", "assistant_text", "user_text")
             )
-            or turn["lifecycle_status"] != event["saved"]["lifecycle_status"]
+            or turn["lifecycle_status"] != event["saved"].get(status_key)
             or not load(path, "provider-calls")
         ):
             raise ValueError("Incomplete restored record")
