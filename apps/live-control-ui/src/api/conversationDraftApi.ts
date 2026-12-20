@@ -99,7 +99,10 @@ export async function correctVariantReview(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ expected_revision: revision, replacements }),
   }, `/variant-reviews/${encodeURIComponent(reviewId)}`);
-  if (typeof body?.review_id !== "string" || body.revision !== revision + 1) {
+  // Another draft on this turn may have consumed intervening revision IDs.
+  // The editor reopens and checks the exact returned draft and review before use.
+  if (typeof body?.review_id !== "string" || !body.review_id || body.review_id === reviewId
+    || !Number.isSafeInteger(body.revision) || body.revision <= revision) {
     throw new Error("The corrected review could not be verified. Reopen the draft.");
   }
   return body;

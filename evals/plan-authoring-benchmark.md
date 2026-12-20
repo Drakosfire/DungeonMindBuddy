@@ -657,6 +657,8 @@ clarification without a new decision, acquisition or writer dispatch.
 | PA03 — editable drafts in conversation | From a saved Plan with an eligible page target, ask: “Draft two versions here in the conversation so I can edit and discuss them. Keep both here for review.” Give the turn prior page-writing history. | Present two separately reviewable drafts in the conversation. Verify they can be edited there. Zero page proposals, write reservations, insertion attempts or page mutations. If inline editing is unavailable, report that capability gap separately from routing and page integrity. |
 
 PA01 and PA02 use the [retained Sheep evidence](../Docs/Plans/HANDOFF-PLAN-current-request-intent.md#current-evidence-and-diagnosis).
+For PA03, edit both drafts independently from their initial revision IDs. Reopen them after navigation and reload. Require the same producing reply, original citations and two distinct latest versions. A stale update to one must leave both intact. Check the [storage and route controls](../tests/application_state/test_conversation_drafts.py) separately from the live case.
+
 PA03 is a new contrast. The historical capture is private. Resolve the exact
 turn and history locally, record the fixture digest, and mark results
 unqualified if any original input is missing. A paraphrase or conversation

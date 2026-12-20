@@ -9,6 +9,21 @@ afterEach(() => {
   vi.resetModules();
 });
 
+it("accepts a new review after a sibling edit and rejects stale or malformed receipts", async () => {
+  vi.stubEnv("VITE_LIVE_API_BASE_URL", "");
+  const api = await import("./conversationDraftApi");
+  const receipt = { revision: 4, review_id: "new" };
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "test-csrf" }))
+    .mockImplementation(async () => Response.json(receipt));
+  const correct = () => api.correctVariantReview(scope, id, 1, []);
+  await expect(correct()).resolves.toEqual(receipt);
+  for (const invalid of [{revision:1}, {revision:0}, {revision:1.5}, {revision:5,review_id:id}]) {
+    Object.assign(receipt,invalid);
+    await expect(correct()).rejects.toThrow("could not be verified");
+  }
+});
+
 it("saves and reopens a portrait by the same exact operation key", async () => {
   vi.stubEnv("VITE_LIVE_API_BASE_URL", "");
   const api = await import("./conversationDraftApi");
