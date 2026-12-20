@@ -491,6 +491,8 @@ In local Chromium on December 20, a synthetic history response in the mounted ho
 
 The [World request](../../src/application_state/agent_conversation/types.py) can retain an ordered selection of objects, sections and documents before the first decision. Its fingerprint and retry comparison include the complete selection. Both history readers use this original input even if acquisition never starts. When an operation takes ownership, history reads the same turn’s selection from its transferred opening. A follow-up never inherits the earlier turn’s attachments. Legacy requests retain their capture events. [Identity checks](../../tests/application_state/test_world_reference_identity.py) cover each origin and the PostgreSQL projection.
 
+The [opening decision](../../src/application_state/agent_conversation/jev_retrieval_contract.py) sees only the ordered attachment kinds on a request with selections. Jev can ask for evidence or continue in chat in the same call. The host checks the offer against the original request before dispatch. Labels, keys and source text stay out of this offer. An attachment gives no permission to change anything.
+
 New World selection at the composer and HTTP boundary, exact acquisition, loss of access, unsent selection handoff and signed-in verification remain open. The separate current-object reader retains its existing errors.
 
 ### C3 · Browser accent preview

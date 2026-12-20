@@ -110,6 +110,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
     world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
+        default=(), exclude_if=lambda values: not values)
     # Stored separately from the menu version so registrations never determine how history is read.
     history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -120,6 +122,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
+            raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
             raise ValueError("Completed dialogue belongs to a World follow-up")
         if self.suggestion_origin and (
@@ -355,6 +359,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             ], "user_utterance": request.question}
         elif history:
             state["prior_dialogue"] = history
+        if request.reference_kinds:
+            state["attached_references"] = list(request.reference_kinds)
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                           world_opening_version=request.world_opening_version,

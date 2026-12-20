@@ -280,6 +280,7 @@ class PlanJevDispatch:
                     and (turn is None or not turn.graph_context_execution.events)):
                 if fields["dialogue"]:
                     fields["history_format"] = "completed_pairs"
+                fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
