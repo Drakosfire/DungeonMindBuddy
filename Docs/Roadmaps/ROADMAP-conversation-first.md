@@ -1,14 +1,14 @@
 # Conversation first
 
-Delivery plan · 2026-12-19 · Signed-in World conversation across Build, Adventure Prep and Adventure Run
+Delivery plan · 2026-12-19 · Signed-in World conversation across Home, Build, Adventure and other Buddy pages
 
 ## The fourth-surface test
 
 **Can a fourth workspace get a fully functioning Buddy conversation by registering its context and capabilities, without adding conversation logic?** This is the architectural acceptance test for every change below.
 
-A GM can also talk to Buddy with **zero surface capabilities**. With an authorized World and a working provider, the same conversation can brainstorm, answer from dialogue, remember corrections and continue across navigation. Remove every editor, saved page, Run and domain tool. The composer, replies, history and recovery still work.
+A GM can also talk to Buddy with **zero surface capabilities**. With an authorized World and a working provider, the same conversation can brainstorm, answer from dialogue, remember corrections and continue across navigation. Remove every editor, saved page, active session and domain tool. The composer, replies, history and recovery still work.
 
-**Next delivery priority** — Make the existing World host run that conversation in the integration harness. Prove the empty registration and fourth workspace first. Then migrate the three real workspaces to the same contract and remove their competing paths in one production cutover. Individual tools cannot substitute for this milestone.
+**Next delivery priority** — Make the existing World host run that conversation in the integration harness. Prove the empty registration and fourth workspace first. Then migrate Build and Adventure, including active sessions, to the same contract and remove their competing paths in one production cutover. Individual tools cannot substitute for this milestone.
 
 ## G0 · A GM can always talk to Buddy
 
@@ -20,10 +20,10 @@ Judge success by what the GM asked for. Sometimes the best response is a vivid n
 
 | GM request | What Buddy does | What the surface supplies |
 |---|---|---|
-| In Prep with unsaved changes, “What would make a walking tenement terrifying?” | Develop the idea in chat. No editor inspection, save warning, lookup or proposed edit. | Nothing. |
+| In Adventure with unsaved changes, “What would make a walking tenement terrifying?” | Develop the idea in chat. No editor inspection, save warning, lookup or proposed edit. | Nothing. |
 | “How does that fit what I've written here?” | Interpret “here” in dialogue, then request only the relevant current text. Distinguish saved and unsaved evidence. | A bounded snapshot of the original card or a precise reason it cannot be read. |
 | “Put that into the second paragraph.” | Resolve the destination, use the authorized edit or review path and report the verified outcome. | A revision-bound editing capability and its result. |
-| Switch to Run, ask how the players discover it, then develop the creature in Build. | Continue the same idea and retain the GM's decisions. Use new context only when the next request needs it. | Run and Build each register their available context and operations. Neither starts a new thread. |
+| Start play in Adventure, ask how the players discover it, then develop the creature in Build. | Continue the same idea and retain the GM's decisions. Use new context only when the next request needs it. | Adventure supplies the session context. Build supplies page context. Both use the same thread. |
 
 These examples illustrate behavior. Never encode their wording in routing or use them to replace registered evaluations.
 
@@ -41,11 +41,13 @@ The [World conversation contract](../Design/DESIGN-unified-world-conversation.md
 
 ### What a surface can configure
 
-| Registration | Optional reads | Optional operations and limits |
+**Adventure is one surface.** Starting or ending play changes the available context and operations. It must preserve the conversation, composer and pending replies. The internal origins `plan` and `play` distinguish a document from a session for authorization and recovery. The GM never needs to pick an origin to ask a question.
+
+| Context | Optional reads | Optional operations and limits |
 |---|---|---|
 | Build | Saved page, selection, draft, related material | Propose or apply authorized page changes. Respect page authority. |
-| Prep | Adventure, selected card, current text, encounter binding | Edit a verified target or prepare an encounter. Preserve sibling cards and unrelated work. |
-| Run | Admitted edition, session, current scene, permitted notes | Offer only authorized session and scene operations. Preserve audience, time and edition limits. |
+| Adventure document | Selected card, current text, encounter binding | Edit a verified target or prepare an encounter. Preserve sibling cards and unrelated work. |
+| Adventure during play | Admitted edition, session, current scene, permitted notes | Offer only authorized session and scene operations. Preserve audience, time and edition limits. |
 
 Register existing services and components through the [contributor contract](../Guides/GUIDE-surface-contributor-map.md#registering-conversation-capabilities). A surface may render a review card or open a citation. It cannot provide a submit handler, classify user language, choose a runtime, inject its draft, own a transcript, veto Send or present a conversation warning. A registration advertises possibilities. The server builds the actual authorized offer at use.
 
@@ -97,7 +99,7 @@ Start every PR from refreshed main after the preceding dependency lands. Keep te
 
 ### C1 · One durable conversation independent of work
 
-**Verify and close gaps in the existing service.** Admit a message without a saved object, Run, editor revision, action target or write envelope. Deduplicate before model work. Project the same identity, origin, response, evidence and effect references from delivery, exact lookup and history. Preserve saved user data and verify readback if storage changes.
+**Verify and close gaps in the existing service.** Admit a message without a saved object, active session, editor revision, action target or write envelope. Deduplicate before model work. Project the same identity, origin, response, evidence and effect references from delivery, exact lookup and history. Preserve saved user data and verify readback if storage changes.
 
 **Exit** — Prove simultaneous first sends, two tabs, rapid corrections, an unanswered prior turn, stale pointers, wrong-account rejection and lost acknowledgments. One transport retry settles one message. Two intentional identical messages remain distinct. Verify an unrelated follow-up during an uncertain effect.
 
@@ -109,19 +111,19 @@ Keep in-memory intake when persistence fails and explain loss of reload protecti
 
 **Exit** — Run the [fault matrix](#fault-matrix) through click and Enter. Verify the next Send, New conversation, reload and stream interruption through both registrations. Verify zero editor reads on independent questions and zero capability-specific changes to the core for the fourth workspace. Fail if the harness bypasses the World host. Record the modules touched by adding the fourth workspace. Isolated controller tests alone cannot close C2.
 
-### C3 · Connect Build, Prep and Run through registration
+### C3 · Connect Build and Adventure through registration
 
 Deliver in this order after the host proof. Each PR proves the corresponding behavior through that host. Preserve the whole [cutover acceptance contract](../Design/DESIGN-unified-world-conversation.md#cutover-acceptance).
 
 1. **One decision path.** Route ordinary discussion, source use and actions through the common opening. Remove competing preclassification from the replacement. Compare identical dialogue and offers across origins. Inspect actual calls, reads and effects. The surface name alone must never choose a different objective.
-2. **Three registrations.** Bind Build, Prep and Run through the same interface. Repeat the fourth-workspace test and verify all three real registrations still work after the fixture is removed. Verify lazy draft reads, continuation across surface changes, scope retirement and truthful limitations. Restore saved history, citations, edits, review controls, choices, corrections, retry lineage and specialized results from the same saved projection.
+2. **Shared registration interface.** Bind Build, the Adventure document and the active Adventure session through the same interface. Repeat the fourth-workspace test and verify all three origin registrations still work after the fixture is removed. Exercise Home with no editor or document. Verify lazy draft reads, continuation across surface changes, scope retirement and truthful limitations. Restore saved history, citations, edits, review controls, choices, corrections, retry lineage and specialized results from the same saved projection.
 3. **Operation parity.** Exercise ambiguous requests, quotations, negation, short follow-ups, Graph commands, appearance changes and explicit controls. Keep domain work behind its owner. Test capability loss during selection and before commit. Restore or complete required features through registration, including the [Adventure combat rehearsal](../../evals/adventure-to-follow-up-benchmark.md#prepare-combat-from-the-current-card). Do not let a tool become a prerequisite for conversation.
 
-**Exit** — Run the original walking-tenement case with an inaccessible Prep editor and unreadable old Build request. Ask for two sentences here in chat, verify no proposal, switch to Run and ask what players could do. Verify continuity and useful playable choices. Run [PA01–03](../../evals/plan-authoring-benchmark.md), [OM05–06](../../evals/old-mill.md), [Right Action](../../evals/right-action-intent.md), [Conversation First](../../evals/conversation_first/cases.py) and the fault matrix. Count reads, reservations, proposals, insertions and commits separately. Check B10 so disabling actions cannot pass.
+**Exit** — Run the original walking-tenement case with an inaccessible Adventure editor and unreadable old Build request. Ask for two sentences here in chat, verify no proposal, start play in Adventure and ask what players could do. Verify continuity and useful playable choices. Run [PA01–03](../../evals/plan-authoring-benchmark.md), [OM05–06](../../evals/old-mill.md), [Right Action](../../evals/right-action-intent.md), [Conversation First](../../evals/conversation_first/cases.py) and the fault matrix. Count reads, reservations, proposals, insertions and commits separately. Check B10 so disabling actions cannot pass.
 
 ### C4 · Replace the serving paths together
 
-Switch the actual signed-in World dock for Build, Prep and Run together. Remove the Plan-owned conversation controller, competing submission and pending owners, local language routing, surface Send vetoes, duplicate receipt matchers and direct adapter warnings. Preserve authorized domain controls. No per-surface cutover flags, shadow model calls or dual writes.
+Switch the signed-in World dock across Buddy in one release, including Home, Build and Adventure with or without an active session. Remove the Plan-owned conversation controller, competing submission and pending owners, local language routing, surface Send vetoes, duplicate receipt matchers and direct adapter warnings. Preserve authorized domain controls. No per-surface cutover flags, shadow model calls or dual writes.
 
 Update the inventory and contributor map. Register focused checks in [CI contracts](../../ci/contracts.json) for the host, controller, adapters, server and routing. Enforce imports and runtime behavior. Reintroduce an editor prerequisite in a disposable verification run and show the suite fails. Repeat with an adapter that tries to own message dispatch or emit an irrelevant warning.
 
@@ -129,13 +131,13 @@ Update the inventory and contributor map. Register focused checks in [CI contrac
 
 ### C5 · Prove the shipped experience
 
-Follow the [ordinary benchmark workflow](../Guides/ordinary-benchmark-workflow.md) on owned disposable Worlds. Verify the activated revision signed in through the normal entry point on desktop and narrow layouts. With no document, no active Run or an unavailable editor, obtain useful creative replies through the real provider and verify the next turn uses them. Keep the fourth workspace in the harness. Exercise Build → Prep → Run and back, switching during delivery, reopening citations, reviewed edits, reload, dropped streams, second Send during recovery, pagination, deletion and New conversation. Check focus return, screen-reader announcements, reduced motion and scroll anchoring. Record exact test IDs, preserve evidence, remove only owned fixtures and verify cleanup.
+Follow the [ordinary benchmark workflow](../Guides/ordinary-benchmark-workflow.md) on owned disposable Worlds. Verify the activated revision signed in through the normal entry point on desktop and narrow layouts. With no document, no active session or an unavailable editor, obtain useful creative replies through the real provider and verify the next turn uses them. Keep the fourth workspace in the harness. Exercise Build → Adventure → Build. Start play inside Adventure. Cover switching during delivery, reopening citations, reviewed edits, reload, dropped streams, second Send during recovery, pagination, deletion and New conversation. Check focus return, screen-reader announcements, reduced motion and scroll anchoring. Record exact test IDs, preserve evidence, remove only owned fixtures and verify cleanup.
 
 **Exit** — Meet every condition in the [definition of done](#definition-of-done). Publish evidence and unresolved cases here. Repeat qualification for changes affecting the model, prompt, context or runtime. Leave the roadmap open for missing evidence.
 
 ## Fault matrix
 
-Run each applicable row on all three surfaces. Assert one visible message per deliberate Send, continued input, no manual repair and an accessible outcome. Verify a subsequent question and New conversation independently.
+Run each applicable row in Build and in Adventure both before and during play. Repeat the conversation checks on Home without a document. Assert one visible message per deliberate Send, continued input, no manual repair and an accessible outcome. Verify a subsequent question and New conversation independently.
 
 | Injected condition | Required outcome |
 |---|---|
@@ -145,7 +147,7 @@ Run each applicable row on all three surfaces. Assert one visible message per de
 | Failed history, stale continuation, active peer tab | Accept the next message, resolve scope automatically and prevent wrong-thread delivery. |
 | Stream interrupted, late receipt, uncertain write | Reconcile the original turn once. Continue other discussion without repeating an effect. |
 | Offline, expired authorization, provider failure | Distinguish local, dispatched and uncertain states. Preserve text within scope. No fabricated answer or silent cross-account resend. |
-| No capabilities, unavailable Play session, missing or throwing adapter | Conversation stays mounted. Answer from dialogue. Never instruct the GM to rejoin, activate or repair a workspace to ask. |
+| No capabilities, unavailable Adventure session, missing or throwing adapter | Conversation stays mounted. Answer from dialogue. Never instruct the GM to rejoin, activate or repair a workspace to ask. |
 | Same dirty Adventure, independent brainstorm followed by a request about unsaved prose | First turn makes no editor read and shows no warning. Second requests one scoped snapshot. If unavailable, limit only claims about that prose. |
 | Switch workspaces, account or target during an in-flight read or action | Keep the original recipient and citation target. Reject stale access, never reuse private data across accounts and never silently redirect an effect. |
 
@@ -177,7 +179,7 @@ For a shared failure, record one implementation owner on the existing PR before 
 
 - [Mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) and [repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) were superseded by [#7811](https://github.com/Drakosfire/DungeonMindBuddy/pull/7811) and [#7816](https://github.com/Drakosfire/DungeonMindBuddy/pull/7816). Verify rich history, the next Send and the upstream decoder guard for a repeated generic limitation in the integrated host.
 - Retain [title-only discovery](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source), missing evidence and unsolicited edits as C3 cases. [Saved paragraph matches](https://github.com/Drakosfire/DungeonMindBuddy/pull/7832) are navigation hints only. Verify actual selection, authorized citation and no-lookup contrasts.
-- Preserve [transaction rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/7836) and [roster proposal work](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) as domain dependencies. Retain competing names and valid rows during clarification. Distinguish replay from a fresh request. Verify eight opponents, nine after revision, unchanged manual edits and no unintended Play effects. These checks do not prove the shared dock.
+- Preserve [transaction rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/7836) and [roster proposal work](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) as domain dependencies. Retain competing names and valid rows during clarification. Distinguish replay from a fresh request. Verify eight opponents, nine after revision, unchanged manual edits and no unintended session changes. These checks do not prove the shared dock.
 
 Keep the three baseline failures recorded at `f0d3c743458` until the integrated path has replacement evidence.
 
@@ -189,7 +191,7 @@ Keep the three baseline failures recorded at `f0d3c743458` until the integrated 
 
 Use the existing [scoring rules](../../evals/think_with_me/assessment.md) and [registered turns](../../evals/think_with_me/turns.tsv). All gates below are mandatory.
 
-- **Ownership.** The fourth workspace works by registration alone. The empty-capability case works in the same host. The three real workspaces share one serving conversation lifecycle. No legacy path or semantic shortcut remains.
+- **Ownership.** The fourth workspace works by registration alone. The empty-capability case works in the same host. Home, Build and Adventure share one serving conversation lifecycle, including during play. No legacy path or semantic shortcut remains.
 - **Reliability.** The cross-surface fault matrix, [recovery checks](ROADMAP-conversation-recovery.md#recovery-goal) and maintained CI regressions pass. Signed-in production evidence proves the complete journey and original-target integrity.
 - **Product quality.** Pass all applicable [creative, authoring, retrieval, intent, continuity and recovery benchmarks](../../evals/README.md) with zero unauthorized actions, fabricated evidence or unanswered valid requests. Demonstrate the matched performance improvements above.
 - **[Campaign recall from any Buddy page](../../evals/think_with_me/campaign-recall.md).** A signed-in GM can ask which threats actually ran last session from any page, including Home without a document. The shared conversation discovers authorized World records independently of the active editor. Distinguish planned, prepared and played threats, cite the evidence and preserve corrections across navigation and reload. If participation is unknown, say so. Verify each page without requiring navigation, pasted records or edits.
