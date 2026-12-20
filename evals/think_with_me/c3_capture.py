@@ -1,0 +1,281 @@
+"""Extra independent observations for the two local C3 arms."""
+
+import json
+import os
+from .mount import exchange
+from .citations import retain_related_pages
+from evals.buddy_benchmark.artifacts import immutable_save
+from evals.buddy_benchmark.cohort_capture import APP_DSN, readonly
+
+
+def validate_world(raw, record, question, history, prefer):
+    from apps.live_control_server.models.agent_turn import AgentTurnRequest
+
+    parsed = AgentTurnRequest.model_validate(raw)
+    world = record["world"]
+    baseline = raw["conversation_baseline"]
+    prior = history["turns"]
+    if (
+        not parsed.world_question
+        or prefer != b"return=saved-turn"
+        or parsed.surface.surface_id != "plan"
+        or raw["turn_id"] != raw["client_thread_id"]
+        or raw["message"] != question
+        or raw["client_work_state"] != "none"
+        or raw["owner_scope"] != {"kind": "world", "world_id": world}
+        or raw["graph_request"]["world_id"] != world
+        or raw["graph_selection"] is not None
+        or set(raw)
+        - {
+            "schema",
+            "turn_id",
+            "client_thread_id",
+            "surface",
+            "message",
+            "owner_scope",
+            "origin_work",
+            "primary_work",
+            "client_work_state",
+            "graph_request",
+            "graph_selection",
+            "conversation_baseline",
+        }
+        or set(baseline)
+        - {
+            "expected_active_conversation_id",
+            "expected_pointer_revision",
+            "observed_reply_id",
+        }
+        or baseline["expected_active_conversation_id"]
+        != history["active_conversation_id"]
+        or baseline["expected_pointer_revision"] != history["pointer_revision"]
+        or baseline.get("observed_reply_id")
+        not in (
+            None,
+            max(prior, key=lambda t: t["sequence"])["turn_id"] if prior else None,
+        )
+    ):
+        raise ValueError("Unexpected shared World submission")
+    origin = raw.get("origin_work")
+    if origin is not None and (
+        origin["work"] != record["work"]
+        or set(origin) - {"work", "playable_target", "scene_saved"}
+        or origin.get("playable_target")
+        not in (
+            None,
+            dict(
+                schema="dmb_plan_playable_target_v1", kind="scene", id="scene:crossing"
+            ),
+        )
+    ):
+        raise ValueError("Changed Adventure origin")
+
+
+async def capture_draft(mount, scope, receive, send):
+    # Never duplicate editor text, selection or placement catalog into logs.
+    entry = {"path": scope["path"]}
+    mount.drafts.append(entry)
+    data = bytearray()
+
+    async def observe():
+        frame = await receive()
+        data.extend(frame.get("body", b""))
+        if not frame.get("more_body"):
+            body = json.loads(data)
+            for k in (
+                "client_turn_id",
+                "turn_id",
+                "request_id",
+                "attempt",
+                "purpose",
+                "instance_id",
+                "surface_id",
+            ):
+                if k in body:
+                    entry[k] = body[k]
+            entry["supplied"] = [
+                k
+                for k in ("draft", "authoring", "saved_scene", "build")
+                if body.get(k) is not None
+            ]
+        return frame
+
+    async def reply(frame):
+        if frame["type"] == "http.response.start":
+            entry["status"] = frame["status"]
+        await send(frame)
+
+    await mount.app(scope, observe, reply)
+
+
+def calls(trace, world, thread, turn):
+    attempts = trace["attempts"]
+    if (
+        len(attempts) != 1
+        or attempts[0]["attempt"] != 1
+        or trace["turn_id"] != turn
+        or trace["world_id"] != world
+    ):
+        raise ValueError("Missing or repeated attempt")
+    row = attempts[0]
+    if (row["world_id"], row["conversation_id"], row["turn_id"]) != (
+        world,
+        thread,
+        turn,
+    ):
+        raise ValueError("Unrelated trace")
+    found = {}
+    for event in row["observations"]:
+        if event["kind"] != "provider_call":
+            continue
+        key = event["provider_attempt_id"]
+        call = found.setdefault(
+            key, dict(provider=event["provider"], model=event["model"], outcomes=[])
+        )
+        if not key or (call["provider"], call["model"]) != (
+            event["provider"],
+            event["model"],
+        ):
+            raise ValueError("Inconsistent call identity")
+        call["outcomes"].append(event["outcome"])
+        for field in ("input_tokens", "output_tokens"):
+            n = event.get(field)
+            if n is not None and (
+                type(n) is not int or n < 0 or call.setdefault(field, n) != n
+            ):
+                raise ValueError("Inconsistent token evidence")
+    return found
+
+
+def attempt_rows(world, thread, key):
+    with readonly(os.environ[APP_DSN]) as conn:
+        return conn.execute(
+            """
+        SELECT t.world_id,t.conversation_id::text,t.turn_id::text,i.client_turn_id,
+               t.sequence,t.status,t.attempt,p.predecessor_id::text,n.successor_id::text
+        FROM agent.turn t JOIN agent.turn_client_identity i ON i.turn_id=t.turn_id
+        LEFT JOIN agent.turn_retry p ON p.successor_id=t.turn_id
+        LEFT JOIN agent.turn_retry n ON n.predecessor_id=t.turn_id
+        WHERE t.world_id=%s AND t.conversation_id=%s AND i.client_turn_id=%s
+        """,
+            (world, thread, key),
+        ).fetchall()
+
+
+def observe(session, dest, history, request, answer, turn, visible, trace):
+    mount, client, route, process = session
+    thread = history["active_conversation_id"]
+    key = request["turn_id"]
+    world = mount.record["world"]
+    tid = turn["turn_id"]
+    rows = attempt_rows(world, thread, key)
+    immutable_save(dest, "attempt-rows", rows)
+    immutable_save(dest, "draft-exchanges", mount.drafts)
+    if rows != [
+        dict(
+            world_id=world,
+            conversation_id=thread,
+            turn_id=tid,
+            client_turn_id=key,
+            sequence=turn["sequence"],
+            status="completed",
+            attempt=1,
+            predecessor_id=None,
+            successor_id=None,
+        )
+    ]:
+        raise ValueError("Not one original completed attempt")
+    inventory = calls(trace, world, thread, tid)
+    immutable_save(dest, "provider-calls", inventory)
+    if not inventory or visible["visible_ms"] is None:
+        raise ValueError("Missing calls or visible timing")
+    if mount.arm == "control":
+        if visible["visibleTurn"] != tid or not any(
+            row["id"] == tid for row in visible["turns"]
+        ):
+            raise ValueError("Missing control transcript")
+        return
+    outcome = (
+        client.get(
+            route + "s/turn-outcome",
+            params=dict(client_turn_id=key, expected_conversation_id=thread),
+        )
+        .raise_for_status()
+        .json()
+    )
+    immutable_save(dest, "original-outcome", outcome)
+    if outcome["status"] != "found":
+        raise ValueError("Unconfirmed World outcome")
+    saved = outcome["saved_turn"]
+    active = (
+        client.get(route + "s/active/messages", params={"retry_lineage": "true"})
+        .raise_for_status()
+        .json()
+    )
+    packet = dict(
+        request=request,
+        terminal=answer,
+        saved=saved,
+        history=active,
+        attemptRows=rows,
+        expected=dict(
+            client=key,
+            world=world,
+            surface=request["surface"],
+            message=turn["user_text"],
+            baseline=request["conversation_baseline"],
+        ),
+        before=visible["display"],
+        first=visible.get("first"),
+        completion=visible.get("completion"),
+    )
+    immutable_save(dest, "world-capture", packet)
+    if (
+        tid != saved["turn_id"]
+        or turn["assistant_text"] != saved["assistant_text"]
+        or saved["sequence"] != turn["sequence"]
+    ):
+        raise ValueError("Saved World reply differs from original turn")
+    preview = saved.get("citation_preview") or {}
+    if (
+        preview.get("answer_segments")
+        and not (dest / "related-citation-reopen.json").exists()
+    ):
+        retain_related_pages(
+            client,
+            dest,
+            route,
+            mount.record,
+            dict(turn_id=tid, plan_context=dict(completion=preview)),
+        )
+
+
+def verify_reload(session, folders, browser):
+    mount, client, route, process = session
+    if mount.arm == "control":
+        for path in folders:
+            prior = json.loads((path / "browser.json").read_bytes())
+            tid = prior["visibleTurn"]
+
+            def select(packet):
+                return [x["text"] for x in packet["turns"] if x["id"] == tid]
+
+            if len(select(prior)) != 1 or select(browser) != select(prior):
+                raise ValueError("Control transcript changed on reload")
+        return
+    packets = [
+        json.loads((path / "world-capture.json").read_bytes()) for path in folders
+    ]
+    active = (
+        client.get(route + "s/active/messages", params={"retry_lineage": "true"})
+        .raise_for_status()
+        .json()
+    )
+    displays = exchange(
+        process, dict(snapshot=[p["saved"]["sequence"] for p in packets])
+    )["displays"]
+    for path, packet, display in zip(folders, packets, displays, strict=True):
+        packet.update(after=display, history=active)
+        immutable_save(path, "reloaded-world", packet)
+        measurement = exchange(process, dict(verify=packet))["measurement"]
+        immutable_save(path, "verified-display", measurement)

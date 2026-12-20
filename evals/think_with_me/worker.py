@@ -68,6 +68,9 @@ async def clients():
 
 
 class Worker:
+    family = admission.FAMILY
+    arm = None
+
     def __init__(self, plan, recipe, output, stack, channel=None):
         self.channel = channel
         self.plan = plan
@@ -177,7 +180,7 @@ class Worker:
             raise ValueError("Changed native read path")
         self.check_seed(dsn)
         session = stack.enter_context(
-            browser(self.check_bundle(), self.record, directory)
+            browser(self.check_bundle(), self.record, directory, arm=self.arm)
         )
         session[0].journal = install(clone)
         immutable_save(directory, "clone", clone)
@@ -214,7 +217,7 @@ class Worker:
         gate = admission.policy()
         if (
             verified["status"] != "verified"
-            or verified["family"] != admission.FAMILY
+            or verified["family"] != self.family
             or not receipt.resolve().is_relative_to((gate.ROOT / "receipts").resolve())
             or turns != admission.schedule()
             or self.spec["pins"]["catalog"] != gate.digest(gate.ROOT / "catalog.json")
