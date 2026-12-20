@@ -1711,6 +1711,7 @@ def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
     ordinary_caret=False, source_free_append=False, author_scope_calls=None, first_intent=None, scene=False, limited=False,
+    source_needed=False,
 ):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_plan_statements import (
@@ -1757,7 +1758,8 @@ def _shared_plan_authoring_case(
         ),
     )
     # A conflicting second vote is reachable only when the first vote needs evidence.
-    source_free = source_free_append or ordinary_caret or routing in {"discuss", "clarify"}
+    # A location can remain ambiguous after a requested source lookup.
+    source_free = source_free_append or ordinary_caret or (routing in {"discuss", "clarify"} and not source_needed)
     if source_free:
         from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -1840,7 +1842,15 @@ def _shared_plan_authoring_case(
                 self.calls.append(request)
                 assert set(body["questions"]) in ({"requested_work"}, {"requested_work", "source_use"})
                 criteria = body["questions"]["requested_work"]["criteria"]
-                assert criteria == opening_action_menu("plan", plan_operation=plan_adapter.request.plan_requested_operation)
+                if source_needed and plan_adapter.request.authored_references:
+                    # Attached sources have already been admitted before this opening.
+                    from application_state.agent_conversation.surface_action_catalog import prepare_opening_intent
+                    expected, = prepare_opening_intent("plan", {"surface":"plan"},
+                        plan_operation=plan_adapter.request.plan_requested_operation, retained_plan_menu=True).questions
+                    assert set(body["questions"]) == {"requested_work"}
+                    assert criteria == expected.option_descriptions
+                else:
+                    assert criteria == opening_action_menu("plan", plan_operation=plan_adapter.request.plan_requested_operation)
                 assert set(body["state"]) <= {"surface", "user_utterance", "page_title", "selected_text",
                                              "prior_dialogue", "explicit_editor_operation"}
                 choice = first_intent or semantic_intent or (
@@ -2628,6 +2638,7 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
         raw["plan_authoring_capture"]["base_page_presentation_sha256"] = "a" * 64
     request = AgentTurnRequest.model_validate(raw)
     capture = request.plan_authoring_capture
+    plan_adapter.request = request  # Bind the conversation baseline to the submitted layout.
     harness, _, wire, kwargs = route_case(plan_adapter, tmp_path)
     kwargs["plan_graph_resolver"] = lambda *_: pytest.fail("Unexpected classic Graph fallback")
     from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
@@ -2709,8 +2720,11 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
     decisions, writer = ComposedChoices(), ComposedWriter(None, "")
     harness.decision_transport, harness.writer_transport = decisions, writer
     if outcome == "stale_layout":
-        with pytest.raises(AgentTurnServiceError):
+        with pytest.raises(AgentTurnServiceError) as error:
             execute_agent_turn(request, **kwargs)
+        from application_state.errors import ApplicationStateConflictError
+        assert isinstance(error.value.__cause__, ApplicationStateConflictError)
+        assert "Plan layout changed" in str(error.value.__cause__)
         assert not decisions.calls and not writer.calls
         assert PlanActionDialogueService().get_by_key(capture.world_id, capture.idempotency_key) is None
         assert snapshot_plan(capture.document_id).page_presentation == layout
