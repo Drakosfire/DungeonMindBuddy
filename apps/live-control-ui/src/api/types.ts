@@ -2800,6 +2800,7 @@ export interface WorldContainersListResponse {
   schema_version: "dmb_world_container_registry_v1";
   records: WorldContainerRecord[];
   creation_available?: boolean;
+  deletion_available?: boolean;
 }
 
 export interface CreateWorldContainerRequest {

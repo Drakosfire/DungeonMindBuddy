@@ -1,3 +1,5 @@
+import { WorldDeletionPanel } from "./WorldDeletionPanel";
+import { pendingDeletions, type Report } from "./worldDeletionWorkflow";
 import { WorldSelectionReview } from "./WorldSelectionReview";
 import { forgetHomeTarget } from "../home/homeContinuation";
 import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
@@ -145,6 +147,11 @@ const Branch = memo(function Branch({ world, current, checked, toggle, ...action
   </li>;
 });
 
+function readRecovery(scope: string) {
+  try { return pendingDeletions(scope).flatMap(item => item.pairs.map(w => w.world_id)); }
+  catch { return null; }
+}
+
 type LibraryProps = {current?: string; close: () => void};
 
 export default function WorldLibrary(props: LibraryProps) {
@@ -158,6 +165,26 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>();
+  const [enabled, setEnabled] = useState(false);
+  const [panel, setPanel] = useState<"review" | "recover">();
+  const [removed, setRemoved] = useState(new Set<string>());
+  const [recovery, setRecovery] = useState(() => readRecovery(scope));
+  function finishReview() {
+    if (current && removed.has(current)) {
+      window.location.replace("/");
+      return;
+    }
+    setSelected(previous => new Map([...previous].filter(([id]) => !removed.has(id))));
+    setRecovery(readRecovery(scope));
+    setPanel(undefined);
+    requestAnimationFrame(() => search.current?.focus());
+  }
+  function applyReport(results: Report) {
+    const gone = [...results].filter(([, state]) => state === "complete" || state === "finish_files").map(([id]) => id);
+    if (!gone.length) return;
+    setRemoved(previous => new Set([...previous, ...gone]));
+    for (const id of gone) announceWorkspaceInventoryChange(id);
+  }
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -197,7 +224,8 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
   useEffect(() => {
     const controller = new AbortController();
     setFailed(false);
-    void listWorldContainers(controller.signal).then(({records}) => {
+    void listWorldContainers(controller.signal).then(({records, deletion_available}) => {
+      if (!controller.signal.aborted) setEnabled(deletion_available === true);
       if (!controller.signal.aborted) setWorlds([...records].sort((a,b) =>
         Number(b.world_id === current) - Number(a.world_id === current) || a.name.localeCompare(b.name)));
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
@@ -286,16 +314,18 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
     }
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
-  const { visible, hidden, actions, toggle } = useLibrarySelection(worlds ?? [], query, worldRows, selected, setSelected);
+  const remaining = useMemo(() => (worlds ?? []).filter(w => !removed.has(w.world_id)), [worlds, removed]);
+  const available = enabled && auth.status === "authenticated" && !!auth.subject;
+  const { visible, hidden, actions, toggle } = useLibrarySelection(remaining, query, worldRows, selected, setSelected);
   const branches = worlds && visible.map(world => <Branch key={world.world_id} world={world}
     current={current === world.world_id} checked={selected.has(world.world_id)} toggle={toggle}
     open={open} remove={remove} />);
   return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
-    if (!pending) target ? cancel() : close();
+    if (!pending) panel ? finishReview() : target ? cancel() : close();
   }}>
-    <header><h2>World library</h2><button type="button" aria-label="Close library" disabled={pending} onClick={close}>×</button></header>
+    <header><h2>World library</h2><button type="button" aria-label="Close library" disabled={pending} onClick={panel ? finishReview : close}>×</button></header>
     {notice && <p role="status">{notice}</p>}
     {target ? <section aria-label="Confirm deletion">
       <p>{target.world.name} / {selectedType.folder}</p>
@@ -304,10 +334,20 @@ function ScopedLibrary({ current, close, scope, auth }: LibraryProps & {scope: s
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
-    <div hidden={!!target}>
+    {panel && <WorldDeletionPanel scope={scope} current={current} selected={selected}
+      recovery={panel === "recover" ? recovery ?? [] : undefined} busy={pending} setBusy={setPending} cancel={finishReview} applied={applyReport} />}
+    <div hidden={!!target || !!panel}>
+      {available && !recovery && <p role="alert">Enable session storage to check pending deletions.</p>}
+      {available && recovery?.some(id => selected.has(id)) && <p>Check the pending deletion before reviewing these Worlds again.</p>}
+      {available && !!recovery?.length && <button type="button" onClick={() => setPanel("recover")}>
+        Check pending deletions ({recovery.length})
+      </button>}
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
       {worlds && !failed && <div className="world-library__selection">
         <LibrarySelectionActions actions={actions} disabled={pending} complete />
+        {available && recovery && selected.size > 0 && !recovery.some(id => selected.has(id)) && <button type="button" onClick={() => { setNotice(""); setPanel("review"); }}>
+          Review deletion
+        </button>}
         {selected.size > 0 && <WorldSelectionReview selected={selected} hidden={hidden} hosted={auth.status === "authenticated"} />}
       </div>}
       {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>

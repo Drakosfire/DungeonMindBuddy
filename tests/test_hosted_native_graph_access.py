@@ -9114,6 +9114,7 @@ def test_published_rules_question_requires_world_owner(hosted, monkeypatch):
 
 
 def test_owner_deletion_default_disabled_and_transport(hosted):
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is False
     path = COLLECTION + "/deletion"
     body = dict(action="preview", world_ids=["managed"])
     post = hosted.client.request
@@ -9178,6 +9179,7 @@ def test_owner_deletion_review_confirm_and_recovery(hosted, application_state_ds
         pytest.fail("unexpected readback")
 
     hosted.app.state.world_deletion_provider = WorldDeletionProvider(preview, dispatch, unexpected)
+    assert hosted.client.request("GET", COLLECTION).json()["deletion_available"] is True
     path = COLLECTION + "/deletion"
     post = hosted.client.request
     oversized = json.dumps(dict(action="preview", world_ids=["managed"])).ljust(16385)
