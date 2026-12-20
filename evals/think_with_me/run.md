@@ -153,3 +153,34 @@ out of the free-choice GM rehearsal and out of the read-only A/B run.
 Run `node --test evals/think_with_me/preparation.test.cjs` for synthetic
 positive and negative controls. The sample demonstrates the input shape
 with abbreviated records. Use validated full owner records during capture.
+
+### Match the saved conversation to preparation
+
+For the direct fixed case run
+`node evals/think_with_me/preparation.cjs private.json --conversation`.
+This also runs the independent sheet and count checks above. Keep the same
+thread for three consecutive “Prepare the combat.” sends (create, repeat
+and update). The transport retry reopens the first saved outcome without
+another Send. Retain it as retry.saved. Use the server turn ID as operation_id,
+separate from the original client key. Capture each actual request's saved
+Adventure document and playable target. Verify the final saved revision at
+dispatch independently when autosave advances the revision after Send.
+
+Retain [World capture](campaign-recall.md#offline-preparation-and-private-scoring)
+as capture on each of create, repeat and update. Record before at completion.
+After the ninth opponent is added, reload once. Use the same final history
+response for all three captures and collect after for each sequence with
+visible(page, sequence). Keep rosterLabels separate from assistant prose.
+The expected historical counts are eight, eight and nine. The current card
+link and Tracker should show nine. For read-only checks pass no receipt
+expectation. A prepared_roster effect on a read-only answer fails even if
+no opponents were added. A cited prepared_roster source remains permitted.
+
+The direct case assumes unambiguous saved sheets. Assess clarification on
+its own path, retaining the original card across any subsequent navigation.
+Neither a receipt nor a matching answer proves the GM authorized an action.
+
+For the direct roster path on this contract the exact saved outcome omits
+citation_preview. The active history projects details_required with reason
+unsupported_completion. Keep the raw responses. Reject changed citation
+metadata and a question continuation presented as a direct request.

@@ -101,7 +101,9 @@ missing samples from medians and report coverage. Keep these timings separate
 from historical Adventure timing v2, which waited for transport retention.
 Clipping checks cover rectangular overflow and viewport intersection, without
 testing occlusion by overlapping elements. Discard timings for competing
-responses or a changed view. Save expected (original world,
+responses or a changed view. Retain the rosterLabels array from visible()
+on both observations. Read-only turns require an empty array and no combat
+receipt in either the saved turn or history. Save expected (original world,
 client key, surface, baseline and message), actual request, terminal response,
 independently fetched saved outcome, visible(page, sequence) before and after
 restoration, and raw messages history. Archive the full stream, draft requests,
