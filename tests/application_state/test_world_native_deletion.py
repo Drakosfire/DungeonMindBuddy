@@ -128,15 +128,82 @@ def test_preview_rechecks_binding_and_conflicting_claim_before_native_access(own
     assert preview_native_world(database, actor_subject=actor, local=current, operation_id=uuid4()) is None
 
 
+@pytest.fixture
+def purge_database(owned, native_core_dsn):
+    """Exercise the provider as an externally provisioned disposable role."""
+    _, admin, _ = owned
+    with admin.transaction() as conn:
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_fixture_purge'").fetchone() is None:
+            pytest.skip("requires isolated dmb_fixture_purge role")
+        assert conn.execute("""
+            SELECT NOT (rolsuper OR rolcanlogin OR rolinherit OR rolcreaterole OR rolcreatedb OR rolbypassrls)
+            AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=r.oid)
+            AS restricted FROM pg_roles r WHERE rolname='dmb_fixture_purge'
+        """).fetchone()["restricted"]
+        conn.execute("SET LOCAL search_path TO dungeonmind")
+        conn.execute("""
+            GRANT USAGE ON SCHEMA dungeonmind TO dmb_fixture_purge;
+            GRANT SELECT ON worlds, knowledge_operator_source_preparations,
+                knowledge_operator_source_artifacts TO dmb_fixture_purge;
+            GRANT SELECT, INSERT ON knowledge_deletion_receipts TO dmb_fixture_purge;
+            GRANT SELECT, UPDATE(epoch) ON knowledge_native_source_authority TO dmb_fixture_purge;
+            GRANT SELECT, DELETE ON selective_read_records, selective_read_buckets,
+                selective_read_proofs, selective_read_activations, knowledge_native_read_artifacts,
+                knowledge_native_span_terms, knowledge_native_source_spans, knowledge_native_source_withdrawals,
+                knowledge_native_pdf_sources, knowledge_prospective_publication_results,
+                knowledge_head_events, knowledge_heads TO dmb_fixture_purge;
+            GRANT SELECT, DELETE, UPDATE(space_id) ON knowledge_spaces, knowledge_revisions,
+                knowledge_space_provisioning_receipts, knowledge_publication_receipts,
+                knowledge_native_source_admissions, knowledge_native_source_extensions,
+                knowledge_native_source_publications TO dmb_fixture_purge
+        """)
+    database = PostgresDatabase(native_core_dsn + "?options=-crole%3Ddmb_fixture_purge")
+    with database.transaction() as conn:
+        assert conn.execute("SELECT current_user").fetchone()["current_user"] == "dmb_fixture_purge"
+        assert not conn.execute("""
+            SELECT has_any_column_privilege('dungeonmind.knowledge_deletion_receipts', 'UPDATE') AS allowed
+        """).fetchone()["allowed"]
+        for privilege in ("DELETE", "TRUNCATE"):
+            assert not conn.execute("""
+                SELECT has_table_privilege('dungeonmind.knowledge_deletion_receipts', %s) AS allowed
+            """, (privilege,)).fetchone()["allowed"]
+    return database
+
+
+def test_world_review_requires_receipt_read_before_claim(owned, purge_database):
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+
+    record, admin, repo = owned
+    space = record.native_graph_binding.native_world_id
+    initialize(repo, space)
+    head = repo.get_head(space)
+    local = review_local_world(actor_subject=record.owner_subject, world_id=record.world_id)
+    with admin.transaction() as conn:
+        conn.execute("REVOKE SELECT ON dungeonmind.knowledge_deletion_receipts FROM dmb_fixture_purge")
+    with pytest.raises(PersistenceIntegrityError, match="knowledge_deletion_receipts") as denied:
+        preview_native_world(purge_database, actor_subject=record.owner_subject, local=local, operation_id=uuid4())
+    assert isinstance(denied.value.__cause__, psycopg.errors.InsufficientPrivilege)
+    assert repo.get_head(space) == head
+    assert review_local_world(actor_subject=record.owner_subject, world_id=record.world_id) == local
+
+
+def test_restricted_world_deletion_recovers_ack(owned, stamp_dsn, monkeypatch, purge_database):
+    _confirm_world(owned, stamp_dsn, monkeypatch, True, purge_database)
+
+
 @pytest.mark.parametrize("lose_ack", [False, True])
 def test_confirm_native_world_preserves_other_owner_and_identical_pdf(owned, stamp_dsn, monkeypatch, lose_ack):
+    _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, owned[1])
+
+
+def _confirm_world(owned, stamp_dsn, monkeypatch, lose_ack, database):
     import asyncio
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
     from apps.live_control_server.services.world_batch_confirmation import confirm_world_batch
     from tests.application_state.test_world_catalog_postgres import _world
 
-    record, database, repo = owned
+    record, _, repo = owned
     actor, world = record.owner_subject, record.world_id
     space = record.native_graph_binding.native_world_id
     other = "native:preserved"
