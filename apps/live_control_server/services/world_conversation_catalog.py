@@ -13,7 +13,7 @@ from .build_related_pages import discover_world_pages
 
 def _completed_sessions(world_id):
     try:
-        index = session_evidence.recent_session_evidence_index(world_id=world_id)
+        index = session_evidence.recent_session_evidence_index(world_id=world_id, optional_lookup=True)
         if index["world_id"] != world_id:
             raise ValueError("Unexpected session index World")
         return WorldSessionCatalog(

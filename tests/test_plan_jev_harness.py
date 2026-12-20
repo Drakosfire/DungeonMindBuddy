@@ -1933,7 +1933,7 @@ def test_world_discovers_completed_sessions_once(application_state_dsn, monkeypa
         turn = _world_discussion(
             application_state_dsn, monkeypatch, tmp_path, surface, "unavailable", request,
             message_override="Which threats did I actually run last session?", hosted=boundary)
-    index.assert_called_once_with(world_id="managed")
+    index.assert_called_once_with(world_id="managed", optional_lookup=True)
     execution = turn.graph_context_execution
     data = execution.model_dump(mode="json", by_alias=True)
     settlement, = (event for event in data["events"] if event["kind"] == "native_play_source_settled_v1")
@@ -1961,7 +1961,8 @@ def test_world_session_lookup_optional(application_state_dsn, monkeypatch, tmp_p
 
     calls = []
 
-    def unavailable(*, world_id):
+    def unavailable(*, world_id, optional_lookup):
+        assert optional_lookup
         calls.append(world_id)
         raise ApplicationStateUnavailableError("Private failure detail")
 
@@ -1970,6 +1971,38 @@ def test_world_session_lookup_optional(application_state_dsn, monkeypatch, tmp_p
     assert calls == ([] if evidence == "direct" else ["managed"])
     assert "world_sessions" not in turn.graph_context_execution.model_dump_json()
     assert "Private failure detail" not in turn.model_dump_json()
+
+
+def test_locked_world_session_index_preserves_page_answer(application_state_dsn, monkeypatch, tmp_path, request):
+    import psycopg
+
+    from application_state.play import session_evidence
+    from tests.page_fixtures import create_page_fixture, save_page
+
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, page.document_id,
+              "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    index = session_evidence.recent_session_evidence_index
+    cancellations = []
+
+    def blocked(**kwargs):
+        with psycopg.connect(application_state_dsn) as owner:
+            # Release the test lock even if a regression removes the query deadline.
+            owner.execute("SET LOCAL idle_in_transaction_session_timeout = '3s'")
+            owner.execute("LOCK TABLE play.session_review_revision IN ACCESS EXCLUSIVE MODE")
+            try:
+                return index(**kwargs)
+            except psycopg.errors.QueryCanceled:
+                cancellations.append(True)
+                raise
+
+    monkeypatch.setattr(session_evidence, "recent_session_evidence_index", blocked)
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+                             "world_page", request, message_override="What did Névé hide?")
+    assert cancellations == [True]
+    assert "world_sessions" not in turn.graph_context_execution.model_dump_json()
 
 
 def test_world_catalogs_require_current_world_access(monkeypatch):
