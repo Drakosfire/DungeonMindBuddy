@@ -13,6 +13,7 @@ import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgent
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
+import {nativeTextDigest} from "../shared/nativeStatementAnswerProtocol";
 import {savedCitationPreviewFixture} from "../test/savedCitationPreviewFixture";
 import {listWorldContainers,getWorkspaceDocumentAny,getHostedWorldContainer,LiveApiError,apiFetch,authenticatedApiFetch,getAgentNativeBodyExcerpt,getWorldTurnOutcome,postWorldAgentNewConversation} from "../api/liveApi";
 
@@ -685,6 +686,41 @@ it("retires a stale answer without resubmitting it or losing the next Send",asyn
   send("What happens at dawn?",true);
   await screen.findByText("Reply 2");
   expect(requests[1].conversation_baseline.question_answer).toBeUndefined();
+});
+
+it.each(["original","changed quote","wrong record","wrong turn"])("opens only the exact session citation after reload (%s)",async mode=>{
+  const fixture=await savedCitationPreviewFixture("workspace");
+  const answer="The ferryman joined the fight.", quote="The ferryman fought beside Névé.";
+  const record={world_id:"world",read_id:crypto.randomUUID(),record_sha256:"b".repeat(64),
+    title:"River crossing",source:"scene_note" as const,ended_at:"2026-10-16T12:45:00+00:00"};
+  cited={...fixture,answer,preview:{...fixture.preview,native_body_citations:[],answer_segments:[
+    {...record,kind:"session_record_claim",text:answer,quote_sha256:await nativeTextDigest(quote)}
+  ]}};
+  const view=render(placed("fourth"));
+  send("Who fought?");
+  await screen.findByText("Reply saved.");
+  const button=()=>screen.findByRole("button",{name:"Read Session note · River crossing · 2026-10-16"});
+  expect(await button()).toBeVisible();
+  view.unmount();
+  render(shell("build"));
+  const open=await button(),turn=saved[0].turn_id;
+  const evidence={...record,turn_id:turn,segment_index:0,quote};
+  vi.mocked(apiFetch).mockResolvedValueOnce({...evidence,
+    ...(mode==="changed quote"?{quote:"Other text."}:mode==="wrong record"?{record_sha256:"c".repeat(64)}:
+        mode==="wrong turn"?{turn_id:crypto.randomUUID()}:{})});
+  fireEvent.click(open);
+  if(mode==="original")expect(await screen.findByText(quote)).toBeVisible();
+  else {
+    expect(await screen.findByText(/The exact cited passage is unavailable/)).toBeVisible();
+    expect(screen.queryByText(quote)).toBeNull();
+    expect(screen.queryByText("Other text.")).toBeNull();
+  }
+  expect(apiFetch).toHaveBeenLastCalledWith(`/api/live/agent/worlds/world/conversation/turns/${turn}/session-records/0/${record.read_id}`);
+  expect(screen.getAllByText(answer)).toHaveLength(1);
+  cited=undefined;
+  send("Which threats could return?",true);
+  await screen.findByText("Reply 2");
+  expect(requests[1].conversation_baseline.observed_reply_id).toBe(turn);
 });
 
 it.each(["build","plan","play","fourth"] as const)("reopens the original %s source after navigation and reload",async place=>{

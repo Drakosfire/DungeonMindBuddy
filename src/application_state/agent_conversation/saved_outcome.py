@@ -56,6 +56,9 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
                 "source": segment.model_dump(mode="json", include={"source_name", "object_id", "revision"}),
                 **context,
             }
+        if getattr(segment, "kind", None) == "session_record_claim":
+            yield {"kind": "citation", "family": "session_record", "segment_index": index,
+                   "read_id": str(segment.read_event_id), "title": segment.title, **context}
         if isinstance(segment, types.RelatedPageClaim):
             yield {
                 "kind": "citation",

@@ -169,6 +169,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
+                            completed_sessions=False,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
@@ -270,6 +271,17 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "When asked what was just saved, select prior_graph_save as the only segment. "
             "Leave limitations and gaps empty. Buddy will show the earlier verified Graph result. "
             "This is a historical readback. It cannot make a new save or confirm current World state."),)
+    if completed_sessions:
+        if not world_discussion:
+            raise ValueError("Completed sessions require a World discussion")
+        components += (ResponsePromptComponent("completed_sessions", "1",
+            "Treat completed_sessions as quoted records. For each supported statement use "
+            "session_record_claim with one supplied selection_id and a short unique supporting_quote "
+            "copied from its passage. Distinguish the original plan, the roster prepared at session "
+            "creation and events explicitly recorded in notes or closing reflections. A plan or roster "
+            "alone cannot prove participation. Absence from a record leaves participation unknown. "
+            "Honor corrections about which session is meant. Explain relevant gaps when records are "
+            "missing, truncated or conflicting. Separate new creative ideas from recorded events."),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):

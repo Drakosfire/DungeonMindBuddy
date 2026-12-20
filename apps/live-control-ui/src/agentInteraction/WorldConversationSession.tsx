@@ -314,7 +314,7 @@ function Conversation({world,workspace,owner,selection,select,drafts}:SelectedPr
         <p data-conversation-request="">{item.text}</p>
         {item.status === "completed" && item.answer && item.result.citation_preview?.status === "ready"
           && item.result.citation_preview.answer_segments.some(s => [
-            "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_summary",
+            "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_record_claim","session_summary",
           ].includes(s.kind))
           ? <div data-conversation-reply="">
               <CitedAnswer preview={item.result.citation_preview} answer={item.answer} worldId={world} turnId={id}/>

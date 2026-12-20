@@ -28,6 +28,7 @@ from .surface_evidence_answer import (native_fact_segment, status_for,
     authored_block_index, authored_selected_segment, validate_authored_shape)
 
 from .build_saved_statblock import SavedStatblockPdfPin
+from .world_session_answers import SessionClaim, claim_projector, validate_claims as check_sessions
 
 
 class StatblockPdfClaim(Strict):
@@ -41,7 +42,7 @@ class StatblockPdfClaim(Strict):
 NativeSegment = Annotated[
     t.SourcePassageClaimV1 | t.NativeAssertionClaimV1 | t.SurfaceAuthoredExcerptV1 | t.SessionSummaryV1
     | t.DraftReferenceClaimV1 | t.RelatedPageClaim | t.SavedSourceClaimV1 | DraftDiscussionV1 | RevisionOffer
-    | t.PlanWorldGraphProposalSegmentV1 | t.SurfaceLimitationV1 | StatblockPdfClaim,
+    | t.PlanWorldGraphProposalSegmentV1 | t.SurfaceLimitationV1 | StatblockPdfClaim | SessionClaim,
     Field(discriminator='kind'),
 ]
 
@@ -182,7 +183,7 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
     if execution.policy.action.surface_id == "world":
         if completion.collaboration is not None or any(not isinstance(segment, (
                 t.SourcePassageClaimV1, t.NativeAssertionClaimV1, t.RelatedPageClaim, DraftDiscussionV1, RevisionOffer,
-                t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
+                t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1, SessionClaim,
         )) for segment in completion.answer_segments):
             raise ValueError("World discussion cannot contain unregistered claims or authoring")
     elif (completion.surface_id in {"plan", "play"} and any(
@@ -214,6 +215,7 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
         producer=auth.provider_attempt_id,envelope_sha256=auth.envelope_sha256,before_sequence=auth.sequence)
     from .build_related_pages import validate_claims as validate_related_claims
     validate_related_claims(completion,execution)
+    check_sessions(completion, execution)
     selected={read.event_id:read for read in evidence.saved_sections}
     for citation in completion.saved_source_citations:
         segment=completion.answer_segments[citation.segment_index]
@@ -548,6 +550,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     selected_blocks=set()
     pending_identity = None
     offer = None
+    session_claim = None
     for row in rows:
         if row == {"kind": "prior_graph_save"}:
             from .native_plan_opening import graph_save_readback
@@ -578,6 +581,10 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 segments.append(segment)
                 body_cites.extend(body)
             segments.append(offer)
+        elif row.get("kind") == "session_record_claim":
+            if session_claim is None:
+                session_claim = claim_projector(execution)
+            segments.append(session_claim(row))
         elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world"
                 or authorization.plan_dialogue or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
@@ -666,14 +673,14 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         and all(isinstance(s,(t.DraftReferenceClaimV1,t.RelatedPageClaim,t.SavedSourceClaimV1,DraftDiscussionV1,t.PlanWorldGraphProposalSegmentV1))
             for s in segments))
     local_authored = local_authored or (execution.policy.action.surface_id == "world"
-        and any(isinstance(s, t.RelatedPageClaim) for s in segments)
-        and all(isinstance(s, (t.RelatedPageClaim, DraftDiscussionV1, t.PlanWorldGraphProposalSegmentV1))
+        and any(isinstance(s, (t.RelatedPageClaim, SessionClaim)) for s in segments)
+        and all(isinstance(s, (t.RelatedPageClaim, SessionClaim, DraftDiscussionV1, t.PlanWorldGraphProposalSegmentV1))
                 for s in segments))
     local_authored = local_authored or (execution.policy.action.surface_id=='play'
         and any(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1)) for s in segments)
         and all(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1,t.PlanWorldGraphProposalSegmentV1)) for s in segments))
     has_cited_answer = bool(body_cites or statement_cites or assertion_cites or saved_cites
-                            or (action.surface_id == "world" and any(isinstance(s, t.RelatedPageClaim) for s in segments))
+                            or (action.surface_id == "world" and any(isinstance(s, (t.RelatedPageClaim, SessionClaim)) for s in segments))
                             or any(isinstance(s, StatblockPdfClaim) for s in segments))
     from .revision_objective import resolved_title
     title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None

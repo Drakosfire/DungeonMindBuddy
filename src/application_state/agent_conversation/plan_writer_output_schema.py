@@ -296,6 +296,11 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
                 'read_id': _enum(_values(related, 'read_id')),
                 'supporting_quotes': _array(prose, nonempty=True)}))
         if work_frame.get("schema") == "dmb_world_discussion_v1":
+            passages = [p for record in work_frame.get("completed_sessions", {}).get("records", [])
+                        for p in record["passages"]]
+            if passages:
+                variants.append(_object({"kind": _literal("session_record_claim"), "text": prose,
+                    "selection_id": _enum(_values(passages, "selection_id")), "supporting_quote": prose}))
             variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     elif work_frame.get('schema') == 'dmb_native_play_work_v1':
         variants.extend(_authored_variants(work_frame,ASSERTION_POLICY,prose))

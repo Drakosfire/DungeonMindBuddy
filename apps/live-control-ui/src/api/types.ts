@@ -1312,6 +1312,7 @@ export interface SurfaceNativeCompletionV1 {
   producing_provider_attempt_id:string;answer_basis:'mixed_evidence';
   answer_context_status:SurfaceEvidenceCompletionV1['answer_context_status']|'discussion';
   answer_segments:(Exclude<SurfaceEvidenceCompletionV7['answer_segments'][number],{kind:'graph_claim'|'authored_quote'}>
+    | import('../shared/sessionRecordClaim').SessionRecordClaim
     | Extract<WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'draft_reference_claim'|'related_page_claim'|'saved_source_claim'}>
     | {kind:'discussion';text:string}
     | {kind:'revision_offer';text:string;author_quote:string;basis_quote:string}

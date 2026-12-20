@@ -34,7 +34,7 @@ def hosted_discussion(monkeypatch):
         asyncio.run(dms.aclose())
 
 
-async def check_hosted_history(app, headers, saved, read_id, expected, monkeypatch):
+async def check_hosted_history(app, headers, saved, read_id, expected, monkeypatch, *, session=False):
     from apps.live_control_server.services import hosted_native_graph_access
 
     scope = "/api/live/agent/worlds/managed"
@@ -42,6 +42,8 @@ async def check_hosted_history(app, headers, saved, read_id, expected, monkeypat
     selection = history + "?view=selection"
     lookup = scope + "/conversations/turn-outcome?client_turn_id=" + saved["client_turn_id"]
     passage = scope + f"/conversation/turns/{saved['turn_id']}/related-pages/{read_id}?segment_index=0"
+    if session:
+        passage = scope + f"/conversation/turns/{saved['turn_id']}/session-records/0/{read_id}"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                  base_url=headers["Origin"], headers=headers) as client:
         assert (await client.get(selection)).json()["active_conversation_id"] == saved["conversation_id"]
@@ -49,12 +51,24 @@ async def check_hosted_history(app, headers, saved, read_id, expected, monkeypat
         for field in ("sequence", "turn_id", "user_text", "assistant_text", "status", "citation_preview"):
             assert row[field] == saved[field]
         assert (await client.get(lookup)).json()["saved_turn"] == saved
-        assert (await client.get(passage)).json()["excerpts"] == [expected]
+        evidence = (await client.get(passage)).json()
+        if session:
+            from uuid import uuid4
+            segment, = saved["citation_preview"]["answer_segments"]
+            assert evidence == dict(world_id="managed", turn_id=saved["turn_id"], read_id=str(read_id),
+                segment_index=0, source="scene_note", title=segment["title"], ended_at=segment["ended_at"],
+                record_sha256=segment["record_sha256"], quote=expected)
+            for other in (passage.replace("/0/", "/1/"), passage.replace(str(read_id), str(uuid4()))):
+                mismatch = await client.get(other)
+                assert mismatch.status_code == 409 and expected not in mismatch.text
+        else:
+            assert evidence["excerpts"] == [expected]
+
         async def no_access():
             for path in (history, selection, lookup, passage):
                 denied = await client.get(path)
                 assert denied.status_code == 403
-                assert "silver bell" not in denied.text
+                assert "silver bell" not in denied.text and expected not in denied.text
 
         # Static grants alone cannot open a thread before or after transfer.
         client.headers["Cookie"] = "dungeonmind_session=two"

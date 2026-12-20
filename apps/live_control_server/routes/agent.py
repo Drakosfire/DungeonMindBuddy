@@ -1933,6 +1933,25 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
     return result
 
 
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+    """Only reopen the saved, cited passage under current World access."""
+    from application_state.agent_conversation.world_session_answers import open_quote
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail={"code": "session_record_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return result
+
+
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}")
 def get_world_turn_related_page(world_id: str, turn_id: UUID, read_id: UUID, request: Request):
     """Read the immutable authored page captured for this completed answer."""

@@ -1,0 +1,123 @@
+"""Bind a World answer to exact visible quotations in the selected session records."""
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from .native_statement_input import Strict
+from .world_session_records import SessionWitness, visible_record, visible_session_title, witness
+from .world_session_selection import WorldSessionRead, catalog, choices
+
+
+class SessionClaim(Strict):
+    kind: Literal["session_record_claim"] = "session_record_claim"
+    text: str = Field(min_length=1)
+    world_id: str
+    read_event_id: UUID
+    title: str
+    ended_at: str
+    source: Literal["scene_note", "closing_reflections", "original_plan", "prepared_roster"]
+    support: SessionWitness
+
+
+class _Selection(Strict):
+    kind: Literal["session_record_claim"]
+    text: str = Field(min_length=1)
+    selection_id: str
+    supporting_quote: str = Field(min_length=1, max_length=12000)
+
+
+def selected_records(execution):
+    return tuple(e for e in execution.events if type(e) is WorldSessionRead)
+
+
+def _project(execution):
+    """One projection owns both the provider view and the allowed local references."""
+    packet = {"records": [], "truncated": False}
+    references = {}
+    remaining = 24000
+    offered = None
+    for i, event in enumerate(selected_records(execution)):
+        if remaining <= 0 or len(references) >= 64:
+            packet["truncated"] = True
+            break
+        if event.record is None:
+            if offered is None:
+                offered = choices(catalog(execution.events))
+            pointer, kind = offered[event.handle]
+            packet["records"].append(dict(kind=kind, title=visible_session_title(pointer),
+                ended_at=pointer.ended_at.isoformat(), status="unavailable", passages=[]))
+            continue
+        row = visible_record(event.record)
+        passages = []
+        for passage in row["passages"]:
+            if not passage["text"].strip():
+                continue
+            if remaining <= 0 or len(references) >= 64:
+                row["truncated"] = True
+                break
+            key = f"record{i}.{passage['index']}"
+            text = passage["text"][:remaining]
+            if len(text) < len(passage["text"]):
+                row["truncated"] = True
+            references[key] = event, passage, text
+            passages.append(dict(selection_id=key, kind=passage["kind"], text=text))
+            remaining -= len(text)
+        packet["records"].append({**row, "passages": passages})
+    return packet, references
+
+
+def writer_records(execution):
+    return _project(execution)[0]
+
+
+def claim_projector(execution):
+    if execution.policy.action.surface_id != "world":
+        raise ValueError("Session claims require World discussion")
+    _, references = _project(execution)
+    return lambda raw: _bind(references, _Selection.model_validate(raw))
+
+
+def _bind(references, selection):
+    from .source_quote_binding import unique_quote_span
+
+    match = references.get(selection.selection_id)
+    if match is None:
+        raise ValueError("Session claim lacks an included World passage")
+    event, passage, text = match
+    if unique_quote_span(text, selection.supporting_quote) is None:
+        raise ValueError("Session claim requires a unique included quotation")
+    record = event.record
+    return SessionClaim(text=selection.text, world_id=record.world_id, read_event_id=event.event_id,
+        title=visible_session_title(record.session), ended_at=record.session.ended_at.isoformat(),
+        source=passage["kind"], support=witness(record, passage["index"], selection.supporting_quote))
+
+
+def validate_claims(completion, execution):
+    claims = [s for s in completion.answer_segments if type(s) is SessionClaim]
+    if not claims:
+        return
+    project = claim_projector(execution)
+    reads = {e.event_id: i for i, e in enumerate(selected_records(execution))}
+    for claim in claims:
+        i = reads.get(claim.read_event_id)
+        if i is None or project(dict(kind=claim.kind, text=claim.text,
+                selection_id=f"record{i}.{claim.support.passage}", supporting_quote=claim.support.quote)) != claim:
+            raise ValueError("Session claim changed its authorized record or quotation")
+
+
+def open_quote(turn, world_id, turn_id, segment_index, read_id):
+    from .native_completion import SurfaceNativeCompletionV1
+    from .types import Turn
+
+    if (not isinstance(turn, Turn) or turn.turn_id != turn_id or turn.world_id != world_id
+            or turn.status != "completed" or not isinstance(turn.completion, SurfaceNativeCompletionV1)
+            or type(segment_index) is not int or not 0 <= segment_index < len(turn.completion.answer_segments)):
+        raise ValueError("Session citation requires the exact completed World answer")
+    claim = turn.completion.answer_segments[segment_index]
+    if type(claim) is not SessionClaim or claim.read_event_id != read_id or claim.world_id != world_id:
+        raise ValueError("Session citation differs from its original answer")
+    validate_claims(turn.completion, turn.graph_context_execution)
+    return dict(world_id=world_id, turn_id=str(turn_id), segment_index=segment_index,
+                read_id=str(read_id), source=claim.source, title=claim.title, ended_at=claim.ended_at,
+                quote=claim.support.quote, record_sha256=claim.support.record_sha256)
