@@ -721,3 +721,41 @@ def test_world_provider_plan_protects_foreign_draft_lineage(revision_case):
         )
     review = review_world_statblocks(p.root, {p.draft.world_id})[p.draft.world_id]
     assert review.blockers == ("Another World references a saved statblock.",)
+
+
+def test_world_provider_plan_confirmation_locks_and_rechecks(revision_case):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.mechanics_revisions.purge import _lock, require_available_statblocks
+    from application_state.unit_of_work import checked_unit_of_work
+    from apps.live_control_server.services.world_statblock_inventory import (
+        confirm_world_statblocks, locked_statblock_review, plan_world_statblocks,
+    )
+
+    p = revision_case
+    world = p.draft.world_id
+    with locked_statblock_review(p.root, world) as review, checked_unit_of_work() as conn:
+        preview = plan_world_statblocks(conn, review)
+    key = preview[0].lineage[-1].statblock_id
+    with checked_unit_of_work() as writer:
+        _lock(writer, key)
+        with pytest.raises(ApplicationStateConflictError, match="Retry World deletion"):
+            with locked_statblock_review(p.root, world) as review, checked_unit_of_work() as conn:
+                confirm_world_statblocks(conn, review, preview)
+
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    with locked_statblock_review(p.root, world) as review:
+        with pytest.raises(ApplicationStateConflictError, match="Review World deletion"):
+            with checked_unit_of_work() as conn:
+                confirm_world_statblocks(conn, review, preview)
+        with checked_unit_of_work() as conn:
+            current = plan_world_statblocks(conn, review)
+            target, = confirm_world_statblocks(conn, review, current)
+            assert target.expected_revision_id == saved["result"]["revision_id"]
+            assert str(target.draft_id) == p.draft.draft_id
+            assert target.world_id == world and target.statblock_id == key
+            with checked_unit_of_work() as other:
+                with pytest.raises(ApplicationStateConflictError, match="changing"):
+                    require_available_statblocks(other, [key], wait=False)
+        with checked_unit_of_work() as other:
+            require_available_statblocks(other, [key], wait=False)

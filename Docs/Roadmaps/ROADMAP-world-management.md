@@ -452,3 +452,10 @@ pending or completed deletion receipts across Worlds. Existing request
 replays remain read-only. World confirmation must acquire exclusive locks
 in statblock order before rechecking external associations and reserving
 provider targets.
+
+D4 · At confirmation, hold locked_statblock_review outside the World
+claim transaction through commit. confirm_world_statblocks takes exclusive
+transaction locks without waiting, rereads saved history and external links
+and compares the complete reviewed lineage before returning exact targets.
+A conflict aborts the transaction. The coordinator must still persist those
+targets atomically with the World claim before releasing the locks.

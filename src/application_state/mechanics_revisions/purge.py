@@ -202,3 +202,22 @@ def settle_after_cleanup(target: PurgeTarget, *, authorize) -> None:
         ).fetchone()[0]
         if not completed:
             raise ApplicationStateConflictError("Deletion receipt changed")
+
+
+def lock_world_statblocks(conn: Connection, statblock_ids: Iterable[str]) -> None:
+    """Exclude saves and new associations until the World claim commits."""
+    from psycopg.pq import TransactionStatus
+
+    if conn.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("Statblock confirmation requires an open World transaction")
+    ids = sorted(set(statblock_ids))
+    if not ids:
+        return
+    rows = conn.execute(
+        """SELECT pg_try_advisory_xact_lock(hashtextextended('mechanics-revision:' || id, 0))
+           FROM unnest(%s::text[]) WITH ORDINALITY AS batch(id, position)
+           ORDER BY position""",
+        (ids,),
+    )
+    if not all(row[0] for row in rows):
+        raise ApplicationStateConflictError("Statblock mechanics are changing. Retry World deletion.")

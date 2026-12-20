@@ -301,3 +301,21 @@ def plan_world_statblocks(conn, review: WorldStatblockInventory):
             world, item.draft_id, item.version, origin, accepted[0], history[UUID(item.draft_id)],
         ))
     return tuple(plans)
+
+
+def confirm_world_statblocks(conn, review: WorldStatblockInventory, expected):
+    """Recheck the preview under locked_statblock_review in the World claim transaction."""
+    from application_state.mechanics_revisions.purge import PurgeTarget, lock_world_statblocks
+    from uuid import UUID
+
+    # Acquire the whole batch without waiting under the file locks. A separate
+    # history query sees links and saves committed since the original preview.
+    lock_world_statblocks(conn, (item.statblock_id for item in review.drafts.files if item.accepted))
+    plans = plan_world_statblocks(conn, review)
+    if plans != expected:
+        raise ApplicationStateConflictError("Saved statblocks changed. Review World deletion again.")
+    return tuple(
+        PurgeTarget(plan.lineage[-1].statblock_id, plan.world_id, UUID(plan.draft_id),
+                    plan.draft_version, plan.lineage[-1].revision_id)
+        for plan in plans
+    )
