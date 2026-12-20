@@ -58,8 +58,9 @@ export function RulesLawyer({world,owner,localReview=false}:{world:string;owner:
       <p role="alert">{error?'Couldn’t open the rulebooks.':'No published rulebooks are available.'}</p>
       <button onClick={()=>setRetry(r=>r+1)}>Reload books</button>
     </> : <p role="status">Opening rulebooks…</p> : <>
-      <label>Rulebook
-        <select value={edition} onChange={e=>{
+      <strong className="lawyer-title">Rules Lawyer</strong>
+      <label className="lawyer-book">
+        <select aria-label="Rulebook" value={edition} onChange={e=>{
           const id=e.target.value;
           setEdition(id);
           try {localStorage.setItem(preference,id)} catch { /* optional */ }
@@ -135,7 +136,9 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
   }
   return <>
     <details className="lawyer-library">
-      <summary>Saved Rules ({saved.rows.length})</summary>
+      <summary title="Saved Rules"><span>Saved Rules ({saved.rows.length})</span><b aria-hidden="true">★ {saved.rows.length}</b></summary>
+      <div className="lawyer-shelf">
+      {saved.error&&<p role="alert">{saved.error}</p>}
       <p>For {book.title} in this World · Stored in this browser</p>
       {!saved.rows.length && <p>Use ☆ Save rule below a cited answer to keep it here.</p>}
       {saved.rows.map(row=><details key={row.key}>
@@ -143,8 +146,8 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
         <Ruling turn={row.turn} book={book} saved/>
         <button type="button" onClick={()=>saved.remove(row.key)}>Remove saved rule</button>
       </details>)}
+      </div>
     </details>
-    {saved.error&&<p role="alert">{saved.error}</p>}
     <div className="lawyer-log" ref={transcript} onScroll={({currentTarget:n})=>{
       if(Math.abs(n.scrollTop-anchor.current)>2)following.current=false;
     }}>
@@ -166,7 +169,6 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
         </div>
         {prose&&<p className="lawyer-prose">{displayText(prose)}</p>}
       </div>}
-    </div>
     {!pending&&!turns.length&&<div className="rules-examples">
       <h3>Try a question</h3>
       {book.examples.map(q=><button type="button" key={q} onClick={()=>{
@@ -175,18 +177,19 @@ function Discussion({world,book,storageKey,reload}:{world:string;book:Book;stora
     </div>}
     {error&&<p role="alert">{error==='changed'?<>This edition changed. <button onClick={()=>reload(draft)}>Reload books</button></>:
       'The answer couldn’t be verified. Your question is here to try again.'}</p>}
+    {saved.error&&<p role="alert">{saved.error}</p>}
     {storageError&&<p role="alert">This browser couldn’t remember this conversation.</p>}
+    </div>
     <form onSubmit={e=>{e.preventDefault();void send()}}>
-      <textarea ref={input} autoFocus aria-label="Rules question" rows={2} maxLength={book.questionLimit??800} readOnly={!!pending}
+      <textarea ref={input} autoFocus aria-label="Rules question" rows={1} maxLength={book.questionLimit??800} readOnly={!!pending}
         value={pending?'':draft} placeholder={turns.length?'Ask a follow-up…':'Ask a rules question…'}
         onChange={e=>setThread({turns,draft:e.target.value})}
         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send()}}}/>
       <button className="lawyer-send" aria-label="Send" title="Send" disabled={!!pending||!draft.trim()||error==='changed'}>↑</button>
-    </form>
-    <div className="lawyer-footer">
+
       <span role="status">{pending||error?'':turns.length?(turns.at(-1)?.answer.segments.length?'Answer ready':'No matching evidence'):'Enter to send · Shift+Enter for a new line'}</span>
-      {turns.length>0&&<button disabled={!!pending} onClick={()=>{setThread({turns:[],draft});input.current?.focus()}}>Clear chat</button>}
-    </div>
+      {turns.length>0&&<button className="lawyer-clear" type="button" title="Clear chat" disabled={!!pending} onClick={()=>{setThread({turns:[],draft});input.current?.focus()}}><span>Clear chat</span><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>}
+    </form>
   </>;
 }
 
@@ -199,12 +202,7 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
   const passage=passages.find(p=>p.id===citation);
   useLayoutEffect(()=>{if(citation)preview.current?.focus()},[citation]);
   function close(){setCitation('');opener.current?.focus()}
-  return <article className="lawyer-turn" onKeyDown={e=>{
-    if(citation&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}
-  }}>
-    {!saved&&<p className="lawyer-question">{turn.question}</p>}
-    {!segments.length&&<p>I couldn’t verify that in {book.title}. Try naming the specific rule or choose another book.</p>}
-    {segments.map((s,i)=><p key={i} className="lawyer-prose">{displayText(s.text)}{s.sources.map(id=>{
+  const segment = (s:typeof segments[number],i:number)=><p key={i} className="lawyer-prose">{displayText(s.text)}{s.sources.map(id=>{
       const n=passages.findIndex(p=>p.id===id)+1;
       const source=passages[n-1];
       const location=native ? physicalLocation(source.section) : source.page && 'page '+source.page;
@@ -212,7 +210,21 @@ export function Ruling({turn,book,saved=false}:{turn:Turn;book:Book;saved?:boole
         aria-label={'Source '+n+(location?' · '+location:'')} onClick={e=>{
           opener.current=e.currentTarget;setCitation(old=>old===id?'':id);
         }}>{n}</button>;
-    })}</p>)}
+    })}</p>;
+  const details=segments.filter(s=>s.role==='detail');
+  return <article className="lawyer-turn" onKeyDown={e=>{
+    if(citation&&e.key==='Escape'){e.preventDefault();e.stopPropagation();close()}
+  }}>
+    {!saved&&<p className="lawyer-question">{turn.question}</p>}
+    {!segments.length&&<p>I couldn’t verify that in {book.title}. Try naming the specific rule or choose another book.</p>}
+    {segments.map((s,i)=>s.role==='detail'?null:<div key={i}>
+      {s.role&&<strong className="lawyer-heading">{s.role==='example'?'At the table':s.role==='clarification'?'One question':'The ruling'}</strong>}
+      {segment(s,i)}
+    </div>)}
+    {details.length>0&&<details className="lawyer-details">
+      <summary>Details and exceptions</summary>
+      {details.map(segment)}
+    </details>}
     {passage&&<div className="lawyer-source" ref={preview} tabIndex={-1} role="region" aria-label="Cited passage">
       <button onClick={close} aria-label="Close source">×</button>
       <strong>{book.title}{!native&&passage.page?' · p. '+passage.page:''}</strong>

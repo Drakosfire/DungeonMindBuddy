@@ -141,3 +141,17 @@ it('preserves a published section even when its text resembles a native location
   fireEvent.click(screen.getByRole('button',{name:'Source 1 · page III'}));
   expect(screen.getByText(section)).toBeVisible();
 });
+
+it('shows the ruling and fictional example before optional cited details',()=>{
+  const roles=['ruling','example','detail'] as const;
+  const segments=roles.map(role=>({role,text:role+' text',sources:[id]}));
+  render(<Ruling book={books[0]} turn={{question:'Cover?',answer:{...answer,segments}}}/>);
+  expect(screen.getByText('The ruling')).toBeVisible();
+  expect(screen.getByText('At the table')).toBeVisible();
+  expect(screen.getByText('example text')).toBeVisible();
+  expect(screen.getByText('detail text')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Details and exceptions'));
+  expect(screen.getByText('detail text')).toBeVisible();
+  fireEvent.click(screen.getAllByRole('button',{name:'Source 1 · page III'})[2]);
+  expect(screen.getByText('Exact text')).toBeVisible();
+});
