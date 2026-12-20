@@ -62,8 +62,13 @@ function send(text:string,enter=false) {
   expect(screen.getByText(text)).toBeVisible();
 }
 
+function serveHistory(messages:unknown) {
+  history.mockImplementation(async url=>payload(String(url).includes("view=selection")
+    ? {...vacantSelection,active_conversation_id:id} : messages));
+}
+
 beforeEach(() => {
-  history.mockImplementation(async () => payload(page));
+  serveHistory(page);
   post.mockImplementation(async request => response(request,post.mock.calls.length));
 });
 afterEach(() => {
@@ -448,6 +453,143 @@ async function ready() {
   return button;
 }
 
+it.each([true,false])("refreshes a stale tab only for explicit New conversation (lost response %s)",async lost=>{
+  const peer=crypto.randomUUID();
+  const after={...nextPage,pointer_revision:6};
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  render(host("plan"));
+  const button=await ready();
+  expect(history.mock.calls.some(([url])=>String(url).includes("view=selection"))).toBe(false);
+  history.mockImplementation(async url=>{
+    if (!String(url).includes("view=selection")) return payload(after);
+    await pending;
+    return payload({...vacantSelection,active_conversation_id:peer,pointer_revision:5});
+  });
+  create.mockImplementation(async(_,request)=>{
+    if (request.expected_pointer_revision!==5 || request.expected_active_conversation_id!==peer)
+      throw new Error("Rejected stale creation");
+    if (lost) throw new Error("Dropped receipt");
+    return {...created,pointer_revision:6};
+  });
+  status.mockImplementation(async (_,request)=>({
+    schema:"dmb_agent_new_conversation_status_v1",world_id:world,command_kind:"new",
+    command_id:request.command_id,expected_pointer_revision:5,expected_active_conversation_id:peer,
+    request_fingerprint:await newConversationRequestFingerprint(world,request),status:"confirmed",
+    receipt:{schema:"dmb_agent_new_conversation_receipt_v1",conversation_id:nextId,active_conversation_id:nextId,
+      pointer_revision:6,recorded_at:"2026-12-19T00:00:00Z"},
+  }));
+  fireEvent.click(button);
+  send("A different story.");
+  expect(create).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  await act(async()=>release());
+  await screen.findByText("Answer 1");
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0][1]).toMatchObject({expected_pointer_revision:5,expected_active_conversation_id:peer});
+  expect(status).toHaveBeenCalledTimes(lost ? 1 : 0);
+  expect(post).toHaveBeenCalledOnce();
+  expect(post.mock.calls[0][0].conversation_baseline).toMatchObject({
+    expected_pointer_revision:6,expected_active_conversation_id:nextId});
+});
+
+it.each([401,403,503])("honors access decisions during a New conversation read (%i)",async code=>{
+  render(host("build"));
+  const button=await ready();
+  create.mockResolvedValue(created);
+  history.mockImplementation(async url=>String(url).includes("view=selection")
+    ? {...payload(null),response:Response.json({},{status:code})}
+    : payload(nextPage));
+  fireEvent.click(button);
+  send("For the new story.");
+  if (code===503) {
+    await screen.findByText("Answer 1");
+    expect(create).toHaveBeenCalledOnce();
+    expect(create.mock.calls[0][1]).toMatchObject({expected_pointer_revision:3,expected_active_conversation_id:id});
+  } else {
+    await screen.findByText(/couldn’t confirm the switch/);
+    fireEvent.focus(window);
+    await act(async()=>{});
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText("For the new story.")).toBeVisible();
+  }
+});
+
+it.each([{world_id:"foreign"},{pointer_revision:2},{active_conversation_id:nextId}])(
+  "refuses a mismatched selection before creating a thread %j",async mismatch=>{
+    render(host("play"));
+    const button=await ready();
+    history.mockImplementation(async()=>payload({...vacantSelection,active_conversation_id:id,...mismatch}));
+    fireEvent.click(button);
+    send("Do not move this question.");
+    await screen.findByText(/couldn’t confirm the switch/);
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+it.each([401,403])("honors %i headers before a stalled error body during New conversation",async code=>{
+  render(host("plan"));
+  const button=await ready();
+  const denied=Response.json({},{status:code});
+  const body=vi.spyOn(denied,"json").mockImplementation(()=>new Promise(()=>{}));
+  history.mockImplementation(async()=>({...payload(null),response:denied}));
+  create.mockResolvedValue(created);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    send("Only for my World.");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1600);});
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(body).not.toHaveBeenCalled();
+    expect(screen.getByText("Only for my World.")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps text local when a stalled selection expires and ignores a late response",async()=>{
+  render(host("plan"));
+  const button=await ready();
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  history.mockImplementation(async url=>{
+    if(!String(url).includes("view=selection")) return payload(nextPage);
+    await pending;
+    return payload({...vacantSelection,pointer_revision:8});
+  });
+  create.mockResolvedValue(created);
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    send("Who tends the garden?");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(10_001);});
+    await act(async()=>release());
+    expect(create).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByText("Who tends the garden?")).toBeVisible();
+    expect(screen.getByRole("textbox")).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retires a pending New conversation read with the account",async()=>{
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  const view=render(host("build"));
+  const button=await ready();
+  create.mockResolvedValue(created);
+  history.mockImplementation(async()=>{await pending;return payload(vacantSelection);});
+  fireEvent.click(button);
+  send("Only for this account.");
+  view.unmount();
+  await act(async()=>release());
+  expect(create).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it.each(["plan","atlas"] as const)("queues intake during New conversation on %s until the intended pointer is verified",async surface => {
   let accept!:()=>void;
   create.mockImplementation(() => new Promise(resolve => {accept = () => resolve(created);}));
@@ -457,7 +599,8 @@ it.each(["plan","atlas"] as const)("queues intake during New conversation on %s 
   view.rerender(host("play"));
   send("Give me two witnesses.");
   expect(post).not.toHaveBeenCalled();
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
+  await waitFor(()=>expect(create).toHaveBeenCalledOnce());
   await act(async () => accept());
   await screen.findByText("Answer 2");
   expect(create).toHaveBeenCalledOnce();
@@ -479,7 +622,7 @@ it("checks a lost creation acknowledgment without creating a second conversation
   }));
   render(host("build"));
   const button = await ready();
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
   fireEvent.click(button);
   send("Will they remember?");
   await screen.findByText("Answer 1");
@@ -493,7 +636,7 @@ it.each([{active_conversation_id:id,conversation_id:id},{pointer_revision:6}])(
     create.mockResolvedValue(created);
     render(host("plan"));
     const button = await ready();
-    history.mockImplementation(async () => payload({...nextPage,...mismatch}));
+    serveHistory({...nextPage,...mismatch});
     fireEvent.click(button);
     send("Keep this here.");
     await screen.findByText(/couldn’t confirm the switch/);
@@ -554,7 +697,7 @@ it("keeps an earlier reply with its original thread during a switch",async () =>
   const view = render(host("build"));
   send("First thread.");
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
   fireEvent.click(await ready());
   send("New thread.",true);
   await screen.findByText("Answer 2");
@@ -574,7 +717,7 @@ it("an earlier unanswered lookup cannot veto New conversation",async () => {
   render(host("play"));
   send("Old question.");
   await screen.findByRole("button",{name:"Check reply"});
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
   fireEvent.click(await ready());
   send("Fresh question.");
   await screen.findByText("Answer 2");
@@ -589,7 +732,7 @@ it("retains a queued follow-up locally instead of vetoing a thread change",async
   send("Waiting for this.");
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
   send("Intended for the old thread.");
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
   fireEvent.click(await ready());
   send("Fresh question.");
   await screen.findByText("Answer 2");
@@ -605,7 +748,7 @@ it("keeps unsent text in memory through a verified switch when storage fails",as
     render(host("plan"));
     const button = await ready();
     fireEvent.change(screen.getByRole("textbox"),{target:{value:"Still drafting."}});
-    history.mockImplementation(async () => payload(nextPage));
+    serveHistory(nextPage);
     fireEvent.click(button);
     await ready();
     expect(screen.getByRole("textbox")).toHaveValue("Still drafting.");
@@ -683,7 +826,7 @@ it("retires an older-page request on selection and ignores late results",async (
   await loadPrevious();
   const request = history.mock.calls.at(-1)![1];
   create.mockResolvedValue(created);
-  history.mockImplementation(async () => payload(nextPage));
+  serveHistory(nextPage);
   fireEvent.click(await ready());
   await ready();
   expect(request?.signal?.aborted).toBe(true);

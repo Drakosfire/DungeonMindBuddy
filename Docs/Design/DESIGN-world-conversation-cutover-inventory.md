@@ -189,6 +189,12 @@ The [replacement host](../../apps/live-control-ui/src/LocalWorkspace.tsx) under 
 
 [Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) cover delayed creation, dropped responses, the actual library dialog, competing pointers, navigation and late replies. Browser transport is simulated. Lifecycle mutations, reload of unresolved command state and production cutover remain open.
 
+### C3 · New conversation after a peer switch
+
+A second tab can change the World selection while the first still displays the prior thread. On explicit New conversation, read the compact active selection once before issuing the creation command. Only this new command can use the newer selection as its comparison point. Require the exact receipt or response and the matching next active revision before releasing queued messages. Cancel pending creation when the account, World or command retires. A completed library server error can fall back to the last verified baseline. The server still checks it under lock. Access refusals, failed session renewal, timeouts and inconsistent selections keep unsent text local. A timeout may conceal a denial while the transport verifies the session. Ordinary Send and Enter gain no additional reads.
+
+Local Chromium reproduced the failure with two tabs. The stale New request received 409 and the next message remained queued. With the [change](../../apps/live-control-ui/src/agentInteraction/conversationSelection.ts), the explicit command created the third thread. One follow-up reached that thread and received a saved reply with the configured models. The other tab received nothing. The two earlier messages submitted against the obsolete pointer still lacked answers. Resolving those conflicts without redirecting messages remains open.
+
 ### C2 · Earlier messages
 
 [The mounted history reader](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) requests earlier messages only on demand. It checks the active pointer, thread, sequence, identities and retry links before prepending. Page reads cannot replace a live reply or change the submission baseline. Switching conversations retires the read. The viewport follows replies at the bottom and preserves the previous first row when prepending. Mounted tests simulate layout measurements. Verify actual scroll and keyboard behavior during signed-in desktop and narrow rehearsals.
