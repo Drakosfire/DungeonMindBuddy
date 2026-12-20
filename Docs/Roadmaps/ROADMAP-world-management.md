@@ -1106,3 +1106,13 @@ draft store checks serial, the native source epoch writes serial, and the
 catalog cleanup after all dispatches. Recover ambiguous results by operation
 ID. The same disposable 21-World check completed all 21 in 649 ms including
 the fresh review, with three APP connections and 63 native connections.
+
+### Image link review during World deletion
+
+Filter foreign Markdown in PostgreSQL before streaming it to CommonMark.
+Keep reference definitions, entities and escaped hyphens eligible. Above
+32 assets use the common scheme prefix to bound the number of LIKE scans.
+All candidates still pass through the writer's parser on every check.
+With one owned asset and 308 unrelated synthetic 10 KB image revisions,
+a repeated local link check took 13 ms versus 146 ms before filtering.
+This measures the link check alone. Worlds without images skip it.

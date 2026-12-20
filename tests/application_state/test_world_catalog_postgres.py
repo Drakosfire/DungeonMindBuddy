@@ -1460,7 +1460,7 @@ def test_world_content_stamp_media_ownership(stamp_dsn):
             stamp()
 
 
-def test_world_content_stamp_protects_replayable_image_links(stamp_dsn):
+def test_world_content_stamp_protects_replayable_image_links(stamp_dsn, monkeypatch):
     from uuid import uuid4
     from application_state import media
     from application_state.world_catalog.purge import locked_purge_binding
@@ -1489,6 +1489,17 @@ def test_world_content_stamp_protects_replayable_image_links(stamp_dsn):
             if world == "reviewed":
                 stamp()
         with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+            stamp()
+        escaped = str(image).replace("-", r"\-")
+        conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
+                     (f"![Tower](dmb-media:{escaped})", doc))
+        with pytest.raises(ApplicationStateConflictError, match="referenced outside"):
+            stamp()
+        conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
+                     (f"Roads & rivers ![Account](dmb-media:{account})", doc))
+        with monkeypatch.context() as patch:
+            patch.setattr("application_state.media_deletion._references",
+                          lambda _: pytest.fail("parsed unrelated document"))
             stamp()
         conn.execute("UPDATE content.working_copy SET markdown=%s WHERE work_object_id=%s",
                      (f"![Account](dmb-media:{account}) and `![Example](dmb-media:{image})`", doc))
