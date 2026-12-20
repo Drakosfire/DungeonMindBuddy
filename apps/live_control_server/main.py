@@ -294,6 +294,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/threats/query-hydration"): resolve_hosted_threat_hydration,
     ("POST", "/api/live/recap-ingest"): resolve_native_recap_hosted_world,
     ("POST", "/api/live/recap-name-review"): resolve_hosted_recap_name_review,
+    ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/suggestion"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/review"): resolve_hosted_conversation_world,
     ("POST", "/api/live/agent/worlds/{world_id}/build-proposals/{action_id}/review"): resolve_hosted_conversation_world,
     ("GET", "/api/live/agent/worlds/{world_id}/build-image-moves/{action_id}/review"): resolve_hosted_conversation_world,

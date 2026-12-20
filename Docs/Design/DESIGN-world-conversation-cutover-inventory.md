@@ -332,6 +332,14 @@ Jev cache splits and cost were unavailable. Each run also searched the corpus. T
 
 **Bare Home repeat on 4cedb5c6449 plus local discovery.** Starting at `/` with one available World, no document and no World in the URL, the same question returned 68 with the identical revision link before and after reload. One thread, one first attempt, one exact read, zero page reads, draft requests or domain changes. The disposable databases were removed. Three Jev 1.14.0 calls and one gpt-6-luna call matched the requested models. The turn reported 3,044 ms, 5,073 input and 715 output tokens, including 3 uncached and 1,398 cached writer input tokens. Jev cache details and costs were unavailable. Signed-in evidence, reviewed PDF detail for newly discovered World sheets and live qualification remain open.
 
+### C3 · Read a saved Build suggestion
+
+A completed Build authoring acknowledgement with resolved page provenance carries an inert `build_suggestion_id` in active v5 history. The [history projection](../../src/application_state/agent_conversation/library.py) uses the existing completion column. Loading messages does not list proposals, fetch editor snapshots or open reviews.
+
+On explicit review, [the owner](../../src/application_state/build_proposal/review.py) checks the active conversation, pointer revision, original turn, revision, proposal proof, page and review fingerprint in a single read-only snapshot. The [route](../../apps/live_control_server/routes/build_proposal_reviews.py) rechecks access before returning any text. A resumed conversation with a new pointer cannot use its old placement. The read grants no permission to insert or save.
+
+[Ordinary Build checks](../../tests/test_surface_native_build_ordinary.py) reopen an anchored proposal before and after starting its review. [Hosted checks](../../tests/test_hosted_native_graph_access.py) cover denied and transferred access and ambiguous selectors. Shared controls and new requests through the World opening need separate evidence.
+
 ### C3 · Saved Adventure suggestions
 
 The [shared history](../../src/application_state/agent_conversation/library.py) pairs the completed Adventure action with its World, conversation, turn and product attempt. The v5 page includes only a pending suggestion ID or the final review state alongside the existing reply. Reading that page neither opens a review nor loads the captured editor. The dock retains pending prose and citations. After Save or Discard the outcome leads and **Original suggestion** retains the reply.

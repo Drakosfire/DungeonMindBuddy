@@ -271,6 +271,22 @@ it.each([422, 403])('negotiates legacy export only for the selector rejection (s
  }
 });
 
+it('binds a Build suggestion to a completed Build page in shared history',async()=>{
+ const work={resolution:'resolved',kind:'build',object_id:'gate'};
+ const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'Ready',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'build',surface_resolution:'resolved',primary_work:work},build_suggestion_id:tid};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].build_suggestion_id).toBe(tid);
+ for (const patch of [{status:'failed'},{build_suggestion_id:'bad'},{provenance:{...row.provenance,surface_id:'plan'}},
+     {provenance:{...row.provenance,primary_work:{...work,object_id:null}}}]) {
+   response({...v,messages:[{...row,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
+});
+
 it('accepts bounded draft counts only on completed World replies', async()=>{
  const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
    assistant_text:'One and two',citation_preview:null,reply_object:null,authored_references:null,

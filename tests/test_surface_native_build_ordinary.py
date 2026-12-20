@@ -3927,6 +3927,31 @@ def test_ordinary_selected_proposal_is_persisted_in_same_conversation(lane, monk
     assert action.proposal.assumptions == ["The lamp is invented."]
     assert action.authorization.provider_attempt_id == completion.provider_attempt_id
 
+    root = f"/api/live/agent/worlds/{case.world}"
+    url = root + "/conversations/active/messages"
+    row, = case.client.get(url, params={"retry_lineage": "true"}).json()["messages"]
+    assert row["build_suggestion_id"] == str(action.action_id)
+    assert "build_suggestion_id" not in case.client.get(url).json()["messages"][0]
+    assert action.proposal.replacement_markdown not in str(row)
+    path = root + f"/build-proposals/{action.action_id}"
+    params = dict(conversation_id=str(case.turn.conversation_id), turn_id=row["turn_id"], revision=row["revision"],
+                  document_id=action.reservation.basis.document_id,
+                  pointer_revision=action.reservation.expected_pointer_revision)
+    opened = case.client.get(path + "/suggestion", params=params)
+    assert opened.status_code == 200, opened.text
+    assert opened.headers["cache-control"] == "no-store"
+    assert opened.json() == {"review_state": None, "record": action.model_dump(
+        mode="json", exclude={"raw_response", "observation"})}
+    for change in (dict(conversation_id=str(uuid4())), dict(turn_id=str(uuid4())), dict(revision=row["revision"]+1),
+                   dict(document_id="another"), dict(pointer_revision=params["pointer_revision"]+1)):
+        denied = case.client.get(path + "/suggestion", params=params | change)
+        assert denied.status_code in (404, 409) and "record" not in denied.json()
+    assert case.client.get(root + f"/build-proposals/{uuid4()}/suggestion", params=params).status_code == 409
+    assert case.client.get(path + "/suggestion", params=params).json()["review_state"] is None
+    assert case.client.post(path + "/review", json={"operation":"open","expected_revision":0}).status_code == 200
+    assert case.client.get(path + "/suggestion", params=params).json()["review_state"] == "editing"
+    assert len(case.writer.calls) == 1
+
 
 @pytest.mark.parametrize("recovery_state", ["live", "expired", "interrupted"])
 def test_ordinary_retry_recovers_persisted_proposal_without_model_replay(
