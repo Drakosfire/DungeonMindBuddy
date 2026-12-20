@@ -413,6 +413,112 @@ def test_optional_world_page_discovery(application_state_dsn, monkeypatch, tmp_p
     assert calls == ([] if evidence == "direct" else ["managed"])
 
 
+def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn, monkeypatch, tmp_path, request):
+    """Exercise placement against a real claimed World turn before the writer starts."""
+    from unittest.mock import Mock
+    from uuid import uuid4
+    from application_state.agent_conversation.adventure_placement import AdventureCapture
+    from application_state.agent_conversation.adventure_reservation import AdventureReservation, suggestion_opening
+    from application_state.agent_conversation.plan_authoring import PlanAuthoringBasisV1
+    from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT
+    from application_state.content.service import create_world_plan, commit_plan
+    from application_state.errors import ApplicationStateValidationError, ApplicationStateConflictError
+    from apps.live_control_server.services import play_jev_harness, plan_jev_dispatch
+    from tests.application_state.test_plan_contextual_targets import captured_catalog
+
+    obj = create_world_plan(title="The harbor", world_id="managed")
+    key = str(obj.work_object_id)
+    obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
+    basis = PlanAuthoringBasisV1(world_id="managed", document_id=key, object_revision=obj.object_revision,
+        work_revision_id=rev.work_revision_id, revision_n=rev.revision_n, content_sha256=rev.content_sha256)
+    origin = dict(work=dict(kind="plan", object_id=key, expected_revision=obj.object_revision,
+                            expected_revision_n=rev.revision_n, expected_content_sha256=rev.content_sha256))
+    dispatch = plan_jev_dispatch.PlanJevDispatch.__init__
+    finish = Finish.handle_async_request
+    writer = play_jev_harness.PlanJevWriter
+    observed = []
+
+    def offer(self, *args, **kwargs):
+        dispatch(self, *args, **kwargs)
+        self.parent = self.parent.model_copy(update={"suggestion_origin":"plan", "draft_origin":"plan"})
+
+    async def choose(self, req):
+        reply = (await finish(self, req)).json()
+        criteria = json.loads(req.content)["questions"]["requested_work"]["criteria"]
+        assert ADVENTURE_EDIT in criteria
+        reply["answers"]["requested_work"].update(choice=ADVENTURE_EDIT,
+            probabilities={key:float(key == ADVENTURE_EDIT) for key in criteria})
+        return httpx2.Response(200, request=req, json=reply)
+
+    def reserve(adapter, proof, rules):
+        turn = adapter.fence.turn
+        opening = suggestion_opening(turn.graph_context_execution)
+        original, catalog = captured_catalog(selected=True)
+        baseline = adapter.request.conversation_baseline
+        capture = original.model_copy(update=dict(idempotency_key=turn.idempotency_key,
+            conversation_id=turn.conversation_id, expected_pointer_revision=baseline.expected_pointer_revision + 1,
+            world_id=turn.world_id, document_id=key, base_revision=obj.object_revision,
+            base_content_sha256=rev.content_sha256))
+        location, = catalog.entries
+        catalog = catalog.model_copy(update=dict(original_capture_sha256=capture.sha256,
+            entries=(location.model_copy(update=dict(target_capture_sha256=capture.sha256)),)))
+        witness = AdventureReservation(opening_id=opening.event_id, turn_id=turn.turn_id, attempt=turn.attempt,
+            baseline=baseline.model_dump(), basis=basis, editor=AdventureCapture(capture=capture, catalog=catalog),
+            dialogue=(), answers={"target":"focused"}, target_capture_sha256=capture.sha256)
+
+        def claim(value=witness, target=capture, authorize=lambda *_: True):
+            return adapter.service.reserve_plan_authoring_action(capture=target, turn_id=turn.turn_id,
+                expected_revision=turn.revision, adventure=value, authorize_current_access=authorize)
+
+        for change in (dict(opening_id=uuid4()), dict(attempt=turn.attempt + 1), dict(turn_id=uuid4()),
+                       dict(answers={"target":"unresolved"}), dict(target_capture_sha256="7"*64),
+                       dict(basis=basis.model_copy(update={"revision_n":rev.revision_n+1})),
+                       dict(baseline=baseline.model_copy(update={"expected_active_conversation_id":turn.conversation_id,
+                            "expected_pointer_revision":capture.expected_pointer_revision}))):
+            with pytest.raises(ApplicationStateValidationError):
+                claim(witness.model_copy(update=change))
+        for field in ("idempotency_key", "conversation_id"):
+            with pytest.raises(ApplicationStateValidationError):
+                claim(target=capture.model_copy(update={field:uuid4()}))
+        with pytest.raises(ApplicationStateConflictError):
+            claim(witness.model_copy(update=dict(basis=basis.model_copy(update={"work_revision_id":uuid4()}))))
+        denied = Mock(side_effect=[True, False])
+        with pytest.raises(ApplicationStateValidationError, match="access changed"):
+            claim(authorize=denied)
+        assert denied.call_count == 2
+        from contextlib import contextmanager
+        from application_state.agent_conversation.plan_authoring import validate_authoring_transaction
+        from application_state.errors import ApplicationStateIntegrityError
+
+        # Until the producer is enabled, roll back the positive control so the
+        # ordinary writer can finish this very turn without an orphan action.
+        transaction = adapter.service._transaction
+        with transaction() as conn, conn.transaction(force_rollback=True), monkeypatch.context() as scoped:
+            @contextmanager
+            def nested(*args, **kwargs):
+                with conn.transaction():
+                    yield conn
+
+            scoped.setattr(adapter.service, "_transaction", nested)
+            action, fresh = claim()
+            repeated, again = claim()
+            with pytest.raises(ApplicationStateIntegrityError, match="both completion owners"):
+                validate_authoring_transaction(conn, None, None, turn, None, None)
+        assert fresh and not again and repeated.action_id == action.action_id
+        assert action.authoring_origin.selection_event_id == opening.event_id
+        assert action.authoring_origin.capture_sha256 == capture.sha256
+        assert action.authoring_origin.basis == basis
+        observed.append(action.action_id)
+        return writer(adapter, proof, rules)
+
+    monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
+    monkeypatch.setattr(Finish, "handle_async_request", choose)
+    monkeypatch.setattr(play_jev_harness, "PlanJevWriter", reserve)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "reservation", request,
+        message_override="Rewrite this selection.", saved_origin=origin)
+    assert len(observed) == 1
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None):
