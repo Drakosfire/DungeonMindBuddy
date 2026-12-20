@@ -214,6 +214,14 @@ On `2ab401ae53d`, initializing the retrieval driver assumed every execution poli
 
 On `80a87bec364`, the [history reader](../../apps/live-control-ui/src/api/conversationLibraryApi.test.ts) rejected a question with two distinct excerpts pointing to one document. The [mounted host](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) could not restore the answer buttons. The shared reader now accepts a repeated document link only when the choices have separate keys and nonempty, distinct normalized details. A repeated Graph node still fails validation. Reload on a fourth workspace, inspect both links and select the second option. Verify the original question and the selected opaque key. This changes no permission, action or wire field.
 
+### C3 · Answer a World question during an Adventure session
+
+On `a0289ae41df` the [existing roster flow](../../tests/application_state/test_conversation_roster_commit.py) returned HTTP 503 on the original question’s selection from the session. APP 0250 recognized only a session-specific opening with a play basis. Ordinary World actions retain the originating session identity without acquiring that basis. The attempted transfer failed the database completion check before dispatch.
+
+[APP 0293](../../src/application_state/migrations/versions/20261220_0293_world_session_transfer.py) accepts that World opening under the existing transferred-claim guard. Keep the exact prior receipt, execution, user, World, surface instance, attempt and lifecycle checks. Exercise a saved Adventure question, answer it from the session and verify one roster after replay. Reject changes to the original question identity or retained opening. Repeat the session-specific owner checks and Connect controls before resuming registration.
+
+Apply APP 0293 through the [release runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md). The migration changes function logic without rewriting saved turns or adding privileges. It requires a matching application head. Recover forward after a transferred World action. No production migration or signed-in check is implied.
+
 ### C3 · Retain passage choices and proposed wording
 
 The [Page question](../../src/application_state/agent_conversation/passage_question.py) pins the opening correction, recent exchanges and exact saved excerpts. A selection belongs to one question revision. Inspecting a page never resolves that choice. The shared claim retains execution or preview authority. Amending a proposal preserves its source. The [wording call](../../apps/live_control_server/services/passage_wording.py) receives only the selected paragraph, title and correction context. An unchanged paragraph or an unresolved edit produces no replacement.

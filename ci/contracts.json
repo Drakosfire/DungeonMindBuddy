@@ -186,6 +186,7 @@
         "tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer",
         "tests/test_conversation_opening.py::test_failed_offer_is_local_and_cannot_be_claimed",
         "tests/application_state/test_conversation_roster_commit.py::test_shared_roster_dispatch[owner_fault]",
+        "tests/application_state/test_conversation_roster_commit.py::test_shared_roster_dispatch[session_choice]",
         "tests/application_state/test_passage_action.py",
         "tests/application_state/test_direct_passage.py",
         "tests/test_passage_question.py",

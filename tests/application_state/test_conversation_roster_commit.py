@@ -165,7 +165,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
         return frames[-1]["response"]["saved_turn"]
 
 
-@pytest.mark.parametrize("case", ["ready", "missing", "choice", "free", "failed", "cancel", "split", "revoked",
+@pytest.mark.parametrize("case", ["ready", "missing", "choice", "session_choice", "free", "failed", "cancel", "split", "revoked",
                                   "late_denied", "late_error", "late_removed", "late_revoked",
                                   "answer_loss", "bound_loss", "lost_sheet", "intervening", "owner_fault", "saving", "saving_choice", "no_save", "edited",
                                   "other_card", "other_save", "uncertain_missing", "uncertain_match"])
@@ -179,7 +179,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     from tests.test_saved_turn_recovery import TURN_URL, PREFER_SAVED, _outcome
 
     calls = []
-    explicit = case in ("choice", "bound_loss", "intervening", "owner_fault", "saving_choice")
+    explicit = case in ("choice", "session_choice", "bound_loss", "intervening", "owner_fault", "saving_choice")
     ambiguous = explicit or case in ("free", "cancel", "split", "answer_loss")
     if case in ("revoked", "late_revoked"):
         from apps.live_control_server.services import hosted_native_graph_access as access
@@ -384,7 +384,8 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             world_chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=Choices())
         key = str(uuid4())
         payload.update(turn_id=key, client_thread_id=key, message="Brute · saved sheet", origin_work=None,
-            surface={"surface_id": "workspace", "instance_id": "home"},
+            surface=({"surface_id": "play", "instance_id": "next"} if case == "session_choice"
+                     else {"surface_id": "workspace", "instance_id": "home"}),
             conversation_baseline=dict(expected_active_conversation_id=saved["conversation_id"],
                 expected_pointer_revision=world_chat.service.get_world_pointer(WORLD).revision,
                 observed_reply_id=saved["turn_id"], question_answer=dict(action="select",
@@ -451,8 +452,59 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
     outcome = _outcome(world_chat.client, WORLD, key, expected_conversation_id=saved["conversation_id"])
     assert outcome.json()["saved_turn"].get("prepared_roster") == saved.get("prepared_roster")
     assert len(calls) == previous
+    if case == "session_choice":
+        _check_session_claim(saved["turn_id"])
     if case in ("failed", "lost_sheet"):
         followup(saved, saved["turn_id"])
+
+
+def _check_session_claim(turn_id):
+    """The retained World opening must still prove a transfer after the answer is saved."""
+    from psycopg.errors import CheckViolation
+
+    with unit_of_work() as conn:
+        row = conn.execute("""SELECT t.surface_id, t.play_context_receipt, t.graph_context_receipt,
+                t.graph_context_execution, c.opening#>>'{execution,policy,action,surface_id}'
+            FROM agent.turn t JOIN agent.capability_claim c USING (turn_id)
+            WHERE t.turn_id=%s""", (turn_id,)).fetchone()
+        assert row == ("play", None, None, None, "world")
+        # A foreign key may fire before the turn validator on a cross-World UPDATE.
+        with pytest.raises(CheckViolation), conn.transaction():
+            conn.execute("""SELECT agent.validate_turn_row('UPDATE', t,
+                jsonb_populate_record(t, '{"world_id":"another"}'::jsonb))
+                FROM agent.turn t WHERE turn_id=%s""", (turn_id,))
+        for mutation in (
+            "user_text=user_text || '!'",
+            "surface_instance_id='another'",
+            "attempt=attempt+1",
+            "submitted_intent_fingerprint_v2=repeat('a',64)",
+            "graph_context_receipt='{}'::jsonb",
+            "assistant_text=NULL",
+        ):
+            with pytest.raises(CheckViolation), conn.transaction():
+                conn.execute(f"UPDATE agent.turn SET {mutation} WHERE turn_id=%s", (turn_id,))
+        for path in (
+            "receipt,schema", "receipt,assembled_input,assembler_version", "receipt,context_receipt_sha256",
+            "receipt,source_authority,managed_world_id", "receipt,source_authority,question",
+            "receipt,native_query,schema", "receipt,native_query,managed_world_id", "receipt,native_query,question",
+            "receipt,work_context,play_basis", "receipt,work_context,world_id",
+            "receipt,work_context,surface_id", "receipt,work_context,origin_surface_id",
+            "execution,policy,action,surface_id", "execution,policy,action,intent,schema",
+            "execution,policy,action,intent,surface_id", "execution,policy,action,intent,surface_instance_id",
+            "execution,policy,action,intent,message", "execution,policy,action,intent,world_id",
+            "execution,policy,action,intent,working_text", "execution,policy,action,intent,graph_request,focus,kind",
+            "execution,policy,action,intent,graph_request,world_id", None,
+        ):
+            with pytest.raises(CheckViolation) as invalid, conn.transaction():
+                if path is None:
+                    changed = conn.execute("DELETE FROM agent.capability_claim WHERE turn_id=%s", (turn_id,))
+                else:
+                    changed = conn.execute("""UPDATE agent.capability_claim SET opening=jsonb_set(
+                        opening, %s::text[], '"wrong"'::jsonb) WHERE turn_id=%s""", (path.split(","), turn_id))
+                assert changed.rowcount == 1
+                conn.execute("UPDATE agent.turn SET assistant_text=assistant_text || '!' WHERE turn_id=%s", (turn_id,))
+            assert invalid.value.diag.constraint_name == ("agent_turn_run_transfer_check" if path else
+                                                           "agent_turn_graph_completion_check")
 
 
 def test_readback_after_repeat_and_manual_revision(chat):
