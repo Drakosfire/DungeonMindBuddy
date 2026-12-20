@@ -32,6 +32,16 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const items=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
     const title=items.map(a=>[a.name,...a.instructions.map(trigger)].join(' · ')).join(', ');
     const label=focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name;
+    return <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
+        aria-label={'Effects for '+actor} title={title||'Add ongoing effect'}
+        onClick={e=>open({source:id,anchor:e.currentTarget})}>
+        {label?'◇ '+label+(items.length>1?' +'+(items.length-1):''):'◇+'}
+    </button>;
+  }
+  function concentration(id:string) {
+    if(!draft)return null;
+    const actor=actorLabel(draft,id);
+    const focus=active.find(a=>a.source_id===id&&a.concentration);
     const checking=focus&&state?.pending.some(p=>p.effect_id===focus.id&&p.instruction_index===null);
     const toggle=()=>{
       try {
@@ -42,22 +52,15 @@ export function useEffectControls<D extends AnyCombatDraft>(
         if(write(draft,next))warn('');
       } catch(e){warn(String(e));}
     };
-    return <div className="combat-effect-controls">
-      {focus&&expired.has(focus.id)?<button type="button" className="combat-concentration" disabled={disabled}
-        aria-haspopup="dialog" aria-label={'Final concentration decisions for '+actor}
-        onClick={e=>open({source:null,anchor:e.currentTarget})}>Resolve</button>:
-      <button type="button" className="combat-concentration" disabled={disabled}
-        aria-label={'Concentration for '+actor} aria-pressed={!!focus}
-        title={focus?'End '+focus.name+(checking?' · Check pending':''):'Start concentration'}
-        onClick={toggle}>
-        <span aria-hidden="true">{focus?'✓':'○'}</span> <span className="focus-long">Concentration</span><span className="focus-short">Conc.</span>{checking&&' !'}
-      </button>}
-      <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
-        aria-label={'Effects for '+actor} title={title||'Add ongoing effect'}
-        onClick={e=>open({source:id,anchor:e.currentTarget})}>
-        {label?'◇ '+label+(items.length>1?' +'+(items.length-1):''):'◇+'}
-      </button>
-    </div>;
+    const final=focus&&expired.has(focus.id);
+    return <button type="button" className="combat-icon combat-concentration" disabled={disabled}
+      aria-label={(final?'Final concentration decisions for ':'Concentration for ')+actor}
+      aria-pressed={final?undefined:!!focus} aria-haspopup={final?'dialog':undefined}
+      title={final?'Resolve final concentration decisions':focus?'End '+focus.name+(checking?' · Check pending':''):'Start concentration'}
+      onClick={final?e=>open({source:null,anchor:e.currentTarget}):toggle}>
+      <span className="combat-brain" aria-hidden="true"/>
+      {(checking||final)&&<span className="combat-check-badge" aria-hidden="true">!</span>}
+    </button>;
   }
   const rail=draft&&<>
     {(!!active.length||!!review||!!state?.recent.length)&&<button type="button" disabled={disabled} aria-haspopup="dialog"
@@ -73,5 +76,5 @@ export function useEffectControls<D extends AnyCombatDraft>(
     {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} close={close}
       commit={next=>next.schema===draft.schema&&write(draft,next as D)}/>}
   </>;
-  return {track,row,rail};
+  return {track,row,concentration,rail};
 }
