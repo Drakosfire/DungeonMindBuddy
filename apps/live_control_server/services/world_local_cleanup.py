@@ -7,7 +7,7 @@ from anyio import to_thread
 from psycopg.types.json import Jsonb
 
 from application_state.errors import ApplicationStateConflictError
-from application_state.unit_of_work import checked_unit_of_work
+from application_state.world_catalog.purge_transactions import purge_transaction
 from application_state.world_catalog.purge import _lock_review_binding, journal_world_binding
 from application_state.world_catalog.purge_saved_work import finish_world_cleanup
 from apps.live_control_server.services.conversation_erasure import finish_world_conversation_erasure
@@ -19,7 +19,7 @@ from apps.live_control_server.services.world_statblock_erasure import (
 
 def _remaining(actor_subject: str, world_id: str, operation_id: UUID, verified_receipt: dict):
     # Recover the original binding from the journal even after catalog removal.
-    with checked_unit_of_work() as conn:
+    with purge_transaction() as conn:
         row = conn.execute("""
             SELECT p.request, p.owner_preview #> '{statblock_files,binding}', p.cleaned_at IS NOT NULL,
                    EXISTS (SELECT FROM mechanics_revision.purge s WHERE s.world_operation_id=p.operation_id
