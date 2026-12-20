@@ -546,9 +546,15 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
 .combat-condition-pills .combat-roster-condition > span {
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-.combat-condition-pills .combat-roster-condition button {
+.combat-condition-pills .combat-roster-condition button:last-child {
   flex:0 0 24px; width:24px; height:24px; min-height:24px; padding:0;
   border:0; border-radius:50%; background:#31171e; color:#ff9393; font:bold 16px/1 sans-serif;
 }
-.combat-condition-pills .combat-roster-condition button:hover { background:#792332; color:white; }
+.combat-condition-pills .combat-roster-condition button:last-child:hover { background:#792332; color:white; }
 .combat-condition-pills .combat-roster-condition button:focus-visible { outline:2px solid var(--ui-accent-action); }
+
+.combat-condition-pills .combat-roster-condition button.combat-effect-name {
+  min-width:0; padding:0; border:none; background:transparent; color:var(--ui-text-primary);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:inherit;
+}
+.combat-condition-pills button.combat-effect-name:hover { text-decoration:underline; }
