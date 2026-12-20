@@ -214,6 +214,12 @@ On `2ab401ae53d`, initializing the retrieval driver assumed every execution poli
 
 On `80a87bec364`, the [history reader](../../apps/live-control-ui/src/api/conversationLibraryApi.test.ts) rejected a question with two distinct excerpts pointing to one document. The [mounted host](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) could not restore the answer buttons. The shared reader now accepts a repeated document link only when the choices have separate keys and nonempty, distinct normalized details. A repeated Graph node still fails validation. Reload on a fourth workspace, inspect both links and select the second option. Verify the original question and the selected opaque key. This changes no permission, action or wire field.
 
+### C3 · Retain passage choices and proposed wording
+
+The [Page question](../../src/application_state/agent_conversation/passage_question.py) pins the opening correction, recent exchanges and exact saved excerpts. A selection belongs to one question revision. Inspecting a page never resolves that choice. The shared claim retains execution or preview authority. Amending a proposal preserves its source. The [wording call](../../apps/live_control_server/services/passage_wording.py) receives only the selected paragraph, title and correction context. An unchanged paragraph or an unresolved edit produces no replacement.
+
+[Controlled checks](../../tests/test_passage_question.py) cover same-page choices, changed question keys, no instruction transfer from a tie, preview revision and the actual provider envelopes with simulated responses. This owner code cannot dispatch an action or save a Page by itself. Ordinary Send, navigation, Apply and live intent are separate integration checks.
+
 ### C3 · Find an original account without a prior offer
 
 The [comparison](../../apps/live_control_server/services/direct_passage.py) uses the current instruction and at most three completed pairs, capped at 1,200 characters per side. Search active, non-recap prose in the authorized World. A title can bring its paragraphs into consideration even when the body omits the name. Keep competitors from other pages and from within the same page. If the bounded comparison cannot include every candidate, select none. Jev must identify one original and agree with the passage-level judgments. Reopen the saved candidates and check the catalog after the decision. No vote grants permission to write.
