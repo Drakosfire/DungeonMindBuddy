@@ -1,5 +1,7 @@
 # Think with me
 
+[C3 paired ordinary entry verification](c3.md) · Separate local development registration
+
 [Creative calibration and cross-page attribution](quality.md) · Supplemental diagnostics · [Writer continuity experiments](writer-continuity.md)
 
 Development protocol v1 · [Baseline and first comparison](results-2026-12-19.md) · [Edit authorization comparison](authorization-2026-12-19.md) · [Jev 1.16 comparison](jev-1.16-2026-12-19.md)

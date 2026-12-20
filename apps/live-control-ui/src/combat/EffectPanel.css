@@ -22,3 +22,38 @@ button.combat-effect-chip {
   display:inline-block; width:auto; max-width:8rem; overflow:hidden; text-overflow:ellipsis;
   white-space:nowrap; color:#96c8ff; font-size:.79rem; padding:.15rem .35rem; vertical-align:middle;
 }
+.combat-effects .effect-name {width:100%}
+.combat-effects .effect-focus {display:flex;align-items:center;gap:.3rem;font-weight:600;min-height:2rem;margin-right:auto}
+.combat-effects .effect-focus:has(:checked) {color:#e6b45c}
+.combat-effects :is(.effect-picker,.effect-actions) {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;width:100%}
+.combat-effects .effect-actions {padding-top:.5rem;border-top:1px solid #344259}
+.combat-effects .effect-tag {border-radius:1rem;background:#253753;overflow-wrap:anywhere}
+.combat-effects .effect-options {width:100%;min-width:0}
+.combat-effects .effect-options input[type=search] {width:100%}
+.combat-effects .effect-options [role=group] {max-height:min(11rem,26dvh);overflow:auto}
+.combat-effects .effect-options label {display:flex;gap:.4rem;align-items:center;min-height:2rem;cursor:pointer}
+.combat-effects .effect-options label:hover {background:#253753}
+.combat-effects form summary {padding:.4rem 0}
+.combat-effects form > .effect-picker:has(> button:only-child) {width:auto}
+.combat-effect-controls {
+  display:flex;flex-wrap:wrap;align-items:center;gap:.2rem;container-type:inline-size;
+}
+.combat-effect-controls button.combat-concentration {
+  display:inline-flex;align-items:center;justify-content:center;gap:.25rem;
+  background:transparent;border:1px solid #56647a;border-radius:1rem;color:#bcc9df;
+  font-size:.75rem;padding:.18rem .4rem;min-height:1.8rem;cursor:pointer;
+}
+.combat-effect-controls button.combat-concentration[aria-pressed=true] {
+  color:#171b24;background:#efbc57;border-color:#ffdb87;font-weight:700;
+}
+.combat-effect-controls button.combat-concentration:enabled:hover {border-color:#ffdb87}
+.combat-effect-controls button.combat-concentration:disabled {cursor:default}
+.combat-effect-controls button.combat-effect-chip {white-space:nowrap;min-height:1.8rem}
+@container (max-width: 8rem) {
+  .combat-effect-controls button.combat-concentration {font-size:.69rem;gap:.15rem;padding-inline:.25rem}
+}
+.combat-effect-controls .focus-short {display:none}
+@container (max-width: 9.5rem) {
+  .combat-effect-controls .focus-long {display:none}
+  .combat-effect-controls .focus-short {display:inline}
+}

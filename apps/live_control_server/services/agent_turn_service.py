@@ -7840,13 +7840,10 @@ def execute_agent_turn(
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                         status_code=exc.status_code, provider_dispatched=False) from exc
-    # An admitted GM can discuss work without a Graph write grant. Keep the
-    # optional effect out of the opening entirely, including legacy discovery.
-    # Explicit continuations and retries still verify their original authority.
-    if (not discussion_retry and request.retry_of is None and not answer and retained is None
-            and (not _governed_graph_turn(request)
-                 or getattr(native_principal, "role", None) != "gm"
-                 or conversation_graph_write.has_write_authority(request, native_principal))):
+    # Governed requests always reach the shared opening. Only legacy requests
+    # without a Jev opening (including complete-only Index) use direct commands.
+    if (not _governed_graph_turn(request) and not discussion_retry and request.retry_of is None
+            and not answer and retained is None):
         graph_command = conversation_graph_write.command_for_turn(request)
     if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
@@ -7870,6 +7867,8 @@ def execute_agent_turn(
                     if recovery.root != graph_write_root_turn_id:
                         raise ApplicationStateConflictError("The retry does not match the original operation")
                 else:
+                    if not original.submitted_intent_fingerprint_v1:
+                        raise ApplicationStateConflictError("Missing the recorded Graph operation owner")
                     graph_command = conversation_graph_write.command_for_turn(request)
                     if graph_command is None:
                         raise ApplicationStateConflictError("No recoverable Graph operation for this retry")
@@ -7989,9 +7988,15 @@ def execute_agent_turn(
                     and graph_command is None and recovery is None):
                 try:
                     recorded = retained or conversation_service.effect_owner(canonical_world_id, durable_turn.turn_id)
-                    if not recorded or recorded.root != durable_turn.provenance.graph_write_root_turn_id:
+                    if recorded and recorded.root == durable_turn.provenance.graph_write_root_turn_id:
+                        recovery = conversation_opening.recovery(recorded, request, native_principal)
+                    elif (not recorded and continuation and durable_turn.submitted_intent_fingerprint_v1
+                          and conversation_graph_write.has_write_authority(request, native_principal)):
+                        # Only an exact pre-transfer continuation can use the old
+                        # command shape. Inspection must prove its commit below.
+                        graph_command = conversation_graph_write.command_for_turn(request)
+                    if recovery is None and graph_command is None:
                         raise ApplicationStateConflictError("No matching owner for the original operation")
-                    recovery = conversation_opening.recovery(recorded, request, native_principal)
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(str(exc), code="effect_owner_unavailable",
                                                 status_code=exc.status_code, provider_dispatched=False) from exc

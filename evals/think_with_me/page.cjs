@@ -138,8 +138,10 @@ async function main() {
     const page = await context.newPage();
     const awaitReview = reviewBarrier(page);
     const composer = page.getByLabel("Message DungeonBuddy", { exact: true });
-    const send = page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
-    const turns = page.locator("article[data-turn-id]");
+    const shared = process.argv[2] === "candidate" ? require("./c3.cjs") : null;
+    const dock = shared?.selectors(page);
+    const send = dock?.send ?? page.getByRole("button", { name: /^(Send message|Propose edit)$/, disabled:false });
+    const turns = dock?.turns ?? page.locator("article[data-turn-id]");
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     page.on("response", r => {
@@ -150,8 +152,8 @@ async function main() {
       await ensureComposer(composer, launcher, ready);
       await page.evaluate(() => window.__twmEffects.watch());
     }
-    const ready = page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
-    const launcher = page.locator(".plan-conversation-dock__launcher").getByRole("button");
+    const ready = dock?.ready ?? page.locator('[aria-label="World conversation transcript"][aria-busy="false"]');
+    const launcher = dock?.launcher ?? page.locator(".plan-conversation-dock__launcher").getByRole("button");
     async function command(cmd) {
       if (cmd.open) {
         const { origin, token, world, documentId } = cmd.open;
@@ -163,11 +165,17 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.verify) return {measurement:shared.checkTurn(cmd.verify)};
+      if (cmd.snapshot) return {displays:await Promise.all(cmd.snapshot.map(n=>shared.snapshot(page,n)))};
       if (cmd.review) return {review:await awaitReview(cmd.review)};
       if (cmd.drain) return {effects:await page.evaluate(() => window.__twmEffects.drain())};
       if (cmd.reload) {
         const priorEffects = await guardedReload(page);
         await mount(cmd.body);
+        if (shared) {
+          await turns.filter({has:page.locator("[data-conversation-request]")}).last().waitFor();
+          return {priorEffects};
+        }
         await page.locator('article[data-turn-id="' + cmd.reload + '"]').waitFor();
         return {priorEffects};
       }
@@ -181,6 +189,7 @@ async function main() {
           if (error.name !== "TimeoutError") throw error;
           return blockedSend(page, composer, cmd.message, reopened);
         }
+        const observation = shared && await shared.startTiming(page);
         const started = performance.now();
         const [response] = await Promise.all([
           page.waitForResponse(r => new URL(r.url()).pathname === "/api/live/agent/turn" &&
@@ -190,7 +199,8 @@ async function main() {
         await untilTruthy(page, async () =>
           await (await fetch("/__benchmark/retained", {cache:"no-store"})).text() === "yes",
           null,150000,150);
-        const timing = await measureReply(page, launcher, cmd.sequence, started);
+        const timing = shared ? await shared.finish(page,cmd.sequence,observation)
+          : await measureReply(page, launcher, cmd.sequence, started);
         return {status:response.status(),reopened,...timing};
       }
       return {};
@@ -199,7 +209,7 @@ async function main() {
     for await (const line of input) {
       try {
         const result = await command(JSON.parse(line));
-        result.turns = await turns.evaluateAll(nodes => nodes.map(n => ({id:n.dataset.turnId,text:n.innerText})));
+        result.turns = await turns.evaluateAll(nodes => nodes.map(n => ({id:n.dataset.turnId,sequence:n.dataset.conversationSequence,state:n.dataset.conversationState,text:n.innerText})));
         result.errors = errors.splice(0);
         result.alerts = await page.getByRole("alert").allTextContents();
         console.log(JSON.stringify(result));

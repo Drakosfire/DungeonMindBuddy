@@ -1838,6 +1838,20 @@ class AgentConversationService:
             _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
             if self.continuation is not None:
                 submitted_intent = self.continuation.frozen_intent(turn, submitted_intent, conn=conn)
+        if (stored_digest and not stored_digest_v2 and isinstance(turn, Turn)
+                and turn.provenance.direct_graph_write and isinstance(submitted_intent, GovernedTurnIntent)
+                and submitted_intent.surface_id in ("build", "plan")):
+            # Pre-transfer Graph turns stored just this v1 intent. Reconstruct
+            # its exact fingerprint only for an existing journaled turn.
+            from .types import SubmittedGraphRequestIntentV1
+            submitted_intent = SubmittedTurnIntentV1(
+                world_id=world_id, client_thread_id=submitted_intent.client_thread_id,
+                message=submitted_intent.message, surface_id=submitted_intent.surface_id,
+                surface_instance_id=submitted_intent.surface_instance_id,
+                client_work_state=submitted_intent.client_work_state, primary_work=submitted_intent.primary_work,
+                playable_target=submitted_intent.playable_target, graph_selection=None,
+                graph_request=SubmittedGraphRequestIntentV1(mode="none"),
+            )
         if isinstance(submitted_intent, GovernedTurnIntent):
             digest_v1 = None
             digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)

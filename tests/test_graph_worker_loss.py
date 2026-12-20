@@ -25,10 +25,10 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     from tests.test_pi_graph_connect import SAVE, ADD, Wire
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     chat.app.state.native_statement_writer_transport = Wire(
-        {"add": "add_person", "connect": "graph_connect", "atomic": "graph_create_and_connect"}[operation])
-    if operation == "connect":
-        from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
-        chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=chat.app.state.native_statement_writer_transport)
+        {"add": "add_person", "connect": "graph_connect", "atomic": "graph_create_and_connect"}[operation],
+        opening="graph_add" if operation == "add" else None)
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=chat.app.state.native_statement_writer_transport)
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
@@ -73,18 +73,20 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         worker.close()
         assert parent.poll(10)
         command, kwargs = parent.recv()
-        if operation == "connect":
-            from application_state.errors import ApplicationStateConflictError
-            dispatch = kwargs["dispatch"]
-            for change in ({"attempt": dispatch.attempt + 1}, {"capability": "unknown"}):
-                with pytest.raises(graph.NativeGraphExplorerError) as rejected:
-                    graph.prepare(command, principal, dispatch=dispatch.model_copy(update=change))
-                assert isinstance(rejected.value.__context__, ApplicationStateConflictError)
-            with psycopg.connect(application_state_dsn) as conn:
-                assert not conn.execute("SELECT 1 FROM agent.turn_graph_write WHERE turn_id=%s",
-                                        (dispatch.turn_id,)).fetchone()
-                assert not conn.execute("SELECT 1 FROM application_state.native_graph_explorer_operations "
-                                        "WHERE operation_id=%s", (command.operation_id,)).fetchone()
+        assert kwargs["dispatch"].capability == {
+            "connect": "graph_connect", "add": "graph_add", "atomic": "graph_create_and_connect",
+        }[operation]
+        from application_state.errors import ApplicationStateConflictError
+        dispatch = kwargs["dispatch"]
+        for change in ({"attempt": dispatch.attempt + 1}, {"capability": "unknown"}):
+            with pytest.raises(graph.NativeGraphExplorerError) as rejected:
+                graph.prepare(command, principal, dispatch=dispatch.model_copy(update=change))
+            assert isinstance(rejected.value.__context__, ApplicationStateConflictError)
+        with psycopg.connect(application_state_dsn) as conn:
+            assert not conn.execute("SELECT 1 FROM agent.turn_graph_write WHERE turn_id=%s",
+                                    (dispatch.turn_id,)).fetchone()
+            assert not conn.execute("SELECT 1 FROM application_state.native_graph_explorer_operations "
+                                    "WHERE operation_id=%s", (command.operation_id,)).fetchone()
         assert graph.prepare(command, **kwargs)["status"] == "prepared"
         op = commands._identity(chat.world, _status(chat.client, chat.world, key).json()["turn_id"], step=step)
         assert graph.confirm(op, principal)["status"] == "committed"
@@ -92,8 +94,7 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
 
     with parent, worker:
         kill_worker_at(send, commit)
-    if operation == "connect":
-        monkeypatch.setattr(commands, "command_for_turn", lambda *_: pytest.fail("reparsed Connect"))
+    monkeypatch.setattr(commands, "command_for_turn", lambda *_: pytest.fail("reparsed operation"))
     monkeypatch.setattr(commands, "execute", lambda *_a, **_kw: pytest.fail("redispatched"))
     monkeypatch.setattr(graph, "confirm", lambda *_a, **_kw: pytest.fail("reconfirmed"))
     monkeypatch.setattr(graph, "prepare", lambda *_a, **_kw: pytest.fail("prepared again"))

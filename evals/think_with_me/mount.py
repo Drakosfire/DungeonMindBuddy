@@ -28,6 +28,7 @@ from .fixture import BODY
 
 
 class Mounted:
+    arm = None
     pending = None
 
     def __init__(self, app, bundle, record):
@@ -39,6 +40,9 @@ class Mounted:
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope["path"]
+        if self.arm and scope["method"] == "POST" and path.endswith("/conversation/draft-reply"):
+            from .c3_capture import capture_draft
+            return await capture_draft(self, scope, receive, send)
         if path == "/__benchmark/retained":
             return await PlainTextResponse(
                 "yes" if getattr(self, "retained", False) else "no",
@@ -67,6 +71,7 @@ class Mounted:
         if pending is None:
             return await PlainTextResponse("Unarmed request", 409)(scope, receive, send)
         self.retained = False
+        self.drafts = []
         directory, question, history = pending
         frames = []
         while True:
@@ -76,36 +81,40 @@ class Mounted:
                 break
         request = json.loads(b"".join(f["body"] for f in frames))
         immutable_save(directory, "request", request)
-        parsed = validate_plan_browser_placement(
-            request,
-            world=self.record["world"],
-            work=self.record["work"],
-            question=question,
-            conversation_id=history["active_conversation_id"],
-            pointer_revision=history["pointer_revision"],
-        )
-        capture = parsed.plan_authoring_capture
-        if (
-            parsed.client_work_state != "saved_clean"
-            or capture.draft_sha256 != self.record["work"]["expected_content_sha256"]
-            or request.get("playable_target", {}).get("id") != "scene:crossing"
-            or (request.get("conversation_baseline") or {}).get(
-                "expected_active_conversation_id"
+        if self.arm == "candidate":
+            from .c3_capture import validate_world
+            validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"))
+        else:
+            parsed = validate_plan_browser_placement(
+                request,
+                world=self.record["world"],
+                work=self.record["work"],
+                question=question,
+                conversation_id=history["active_conversation_id"],
+                pointer_revision=history["pointer_revision"],
             )
-            != history["active_conversation_id"]
-            or (request.get("plan_context_policy") or {}).get("policy")
-            != "auto_plan_world"
-            or parsed.authored_references
-            or parsed.selected_knowledge
-            or parsed.graph_selection
-            or parsed.plan_requested_operation
-            or parsed.retry_of
-            or getattr(capture, "selection_witness_text", None)
-            or getattr(capture, "selected_text", None)
-        ):
-            raise ValueError(
-                "Unexpected selection, attachment, operation or dirty card"
-            )
+            capture = parsed.plan_authoring_capture
+            if (
+                parsed.client_work_state != "saved_clean"
+                or capture.draft_sha256 != self.record["work"]["expected_content_sha256"]
+                or request.get("playable_target", {}).get("id") != "scene:crossing"
+                or (request.get("conversation_baseline") or {}).get(
+                    "expected_active_conversation_id"
+                )
+                != history["active_conversation_id"]
+                or (request.get("plan_context_policy") or {}).get("policy")
+                != "auto_plan_world"
+                or parsed.authored_references
+                or parsed.selected_knowledge
+                or parsed.graph_selection
+                or parsed.plan_requested_operation
+                or parsed.retry_of
+                or getattr(capture, "selection_witness_text", None)
+                or getattr(capture, "selected_text", None)
+            ):
+                raise ValueError(
+                    "Unexpected selection, attachment, operation or dirty card"
+                )
 
         async def replay():
             return frames.pop(0) if frames else await receive()
@@ -150,7 +159,7 @@ def exchange(process, command):
 
 
 @contextmanager
-def browser(bundle, record, directory):
+def browser(bundle, record, directory, *, arm=None):
     from apps.live_control_server import main
     from apps.live_control_server.hosted_worker import with_startup_gc
 
@@ -177,6 +186,7 @@ def browser(bundle, record, directory):
             ),
         ):
             mount = Mounted(main.create_app(), bundle, record)
+            mount.arm = arm
             server = uvicorn.Server(
                 uvicorn.Config(
                     with_startup_gc(mount),
@@ -239,6 +249,7 @@ def browser(bundle, record, directory):
                         [
                             os.environ["DMB_BENCHMARK_NODE"],
                             str(Path(__file__).with_name("page.cjs")),
+                            arm or "legacy",
                         ],
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,

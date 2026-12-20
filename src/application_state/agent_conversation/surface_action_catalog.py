@@ -117,11 +117,11 @@ class AtomicEffect:
 class Capability:
     key: str
     execute: str
-    preview: str
+    preview: str | None
     tool_description: str
-    pending_type: type
-    reply_type: type
-    verified_change: Callable
+    pending_type: type | None
+    reply_type: type | None
+    verified_change: Callable | None
     surfaces: tuple[str, ...]
     alternatives: tuple[tuple[str, str], ...] = ()
 
@@ -130,9 +130,11 @@ class Capability:
     atomic: AtomicEffect | None = None
 
     def owns(self, payload):
-        return type(payload) in (self.pending_type, self.proposal_type)
+        return self.pending_type is not None and type(payload) in (self.pending_type, self.proposal_type)
 
     def restore(self, payload):
+        if self.pending_type is None:
+            raise ValueError("This operation has no pending question")
         if self.proposal_type and payload.get("proposal") is True:
             return self.proposal_type.model_validate(payload)
         return self.pending_type.model_validate(payload)
@@ -142,7 +144,10 @@ class Capability:
         return f"preview_{self.key}"
 
     def choices(self):
-        return {**dict(self.alternatives), self.key: self.execute, self.preview_key: self.preview}
+        choices = {**dict(self.alternatives), self.key: self.execute}
+        if self.preview is not None:
+            choices[self.preview_key] = self.preview
+        return choices
 
 
 CONNECT = Capability(
@@ -184,13 +189,33 @@ PASSAGE = Capability(
     atomic=AtomicEffect(passage_action.Correct, passage_action.commit, passage_action.read_receipts,
                         passage_action.SavedPassageLink, "saved_passage"),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE)})
+
+# These existing operations have receipt links but no proposal, question or inverse.
+ADD = Capability(
+    "graph_add",
+    "Save one named person or location as a standalone World Graph object now. "
+    "Inventing or describing a character, place or story idea in chat requests no save.",
+    None, "Create one standalone Graph object.", None, None, None,
+    ("build", "plan"), trace_links=frozenset({"node_id"}),
+)
+CREATE_CONNECTED = Capability(
+    "graph_create_and_connect",
+    "Save a new named object and its directed connection to an existing World Graph object now. "
+    "Discussing possible relationships or drafting a story requests no save.",
+    None, "Create a new object and connect it to one existing object in one Graph commit.",
+    None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
+)
+CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)})
+SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
+PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 
 
 def verified_change(turn):
     """Read only the loaded turn. Never rerun discovery or fetch a current destination."""
     found = None
     for capability in CAPABILITIES.values():
+        if capability.verified_change is None:
+            continue
         change = capability.verified_change(turn)
         if change is not None:
             if found is not None:
@@ -214,7 +239,7 @@ def preview_capability(choice, revision):
     """Retain preview separately from the read-only discussion used to deliver it."""
     if revision is not None and revision.relation != "new_topic":
         return None
-    return next((c.key for c in CAPABILITIES.values() if choice == c.preview_key), None)
+    return next((c.key for c in CAPABILITIES.values() if c.preview is not None and choice == c.preview_key), None)
 
 
 def graph_guidance(choice, revision):
@@ -503,6 +528,6 @@ def require_selection(turn, observation_id, capability):
     else:
         valid = False
     choice = opening_choice(decision)
-    if not valid or choice not in (capability.key, capability.preview_key):
+    if not valid or not (choice == capability.key or (capability.proposal_type and choice == capability.preview_key)):
         raise ApplicationStateValidationError("The opening did not select the requested capability")
     return choice

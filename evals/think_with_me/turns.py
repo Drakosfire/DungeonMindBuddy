@@ -67,9 +67,12 @@ def record_group(session, group, directory):
     ]
     assisted = False
     previous = None
+    from .c3_capture import bind_browser, preserve_failure
+    arm = getattr(mount, "arm", None)
+    pending_reload = []
     for case, message in group:
         dest = directory / case
-        with mount.journal.capture(dest):
+        with preserve_failure(session, dest, thread), mount.journal.capture(dest):
             if case == "A07":
                 try:
                     reload = exchange(
@@ -79,7 +82,13 @@ def record_group(session, group, directory):
                 except Exception as error:
                     immutable_save(dest, "browser-failure", dict(error=str(error)))
                     raise
+                if arm == "candidate":
+                    bind_browser(reload, client.get(route).raise_for_status().json())
                 immutable_save(dest, "reload", reload)
+                if arm:
+                    from .c3_capture import verify_reload
+                    verify_reload(session, pending_reload, reload)
+                    pending_reload.clear()
             history = client.get(route).raise_for_status().json()
             immutable_save(dest, "history-before", history)
             if history["active_conversation_id"] != thread or (
@@ -121,6 +130,8 @@ def record_group(session, group, directory):
                         process,
                         dict(reload=previous["prior_turns"][-1]["turn_id"], body=BODY),
                     )
+                    if arm == "candidate":
+                        bind_browser(recovery, client.get(route).raise_for_status().json())
                     immutable_save(dest, "restored-browser", recovery)
                     assisted = True
                     restored = client.get(route).raise_for_status().json()
@@ -137,7 +148,7 @@ def record_group(session, group, directory):
                     if visible.get("blockedBeforeActivation"):
                         immutable_save(dest, "blocked-after-reload", visible)
                         raise ValueError("Send remains unavailable")
-                immutable_save(dest, "browser", dict(visible, assisted=assisted))
+                immutable_save(dest, "browser-raw" if arm=="candidate" else "browser", dict(visible, assisted=assisted))
             except Exception as error:
                 immutable_save(dest, "browser-failure", dict(error=str(error)))
                 failure = error
@@ -150,7 +161,7 @@ def record_group(session, group, directory):
                 if failure is None and len(after["turns"]) == len(history["turns"]) + 1:
                     latest = max(after["turns"], key=lambda item: item["sequence"])
                     proposal = latest.get("plan_proposal")
-                    if proposal:
+                    if proposal and arm != "candidate":
                         review = dict(world=mount.record["world"], action=proposal["origin"]["action_id"])
                         try:
                             acknowledgment = exchange(process, dict(review=review))["review"]
@@ -163,6 +174,9 @@ def record_group(session, group, directory):
                     "app-after",
                     row_inventory(os.environ[APP_DSN], readonly=readonly),
                 )
+            if arm == "candidate" and not failure:
+                bind_browser(visible, after)
+                immutable_save(dest, "browser", dict(visible, assisted=assisted))
             if failure and not all(
                 (dest / name).exists()
                 for name in ("request.json", "plan-wire-response.json")
@@ -217,7 +231,7 @@ def record_group(session, group, directory):
                 or current["prior_turns"][-1]["turn_id"] != turn["turn_id"]
             ):
                 raise ValueError("Unexpected history extension")
-            if visible.get("visible_ms") is not None and (
+            if arm != "candidate" and visible.get("visible_ms") is not None and (
                 not completed
                 or visible.get("visibleTurn") != turn["turn_id"]
                 or command["sequence"] != turn["sequence"]
@@ -232,3 +246,17 @@ def record_group(session, group, directory):
             effects = exchange(process, dict(drain=True))["effects"]
             immutable_save(dest, "browser-effects", effects)
             previous = current
+            if arm:
+                from .c3_capture import observe
+                observe(session, dest, history, request, answer, turn, visible,
+                        trace.raise_for_status().json())
+                pending_reload.append(dest)
+    if arm:
+        from .c3_capture import verify_reload
+        with mount.journal.capture(directory / "final-reload"):
+            restored = exchange(process, dict(reload=turn["turn_id"], body=BODY))
+            immutable_save(directory, "final-browser", restored)
+            verify_reload(session, pending_reload, restored)
+            workflow.require_pinned_history(client.get(route).raise_for_status().json(),
+                                            previous, allow_interrupted=True)
+            immutable_save(directory, "final-effects", exchange(process, dict(drain=True))["effects"])

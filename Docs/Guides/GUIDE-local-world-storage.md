@@ -288,3 +288,19 @@ World's support rows in the same transaction without granting the worker
 general DELETE access. On failure both the queue and journal roll back.
 This assumes native space removal has already been verified. Keep the
 other domains and external storage under their independent cleanup checks.
+
+### Native deletion reader deployment
+
+Pin Buddy and WorldKeeper to the same DungeonMind revision. The merged
+[WorldKeeper adapter](https://github.com/Drakosfire/WorldKeeper/pull/26)
+declares the [Core dependency](https://github.com/Drakosfire/DungeonMind/pull/348)
+directly. Resolve the lockfile without overriding its package metadata.
+[DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119)
+tracks production approval.
+Never serve native migration 0026 alone. Its guard can prevent ordinary
+World creation and publication. Require the coordinated atomic upgrade
+through 0029, including guard ownership, identity claims and decisions.
+Verify protected backups, restore, scoped privileges and reader compatibility
+before requesting separate reader approval. Keep deletion off until the
+[activation checks](../Runbooks/RUNBOOK-worldgraph-restore-rehearsal.md)
+and production release approvals clear.

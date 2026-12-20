@@ -1979,7 +1979,11 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+            result = _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)
+            if expected_kind == "create_and_connect" and "next_operation_id" in record["request"]:
+                # Internal recovery only. Arguments stay in the journal.
+                return {**result, "has_dependent_connection": True}
+            return result
 
 
 def _connection_support_status(repo, space, source):

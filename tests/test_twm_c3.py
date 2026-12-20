@@ -1,0 +1,256 @@
+"""Offline checks. No credentials or provider access."""
+
+from copy import deepcopy
+from uuid import uuid4
+import pytest
+from evals.think_with_me import admission, c3, c3_capture as capture
+
+
+def test_world_contract():
+    key, thread, doc = [str(uuid4()) for _ in range(3)]
+    work = dict(
+        kind="plan",
+        object_id=doc,
+        expected_revision=2,
+        expected_revision_n=1,
+        expected_content_sha256="a" * 64,
+    )
+    record = dict(world="baths", work=work)
+    history = dict(active_conversation_id=thread, pointer_revision=1, turns=[])
+    request = dict(
+        schema="dmb_agent_turn_request_v1",
+        turn_id=key,
+        client_thread_id=key,
+        owner_scope=dict(kind="world", world_id="baths"),
+        graph_request=dict(
+            mode="world",
+            world_id="baths",
+            campaign_id=None,
+            revision_pin=None,
+            focus=dict(kind="none", campaign_id=None, session_id=None),
+        ),
+        primary_work=None,
+        client_work_state="none",
+        graph_selection=None,
+        surface=dict(surface_id="plan", instance_id="pin"),
+        conversation_baseline=dict(
+            expected_active_conversation_id=thread,
+            expected_pointer_revision=1,
+            observed_reply_id=None,
+        ),
+        message="How?",
+        origin_work=dict(
+            work=work,
+            scene_saved=True,
+            playable_target=dict(
+                schema="dmb_plan_playable_target_v1", kind="scene", id="scene:crossing"
+            ),
+        ),
+    )
+
+    def validate(r, prefer=b"return=saved-turn"):
+        capture.validate_world(r, record, "How?", history, prefer)
+
+    validate(request)
+    validate({k: v for k, v in request.items() if k != "origin_work"})
+    with pytest.raises(ValueError):
+        validate(request, None)
+    for change in [
+        dict(message="Other"),
+        dict(client_thread_id="other"),
+        dict(primary_work=work),
+        dict(client_work_state="saved_clean"),
+        dict(origin_work=dict(work=dict(work, expected_revision=3))),
+        dict(working_text={"text": "private"}),
+        dict(origin_work=dict(work=work, text_selection=True)),
+        dict(
+            conversation_baseline=dict(
+                request["conversation_baseline"],
+                retry_discussion=dict(turn_id=doc, revision=2),
+            )
+        ),
+        dict(
+            conversation_baseline=dict(
+                request["conversation_baseline"], expected_pointer_revision=3
+            )
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            validate(dict(request, **change))
+
+
+def test_calls():
+    event = dict(
+        kind="provider_call",
+        provider_attempt_id="x",
+        provider="typesafe",
+        model="jev-1.14.0",
+        outcome="response_received",
+        input_tokens=15,
+    )
+    attempt = dict(
+        world_id="w",
+        conversation_id="thread",
+        turn_id="t",
+        attempt=1,
+        capture_status="complete",
+        terminal_status="completed",
+        observations=[dict(event, outcome="authorized"), event],
+    )
+    obj = dict(world_id="w", turn_id="t", attempts=[attempt])
+
+    def read(a):
+        return capture.calls(dict(obj, attempts=a), "w", "thread", "t")
+
+    assert len(read([attempt])) == 1
+    for bad in [
+        [],
+        [attempt, attempt],
+        [dict(attempt, conversation_id="peer")],
+        [dict(attempt, attempt=2)],
+        [dict(attempt, capture_status="incomplete")],
+        [dict(attempt, terminal_status="failed")],
+        [dict(attempt, observations=attempt["observations"][:1])],
+        [dict(attempt, observations=[event, dict(event, input_tokens=2)])],
+    ]:
+        with pytest.raises(ValueError):
+            read(bad)
+
+
+def test_match():
+    spec = dict(
+        app=dict(inventory=dict(sha256="a")),
+        core=dict(inventory=dict(sha256="b")),
+        runtime=dict(dependencies=dict(engine=dict(sha256="c"))),
+        pins=dict(node="n", chromium="b", scheduler="p"),
+        record={"world": "fixture"},
+        receipts=["r"],
+    )
+    for path in [
+        ("app", "inventory", "sha256"),
+        ("record", "world"),
+        ("pins", "scheduler"),
+        ("receipts",),
+    ]:
+        other = deepcopy(spec)
+        target = other
+        for part in path[:-1]:
+            target = target[part]
+        target[path[-1]] = "drift"
+        assert c3.matched(other) != c3.matched(spec)
+    assert [len(g) for g in admission.schedule()] == [1] * 10 + [10]
+
+
+def test_candidate_browser_scorecard(tmp_path):
+    from evals.think_with_me.scorecard import audit_browser
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    data = {}
+    for index, group in enumerate(admission.schedule()):
+        history = dict(active_conversation_id=str(index), turns=[])
+        for n, (case, msg) in enumerate(group, 1):
+            path = tmp_path / f"group-{index}" / case
+
+            def rows(count):
+                return [
+                    dict(sequence=str(i + 1), state="completed") for i in range(count)
+                ]
+
+            if case == "A07":
+                reload = dict(
+                    turns=rows(n - 1), priorEffects=dict(complete=True, events=[])
+                )
+                capture.bind_browser(reload, history)
+                immutable_save(path, "reload", reload)
+            history["turns"].append(
+                dict(
+                    turn_id=case,
+                    sequence=n,
+                    user_text=msg,
+                    assistant_text="Answer",
+                    lifecycle_status="completed",
+                )
+            )
+            immutable_save(path, "history-after", history)
+            browser = dict(
+                turns=rows(n),
+                display=dict(sequence=n),
+                visible_ms=31,
+                reopened=False,
+                reopenedForReply=False,
+                status=200,
+                assisted=False,
+            )
+            capture.bind_browser(browser, history)
+            immutable_save(path, "browser", browser)
+            data[case] = dict(
+                turn_id=case,
+                conversation_id=str(index),
+                visible_ms=31,
+                assisted=False,
+                reloaded=case == "A07",
+            )
+    assert audit_browser(tmp_path, data)["unassisted_visible"]
+    browser["turns"][1]["sequence"] = "1"
+    with pytest.raises(ValueError):
+        capture.bind_browser(browser, history)
+
+
+@pytest.mark.parametrize("reason", ["missing terminal", "failed turn"])
+def test_preserve_failure(reason, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from evals.buddy_benchmark.artifacts import immutable_save
+    import httpx
+
+    immutable_save(tmp_path, "request", dict(turn_id="client"))
+    session = (
+        SimpleNamespace(record=dict(world="baths"), arm="candidate", drafts=[]),
+        SimpleNamespace(
+            get=lambda url: httpx.Response(
+                200,
+                json=dict(attempts=[dict(observations=[dict(kind="provider_call")])]),
+            )
+        ),
+        "/conversation",
+        None,
+    )
+    monkeypatch.setattr(capture, "attempt_rows", lambda *a: [dict(turn_id="failed")])
+    with (
+        pytest.raises(RuntimeError, match=reason),
+        capture.preserve_failure(session, tmp_path, "thread"),
+    ):
+        raise RuntimeError(reason)
+    for name in ["failure-attempts", "failure-drafts", "failure-call-events-0"]:
+        assert (tmp_path / (name + ".json")).is_file()
+
+
+def test_changed_recipe(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    recipe = dict(pair=dict(arm="control"), browser_capture={})
+    monkeypatch.setattr(
+        admission, "policy", lambda: SimpleNamespace(load=lambda path: deepcopy(recipe))
+    )
+    monkeypatch.setattr(
+        c3,
+        "verify_entry",
+        lambda *a: recipe.update(browser_capture={"bundle": "other"}),
+    )
+    worker = c3.LocalPair(
+        "control", None, tmp_path / "recipe", tmp_path, None, object()
+    )
+    with pytest.raises(ValueError, match="Recipe changed"):
+        worker.construct()
+
+
+def test_no_previous_draft_on_pre_send_failure(tmp_path):
+    from types import SimpleNamespace
+    import json
+
+    mount = SimpleNamespace(arm="candidate", drafts=[{"request_id": "old"}])
+    with (
+        pytest.raises(RuntimeError),
+        capture.preserve_failure((mount, None, None, None), tmp_path, "thread"),
+    ):
+        raise RuntimeError("reload failed")
+    assert json.loads((tmp_path / "failure-drafts.json").read_bytes()) == []

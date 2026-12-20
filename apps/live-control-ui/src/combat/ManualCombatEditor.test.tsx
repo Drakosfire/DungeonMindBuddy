@@ -246,7 +246,8 @@ it('resolves a turn prompt and undoes the resource and pending decision together
   const click=(label:string)=>fireEvent.click(screen.getByRole('button',{name:label}));
   click('Effects for Crew');
   fireEvent.change(screen.getByLabelText('Effect name'),{target:{value:'Drain'}});
-  fireEvent.click(within(screen.getByRole('dialog')).getAllByLabelText('Crew')[0]);
+  click('+ Add targets');
+  fireEvent.click(within(screen.getByRole('dialog')).getByLabelText('Crew'));
   click('+ Recurring step');
   fireEvent.change(screen.getByLabelText('Amount or dice'),{target:{value:'1'}});
   click('Start effect');
@@ -264,4 +265,39 @@ it('resolves a turn prompt and undoes the resource and pending decision together
   click('1 due');
   click('Skip');
   expect(current()).toBe('2');
+});
+
+it('toggles concentration directly for one participant and restores it with undo',async()=>{
+  await open(sideCombatRecord());
+  const toggle=screen.getByRole('button',{name:'Concentration for Crew'});
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed','true');
+  expect(screen.getByLabelText('Concentration for Watcher')).toHaveAttribute('aria-pressed','false');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed','false');
+  fireEvent.click(screen.getByText('Undo effect'));
+  expect(toggle).toHaveAttribute('aria-pressed','true');
+});
+
+it.each([false,true])('keeps final decisions when concentration expires (inherited %s)',async inherited=>{
+  HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const record=manualCombatRecord();
+  const id=record.draft.entities[0].id;
+  const parent={id:'parent',name:'Timer',source_id:id,owner_id:null,concentration:false,
+    notes:'',rounds_left:1,target_ids:[id],summon_ids:[],instructions:[]};
+  record.draft.effects={pending:[],review_summons:[],recent:[],cursor:0,processed:0,
+    active:[...(inherited?[parent]:[]),{...parent,id:'ward',name:'Ward',concentration:true,
+      owner_id:inherited?'parent':null,rounds_left:inherited?null:1,
+      instructions:[{action:'reminder',timing:'round',whose:'round',instruction:'Last tick',
+        amount:'',dc:null,ends_on_success:false}]}]};
+  await open(record);
+  fireEvent.click(screen.getByText('Close round'));
+  expect(screen.queryByLabelText('Concentration for Crew')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Final concentration decisions for Crew'));
+  expect(screen.getByDisplayValue('Last tick')).toBeTruthy();
+  fireEvent.click(screen.getByText('Done'));
+  fireEvent.click(screen.getByLabelText('Close effects'));
+  expect(screen.getByLabelText('Concentration for Crew')).toHaveAttribute('aria-pressed','false');
 });

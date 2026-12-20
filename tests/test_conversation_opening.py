@@ -249,13 +249,24 @@ def test_failed_offer_is_local_and_cannot_be_claimed(monkeypatch, failure, caplo
     monkeypatch.setattr(opening, "bindings", lambda: bindings)
     claimed = []
     monkeypatch.setattr(opening, "_claim_and_dispatch", lambda b, *_: claimed.append(b.capability.key))
-    assert opening.available(adapter) == (CONNECT.key,)
+    from application_state.agent_conversation.surface_action_catalog import ADD, CREATE_CONNECTED
+    assert opening.available(adapter) == (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
     assert PREPARE.key in caplog.text and "private registration detail" not in caplog.text
     opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=CONNECT.key), [], [], None)
     with pytest.raises(AgentTurnServiceError):
         opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=PREPARE.key), [], [], None)
     assert claimed == [CONNECT.key]
     assert checks == [failure, failure]  # Offer and its own claim only.
+
+
+@pytest.mark.parametrize("withheld", ["graph_add", "graph_create_and_connect", "graph_connect"])
+def test_saved_build_preserves_other_offers_if_one_is_withheld(monkeypatch, withheld):
+    from application_state.agent_conversation.surface_action_catalog import SAVED_BUILD_OFFER, opening_action_menu
+
+    enabled = tuple(b for b in opening.bindings() if b.capability.key != withheld)
+    monkeypatch.setattr(opening, "bindings", lambda: enabled)
+    menu = opening_action_menu("build", capabilities=opening.available(_adapter("build", "owner")))
+    assert set(menu).intersection(SAVED_BUILD_OFFER) == set(SAVED_BUILD_OFFER) - {withheld}
 
 
 def test_preview_never_grants_an_effect_and_run_has_no_connect():
