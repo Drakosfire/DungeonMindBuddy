@@ -1,3 +1,4 @@
+import type {EncounterEffects} from './ongoingEffects';
 import type { StatblockRevisionResourceV1 } from '../contracts/dungeonbuddy-statblocks-v1/client';
 import type { WorldMechanicsAssociation, WorldMechanicsTarget } from '../api/worldMechanicsTypes';
 export interface CombatMechanicsSelection {
@@ -101,6 +102,7 @@ export interface CombatEncounterProvenance {
 }
 
 export interface CombatEncounterDraft {
+  effects?: EncounterEffects | null;
   schema: "dmb_combat_encounter_draft_v1";
   title: string;
   round: number;

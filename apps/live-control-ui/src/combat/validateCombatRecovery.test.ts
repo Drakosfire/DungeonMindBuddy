@@ -36,3 +36,17 @@ it('accepts an identifier-only deleted statblock reference on recovery', () => {
     {...retained, deleted_mechanics: {...deleted, resource}},
   ]})).toBe(false);
 });
+
+it('checks pending effects against active links before rendering recovered combat', () => {
+  const effect = {id:'spell', name:'Focus', source_id:'actor', target_ids:[], summon_ids:[],
+    owner_id:null, concentration:true, notes:'', rounds_left:null, instructions:[]};
+  const check = {id:'hit',effect_id:'spell',actor_id:'actor',instruction_index:null,
+    damage:12,dc:null,amount:'',instruction:'Concentration'};
+  const effects = {active:[effect], pending:[check], recent:[], review_summons:[], cursor:1, processed:2};
+  expect(isCombatRecoveryDraft({...draft,effects})).toBe(true);
+  for (const change of [
+    {pending:[check,check]}, {active:[]}, {active:[{...effect,owner_id:'spell'}]},
+    {pending:[{...check,actor_id:'missing'}]}, {review_summons:['gone']},
+    {cursor:3}, {pending:[{...check,damage:'invalid'}]},
+  ]) expect(isCombatRecoveryDraft({...draft,effects:{...effects,...change}})).toBe(false);
+});
