@@ -280,24 +280,18 @@ def _check_variant_response_loss(service, scope, monkeypatch, app, draft_path, *
             replay.setattr(conversation_variant_save, "DungeonMindStatblockV1Client", unexpected_client)
             assert client.post(f"{review_path}/confirm").json() == recovered.json()
 
-        from datetime import UTC, datetime
         from apps.live_control_server.routes import agent
         from apps.live_control_server.services.statblock_saved_revision import media
+        from tests.integration.test_build_images_postgres import ready, saved_image
 
-        asset_id = uuid4()
+        asset_id = ready(saved_image("portrait-owner"))["asset_id"]
         admissions = []
+        get_asset = media.get_asset
 
         def admit(selected, owner):
             assert (selected, owner) == (asset_id, "portrait-owner")
             admissions.append(selected)
-            return {
-                "state": "ready", "created_at": datetime.now(UTC), "mime_type": "image/png",
-                "width": 256, "height": 256,
-                "receipt": {
-                    "backend": "cloudflare_images", "visibility": "public", "object_id": str(asset_id),
-                    "delivery_url": "https://images.example/portrait.png",
-                },
-            }
+            return get_asset(selected, owner)
 
         monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda request: SimpleNamespace(subject="portrait-owner"))
         monkeypatch.setattr(media, "get_asset", admit)
@@ -306,7 +300,8 @@ def _check_variant_response_loss(service, scope, monkeypatch, app, draft_path, *
         save_path = f"{review_path}/saved/portrait"
         open_path = f"{review_path}/saved?portrait_operation_id={operation_id}"
         assert client.post(f"{foreign_path}/saved/portrait", json=command).status_code == 404
-        assert client.post(save_path, json=command).status_code == 503
+        lost = client.post(save_path, json=command)
+        assert lost.status_code == 503, lost.text
         assert client.get(open_path).status_code == 409
         changed = dict(command, portrait_asset_id=str(uuid4()))
         assert client.post(save_path, json=changed).status_code == 409
@@ -320,7 +315,7 @@ def _check_variant_response_loss(service, scope, monkeypatch, app, draft_path, *
         assert client.get(f"{review_path}/saved").json()["locator"] == recovered.json()
         assert len(admissions) == 1
         assert len(append_bodies) == 2
-        _check_portrait_claim_with_read_only_review(scope, review_id)
+        _check_portrait_claim_with_read_only_review(scope, review_id, asset_id)
 
         portrait_selection = {
             **selection, "locator": saved_portrait.json(), "portrait_operation_id": operation_id,
@@ -360,13 +355,13 @@ def _check_variant_response_loss(service, scope, monkeypatch, app, draft_path, *
     assert len(create_bodies) == 2
 
 
-def _check_portrait_claim_with_read_only_review(scope, review_id):
+def _check_portrait_claim_with_read_only_review(scope, review_id, asset_id):
     from application_state.agent_conversation.variant_portrait import claim
 
     role = sql.Identifier(f"portrait_test_{uuid4().hex}")
     with connect() as conn:
         conn.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(role))
-        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA agent TO {}").format(role))
+        conn.execute(sql.SQL("GRANT USAGE ON SCHEMA agent, media, workspace TO {}").format(role))
         conn.execute(sql.SQL(
             "GRANT SELECT ON agent.turn, agent.conversation_variant_review, "
             "agent.conversation_variant_save TO {}"
@@ -374,9 +369,19 @@ def _check_portrait_claim_with_read_only_review(scope, review_id):
         conn.execute(sql.SQL(
             "GRANT SELECT, INSERT ON agent.conversation_variant_portrait TO {}"
         ).format(role))
+        conn.execute(sql.SQL("GRANT SELECT (asset_id, owner_id) ON media.asset TO {}").format(role))
+        conn.execute(sql.SQL(
+            "GRANT EXECUTE ON FUNCTION workspace.check_world_write(text, boolean) TO {}"
+        ).format(role))
+        conn.execute(sql.SQL(
+            "GRANT SELECT (world_id, request, cleaned_at, receipt, phase_xid) ON workspace.purge_operation TO {}"
+        ).format(role))
         conn.execute(sql.SQL("SET LOCAL ROLE {}").format(role))
+        with pytest.raises(ApplicationStateConflictError, match="image was removed"):
+            claim(conn, **scope, review_id=review_id, operation_id=uuid4(),
+                  intent={"portrait_asset_id": str(uuid4())}, append_request={"revision": "exact"})
         operation = dict(
-            operation_id=uuid4(), intent={"portrait": "selected"}, append_request={"revision": "exact"},
+            operation_id=uuid4(), intent={"portrait_asset_id": str(asset_id)}, append_request={"revision": "exact"},
         )
         assert claim(conn, **scope, review_id=review_id, **operation)["intent"] == operation["intent"]
         assert claim(conn, **scope, review_id=review_id, **operation)["intent"] == operation["intent"]
