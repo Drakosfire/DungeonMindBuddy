@@ -99,7 +99,7 @@ export async function previewDeletion(ids: readonly string[], signal?: AbortSign
 }
 
 const statuses = ["not_started", "complete", "finish_local", "finish_files", "recover_native", "unavailable"] as const;
-export type Outcome = typeof statuses[number] | "changed" | "unknown";
+export type Outcome = typeof statuses[number] | "unknown";
 export type Results = ReadonlyMap<string, Outcome>;
 
 async function submit(operations: readonly Operation[], confirmation?: string): Promise<Results> {
@@ -110,8 +110,10 @@ async function submit(operations: readonly Operation[], confirmation?: string): 
     const {response} = await post({action: confirmation ? "confirm" : "recover", world_ids, operation_ids, confirmation});
     const result: unknown = await response.json();
     check(record(result));
+    // A replay after commit and a stale preview can both return this conflict.
+    // Only recovery can verify completion or fence an unclaimed operation.
     if (confirmation && response.status === 409 && record(result.detail)
-      && result.detail.code === "world_review_changed") return fallback("changed");
+      && result.detail.code === "world_review_changed") return recoverDeletion(operations);
     check(response.ok && Object.keys(result).length === world_ids.length);
     const results = new Map<string, Outcome>();
     for (const id of world_ids) {

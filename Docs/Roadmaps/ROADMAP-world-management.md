@@ -841,3 +841,18 @@ showing Unavailable. A peer drawer retained the surviving selection with
 three catalog requests total across opening and two removals. Interrupted
 receipt recovery used the original ID. 142 focused tests passed. Editors
 still need separate handling to protect unsaved work.
+
+D5 · A 409 world_review_changed response can follow either stale consent
+or a duplicate confirmation after a successful commit. Check the original
+pairs once through recovery. Only confirmed completion or a fenced
+not_started result clears a pair. An unstarted World needs fresh consent.
+Keep unresolved pairs on a second conflict or a lost recovery response.
+
+The isolated Chromium fixture delivered the same confirmation twice
+after a partial commit and returned the second response to the browser.
+The drawer showed Deleted and Graph receipt pending on separate rows
+with readable actions at 375×725. The browser sent one confirmation.
+A fresh tab recovered only the pending ID. Two native dispatches total
+for two selected Worlds. The unrelated World survived. Both new client
+cases failed before the fix. 65 UI and 22 focused server tests passed.
+This uses the same isolated recovery adapter as the earlier rehearsal.

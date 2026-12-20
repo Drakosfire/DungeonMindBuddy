@@ -61,16 +61,33 @@ it.each(["order","operation","blocked","total","negative","missing","overflow","
   await expect(previewDeletion(ids)).rejects.toThrow();
 });
 
-it.each(["lost","partial","invalid","changed"])("handles %s without reissuing confirmation", async kind => {
+it.each(["lost","partial","invalid"])("handles %s without reissuing confirmation", async kind => {
   fetchMock.mockResolvedValueOnce(Response.json(fixture()));
   if (kind === "lost") fetchMock.mockRejectedValueOnce(new Error("private"));
-  else if (kind === "changed") fetchMock.mockResolvedValueOnce(Response.json({detail:{code:"world_review_changed"}},{status:409}));
   else fetchMock.mockResolvedValueOnce(Response.json(kind === "partial" ? {a:"complete"} : {a:"complete",b:"deleted"}));
   const {eligible} = await previewDeletion(ids);
-  const state = kind === "changed" ? "changed" : "unknown";
-  expect([...(await confirmDeletion(eligible!)).values()]).toEqual([state,state]);
+  expect([...(await confirmDeletion(eligible!)).values()]).toEqual(["unknown","unknown"]);
   expect(() => confirmDeletion({...eligible!})).toThrow();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it.each(["settled","interrupted"])("checks the original operations once after a conflict (%s)", async kind => {
+  const scope = "conflict:" + kind;
+  const signal = new AbortController().signal;
+  const conflict = () => Response.json({detail:{code:"world_review_changed"}}, {status:409});
+  fetchMock.mockResolvedValueOnce(Response.json(fixture()))
+    .mockResolvedValueOnce(conflict())
+    .mockResolvedValueOnce(kind === "settled" ? Response.json({a:"complete", b:"not_started"}) : conflict());
+  const review = await reviewSelection(new Map(ids.map(id => [id,id])), signal);
+  const update = vi.fn();
+  await runDeletion(scope, review, [], signal, update);
+  const pairs = {world_ids:["a","b"], operation_ids:operations};
+  expect(sent()).toEqual([
+    {action:"preview",world_ids:ids}, {action:"confirm", ...pairs, confirmation}, {action:"recover", ...pairs},
+  ]);
+  expect([...update.mock.calls[0][0].values()]).toEqual(
+    kind === "settled" ? ["complete","not_started"] : ["unknown","unknown"]);
+  expect(pendingDeletions(scope).map(w => w.operation_id)).toEqual(kind === "settled" ? [] : operations);
 });
 
 it("rejects malformed requests before dispatch", async () => {
