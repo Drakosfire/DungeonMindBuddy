@@ -223,3 +223,46 @@ def test_changed_native_inventory_cannot_remove_local_or_native_world(owned, sta
         assert conn.execute("""SELECT acknowledgement_sha256, receipt, cleaned_at
             FROM workspace.purge_operation JOIN workspace.managed_world USING(world_id)
             WHERE operation_id=%s""", (operation,)).fetchone() == (None, None, None)
+
+
+def test_readback_outage_after_pin_retains_app_world_without_redispatch(owned, stamp_dsn, monkeypatch):
+    import asyncio
+    from dungeonmind.infrastructure.postgres.vnext_deletion import PostgresDeletionAuthority
+    from apps.live_control_server.integrations.dungeonmind.world_purge_execution import dispatch_native_world
+    from apps.live_control_server.services.world_batch_confirmation import confirm_world_batch
+
+    record, database, repo = owned
+    actor, world = record.owner_subject, record.world_id
+    space = record.native_graph_binding.native_world_id
+    initialize(repo, space)
+    review = preview_world_batch(actor_subject=actor, world_ids=[world], allowed=frozenset({world}),
+                                 preview=partial(preview_native_world, database))
+    op = review.eligible[0].operation_id
+    dispatches, reads, retries = [], [], []
+
+    def dispatch(**kwargs):
+        dispatches.append(kwargs["operation_id"])
+        dispatch_native_world(database, **kwargs)
+
+    def unavailable(self, **kwargs):
+        reads.append(kwargs["request"]["operation_id"])
+        raise ConnectionError("receipt unavailable")
+
+    def readback(**kwargs):
+        retries.append(kwargs["operation_id"])
+        raise ConnectionError("readback still offline")
+
+    monkeypatch.setattr(PostgresDeletionAuthority, "receipt", unavailable)
+    for _ in range(2):
+        result = asyncio.run(confirm_world_batch(
+            actor_subject=actor, selection=review.eligible,
+            confirmation=review.display(actor)["eligible"]["confirmation"], dispatch=dispatch, readback=readback))
+        assert result == {world:"recover_native"}
+        with psycopg.connect(stamp_dsn) as conn:
+            assert conn.execute("""SELECT acknowledgement_sha256 IS NOT NULL, receipt, cleaned_at
+                FROM workspace.purge_operation JOIN workspace.managed_world USING(world_id)
+                WHERE operation_id=%s""", (op,)).fetchone() == (True, None, None)
+    assert repo.get_head(space) is None
+    assert dispatches == [op]
+    assert reads == [str(op), str(op)]
+    assert retries == [op, op]
