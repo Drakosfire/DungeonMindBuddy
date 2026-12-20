@@ -43,10 +43,15 @@ export interface SavedWorldBuildConversationContext {
 
 interface BuildConversationRegistration { localDraftKey?: string; readWorkingTarget?: ReadWorkingTarget; savedSource: SavedWorldBuildConversationContext | null; composeBridge?: BuildComposeBridge | null; presentationHosts?: PlanConversationPresentationHosts }
 
-type SceneDraft = {
-  account:string; worldId:string; runId:string; revision:number; sceneId:string;
+type DiscussionExcerpt = {
+  account:string; worldId:string;
+  current?:()=>boolean;
   read:DraftReader["read"];
   watchExcerpt:NonNullable<ReadWorkingTarget["watchExcerpt"]>;
+};
+type SceneDraft = DiscussionExcerpt & {runId:string; revision:number; sceneId:string};
+type PlanRegistration = WorldPlanAgentConversationProps & {
+  cardDraft?:DiscussionExcerpt & {documentId:string};
 };
 type SceneRegistration = Registration<PlaySceneEditBridge> & {discussion?: SceneDraft};
 interface Registration<T> { account?:string|null; token: symbol; value: T; unavailableReason?: string | null }
@@ -58,12 +63,12 @@ interface WorldConversationRegistry {
   sceneEditor: SceneRegistration | null;
   registerSceneEditor: (token: symbol, bridge: PlaySceneEditBridge, discussion?:SceneDraft) => void;
   unregisterSceneEditor: (token: symbol) => void;
-  plan: Registration<WorldPlanAgentConversationProps> | null;
+  plan: Registration<PlanRegistration> | null;
   build: Registration<BuildConversationRegistration> | null;
   registerBuild: (token: symbol, value: BuildConversationRegistration, account?:string|null) => void;
   unregisterBuild: (token: symbol) => void;
   play: Registration<AdmittedWorldPlayConversationContext | null> | null;
-  registerPlan: (token: symbol, value: WorldPlanAgentConversationProps, account?:string|null) => void;
+  registerPlan: (token: symbol, value: PlanRegistration, account?:string|null) => void;
   unregisterPlan: (token: symbol) => void;
   registerPlay: (token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason?: string | null, account?:string|null) => void;
   unregisterPlay: (token: symbol) => void;
@@ -88,7 +93,7 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const [sceneEditor, setSceneEditor] = useState<SceneRegistration | null>(null);
   const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge, discussion?:SceneDraft) => setSceneEditor({ token, value, discussion }), []);
   const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
-  const [plan, setPlan] = useState<Registration<WorldPlanAgentConversationProps> | null>(null);
+  const [plan, setPlan] = useState<Registration<PlanRegistration> | null>(null);
   const [build, setBuild] = useState<Registration<BuildConversationRegistration> | null>(null);
   const registerBuild = useCallback((token: symbol, value: BuildConversationRegistration, account?:string|null) => setBuild({ token, value, account }), []);
   const unregisterBuild = useCallback((token: symbol) => setBuild(current => current?.token === token ? null : current), []);
@@ -98,7 +103,7 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const requestOwner = useConversationRequestOwner();
   const [pendingTurn, setPendingTurn] = useState<{ surface: "plan" | "play" | "build"; turnId: string } | null>(null);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
-  const registerPlan = useCallback((token: symbol, value: WorldPlanAgentConversationProps, account?:string|null) => setPlan({ token, value, account }), []);
+  const registerPlan = useCallback((token: symbol, value: PlanRegistration, account?:string|null) => setPlan({ token, value, account }), []);
   const unregisterPlan = useCallback((token: symbol) => setPlan((current) => current?.token === token ? null : current), []);
   const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null, account?:string|null) => setPlay({ token, value, unavailableReason, account }), []);
   const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
@@ -123,7 +128,7 @@ function useRegistrationAccount() {
 /** Optional because isolated Plan tests mount the component without the App shell. */
 export function useWorldAgentConversationState(): WorldConversationRegistry | null { return useContext(Registry); }
 
-export function WorldPlanConversationRegistration(props: WorldPlanAgentConversationProps) {
+export function WorldPlanConversationRegistration(props: PlanRegistration) {
   const registry = useContext(Registry);
   const token = useRef(Symbol("world-plan-conversation"));
   const account=useRegistrationAccount();
@@ -234,21 +239,23 @@ export function useDiscussionOrigin(binding:Exclude<Origin["surface"],"workspace
   const play = sameWorld && surface === "play" && registry.play?.account===account ? registry.play.value : undefined;
   const scene = play && !registry?.play?.unavailableReason ? registry?.sceneEditor?.discussion : undefined;
   const source = plan?.worldId === world ? plan.readWorkingTarget : build?.readWorkingTarget;
-  const activeScene = scene && scene.account === account && play && play.worldId === world && scene.worldId === world
+  const card = plan?.worldId === world ? plan.cardDraft : undefined;
+  const activeScene = card && card.account === account && card.worldId === world && card.documentId === plan?.documentId
+    ? card : scene && scene.account === account && play && play.worldId === world && scene.worldId === world
     && scene.runId === play.runId && scene.revision === play.runRevision
     && scene.sceneId === (play.inspectedSceneId ?? play.sceneId) ? scene : undefined;
   const instance = plan?.surfaceInstanceId ?? build?.savedSource?.surfaceInstanceId
     ?? build?.localDraftKey ?? play?.surfaceInstanceId;
   const origin = useMemo(() => ({surface,instance:clientKey()}), [surface,account,world,instance]);
   const [generation, refresh] = useState(0);
-  const live = useRef<{reader?:DraftReader; scene?:SceneDraft; target?:ReadWorkingTarget}>({});
+  const live = useRef<{reader?:DraftReader; scene?:DiscussionExcerpt; target?:ReadWorkingTarget}>({});
   const draftReader = useMemo<DraftReader | undefined>(() => {
     if (!source && !activeScene) return;
     const reader:DraftReader = {
       current(bound) {
         if (live.current.reader !== reader || guestBuildActive()
             || bound.surface !== surface || bound.instance !== origin.instance) return false;
-        if (live.current.scene) return true;
+        if (live.current.scene) return live.current.scene.current?.() ?? true;
         const target = live.current.target?.();
         return !!target && target.account === account && target.worldId === world && target.surface === surface;
       },

@@ -125,6 +125,48 @@ it.each([build, prep, play])("retains only the original reader across queued nav
   await act(async () => calls[0]!.resolve(saved(calls[0]!.delivery)));
 });
 
+it("binds private Prep card reads independently of autosave and retires them on navigation", async () => {
+  const {calls,controller} = deferred();
+  const excerpt = {title:"Bridge", text:"A private toll.", selection:"", truncated:false};
+  const read = vi.fn(() => excerpt);
+  const card = {account:"local", worldId:"world", documentId:"doc", current:vi.fn(()=>true), read,
+    watchExcerpt:vi.fn(()=>()=>{})};
+  const host = (cardDraft:typeof card, saving=false, dirty=true) => <WorldAgentConversationProvider worldId="world">
+    <WorldPlanConversationRegistration worldId="world" worldName="World" documentId="doc" revision={1}
+      surfaceInstanceId="plan" cardDraft={cardDraft} editBridge={null} draftGeneration={1}
+      selectionGeneration={0} savedDirty={dirty} pageReady saveInFlight={saving}/>
+    <RegisteredComposer controller={controller} surface="plan"/>
+  </WorldAgentConversationProvider>;
+  const mounted = render(host(card));
+  controller.bind(empty);
+  const ask = async () => {
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input,{target:{value:"What could happen next?"}});
+    await act(async () => fireEvent.keyDown(input,{key:"Enter"}));
+    return calls.at(-1)!;
+  };
+  const first = await ask();
+  mounted.rerender(host(card,true));
+  expect(read).not.toHaveBeenCalled();
+  expect(JSON.stringify(first.delivery.message)).not.toContain(excerpt.text);
+  expect(first.delivery.draftReader?.read()).toEqual(excerpt);
+  mounted.rerender(host(card,false,false));
+  expect(first.delivery.draftReader?.current(first.delivery.message.origin)).toBe(true);
+  card.current.mockReturnValueOnce(false);
+  expect(first.delivery.draftReader?.read()).toBeNull();
+  mounted.rerender(host({...card}));
+  mounted.rerender(host(card));
+  expect(first.delivery.draftReader?.read()).toBeNull();
+  await act(async () => first.resolve(saved(first.delivery)));
+  for (const changed of [{account:"other"}, {worldId:"other"}, {documentId:"other"}]) {
+    mounted.rerender(host({...card,...changed}));
+    const call = await ask();
+    expect(call.delivery.draftReader?.read() ?? null).toBeNull();
+    await act(async () => call.resolve(saved(call.delivery,calls.length)));
+  }
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
 it.each(["build","plan"] as const)("only reads the registered %s selection on demand", async surface => {
   const {calls,controller} = deferred();
   const textBetween = vi.fn((from:number,to:number) => "Lantern".slice(from,to));

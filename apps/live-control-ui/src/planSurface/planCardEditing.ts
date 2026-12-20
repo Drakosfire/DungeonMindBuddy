@@ -1,3 +1,4 @@
+import { editorExcerpt } from "../agentInteraction/workingTarget";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { sceneStatblockWidget } from "./sceneStatblockWidget";
 import { explicitWorldContextEntry } from "../worldContext/worldContextReferences";
@@ -63,6 +64,17 @@ export function planCardRange(doc: PMNode, sceneId: string | null) {
   });
   return matches.length === 1 ? matches[0]! : null;
 }
+/** Only the visible scene can answer a private discussion request. */
+export function readFocusedCardDraft(editor: Editor, sceneId: string) {
+  if (editor.isDestroyed || !editor.isEditable || editor.view.composing) return null;
+  const scope = planCardScopeKey.getState(editor.state);
+  if (!scope?.active || scope.sceneId !== sceneId) return null;
+  const {doc} = editor.state;
+  const range = planCardRange(doc, sceneId);
+  if (!range) return null;
+  return editorExcerpt(editor, doc.nodeAt(range.heading)!.textContent, range);
+}
+
 /** Blank paper belongs to the visible card, even when more cards follow in the document. */
 export function focusCardTail(editor: Editor, sceneId: string, target: EventTarget, clientY: number) {
   if (editor.isDestroyed || !editor.isEditable || editor.view.composing) return false;

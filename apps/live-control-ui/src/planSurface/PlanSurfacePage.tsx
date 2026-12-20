@@ -1,6 +1,6 @@
 import {CardCombatLink} from '../combat/CardCombatLink';
 import { useToolboxImages } from "../media/useToolboxImages";
-import { useWorkingTarget } from "../agentInteraction/workingTarget";
+import { useDraftAccount, watchEditorExcerpt, useWorkingTarget } from "../agentInteraction/workingTarget";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
@@ -29,7 +29,7 @@ import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
-import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
+import { PlanCardEditing, focusCardTail, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, readFocusedCardDraft, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
 import { generatePlayableElementId } from "../tiptap/playable/playableElementIdentity";
 import { PlanCardDeck, planSceneEntries } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
@@ -2857,6 +2857,20 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
   if (cardScopeEpoch.current.key !== cardScopeKey) cardScopeEpoch.current = { key: cardScopeKey, generation: cardScopeEpoch.current.generation + 1 };
   const focusedRange = !composing && cardsViewActive && editor ? planCardRange(editor.state.doc, navigationSceneId) : null;
   const focusedCardEditable = Boolean(focusedRange);
+  // An autosave may finish between Send and the request for the same selection.
+  // Keep this read capability separate from the document-wide edit bridge.
+  const draftAccount = useDraftAccount(editor);
+  const canDiscussCard = focusedCardEditable && !recoveryConflict && !fidelityBlocked && !createUncertain;
+  const cardDraft = useMemo(() => {
+    if (!canDiscussCard || !draftAccount || !editor || !documentId || !navigationSceneId) return;
+    const current = () => editorRef.current === editor && isCurrentEditTarget(true)
+      && !editor.isDestroyed && editor.isEditable && !editor.view.composing;
+    return {
+      account:draftAccount, worldId, documentId, current,
+      read:() => current() ? readFocusedCardDraft(editor, navigationSceneId) : null,
+      watchExcerpt:(invalidate:()=>void) => watchEditorExcerpt(editor, invalidate),
+    };
+  }, [canDiscussCard, draftAccount, editor, worldId, documentId, navigationSceneId, isCurrentEditTarget]);
   useLayoutEffect(() => {
     if (!composing && editor && !editor.isDestroyed) {
       setPlanCardScope(editor, { active: cardsViewActive, sceneId: navigationSceneId });
@@ -3885,6 +3899,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope, on
       {(presentationHosts) => <WorldPlanConversationRegistration
         localPlanDraftKey={localPlanDraftKey}
         readWorkingTarget={readWorkingTarget}
+        cardDraft={cardDraft}
         presentationHosts={presentationHosts}
         sceneCitationTarget={sceneCitationTarget}
         worldId={worldId}
