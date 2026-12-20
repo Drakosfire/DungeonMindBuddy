@@ -452,6 +452,27 @@ it.each(placements)("keeps the saved conversation draft bound to its turn throug
   expect(requests).toHaveLength(2);
 });
 
+it.each(["foreign","malformed"])("keeps the saved reply and the next Send after %s selections",async kind=>{
+  const view=render(shell("build"));
+  send("Describe the watchtower.");
+  await screen.findByText("Reply 1");
+  view.unmount();
+  saved[0].authored_references={schema:"dmb_authored_references_v2",references:[
+    {schema:"dmb_authored_graph_reference_v1",managed_world_id:kind==="foreign"?"other":"world",
+      native_world_id:"native",binding_version:1,graph_revision:"revision",node_id:"gate",label:"Hidden gate",
+      ...(kind==="malformed"?{authority:true}:{})},
+  ]};
+  render(shell("plan"));
+  await screen.findByText("Reply 1");
+  expect(screen.getByText("Describe the watchtower.")).toBeVisible();
+  expect(screen.queryByRole("region",{name:"Message references"})).toBeNull();
+  expect(screen.queryByText(/Hidden gate/)).toBeNull();
+  expect(inspectNativeGraph).not.toHaveBeenCalled();
+  send("How high is it?",true);
+  await screen.findByText("Reply 2");
+  expect(JSON.stringify(requests[1])).not.toContain("Hidden gate");
+});
+
 it("shows the original message selections across workspaces without reading or forwarding them",async()=>{
   const view=render(shell("plan"));
   send("Which route is safer?");
