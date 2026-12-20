@@ -302,6 +302,7 @@ function checkPreview(saved, projected, expectedRoster) {
 
 function checkTurn(
   {
+    attemptRows,
     expected,
     request,
     terminal,
@@ -331,6 +332,34 @@ function checkTurn(
   assert.equal(request.client_work_state, "none");
   assert.equal(request.message, message);
   assert.deepEqual(request.conversation_baseline, baseline);
+  // A retry can complete under a fresh client key and look like a single UI row.
+  assert.equal(baseline.retry_discussion, undefined);
+  assert.deepEqual(
+    attemptRows,
+    [
+      {
+        world_id: world,
+        conversation_id: saved.conversation_id,
+        turn_id: saved.turn_id,
+        client_turn_id: client,
+        sequence: saved.sequence,
+        status: "completed",
+        attempt: 1,
+        predecessor_id: null,
+        successor_id: null,
+      },
+    ],
+    "Expected one independently observed original attempt",
+  );
+  assert.equal(saved.retry_lineage, null);
+  if (saved.retry_context != null) {
+    const context = saved.retry_context;
+    assert.equal(context.turn_id, saved.turn_id);
+    assert.equal(context.root_id, saved.turn_id);
+    assert.equal(context.ordinal, 0);
+    assert.equal(context.predecessor_id, null);
+    assert.equal(context.successor_id, null);
+  }
   if (baseline.expected_active_conversation_id !== null)
     assert.equal(
       saved.conversation_id,
@@ -363,11 +392,13 @@ function checkTurn(
       saved.sequence > 0,
   );
 
+  assert.equal(history.schema, "dmb_active_conversation_messages_v5");
   assert.equal(history.conversation_id, saved.conversation_id);
   assert.equal(history.world_id, world);
   assert.equal(history.active_conversation_id, saved.conversation_id);
   const matches = history.messages.filter((t) => t.sequence === saved.sequence);
   assert.equal(matches.length, 1);
+  assert.equal(matches[0].retry_lineage, undefined);
   for (const key of ["turn_id", "user_text", "assistant_text", "status"])
     assert.deepEqual(matches[0][key], saved[key]);
   assert.deepEqual(matches[0].provenance, saved.provenance);

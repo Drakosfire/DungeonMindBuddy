@@ -199,3 +199,29 @@ Expect one saved_scene exchange with a null draft on create, a settled
 repeat and a newer committed edit on update (pending or settled).
 An older discussion origin cannot replace the receipt. This offline
 check does not establish when the model chose preparation.
+
+### Independent first-attempt evidence for World captures
+
+For new recall and fixed preparation captures, retain the original Send key
+before delivery. Read ungrouped v5 history with `retry_lineage=true`.
+After recovery and before scoring, use the authorized disposable App reader
+to collect `capture.attemptRows` with the query below. Bind World, conversation
+and original client key. Preserve every row, including failures, and serialize
+UUIDs as strings and counts as numbers. Never reconstruct rows from the UI.
+Missing access or missing evidence prevents credit. Preserve historical scores.
+
+```sql
+SELECT t.world_id, t.conversation_id, t.turn_id, i.client_turn_id,
+       t.sequence, t.status, t.attempt, p.predecessor_id, n.successor_id
+FROM agent.turn t
+JOIN agent.turn_client_identity i ON i.turn_id = t.turn_id
+LEFT JOIN agent.turn_retry p ON p.successor_id = t.turn_id
+LEFT JOIN agent.turn_retry n ON n.predecessor_id = t.turn_id
+WHERE t.world_id = %s AND t.conversation_id = %s AND i.client_turn_id = %s
+```
+
+Recovering the original completed row after a lost stream counts once.
+An explicit retry, linked successor or later product attempt cannot rescue a
+failed turn. Keep the original outcome and report any assisted continuation
+separately. Independently requested repeats have their own original client
+keys. Continue auditing the Send log for unlinked operator resubmissions.

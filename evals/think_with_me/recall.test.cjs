@@ -89,6 +89,7 @@ function sample(s) {
     status: "completed",
     user_text: s.message,
     assistant_text: text,
+    retry_lineage: null,
     trace_ref: { turn_id: client },
     ...(control
       ? {}
@@ -117,11 +118,13 @@ function sample(s) {
     saved_turn: saved,
   };
   const history = {
+    schema: "dmb_active_conversation_messages_v5",
     world_id: world,
     active_conversation_id: thread,
     conversation_id: thread,
     messages: [structuredClone(saved)],
   };
+  delete history.messages[0].retry_lineage;
   if (control)
     history.messages[0].citation_preview = {
       schema: "dmb_saved_native_citation_preview_v1",
@@ -163,6 +166,19 @@ function sample(s) {
     variant: s.variant,
     reloadedBefore: s.reload,
     capture: {
+      attemptRows: [
+        {
+          world_id: world,
+          conversation_id: thread,
+          turn_id: saved.turn_id,
+          client_turn_id: client,
+          sequence,
+          status: "completed",
+          attempt: 1,
+          predecessor_id: null,
+          successor_id: null,
+        },
+      ],
       expected,
       request,
       terminal,
@@ -490,4 +506,39 @@ test("plain history can describe uncited delivery but cannot introduce new claim
   checkTurn(capability);
   h.citation_preview.reason = "invalid_presentation";
   assert.throws(() => checkTurn(capability));
+});
+
+test("recovered original counts once, linked or repeated attempts cannot replace it", () => {
+  const c = sample(schedule().find((s) => s.key === "cross/R03")).capture;
+  const row = c.attemptRows[0];
+  const edge = {
+    root_id: "parent",
+    ordinal: 1,
+    predecessor_id: "parent",
+    successor_id: null,
+  };
+  checkTurn(structuredClone(c));
+  for (const change of [
+    (x) => delete x.attemptRows,
+    (x) => (x.history.schema = "dmb_active_conversation_messages_v4"),
+    (x) => x.attemptRows.push(row),
+    (x) => x.attemptRows[0].attempt++,
+    (x) => (x.attemptRows[0].client_turn_id = "another"),
+    (x) => (x.attemptRows[0].status = "interrupted"),
+    (x) => (x.attemptRows[0].predecessor_id = "parent"),
+    (x) => (x.attemptRows[0].successor_id = "child"),
+    (x) =>
+      (x.expected.baseline.retry_discussion =
+        x.request.conversation_baseline.retry_discussion =
+          { turn_id: "parent", revision: 2 }),
+    (x) => (x.saved.retry_lineage = x.terminal.saved_turn.retry_lineage = edge),
+    (x) =>
+      (x.saved.retry_context = x.terminal.saved_turn.retry_context =
+        { ...edge, turn_id: x.saved.turn_id }),
+    (x) => (x.history.messages[0].retry_lineage = edge),
+  ]) {
+    const x = structuredClone(c);
+    change(x);
+    assert.throws(() => checkTurn(x), String(change));
+  }
 });
