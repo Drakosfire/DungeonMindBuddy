@@ -502,3 +502,12 @@ requires retry of that same operation. After catalog removal, check the
 terminal receipt and drain only its pending conversation files. An
 interrupted response can be retried without repeating the provider or
 file deletion. This coordinator is internal and awaits native integration.
+
+D4 · World consent journal. Bind the canonical digest of local_inventory
+to the native request. claim_world_purge takes trusted, validated JSON
+previews from the host adapter and the authenticated owner's confirmation.
+It repeats the local checks and atomically reserves the reviewed targets.
+For World operations the held recovery adapter must call worldkeeper_preview
+with the journal owner_preview and request inventory_sha256 before strict
+WorldKeeper validation. Other targets retain their existing wire shape.
+The provider adapter, native dispatch and activation remain gated.
