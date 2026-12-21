@@ -21,7 +21,7 @@ export const useWorldHandoff=()=>useContext(Handoff);
 type Props={
   route:string;
   mode:"hosted"|"local_operator"|null;
-  children:(worldId:string|null,access:ReactNode,discovering:boolean)=>ReactNode;
+  children:(worldId:string|null,access:ReactNode,discovering:boolean,startDiscovery:()=>void)=>ReactNode;
 };
 
 // Account lifetime. An unscoped page can continue a verified session but
@@ -43,9 +43,14 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
   const [attempt,retry]=useState(0);
   const destination=worldId ?? (implicit || checking===active ? active : null);
   const discovering=implicit && !destination;
+  // Defer an implicit catalog read until this unscoped dock opens. Closing the dock
+  // must not cancel a pending message or restart a verified session.
+  const [requested,setRequested]=useState(false);
+  const startDiscovery=useCallback(()=>setRequested(true),[]);
 
   useLayoutEffect(()=>{
     if (implicit) return;
+    setRequested(false);
     intended.current=undefined;
     setActive(destination);
     setChoices(undefined);
@@ -60,7 +65,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
   },[implicit,destination,pending]);
 
   useEffect(()=>{
-    if (!discovering) return;
+    if (!discovering || !requested) return;
     const request=new AbortController();
     const {signal}=request;
     const deadline=setTimeout(()=>{request.abort();setFailed(true);},8_000);
@@ -90,7 +95,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     }
     void resolve().catch(()=>{if (!signal.aborted) setFailed(true);}).finally(()=>clearTimeout(deadline));
     return ()=>{clearTimeout(deadline);request.abort();};
-  },[discovering,chosen,attempt,mode]);
+  },[discovering,requested,chosen,attempt,mode]);
 
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;
@@ -129,6 +134,6 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     </section>}
   </>;
   return <Handoff.Provider value={handoff}>
-    <RetainUnsent.Provider value={retain}>{children(destination,access,discovering)}</RetainUnsent.Provider>
+    <RetainUnsent.Provider value={retain}>{children(destination,access,discovering,startDiscovery)}</RetainUnsent.Provider>
   </Handoff.Provider>;
 }

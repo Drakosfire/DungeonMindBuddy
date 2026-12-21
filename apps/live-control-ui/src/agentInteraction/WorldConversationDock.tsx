@@ -1,4 +1,4 @@
-import {createContext, useContext, useMemo, useState, type ReactNode} from "react";
+import {createContext, useContext, useEffect, useMemo, useState, type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {ConversationDock} from "../ui/ConversationDock";
 import {AgentLauncher} from "./AgentLauncher";
@@ -14,7 +14,8 @@ export function DockComposer({children}:{children:ReactNode}) {
   return slot && createPortal(children,slot);
 }
 
-export function WorldConversationDock({reader,children,available}:{
+export function WorldConversationDock({reader,children,available,onOpen}:{
+  onOpen?:()=>void;
   reader:ReactNode;
   children:ReactNode;
   available:boolean;
@@ -22,6 +23,7 @@ export function WorldConversationDock({reader,children,available}:{
   const [composer,setComposer]=useState<HTMLDivElement|null>(null);
   const [open,setOpen]=useState(false);
   const expanded=available && open;
+  useEffect(()=>{if (expanded) onOpen?.();},[expanded,onOpen]);
   const controls=useMemo(()=>({expanded,setOpen}),[expanded]);
   return <WorldDockControls.Provider value={controls}>
     <ConversationDock className="world-conversation-dock" title="Conversation" conversationLabel="Conversation"

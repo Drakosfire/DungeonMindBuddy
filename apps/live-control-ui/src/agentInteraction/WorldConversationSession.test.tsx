@@ -1,7 +1,7 @@
 import {StrictMode} from "react";
 import {act, cleanup, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {afterEach, beforeEach, expect, it, onTestFinished, vi} from "vitest";
-import {WorldAgentConversation, WorldAgentConversationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
+import {BoundWorldConversation, WorldRegistrationProvider, useDiscussionOrigin} from "./WorldAgentConversation";
 import {registerWorkspace} from "./WorldConversationSession";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
 import {newConversationRequestFingerprint} from "./conversationSelection";
@@ -44,13 +44,13 @@ function response(request:DiscussionRequest, sequence:number) {
 type Registration = Parameters<typeof useDiscussionOrigin>[0];
 function Mounted({surface}:{surface:Registration}) {
   const registration = useDiscussionOrigin(surface,"local",world);
-  return <WorldAgentConversation worldId={world} surface={registration}/>;
+  return <BoundWorldConversation workspace={registration}/>;
 }
 
 function host(value:Registration) {
-  return <StrictMode><WorldAgentConversationProvider worldId={world}>
+  return <StrictMode><WorldRegistrationProvider worldId={world}>
     <Mounted surface={value}/>
-  </WorldAgentConversationProvider></StrictMode>;
+  </WorldRegistrationProvider></StrictMode>;
 }
 
 function send(text:string,enter=false) {

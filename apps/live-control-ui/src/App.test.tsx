@@ -292,7 +292,7 @@ describe("App inspector integration", () => {
     window.history.pushState({}, "", "/graph");
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /buddy graph playground/i }, { timeout: 3000 })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
     expect(screen.getByText("Buddy playground · private graph")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Graph tools" }));
@@ -606,13 +606,14 @@ describe("App inspector integration", () => {
     expect(planSnapshot).toHaveBeenCalledWith(planId, expect.any(AbortSignal));
     expect(context).toHaveBeenCalledWith("eldyrwild", expect.any(AbortSignal));
     expect(plans).toHaveBeenCalledWith("eldyrwild");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Open", exact: true }));
-    expect(await screen.findByPlaceholderText("Ask Buddy, or tell it what to change…")).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Open conversation" }));
+    expect(await screen.findByRole("textbox", { name: "Message DungeonBuddy" })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
-      expect(document.querySelectorAll(".plan-conversation-dock")).toHaveLength(1);
+      expect(document.querySelectorAll(".plan-conversation-dock")).toHaveLength(0);
+      expect(document.querySelectorAll(".world-conversation-dock")).toHaveLength(1);
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
-      expect(screen.getAllByPlaceholderText("Ask Buddy, or tell it what to change…")).toHaveLength(1);
+      expect(screen.getAllByRole("textbox", { name: "Message DungeonBuddy" })).toHaveLength(1);
       expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     });
 

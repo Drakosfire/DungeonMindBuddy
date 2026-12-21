@@ -1,7 +1,7 @@
 import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
 import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
@@ -12,6 +12,7 @@ import {
   appRouteFromLocationSnapshot,
   interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
+import { WorldConversationHost } from "./agentInteraction/WorldConversationHost";
 import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
 import { workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -179,8 +180,7 @@ function BuddyGraphPage({
   );
 }
 
-export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart, ConversationHost }: {
-  ConversationHost?: ComponentType<{route:AppRouteKey;pageAdmitted:boolean;children:ReactNode}>;
+export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart }: {
   locationSnapshot: string;
   guestBuild?: boolean;
   signedOutStart?: WorkspaceStartRoute;
@@ -205,8 +205,8 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart,
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : ConversationHost && !guestBuild ? (
-        <ConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</ConversationHost>
+      ) : !guestBuild && (auth.status === "authenticated" || auth.status === "local_operator") ? (
+        <WorldConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</WorldConversationHost>
       ) : page}
     </WorkspacePrimaryNavigation>
   );

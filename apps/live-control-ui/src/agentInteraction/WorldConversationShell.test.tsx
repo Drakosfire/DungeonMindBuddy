@@ -22,10 +22,11 @@ import {StrictMode,useMemo} from "react";
 import {act,cleanup,fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 import {SelectedWorldProvider} from "../selectedWorld/SelectedWorldContext";
-import {BuddyApp} from "../../tests/ConversationHostEntry";
-import {WorldConversationHost,WorldWorkspaceLayout} from "../LocalWorkspace";
+import {BuddyApp} from "../BuddyApp";
+import {WorldConversationHost} from "./WorldConversationHost";
+import {WorldWorkspaceLayout} from "../LocalWorkspace";
 import type {AppRouteKey} from "../chrome/appChromeConfig";
-import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldAgentConversationProvider,
+import {RegisteredWorldConversation,WorldPlanConversationRegistration,WorldRegistrationProvider,
   usePublishWorldBuildConversation,usePublishWorldPlayConversation} from "./WorldAgentConversation";
 import {useWorkingTarget} from "./workingTarget";
 import type {DiscussionRequest} from "../api/buildConstructionStream";
@@ -2316,10 +2317,10 @@ function savedView(route:"build"|"plan"|"play",revision=3,stale=false,clean=fals
 }
 
 it("requires a fresh workspace registration after an account switch in the same World",async()=>{
-  const host=(key:string,documentId="bridge")=><WorldAgentConversationProvider worldId={scope.world}>
+  const host=(key:string,documentId="bridge")=><WorldRegistrationProvider worldId={scope.world}>
     <SavedBuild key={key} revision={3} documentId={documentId}/>
     <RegisteredWorldConversation worldId={scope.world} surface="build"/>
-  </WorldAgentConversationProvider>;
+  </WorldRegistrationProvider>;
   const view=render(host("first"));
   scope.subject="next-gm";
   view.rerender(host("first","other-page"));
@@ -2339,10 +2340,10 @@ it("requires a fresh workspace registration after an account switch in the same 
 });
 
 it.each(["bad\u0000id","bad\ud800id"])("omits malformed saved IDs without losing Send (%#)",async documentId=>{
-  render(<WorldAgentConversationProvider worldId={scope.world}>
+  render(<WorldRegistrationProvider worldId={scope.world}>
     <SavedBuild revision={3} documentId={documentId}/>
     <RegisteredWorldConversation worldId={scope.world} surface="build"/>
-  </WorldAgentConversationProvider>);
+  </WorldRegistrationProvider>);
   send("Make up a traveler.");
   await screen.findByText("Reply 1");
   expect(requests[0].origin_work).toBeUndefined();
@@ -2877,14 +2878,14 @@ it.each([false,true])("accepts messages and typing during bare Home discovery an
   let finish!:()=>void;
   vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
   render(app("/"));
+  expect(listWorldContainers).not.toHaveBeenCalled();
   openDock();
   send("Who did we face last session?");
   send("Was the lookout there?",true);
   fireEvent.change(screen.getByRole("textbox",{name:"Message DungeonBuddy"}),{target:{value:"Another thought"}});
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
-  // StrictMode cancels the first discovery on mount. Only the live request can deliver.
-  expect(vi.mocked(listWorldContainers).mock.calls.filter(([signal])=>!signal?.aborted)).toHaveLength(1);
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
   vi.mocked(listWorldContainers).mockClear();
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
@@ -3064,6 +3065,24 @@ it("never transfers a pending question to a later explicit World",async()=>{
   send("New question");
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.message)).toEqual(["New question"]);
+});
+
+it("waits for a new open after losing the explicit World while collapsed",async()=>{
+  worldAccess(false);
+  const view=render(app("/?world=world"));
+  fireEvent.click(await screen.findByRole("button",{name:"Open conversation"}));
+  await screen.findByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.click(screen.getByRole("button",{name:"Close conversation"}));
+  vi.mocked(getHostedWorldContainer).mockRejectedValueOnce(new Error("Unavailable"));
+  view.rerender(app("/?world=elsewhere"));
+  await waitFor(()=>expect(screen.queryByRole("button",{name:"Open conversation"})).toBeNull());
+  view.rerender(app("/"));
+  expect(listWorldContainers).not.toHaveBeenCalled();
+  openDock();
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
+  send("What happened next?");
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
 });
 
 it("does not read conversation history for an unverified requested World on Home",async()=>{
