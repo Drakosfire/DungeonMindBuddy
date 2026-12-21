@@ -29,6 +29,12 @@ export type Message = Readonly<{
   questionAnswer?: Answer;
   retryDiscussion?: Retry;
 }>;
+// A message accepted before the account has a verified World. Keep only
+// local workspace text and its original identity until that check finishes.
+export function workspaceIntake(text:string, instance:string) {
+  return {key:clientKey(),text,origin:{surface:"workspace",instance}} as const;
+}
+
 export type SavedReply = Readonly<{
   world: string;
   conversation: string;
@@ -240,6 +246,32 @@ export function createConversation(
     }
   }
 
+  function enqueue(text:string, origin:Origin, observedReply:string|null, submission:Submission, originalKey?:string) {
+    const {reader,answer,retry,references} = submission;
+    if (disposed || !text.trim()) return null;
+    if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
+      || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
+    if (answer && (!observedReply || !thread?.expected_active_conversation_id
+      || questionState(rows,answer.question_turn) !== "available")) return null;
+    const key = originalKey ?? clientKey();
+    // Each selection is a flat, closed record. Copy it before notifying
+    // subscribers or waiting for the thread, without opening any source.
+    const selected = references?.length && isWorldSelection(references, world)
+      ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
+    const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
+      ...(retry && {retryDiscussion:Object.freeze({...retry})}),
+      ...(answer && {questionAnswer:Object.freeze({...answer})})};
+    if (reader && !answer) readers.set(key,reader);
+    deadlines.set(key, setTimeout(() => {
+      deadlines.delete(key);
+      if (!disposed && rows.find(item => item.key === key)?.observation === "queued")
+        replace({...row, observation:"held"});
+    }, timeoutMs));
+    publish([...rows, row]);
+    queueMicrotask(pump);
+    return key;
+  }
+
   return {
     snapshot: () => rows,
     pointer: () => thread && {...thread},
@@ -258,29 +290,13 @@ export function createConversation(
       return true;
     },
     accept(text: string, origin: Origin, observedReply: string | null = null, submission:Submission = {}) {
-      const {reader,answer,retry,references} = submission;
-      if (disposed || !text.trim()) return null;
-      if (retry && (reader || answer || references || origin.saved || origin.pendingScene || !thread?.expected_active_conversation_id
-        || rows.some(row => row.retryDiscussion?.turn_id === retry.turn_id && row.observation !== "cancelled"))) return null;
-      if (answer && (!observedReply || !thread?.expected_active_conversation_id
-        || questionState(rows,answer.question_turn) !== "available")) return null;
-      const key = clientKey();
-      // Each selection is a flat, closed record. Copy it before notifying
-      // subscribers or waiting for the thread, without opening any source.
-      const selected = references?.length && isWorldSelection(references, world)
-        ? Object.freeze(references.map(ref => Object.freeze({...ref}))) : undefined;
-      const row: Row = {key, ...(selected && {references:selected}), text, origin:Object.freeze({...origin}), observedReply, observation:"queued",
-        ...(retry && {retryDiscussion:Object.freeze({...retry})}),
-        ...(answer && {questionAnswer:Object.freeze({...answer})})};
-      if (reader && !answer) readers.set(key,reader);
-      deadlines.set(key, setTimeout(() => {
-        deadlines.delete(key);
-        if (!disposed && rows.find(item => item.key === key)?.observation === "queued")
-          replace({...row, observation:"held"});
-      }, timeoutMs));
-      publish([...rows, row]);
-      queueMicrotask(pump);
-      return key;
+      return enqueue(text,origin,observedReply,submission);
+    },
+    adopt({key,text,origin}:ReturnType<typeof workspaceIntake>) {
+      // Only the initial, unbound owner can take the local queue. Never
+      // import an action, reference, draft reader or observed reply with it.
+      if (thread || rows.some(row=>row.key===key)) return null;
+      return enqueue(text,{surface:"workspace",instance:origin.instance},null,{},key);
     },
     cancel(key: string) {
       const row = rows.find(item => item.key === key);

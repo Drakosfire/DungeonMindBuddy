@@ -68,7 +68,8 @@ export function initializeWorldGraph(worldId: string): Promise<WorldContainerRec
   );
 }
 
-export async function listWorldContainers(signal?: AbortSignal): Promise<WorldContainersListResponse> {
+export async function listWorldContainers(signal?: AbortSignal, mode?: "recheck"): Promise<WorldContainersListResponse> {
+  if (mode === "recheck") return apiFetch<WorldContainersListResponse>("/api/live/world-containers", { signal, cache:"reload" });
   return apiFetch<WorldContainersListResponse>("/api/live/world-containers", signal ? { signal } : undefined);
 }
 

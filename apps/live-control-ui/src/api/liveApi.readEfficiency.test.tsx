@@ -10,6 +10,27 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();api.setNativeGraphAccessToken(null
 function managedPacket(revision:string){return {schema:"dmb_managed_world_graph_projection_v1",managedWorldId:"elderwyld",nativeWorldId:"native-world",bindingVersion:1,projection:{schema:"dmb_world_graph_projection_v1",snapshot:{worldId:"native-world",campaignId:"",revisionId:revision,headRevisionId:revision,isHead:true,focus:{kind:"none",sessionId:null},admissibility:"gm",scopeMode:"world"},summary:{nodeCount:0,relationshipCount:0,attributeCount:0,evidenceCount:0,sourceArtifactCount:0,projectionTruncated:false},nodes:[],relationships:[],attributes:[],evidence:[],sourceArtifacts:[],diagnostics:[]}}}
 const historyPath="/api/live/agent/worlds/elderwyld/conversation?limit=40";
 describe("protected read acquisition",()=>{
+ it("rechecks World access across reconnects while another reader keeps the old request",async()=>{
+  api.setNativeGraphAccessToken("catalog-reconnect");
+  const original=deferred<Response>(), stalled=deferred<Response>();
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockReturnValueOnce(original.promise).mockReturnValueOnce(stalled.promise)
+    .mockResolvedValueOnce(Response.json({records:["current"]}));
+  const page=api.listWorldContainers();
+  const peer=api.listWorldContainers();
+  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(1));
+  const first=new AbortController();
+  const old=api.listWorldContainers(first.signal,"recheck");
+  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(2));
+  first.abort();
+  const retried=api.listWorldContainers(new AbortController().signal,"recheck");
+  await expect(old).rejects.toMatchObject({name:"AbortError"});
+  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(3));
+  await expect(retried).resolves.toEqual({records:["current"]});
+  stalled.resolve(Response.json({records:["late"]}));
+  original.resolve(Response.json({records:["original"]}));
+  for(const reader of [page,peer]) await expect(reader).resolves.toEqual({records:["original"]});
+ });
  it("reuses a pending World history request when its consumer effect restarts",async()=>{
   api.setNativeGraphAccessToken("strict-history-rehearsal");
   const gate=deferred<Response>();
