@@ -70,6 +70,7 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
     provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record), **options)
     client = GenerationClient(text_providers={"openai": provider})
     started = perf_counter()
+    result = None
     try:
         result = await client.generate_structured(
             TextRequest(
@@ -118,6 +119,12 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                 )
             )
         return data
+    except BaseException as exc:
+        if evidence is not None:
+            if call is not None:
+                call.setdefault("duration_ms", (perf_counter() - started) * 1000)
+            evidence.rejected(call, result.observation if result is not None else getattr(exc, "observation", None))
+        raise
     finally:
         if call is not None:
             call.setdefault("duration_ms", (perf_counter() - started) * 1000)

@@ -511,12 +511,13 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     assert events.count("world") == 1 and "handoff" not in events
 
 
-@pytest.mark.parametrize("move", ["finish", "clarify", "read_source"])
+@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "invalid", "revoked"])
 def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services import pi_world_loop as pi
 
-    for title, text in [("Canals", "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."),
+    destination = "adventure" if move == "invalid" else "build"
+    for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
                         ("Forest", "The unhelpful first read.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
             kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
@@ -533,10 +534,22 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
     monkeypatch.setattr(pi._Worker, "exchange", capture)
     from apps.live_control_server.services.pi_evidence_review import EvidenceReview
     decide = EvidenceReview.decide
+    offer = EvidenceReview.offer
+    from apps.live_control_server.services import pi_evidence_review
+
+    def check_size(self, current, selected):
+        with monkeypatch.context() as oversized:
+            oversized.setattr(pi_evidence_review, "_state", lambda *_: {"question": "ä" * 12001})
+            assert offer(self, current, selected) is None and self.prepared is None
+        return offer(self, current, selected)
+
+    monkeypatch.setattr(EvidenceReview, "offer", check_size)
 
     async def witnessed(self):
         from hashlib import sha256
 
+        if move == "revoked":
+            monkeypatch.setattr(self.adapter, "authorize_saved_context", lambda _: False)
         review = await decide(self)
         assert review.request_sha256 == sha256(self.prepared.body).hexdigest()
         assert str(review.provider_attempt_id) == self.prepared.attempt_id
@@ -555,6 +568,10 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
     monkeypatch.setattr(EvidenceReview, "decide", witnessed)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "world_page", request,
                       message_override="What did Névé hide?", review_move=move)
+    if move in ("invalid", "revoked"):
+        assert events[:5] == ["world", "read", "choose", "read", "review"]
+        assert "write" not in events and events.count("review") == 1
+        return
     assert events == ["world", "read", "choose", "read", "review",
                       *(["read", "choose", "read"] if move == "read_source" else []),
                       "context", "write", "complete"]
@@ -1222,7 +1239,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
                     choice = "finish_if_selected_reads_succeed" if published or source or (
-                        world_page and (not review_move or len(self.calls) > 2)) or session_kind or sheet else "review_after_reads"
+                        world_page and (not review_move or len(self.calls) > 2)) or (
+                        session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
@@ -1267,7 +1285,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             packet = json.loads(req.content)
             if packet["text"]["format"]["name"] == "world_evidence_review":
                 assert review_move and not self.calls
-                assert ("silver bell" in req.content.decode()) == (review_move != "read_source")
+                assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
+                if session_kind:
+                    assert "The ferryman joined." in req.content.decode()
+                else:
+                    assert ("silver bell" in req.content.decode()) == (review_move != "read_source")
                 assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
                 result = json.dumps(dict(move=review_move, detail="" if review_move == "finish" else "Which canal?"))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
@@ -1856,6 +1878,19 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    if review_move == "revoked":
+        assert events[-1]["kind"] == "error" and not wire.calls
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        assert not any(getattr(o, "review_basis", None) for o in trace.observations)
+        return
+    if review_move == "invalid":
+        assert events[-1]["kind"] == "error" and not wire.calls
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        auth, failed = [o for o in trace.observations if getattr(o, "review_basis", None)]
+        assert (auth.outcome, failed.outcome) == ("authorized", "failed")
+        assert failed.provider_attempt_id == auth.provider_attempt_id
+        assert failed.input_tokens == 600 and failed.output_tokens == 100
+        return
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
     proposed = placement in {"propose", "selection", "retired", "source"}
@@ -3072,6 +3107,7 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
 @pytest.mark.parametrize(("surface", "kind"), [
     ("workspace", "review"), ("plan", "review"), ("build", "review"), ("play", "review"),
     ("workspace", "plan"), ("workspace", "preparation"), ("workspace", "stale"), ("workspace", "mixed"),
+    ("workspace", "reason"),
 ])
 def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_path, request, surface, kind):
     from application_state.errors import ApplicationStateNotFoundError
@@ -3089,6 +3125,9 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         title = "A" * 176 + f" [prior](/play?world=private-scope&run={uuid4()}&evidence_revision=2)"
         monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(
             markdown=f"# {title}\n\n{V2_SOURCE_MARKDOWN}"))
+    reasoning = kind == "reason"
+    if reasoning:
+        kind = "review"
     run = sessions.ended_session("The ferryman joined.", "The Watcher stayed home.")
     actual = campaign_session.read_campaign_session
     opened = []
@@ -3113,13 +3152,16 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
             application_state_dsn, monkeypatch, tmp_path, surface,
             "world_page" if kind == "mixed" else "unavailable", request,
             message_override="What happened last session and what did Névé hide?",
-            hosted=boundary, session_kind=kind)
+            hosted=boundary, session_kind=kind, review_move="finish" if reasoning else None)
     read, = opened
     assert str(read["run_id"]) == run and read["world_id"] == "managed" and read["review_revision"] == 1
     assert read["include_plan"] == (kind == "plan")
     assert read["include_preparation"] == (kind == "preparation")
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
+    if reasoning:
+        stop, = (e.scheduler_stop for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+        assert stop.review.move == "finish" and stop.review.basis_event_id == event.event_id
     if kind == "review":
         claim, = turn.completion.answer_segments
         assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined."

@@ -35,18 +35,20 @@ def _identity(turn):
 
 def _state(execution, parent):
     from application_state.agent_conversation.build_related_pages import records, ROLE
-    from application_state.agent_conversation.model_markdown import project_retained_source_markdown
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
     from application_state.agent_conversation.world_session_answers import writer_records
 
-    pages = [dict(role=ROLE, title=project_retained_source_markdown(r.page.title),
-                  text=project_retained_source_markdown(r.markdown)) for r in records(execution)]
+    def visible(text):
+        return retained_quote_locator(text, saved_citations=True)[0]
+
+    pages = [dict(role=ROLE, title=visible(r.page.title), text=visible(r.markdown)) for r in records(execution)]
     sessions = writer_records(execution)
     if not pages and not sessions["records"]:
         return None
     return dict(question=parent.question,
                 dialogue_reference=[m.model_dump() for m in parent.dialogue],
                 saved_pages=pages, completed_sessions=sessions,
-                remaining=[dict(label=c.label, kind=c.kind) for c in parent.candidates
+                remaining=[dict(label=visible(c.label), kind=visible(c.kind)) for c in parent.candidates
                            if not c.handle.startswith(KEYWORD_PREFIX)])
 
 
@@ -61,6 +63,7 @@ class EvidenceReview:
             self.options["api_key"] = api_key
         self.identity = self.prepared = self.received = self.review = None
         self.state = None
+        self.closed = False
 
     def offer(self, current, selected):
         parent = current.parent
@@ -118,11 +121,11 @@ class EvidenceReview:
         self.adapter.context_capture.bind_provider_request("generationengine:" + prepared.attempt_id,
                                                            UUID(prepared.attempt_id))
 
-    def _observe(self, outcome, digest=None):
+    def _observe(self, outcome, digest=None, **metrics):
         capture = self.adapter.context_capture
         capture.observe(dict(kind="provider_call", provider_attempt_id=self.prepared.attempt_id,
             provider="openai", model=MODEL, outcome=outcome, review_basis=self.identity[-1],
-            review_request_sha256=self.prepared.body_sha256, review_response_sha256=digest))
+            review_request_sha256=self.prepared.body_sha256, review_response_sha256=digest, **metrics))
         last = capture.trace.observations[-1]
         if (getattr(last, "review_request_sha256", None) != self.prepared.body_sha256
                 or last.provider_attempt_id != UUID(self.prepared.attempt_id)
@@ -136,8 +139,21 @@ class EvidenceReview:
         if event.outcome == "sending":
             return
         self.received = event
-        if event.outcome != "response_received":
-            self._observe("failed")
+
+    def rejected(self, call, observation):
+        if not self.prepared or self.closed:
+            return
+        self.closed = True
+        metrics = {}
+        if call is not None:
+            call["status"] = "error"
+            if observation is not None:
+                usage = dict(input_tokens=observation.input_tokens, output_tokens=observation.output_tokens)
+                status = "reported" if any(v is not None for v in usage.values()) else "unavailable"
+                call.update(response_model=observation.response_model, usage=dict(status=status, **usage))
+            metrics = {k: call["usage"].get(k) for k in ("input_tokens", "output_tokens")}
+            metrics["duration_ms"] = call["duration_ms"]
+        self._observe("failed", **metrics)
 
     def accept(self, prepared, raw, answer, call):
         from application_state.agent_conversation.source_writer_output import strict_json
@@ -148,13 +164,15 @@ class EvidenceReview:
                 or self.received.request != prepared or self.review or not isinstance(answer, dict)
                 or set(answer) != {"move", "detail"} or call["response_model"] != MODEL):
             raise ValueError("Unverified evidence review")
-        self._observe("response_received", sha256(raw.encode()).hexdigest())
-        self.adapter.context_capture.provider_usage([call])
-        self.renew()
-        self.review = WorldEvidenceReview(basis_event_id=self.identity[-1],
+        review = WorldEvidenceReview(basis_event_id=self.identity[-1],
             provider_attempt_id=UUID(prepared.attempt_id), request_sha256=prepared.body_sha256,
             response_sha256=sha256(raw.encode()).hexdigest(), **answer)
-        return self.review
+        self.closed = True
+        self._observe("response_received", review.response_sha256)
+        self.adapter.context_capture.provider_usage([call])
+        self.renew()
+        self.review = review
+        return review
 
     async def decide(self):
         if self.prepared or not self.state:
