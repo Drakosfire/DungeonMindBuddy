@@ -481,7 +481,8 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
         decisions=[dict(id="repeat", effect="a", step=0, at=1, actor="crew-a", result="pending")])
     legacy = type(draft).model_validate(dict(payload, effects=state))
     assert "history" not in legacy.effects.model_dump()
-    for invalid in [dict(ticks=history["ticks"] * 2), dict(decisions=history["decisions"] * 2),
+    for invalid in [dict(decisions=[]), dict(decisions=[dict(history["decisions"][0],step=1)]),
+                    dict(ticks=history["ticks"] * 2), dict(decisions=history["decisions"] * 2),
                     dict(intervals=[dict(history["intervals"][0], began=1)]),
                     dict(decisions=[dict(history["decisions"][0], result="success")])]:
         with pytest.raises(ValidationError):

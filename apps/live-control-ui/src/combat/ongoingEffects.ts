@@ -128,6 +128,7 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
       ticks.some(t=>(t.kind==='round.end') !== (t.actor===null))) return false;
   if (new Set(intervals.map(i=>i.effect)).size !== intervals.length) return false;
   if (new Set(intervals.map(i=>i.applied)).size !== intervals.length) return false;
+  const live=new Map(state.active.map(a=>[a.id,a]));
   const spans = new Map(intervals.map(i=>[i.effect,i]));
   for (const i of intervals) {
     if (i.began>i.applied || ticks[i.applied]?.kind!=='effect.applied' ||
@@ -145,13 +146,16 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
     if (keys.has(key) || ids.has(d.id) || !ticks[d.at]) return false;
     const span=spans.get(d.effect);
     if (!span || !span.targets.includes(d.actor) || d.at<span.began) return false;
+    const effect=live.get(d.effect);
+    if (effect && d.step>=effect.instructions.length) return false;
+    if (span.ended!==null && d.at>=span.ended && d.result!=='cancelled') return false;
     keys.add(key);
     ids.add(d.id);
     const p=prompts.get(d.id);
     if ((d.result==='pending') !== !!p ||
         (p && (p.effect_id!==d.effect || p.instruction_index!==d.step || p.actor_id!==d.actor))) return false;
   }
-  return true;
+  return state.pending.every(p=>p.instruction_index===null || !spans.has(p.effect_id) || ids.has(p.id));
 }
 
 export interface EncounterEffects {

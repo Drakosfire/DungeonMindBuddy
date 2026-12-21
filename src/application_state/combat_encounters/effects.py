@@ -145,11 +145,18 @@ class MechanicalHistory(_State):
             span = intervals.get(row.effect)
             if not span or row.actor not in span.targets or row.at < span.began:
                 raise ValueError("Unbound mechanical decision")
+            if row.effect in active and row.step >= len(active[row.effect].instructions):
+                raise ValueError("Unknown mechanical step")
+            if span.ended is not None and row.at >= span.ended and row.result != "cancelled":
+                raise ValueError("Decision after effect termination")
             keys.add(key)
             prompt = prompts.get(row.id)
             if (row.result == "pending") != (prompt is not None) or (prompt and
                 (prompt.effect_id, prompt.instruction_index, prompt.actor_id) != (row.effect, row.step, row.actor)):
                 raise ValueError("Inconsistent mechanical prompt")
+        for prompt in pending:
+            if prompt.effect_id in intervals and prompt.instruction_index is not None and prompt.id not in ids:
+                raise ValueError("Missing mechanical decision")
 
 
 class EncounterEffects(_State):

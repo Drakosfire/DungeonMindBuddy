@@ -290,6 +290,12 @@ it('recovers a bound mechanical prompt and rejects inconsistent local history',(
     intervals:[{effect:burn.id,source:burn.source_id,name:burn.name,targets:['caster'],applied:0,began:0,ended:null}],
     decisions:[{id:'once',effect:burn.id,step:0,actor:'caster',at:1,result:'pending'}]};
   expect(withEffects(encounter(),JSON.parse(JSON.stringify(state))).effects).toEqual(state);
+  const saved=state.history.decisions.pop()!;
+  expect(()=>withEffects(encounter(),state)).toThrow();
+  state.history.decisions.push(saved);
+  saved.step=1;
+  expect(()=>withEffects(encounter(),state)).toThrow();
+  saved.step=0;
   state.history.decisions[0].result='applied';
   expect(()=>withEffects(encounter(),state)).toThrow();
   state.history.decisions[0].result='pending';
