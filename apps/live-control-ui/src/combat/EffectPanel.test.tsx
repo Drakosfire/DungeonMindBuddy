@@ -53,7 +53,7 @@ it('requires targets and distinguishes round steps from turns',()=>{
   click('Start effect');
   expect(screen.getByText(/Round close · damage 2d6/)).toBeTruthy();
   click('End Scorch');
-  click('Confirm end');
+  expect(screen.queryByText('Confirm end')).toBeNull();
   expect(screen.queryByText('End Scorch')).toBeNull();
 });
 
