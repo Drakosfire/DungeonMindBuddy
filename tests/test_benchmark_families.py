@@ -359,3 +359,44 @@ def test_campaign_interrupted_writer_strict_terminal():
     ):
         with pytest.raises(ValueError):
             audit(obs[:-1] + [dict(obs[-1], **change)])
+
+
+def test_stopped_campaign_requires_selected_writer_input(tmp_path):
+    from hashlib import sha256
+    from evals.families import mireward_stop as m
+
+    digest = sha256(b"passage").hexdigest()
+    record = dict(
+        world="w",
+        sources={"title": dict(document_id="d", revision=2, sha256=digest)},
+        source_text={"title": "passage"},
+    )
+    choice = dict(
+        kind="native_retrieval_selected_v2",
+        event_id="s",
+        selected_handles=["saved-authored-page:d"],
+    )
+    page = dict(
+        document_id="d",
+        registry_revision=2,
+        world_id="w",
+        title="title",
+        content_sha256=digest,
+    )
+    read = dict(
+        kind="build_related_page_read_v1",
+        selection_event_id="s",
+        read_id="r",
+        page=page,
+        markdown="passage",
+    )
+    frame = dict(
+        related_authored_pages=dict(pages=[dict(title="title", markdown="passage")])
+    )
+    assert m.reads([choice, read], record, frame) == {"r": page}
+    with pytest.raises(ValueError):
+        m.reads([dict(choice, selected_handles=[]), read], record, frame)
+    with pytest.raises(ValueError):
+        m.reads([choice, read], record, dict(related_authored_pages=dict(pages=[])))
+    with pytest.raises(ValueError):
+        m.audit(tmp_path)
