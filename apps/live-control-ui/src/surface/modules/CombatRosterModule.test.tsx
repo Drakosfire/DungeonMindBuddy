@@ -1795,8 +1795,17 @@ describe("CombatRosterModule", () => {
     fireEvent.click(screen.getByText('Notes, owner & summons'));
     await userEvent.selectOptions(screen.getByLabelText('Owner'),'Ends with Bardic Inspiration · Mage');
     click('Add');
+    click('End Encore for Mage');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
+    expect(screen.getByLabelText('End Bardic Inspiration for Mage')).toBeVisible();
+    click('Undo effect');
+    click('End Bardic Inspiration for Mage');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
     expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
+    click('Undo effect');
+    expect(screen.getByLabelText('End Encore for Mage')).toBeVisible();
     click('◇ Bardic Inspiration');
     expect(screen.getByText('Ends Bardic Inspiration, Encore.')).toBeVisible();
     click('End Bardic Inspiration');
