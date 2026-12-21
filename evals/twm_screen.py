@@ -28,7 +28,7 @@ def require(test):
         raise ValueError("Unbound screen construction")
 
 
-def worker(items):
+def worker(items, vote=None):
     from application_state.agent_conversation.jev_retrieval_contract import (
         ChoiceDecisionAnswer,
         DecisionResult,
@@ -147,9 +147,18 @@ def worker(items):
             q.name == "requested_work" and set(q.options) == set(q.option_descriptions)
         )
         operations = {}
-        for label in q.options:
+        for label in q.options if vote is None else [vote["choice"]]:
             answer = ChoiceDecisionAnswer.model_validate_json(
-                json.dumps(dict(kind="choice", selected=label))
+                json.dumps(
+                    dict(kind="choice", selected=label)
+                    if vote is None
+                    else dict(
+                        kind="choice",
+                        selected=label,
+                        probabilities=vote["probabilities"],
+                        confidence=vote["confidence"],
+                    )
+                )
             )
             result = DecisionResult.model_construct(
                 answers={"requested_work": answer},
@@ -422,6 +431,8 @@ def execute(mode, off, on, folder, old, new, manifest=None):
         python=sys.version.split()[0],
         locks=[gate.digest(r / "uv.lock") for r in (off, on)],
     )
+    if mode == "reconstruct":
+        return jobs, arms, frozen
     actual = dict(scope="offline_only", change="screen_offer")
     plan = dict(
         baseline="world-page-result-held",
