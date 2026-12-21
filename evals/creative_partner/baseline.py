@@ -237,6 +237,9 @@ def execute(mode, manifest, out=None):
         or out.exists()
     ):
         raise ValueError("Use a new private directory outside Buddy")
+    required = gate.requirements(gate.load(gate.ROOT / "catalog.json")[FAMILY], actual)
+    if required != {"denied_wires", "role_history"}:
+        raise ValueError("Unexpected construction contract")
     writer = Writer()
     frozen = expected["freeze"]
     with gate.experiment(
@@ -249,7 +252,9 @@ def execute(mode, manifest, out=None):
         construct=lambda: asyncio.run(writer.construct()),
     ) as receipt:
         if mode == "check":
-            print(asyncio.run(writer.construct()))
+            observed = asyncio.run(writer.construct())
+            gate.verify_measurements(required, observed)
+            print(observed)
             return
         observed = gate.load(receipt)
         if (

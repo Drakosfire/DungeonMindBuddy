@@ -102,3 +102,17 @@ def test_writer_accounting_and_dispatch_identity(tmp_path):
         with pytest.raises(ValueError):
             run()
         obj[field] = before
+
+
+@pytest.mark.parametrize("required", [None, {"unregistered_metric"}, {"denied_wires"}])
+def test_check_requires_registered_construction(tmp_path, monkeypatch, required):
+    plan = dict(freeze={})
+    gate = SimpleNamespace(
+        ROOT=tmp_path,
+        load=lambda p: {b.FAMILY: {}} if p.name == "catalog.json" else plan,
+        requirements=lambda *a: required,
+    )
+    monkeypatch.setattr(b.admission, "policy", lambda: gate)
+    monkeypatch.setattr(b, "plan", lambda gate: ({}, plan))
+    with pytest.raises(ValueError, match="construction contract"):
+        b.execute("check", tmp_path / "plan.json")
