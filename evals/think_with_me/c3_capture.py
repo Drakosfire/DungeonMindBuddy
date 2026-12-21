@@ -18,7 +18,13 @@ def validate_world(raw, record, question, history, prefer, *, page=False):
     prior = history["turns"]
     if (
         not parsed.world_question
-        or (page and (raw.get("page_key") != "plan" or getattr(parsed, "page_key", None) != "plan"))
+        or (
+            page
+            and (
+                raw.get("page_key") != "plan"
+                or getattr(parsed, "page_key", None) != "plan"
+            )
+        )
         or prefer != b"return=saved-turn"
         or parsed.surface.surface_id != "plan"
         or raw["turn_id"] != raw["client_thread_id"]
@@ -27,7 +33,8 @@ def validate_world(raw, record, question, history, prefer, *, page=False):
         or raw["owner_scope"] != {"kind": "world", "world_id": world}
         or raw["graph_request"]["world_id"] != world
         or raw["graph_selection"] is not None
-        or set(raw) - ({"page_key"} if page else set())
+        or set(raw)
+        - ({"page_key"} if page else set())
         - {
             "schema",
             "turn_id",
@@ -180,6 +187,80 @@ def _accounting(trace, client_id):
     return trace["model_calls"]
 
 
+def _review_groups(observations, *, interrupted):
+    from uuid import UUID
+    import re
+
+    keys = {
+        e["provider_attempt_id"]
+        for e in observations
+        if e.get("review_basis")
+        or e.get("review_request_sha256")
+        or e.get("review_response_sha256")
+    }
+    if not keys:
+        return {}
+    if len(keys) != 1:
+        raise ValueError("Repeated evidence review")
+    (key,) = keys
+    group = [
+        e
+        for e in observations
+        if e.get("provider_attempt_id") == key
+        and e["kind"] in ("prompt_reference", "provider_call")
+    ]
+    first = group[0]
+    outcomes = [e["outcome"] for e in group if e["kind"] == "provider_call"]
+    sequence = [e["sequence"] for e in group]
+    complete = outcomes == ["authorized", "response_received", "response_received"]
+    if not (
+        (
+            complete
+            or (interrupted and outcomes in (["authorized"], ["authorized", "failed"]))
+        )
+        and len(group) == len(outcomes)
+        and all(type(n) is int and n >= 0 for n in sequence)
+        and sequence == sorted(set(sequence))
+        and str(UUID(key)) == key
+        and str(UUID(first["review_basis"])) == first["review_basis"]
+        and re.fullmatch("[0-9a-f]{64}", first["review_request_sha256"])
+        and not first.get("review_response_sha256")
+        and all((e["provider"], e["model"]) == ("openai", "gpt-6-luna") for e in group)
+        and all(
+            e.get(k) == first[k]
+            for e in group[:2]
+            for k in ("review_basis", "review_request_sha256")
+        )
+        and all(
+            e.get(k) is None
+            for e in group[: 2 if complete else 1]
+            for k in ("input_tokens", "output_tokens", "duration_ms")
+        )
+        and (
+            not complete
+            or (
+                re.fullmatch("[0-9a-f]{64}", group[1]["review_response_sha256"])
+                and all(
+                    group[-1].get(k) is None
+                    for k in (
+                        "review_basis",
+                        "review_request_sha256",
+                        "review_response_sha256",
+                    )
+                )
+                and all(
+                    type(group[-1].get(k)) is int and group[-1][k] >= 0
+                    for k in ("input_tokens", "output_tokens")
+                )
+                and type(group[-1].get("duration_ms")) in (float, int)
+                and 0 <= group[-1]["duration_ms"] < float("inf")
+            )
+        )
+    ):
+        raise ValueError("Invalid evidence review trace")
+    return {key: group}
+
+
 def calls(trace, world, thread, turn, *, accounting=None, interrupted=False):
     attempts = trace["attempts"]
     if (
@@ -221,7 +302,10 @@ def calls(trace, world, thread, turn, *, accounting=None, interrupted=False):
                 type(n) is not int or n < 0 or call.setdefault(field, n) != n
             ):
                 raise ValueError("Inconsistent token evidence")
-    singles = events.keys() - prompts.keys()
+    reviews = _review_groups(row["observations"], interrupted=interrupted)
+    if reviews and (not prompts or (accounting is None and not interrupted)):
+        raise ValueError("Uncorroborated review")
+    singles = events.keys() - prompts.keys() - reviews.keys()
     if singles and (not prompts or accounting is None):
         raise ValueError("Uncorroborated usage")
     if accounting is not None:
@@ -410,7 +494,9 @@ def verify_reload(session, folders, browser, directory, effect_name):
                 drain = exchange(process, dict(drain=True))
                 immutable_save(directory, effect_name, drain["effects"])
             except Exception as failure:
-                error.add_note(f"Could not drain browser after snapshot failure: {failure}")
+                error.add_note(
+                    f"Could not drain browser after snapshot failure: {failure}"
+                )
         raise
     effects = exchange(process, dict(drain=True))["effects"]
     immutable_save(directory, effect_name, effects)
@@ -425,15 +511,23 @@ def verify_reload(session, folders, browser, directory, effect_name):
             changed = control_display(path, browser)
             prior = load(path, "browser")
             tid = prior["visibleTurn"]
-            saved, = [r for r in load(path, "history-after")["turns"] if r["turn_id"] == tid]
+            (saved,) = [
+                r for r in load(path, "history-after")["turns"] if r["turn_id"] == tid
+            ]
             retain(path, mount.arm, prior["turns"], browser["turns"], saved, changed)
         return
     for path in folders:
         packet = load(path, "reloaded-world")
         measurement = exchange(process, dict(verify=packet))["measurement"]
         immutable_save(path, "verified-display", measurement)
-        retain(path, mount.arm, packet["before"], packet["after"], packet["saved"],
-               measurement["reloadMismatch"])
+        retain(
+            path,
+            mount.arm,
+            packet["before"],
+            packet["after"],
+            packet["saved"],
+            measurement["reloadMismatch"],
+        )
 
 
 def active_messages(client, route):
