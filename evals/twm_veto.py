@@ -27,6 +27,7 @@ PRODUCTS = {
     ),
 }
 OVERLAY = [
+    "evals/think_with_me/scorecard.py",
     "evals/think_with_me/veto_projection.py",
     "evals/think_with_me/world_projection.py",
 ]

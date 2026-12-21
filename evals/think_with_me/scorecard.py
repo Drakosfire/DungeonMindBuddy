@@ -199,6 +199,22 @@ def _world_ledger_turn(directory, history, turn, load):
     return dict(turn, plan_context={"completion": preview})
 
 
+# The offline audit runs inside the product overlay without the external launcher.
+_SCREEN_ACTION_PRODUCTS = {
+    "control": dict(
+        revision="1ba2c6251f99bfb161b5cb31a32b77027bb0d82d",
+        apps="05d211cc5c00f772fe26b20a491b854030483706",
+        server="fda958ebdfd32ff8be10700e2e5d0cdac4e5eb54",
+    ),
+    "candidate": dict(
+        revision="6b0464d3a03815ecc2ed6292baeaaa5c724f2270",
+        apps="0d9783f8714aac84be82a24b6010a95152ad3549",
+        server="e1e8dcc9bef6b75d0eff2a96d9b472d9ee30bb64",
+    ),
+}
+_SCREEN_ACTION_SRC = "b500e422a9ff619871d6239c76e02c68b8ed7575"
+
+
 def audit_saved_pages(run, captures):
     """Recheck positive saved-page credits without changing signed review inputs."""
     from .citations import ledger_coverage
@@ -243,7 +259,16 @@ def audit_saved_pages(run, captures):
                 "buddy-think-release-integration",
             }
             world_candidate = shared_family and arm == "candidate"
-            if receipt["family"] == "buddy-think-world-page-result":
+            if receipt["family"] == "buddy-think-screen-action-pair":
+                if (
+                    receipt["frozen"]["products"] != _SCREEN_ACTION_PRODUCTS
+                    or receipt["plan"]["freeze"] != receipt["frozen"]
+                    or receipt["actual"]["apps"] != _SCREEN_ACTION_PRODUCTS[arm]["apps"]
+                    or receipt["actual"]["src"] != _SCREEN_ACTION_SRC
+                ):
+                    raise ValueError("Mismatched screen action product")
+                world_candidate = True
+            elif receipt["family"] == "buddy-think-world-page-result":
                 if receipt["actual"]["apps"] != receipt["frozen"]["products"][arm]["apps"]:
                     raise ValueError("Mismatched World arm")
                 world_candidate = True
