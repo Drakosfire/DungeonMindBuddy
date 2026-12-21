@@ -83,7 +83,7 @@ class Lab:
         n = cmd["sequence"]
         client = "client-" + k
         thread = self.history["active_conversation_id"]
-        fail = k in {"A06", "B06"}
+        fail = k in {"A06", "B06", "A2"}
         state = "interrupted" if fail else "completed"
         request = load(self.seed, "request")
         request.update(
@@ -142,7 +142,7 @@ class Lab:
         )
 
 
-def simulate(tmp_path, monkeypatch, both_world=False):
+def setup_lab(tmp_path, monkeypatch):
     fixture(tmp_path / "seed", "control", monkeypatch)
     seed = tmp_path / "seed" / "B01"
     monkeypatch.setenv(turns.APP_DSN, "unused")
@@ -164,13 +164,18 @@ def simulate(tmp_path, monkeypatch, both_world=False):
                 turn_id=case,
                 sequence=int(case[1:]) if case.startswith("A") else 1,
                 attempt=1,
-                status="interrupted" if case in {"A06", "B06"} else "completed",
+                status="interrupted" if case in {"A06", "B06", "A2"} else "completed",
                 predecessor_id=None,
                 successor_id=None,
             )
         ]
 
     monkeypatch.setattr(c3_capture, "attempt_rows", rows)
+    return seed
+
+
+def simulate(tmp_path, monkeypatch, both_world=False):
+    seed = setup_lab(tmp_path, monkeypatch)
     schedule = admission.schedule()
 
     def worker(arm, ch, digit, other):
@@ -324,3 +329,32 @@ def test_review_limit_survives_interrupted_reload(tmp_path, monkeypatch):
         finish_group(*args, world_host=True)
     finish_group(*args, world_host=True, max_reviews=2)
     assert load(root, "delivery")[0]["hard"] == ["delivery_failure"]
+
+
+def test_creative_partner_preserves_interrupted_prefix(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from evals.creative_partner import home
+
+    seed = setup_lab(tmp_path, monkeypatch)
+    lab = Lab("candidate", "story", seed)
+    group = home.schedule()[-2]
+    lab.journey = SimpleNamespace(
+        steps={row["id"]: row for row in home.steps(group)},
+        arrive=lambda *args: None,
+    )
+    directory = tmp_path / "story"
+    save(directory, "thread", lab.history)
+    assert home.record((lab, lab, "/history", lab), directory, group) == group[:2]
+    delivery = load(directory, "delivery")
+    assert [row["hard"] for row in delivery] == [[], ["delivery_failure"]]
+    assert not (directory / "A3").exists()
+    path = directory / "A2"
+    turn = load(path, "reload-evidence")["saved"]
+    assert interrupted.verify(path, turn, creative_partner=True)
+    with pytest.raises(KeyError):
+        interrupted.verify(path, turn)
+    request = load(path, "request")
+    request["message"] += " altered"
+    (path / "request.json").write_text(json.dumps(request))
+    with pytest.raises(ValueError):
+        interrupted.verify(path, turn, creative_partner=True)

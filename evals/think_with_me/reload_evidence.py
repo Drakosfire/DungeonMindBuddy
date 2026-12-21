@@ -165,7 +165,7 @@ def check_binding(path, saved, turn, *, max_reviews=1):
         raise ValueError("Changed provider evidence")
 
 
-def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1):
+def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False):
     """Run after final reload counters are closed, before acknowledging the peer."""
     if load(directory, "final-effects") != {"complete": True, "events": []}:
         raise ValueError("Unexpected final editor state")
@@ -202,7 +202,8 @@ def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1):
                 or original["active_conversation_id"] != saved["active_conversation_id"]
                 or event["hard"] != ["delivery_failure"]
                 or event["interruption"] != binding(load(path, "delivery-failure"))
-                or interrupted.verify(path, event["saved"], max_reviews=max_reviews) != load(path, "provider-calls")
+                or interrupted.verify(path, event["saved"], max_reviews=max_reviews,
+                                      creative_partner=creative_partner) != load(path, "provider-calls")
             ):
                 raise ValueError("Unbound interrupted reload")
         else:

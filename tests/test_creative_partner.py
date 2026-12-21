@@ -263,3 +263,124 @@ def test_explicit_unknown_can_be_resolved_but_not_a_missing_grade():
     del first[key]
     with pytest.raises(ValueError, match="Unexpected adjudication"):
         score(**data)
+
+
+def mounted_groups():
+    from evals.creative_partner import home
+
+    groups = []
+    for i, group in enumerate(home.schedule()):
+        thread = f"thread-{i}"
+        chat = dict(active_conversation_id=thread, world_id="w", turns=[])
+        delivery = []
+        requests = []
+        for seq, (case, text) in enumerate(group, 1):
+            chat["turns"].append(
+                dict(
+                    turn_id="saved-" + case,
+                    user_text=text,
+                    assistant_text="answer " + case,
+                    sequence=seq,
+                    lifecycle_status="completed",
+                )
+            )
+            delivery.append(dict(case=case, turn_id="saved-" + case, hard=[]))
+            requests.append(
+                dict(
+                    turn_id=case,
+                    client_thread_id=case,
+                    message=text,
+                    owner_scope=dict(kind="world", world_id="w"),
+                    surface=dict(surface_id="workspace", instance_id="admission-index"),
+                    conversation_baseline=dict(expected_active_conversation_id=thread),
+                )
+            )
+        groups.append((chat, delivery, requests))
+    return groups
+
+
+def test_home_projection_and_delivery_veto():
+    from evals.creative_partner import home
+
+    groups = mounted_groups()
+    assert len(groups) == 18
+    groups[-1][1][-1]["hard"] = ["reload_mismatch"]
+    records, veto = home.project(groups)
+    assert veto == dict(B6=["reload_mismatch"])
+    assert records == [
+        {k: v for k, v in row.items() if k != "private"} for row in fixture("answer ")
+    ]
+    assert all(
+        set(step) == {"page", "message", "id", "reload"} and step["page"] == "Home"
+        for group in home.schedule()
+        for step in home.steps(group)
+    )
+
+
+def test_home_closed_prefix(tmp_path):
+    from evals.creative_partner import home
+
+    prefix = home.Prefix(tmp_path, home.schedule()[-2])
+    sent = []
+    for case, _ in prefix:
+        sent.append(case)
+        if case == "A2":
+            (tmp_path / case).mkdir()
+            (tmp_path / case / "delivery-failure.json").write_text("{}")
+    assert sent == [k for k, _ in prefix] == ["A1", "A2"]
+    groups = mounted_groups()
+    chat, delivery, requests = groups[-2]
+    for rows in (chat["turns"], delivery, requests):
+        del rows[2:]
+    with pytest.raises(ValueError, match="Missing original"):
+        home.project(groups)
+    chat["turns"][-1].update(assistant_text=None, lifecycle_status="interrupted")
+    with pytest.raises(ValueError, match="interruption"):
+        home.project(groups)
+    delivery[-1]["hard"] = ["delivery_failure"]
+    records, veto = home.project(groups)
+    outcomes = s.replay(records)
+    assert outcomes["A2"]["answer"] is None and veto == dict(A2=["delivery_failure"])
+    assert (
+        outcomes["A3"]["status"] == "blocked"
+        and outcomes["B1"]["status"] == "completed"
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "thread",
+        "origin",
+        "client",
+        "surface",
+        "message",
+        "sequence",
+        "unknown",
+        "extra",
+    ],
+)
+def test_home_rejects_unbound(change):
+    from evals.creative_partner import home
+
+    groups = mounted_groups()
+    history, delivery, requests = groups[-1]
+    request = requests[0]
+    if change == "thread":
+        history["active_conversation_id"] = groups[0][0]["active_conversation_id"]
+    elif change == "origin":
+        request["origin_work"] = {}
+    elif change == "client":
+        request.update(turn_id="A1", client_thread_id="A1")
+    elif change == "surface":
+        request["surface"]["instance_id"] = "admission-combat"
+    elif change == "message":
+        request["message"] += " altered"
+    elif change == "sequence":
+        history["turns"][1]["sequence"] = 1
+    elif change == "unknown":
+        delivery[0]["hard"] = ["unknown"]
+    else:
+        requests.append(request)
+    with pytest.raises(ValueError):
+        home.project(groups)
