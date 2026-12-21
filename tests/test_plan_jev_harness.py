@@ -20,12 +20,22 @@ def unavailable_native_sources(monkeypatch):
             managed_world_id=world_id, failure_code='native_source_head_unavailable')))
 
 
+def _result_vote(body, choice):
+    criteria = body["questions"]["requested_result"]["criteria"]
+    assert choice in criteria
+    return dict(type="choice", choice=choice, confidence=1.,
+                probabilities={key: float(key == choice) for key in criteria})
+
+
 class Finish(httpx2.AsyncBaseTransport):
     def __init__(self): self.calls=[]
     async def handle_async_request(self, request):
         self.calls.append(request); body=json.loads(request.content)
         answers={}
         for name,question in body['questions'].items():
+            if name == "requested_result":
+                answers[name] = _result_vote(body, "answer_in_chat")
+                continue
             choice='discuss' if name=='requested_work' else 'finish_retrieval' if name=='operation' else 'exclude'
             answers[name]={'type':'choice','choice':choice,'confidence':1,
                 'probabilities':{key:float(key==choice) for key in question['criteria']}}
@@ -376,7 +386,8 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
-def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface):
+@pytest.mark.parametrize("creative_work", ["discuss", "revise_passage", "preview_revise_passage"])
+def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface, creative_work):
     from apps.live_control_server.services import conversation_graph_write, pi_graph_connect
     from tests.hosted_world_discussion import hosted_discussion
 
@@ -389,7 +400,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
     idea = "The bell keeper muffles every clapper. Will you help her silence the tower?"
     with hosted_discussion(monkeypatch) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
-            message_override="Create an NPC who fears bells.", hosted=boundary,
+            message_override="Create an NPC who fears bells.", hosted=boundary, creative_work=creative_work,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
@@ -559,6 +570,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             return httpx2.Response(200, request=req, json=reply)
         criteria = json.loads(req.content)["questions"]["requested_work"]["criteria"]
         assert ADVENTURE_EDIT in criteria
+        reply["answers"]["requested_result"] = _result_vote(json.loads(req.content), "use_action")
         reply["answers"]["requested_work"].update(choice=ADVENTURE_EDIT,
             probabilities={key:float(key == ADVENTURE_EDIT) for key in criteria})
         return httpx2.Response(200, request=req, json=reply)
@@ -629,7 +641,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "chat", "correction", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -637,14 +649,15 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Imagine trouble at the dock." if mode == "chat" else
+        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode == "correction" else
+                          "Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
                           "Rewrite the selection."),
         saved_origin=origin, saved_markdown=markdown, placement=mode, page_key="build", writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "chat", "correction", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
@@ -661,7 +674,8 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
-        message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
+        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode == "correction" else
+                          "Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection."),
         saved_origin=origin, placement=mode, page_key="plan", writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
@@ -891,8 +905,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, page_key=None,
-                      screen_reply=False):
+                      screen_reply=False, creative_work=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
+    correction = placement == "correction"
+    if correction:
+        placement = "chat"  # Require all the same no-effect checks, even with a competing edit vote.
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
     if placement == "source":
@@ -1024,6 +1041,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
+            if creative_work:
+                self.calls.append(req)
+                assert set(body["questions"]) == {"requested_work", "requested_result"}
+                criteria = body["questions"]["requested_work"]["criteria"]
+                assert creative_work in criteria
+                return httpx2.Response(200, request=req, json=dict(model=body["model"], usage={"input_tokens":30,"output_tokens":6},
+                    answers={"requested_result":_result_vote(body, "develop_in_chat"),
+                             "requested_work":dict(type="choice", choice=creative_work, confidence=1.,
+                                 probabilities={k:float(k == creative_work) for k in criteria})}))
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
@@ -1031,7 +1057,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer}))
+                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer,
+                        "requested_result":_result_vote(body, "answer_in_chat" if draft_choice == "discuss" else "use_action")}))
             if placement and ({"requested_work", "target"} & body["questions"].keys()):
                 self.calls.append(req)
                 if "target" in body["questions"]:
@@ -1045,12 +1072,14 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     if not wire.calls:
                         assert not draft_requests
                     name = "requested_work"
-                    choice = "discuss" if placement == "chat" or wire.calls else placement_choice
-                assert set(body["questions"]) == {name}
+                    choice = "discuss" if (placement == "chat" and not correction) or wire.calls else placement_choice
+                extra = {} if name == "target" else {"requested_result":_result_vote(
+                    body, "develop_in_chat" if correction else "answer_in_chat" if choice == "discuss" else "use_action")}
+                assert set(body["questions"]) == {name, *extra}
                 answer = dict(type="choice", choice=choice, confidence=1.,
                     probabilities={key:float(key==choice) for key in body["questions"][name]["criteria"]})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={name:answer}))
+                    usage={"input_tokens":30,"output_tokens":6}, answers={name:answer, **extra}))
             if (adventure_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
                 if adventure_offer:
@@ -1131,7 +1160,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if surface == "workspace" and not draft_offer:
                 assert "read_current_draft" not in body["questions"].get("requested_work", {}).get("criteria", {})
             if draft_offer:
-                assert set(body["questions"]) == {"requested_work"}
+                assert set(body["questions"]) == {"requested_work", "requested_result"}
                 assert "read_current_draft" in body["questions"]["requested_work"]["criteria"]
                 assert "Private landing" not in req.content.decode()
                 reader.call_soon_threadsafe.assert_not_called()
@@ -1147,6 +1176,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 if reservation_source:
                     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE
                     read = ADVENTURE_EDIT_WITH_SOURCE
+                    answer["answers"]["requested_result"] = _result_vote(body, "use_action")
                 answer["answers"]["requested_work"].update(choice=read,
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
@@ -1932,7 +1962,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
-        assert list(opening["questions"]) == ["requested_work"]
+        assert list(opening["questions"]) == ["requested_work", "requested_result"]
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
             ({"describe_screen"} if request.page_key else set()) |
@@ -2156,7 +2186,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert replay["plan_context"]["delivery_replay"] is True
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
-    assert "page_key" not in work and "page_at_send" not in work
+    assert not {"page_key", "page_at_send", "requested_result", "result_format"}.intersection(work)
     if screen_reply:
         assert set(work) == {"requested_work", "dialogue_reference", "screen_at_send"}
         assert work["requested_work"] == "discuss"

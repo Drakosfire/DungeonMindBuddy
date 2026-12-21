@@ -15,6 +15,8 @@ Start with the suite that owns the question you are testing.
 
 - [Think with me](think_with_me/README.md) covers the Adventure conversation and five contrasts, plus a separate [campaign recall benchmark from any Buddy page](think_with_me/campaign-recall.md).
 
+- [Conversation and action](plan-authoring-benchmark.md#action-catalog) checks corrections, conflicting votes, explicit operations and read-only context in the same World opening.
+
 - [World screen context](plan-authoring-benchmark.md#action-catalog) distinguishes questions about the interface from conversation, evidence requests and edits.
 
 - [Adventure scene scope](plan-authoring-benchmark.md#action-catalog) checks current-scene discussion against explicit research and linked-page requests, conditional edits with missing wording and advice.

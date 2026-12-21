@@ -36,7 +36,7 @@ class Wire(httpx2.AsyncBaseTransport):
                 "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
             assert work in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
-            choices = {"operation": work, "requested_work": work,
+            choices = {"operation": work, "requested_work": work, "requested_result": "use_action",
                        "source_use": "conversation_only", "source_need": "anchored"}
             assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             return httpx2.Response(200, request=request, json={"model": body["model"],

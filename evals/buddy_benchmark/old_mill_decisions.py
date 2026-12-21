@@ -265,7 +265,11 @@ def check_run(result, state, audit, changes):
         for menu in menus:
             if "requested_work" in menu:
                 assert set(menu) in ({"requested_work"}, {"requested_work", "source_use"},
-                                     {"requested_work", "source_need"}), "Unexpected opening election"
+                                     {"requested_work", "source_need"},
+                                     {"requested_work", "requested_result"}), "Unexpected opening election"
+                if "requested_result" in menu:
+                    assert menu["requested_result"] == ["develop_in_chat", "answer_in_chat", "use_action"], (
+                        "Unexpected World result options")
                 assert "graph_connect" in menu["requested_work"]
             else:
                 assert set(menu) == {"action"}, "Independent field election"
