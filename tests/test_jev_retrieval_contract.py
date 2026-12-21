@@ -832,6 +832,49 @@ def test_reference_kinds_are_context_for_one_world_decision(version):
         assert c.selected_world_action(offered, answer) is None
 
 
+@pytest.mark.parametrize("version", ["v2", "v4"])
+def test_screen_offer_is_generic_optional_and_distinct_from_every_read(version):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What is this?", source_authority_status="unavailable", source_revision=None,
+        graph_revision=None, candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version=version)
+    old = c.NativeRetrievalDecisionInputV2(**args)
+    graph = c.NativeRetrievalDecisionInputV2(**args, screen_key="graph")
+    combat = c.NativeRetrievalDecisionInputV2(**args, screen_key="combat")
+    assert "screen_key" not in old.model_dump(by_alias=True)
+    assert graph.digest != combat.digest != old.digest
+    assert c.parse_native_retrieval_input(graph.model_dump(mode="json", by_alias=True),
+                                          surface_id="world") == graph
+    first, second = prepare_decision(graph), prepare_decision(combat)
+    assert first == second
+    assert first.state == prepare_decision(old).state == {"surface":"world","user_utterance":args["question"]}
+    before, = prepare_decision(old).questions
+    after, = first.questions
+    assert after.name == before.name == "requested_work"
+    assert set(after.options) == set(before.options) | {"describe_screen"}
+    assert {k:v for k,v in after.option_descriptions.items() if k != "describe_screen"} == before.option_descriptions
+    ballot = result(answers={"requested_work": ChoiceDecisionAnswer(selected="describe_screen")})
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_selection(old, ballot)
+    for update in (dict(screen_key="private/label"),dict(screen_key="graph",world_opening_version=None)):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | update))
+
+    pinned = c.NativeRetrievalDecisionInputV2(**args, screen_key="plan", draft_origin="plan", saved_origin="plan")
+    for choice in ("describe_screen", "discuss", "read_current_draft", "read_saved_work",
+                   "read_saved_work_and_source", "read_source"):
+        vote = result(answers={"requested_work":ChoiceDecisionAnswer(selected=choice)})
+        selected = decode_selection(pinned, vote)
+        assert selected.operation == ("discover_more" if choice in {"read_source", "read_saved_work_and_source"}
+                                      else "finish_retrieval")
+        assert c.selected_screen(pinned, vote) == ("plan" if choice == "describe_screen" else None)
+        assert c.selected_saved_origin(pinned, vote) == ("plan" if choice.startswith("read_saved") else None)
+        assert c.selected_draft_origin(pinned, vote) == ("plan" if choice == "read_current_draft" else None)
+        assert c.selected_world_action(pinned, vote) is None
+
+
 @pytest.mark.parametrize("surface", [None, "build", "plan", "play"])
 def test_world_source_demand_preserves_the_original_wire_and_offers(surface):
     from application_state.agent_conversation import jev_retrieval_contract as c

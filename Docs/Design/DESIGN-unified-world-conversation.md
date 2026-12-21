@@ -37,7 +37,9 @@ Freeze the registered screen with each message when the GM presses Send. Navigat
 
 A screen describes the interface. It cannot establish a selection, a World fact or permission. Use a registered reference and an authorized reader for a claim about specific content. Keep invented possibilities distinct from records. For example, explaining what Graph shows needs no campaign search. Explaining why two characters are enemies may need their sources. Explaining Combat Tracker needs no roster. Naming the next actor requires the turn order. A prepared roster alone cannot show who fought last session.
 
-The opening decision owns whether the question needs screen context. Supply only relevant public descriptions to the writer. Keep opaque instances, internal keys, routing metadata and permission checks on the host. Preserve the same discussion, lookup and action options on a page with no registration. A screen can never redirect a World question to the open document.
+When a registration exists, the existing World opening offers Jev a single `requested_work` choice called `describe_screen`. It is for identifying the interface or explaining its purpose. The choice is identical on every page. Jev receives no screen name or key from registration. Only this choice on an independent discussion supplies the writer with `screen_at_send`, containing the public name, purpose and limits. It opens no content, proposes no change and adds no model call. Recheck the selected key against the original message and the decision on replay. Preserve historical descriptions for retained turns.
+
+Ordinary discussion, source reads and edits omit the screen description. Keep opaque instances, internal keys, routing metadata and permission checks on the host. Preserve the same discussion, lookup and action options on a page with no registration. A screen can never redirect a World question to the open document.
 
 ### Finding saved pages
 

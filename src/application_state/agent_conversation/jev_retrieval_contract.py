@@ -117,11 +117,18 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    # Host-only registration. Jev sees one generic option, never the key.
+    screen_key: StrictStr | None = Field(default=None, exclude_if=lambda value: value is None)
+
     # Host-only offer. It changes the menu without including editor content.
     suggestion_origin: Literal["plan", "build"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.screen_key is not None:
+            from .types import WORLD_PAGES
+            if self.world_opening_version not in ("v2", "v4") or self.screen_key not in WORLD_PAGES:
+                raise ValueError("Unknown screen or incompatible World opening")
         if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
@@ -364,7 +371,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                           world_opening_version=request.world_opening_version,
-                                          suggestion_origin=request.suggestion_origin)
+                                          suggestion_origin=request.suggestion_origin,
+                                          screen_available=request.screen_key is not None)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -616,7 +624,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                            suggestion_origin=request.suggestion_origin,
                                            editable_chat=request.world_opening_version in ("v3", "v4"),
-                                           accent_previews=request.world_opening_version == "v4"):
+                                           accent_previews=request.world_opening_version == "v4",
+                                           screen_available=request.screen_key is not None):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
             operation="discover_more" if work in (
@@ -643,6 +652,12 @@ def selected_draft_origin(request, result):
     """A verified context request carries no authority to edit or publish."""
     from .surface_action_catalog import DRAFT_ONLY, DRAFT_WITH_SOURCE
     return _selected_context(request, result, getattr(request, "draft_origin", None), (DRAFT_ONLY, DRAFT_WITH_SOURCE))
+
+
+def selected_screen(request, result):
+    """An interface description neither resolves pending revisions nor opens any work."""
+    from .surface_action_catalog import DESCRIBE_SCREEN
+    return _selected_context(request, result, getattr(request, "screen_key", None), (DESCRIBE_SCREEN,))
 
 
 def selected_saved_origin(request, result):

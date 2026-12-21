@@ -281,6 +281,7 @@ class PlanJevDispatch:
                 if fields["dialogue"]:
                     fields["history_format"] = "completed_pairs"
                 fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
+                fields["screen_key"] = getattr(adapter.submitted_intent, "page_key", None)
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
@@ -760,8 +761,9 @@ class PlanJevDispatch:
                     event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
                 else:
                     from application_state.agent_conversation.jev_retrieval_contract import (
-                        selected_draft_origin, selected_saved_origin, selected_world_action,
+                        selected_draft_origin, selected_saved_origin, selected_screen, selected_world_action,
                     )
+                    selected_fields["screen_key"] = selected_screen(self.parent, result)
                     selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
                     selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
