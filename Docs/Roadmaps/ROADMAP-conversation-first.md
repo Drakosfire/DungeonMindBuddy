@@ -15,6 +15,8 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
+**Current checkpoint · 21 December 2026.** [Slice 3 shipped and measured](../../evals/think_with_me/pi-read-loop-2026-12-21.md) on Buddy main at `ecf284fcc45`. All 99 original Sends returned replies. Promotion remains on hold. Stop here for GM review before Slice 4. Production remains on the separate verified release.
+
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
 Every PR must advance the shared conversation, its verification or its production release. A change that benefits only one capability belongs in the [domain backlog](../../Backlog.md#conversation-capability-gaps). Preserve existing functionality and saved data. Record a gap once with its evidence and impact. If a mandatory gate would require individual feature work, report that conflict before promotion. Keep working on independent delivery steps. Do not waive the gate, change scoring or start a feature implementation.
@@ -109,6 +111,16 @@ Expose existing conversation, registered context and authorized World reads as t
 
 **Proof.** From Adventure, ask about a person missing from the open document. With an authorized source, discover it, open the passage and cite it. With the same question and no supporting record, explain the precise uncertainty. Show the differing observation and resulting decision. With a request to invent, give a playable option without looking anything up. Stop repeated reads, no-progress loops and budget overruns. Keep the next question available after denial, stale context or timeout.
 
+#### Slice 3 evidence · 21 December 2026
+
+**Execution.** The [worker](../../apps/pi-worker/README.md#reviewing-a-read) consumes the registered observation in the original Pi loop. The earlier Python handoff for registered reads is gone. Discussion history is available through a local typed tool. An eligible World search may take one reasoning review before streaming. It can stop, request clarification or identify one missing fact. Jev chooses among authorized sources. Host authority, retrieval limits and citation checks remain in force. Actions, active revisions, proposal placement and recovery of an authorized writer retain separate owners.
+
+**Adventure demonstration.** The same question about Lysandro, absent from the open scene, identified the ferry keeper and reopened the supporting World passage when available. A different World yielded only Marin. The review requested another search and Buddy described the missing evidence. Invited to invent, Buddy supplied a warning bell, a hand on the hull and a player choice without a lookup. All three mounted examples used real providers and restored the original replies. They are separate from the scored schedule.
+
+**[Full measurement](../../evals/think_with_me/pi-read-loop-2026-12-21.md).** The no-login harness delivered 40 matched and 59 supplemental replies. Pi projected the writer request for 77/79 Slice 3 turns. A06 and B10 took the authoring handoff. All ten reuse requests gave the writer the plan, roster and play record, yet none passed the complete reuse check. Recall was 30/52, attribution 2/4 and the implicit creative contrast 3/3. Three supplemental display discrepancies remain failures. No protected edits were applied.
+
+**Handoff to the next slice.** Preserve the original Send, evidence chain, authority and recovery checks while removing the remaining handoffs. The current correction path can still request unnecessary authoring context. Explicit proposals must still reach the intended card. Retain separate checks for session scope, reply quality, citations, display and read latency. No qualification, sealed transfer or deployment follows from this measurement.
+
 ### 4. Retire the remaining competing orchestration
 
 Route existing agent actions through the same loop and [capability registrations](../../apps/live_control_server/services/conversation_opening.py). Audit the [Build](../../apps/live_control_server/services/build_jev_harness.py), [Plan](../../apps/live_control_server/services/plan_jev_harness.py) and [play](../../apps/live_control_server/services/play_jev_harness.py) harnesses, the [turn service](../../apps/live_control_server/services/agent_turn_service.py), bridge and worker. Remove remaining opening bypasses, phase schedulers, nested loops, duplicate semantic gates and temporary handoffs. Keep deterministic UI controls and domain validators. Do not require a model call for an already resolved continuation.
@@ -127,7 +139,7 @@ After qualification, deploy once under the [runbook](../Runbooks/RUNBOOK-buddy-p
 
 ## Product checks throughout migration
 
-The [latest development comparison](#screen-awareness-and-corrections-in-chat) delivered and restored 20/20 candidate replies. Only 6/10 continuous turns and 3/5 contrast pairs passed. Execution ownership and creative quality require separate proof.
+The [latest matched comparison](../../evals/think_with_me/pi-slice-three-pair-2026-12-21.md) delivered and restored all 40 replies. Both releases scored 15/20. Slice 3 passed 7/10 continuous turns and 4/5 contrast pairs. The first miss was A02. Slice 3 supplied verifiable evidence on A04, while both A04 and B04 took about two seconds longer. Execution ownership and creative quality require separate proof.
 
 The [retained dialogue](../../evals/think_with_me/flood-choice.md) rules out a missing exchange. The writer saw the choice to release water, yet Buddy first omitted a way to make that choice, then assumed the water had been released. That evidence leaves the cause open. The [reader study](../../evals/think_with_me/decision-memory-2026-12-21.md) also found that a matched quote can mix a GM instruction with an assistant observation. Preserve the difference between a request to keep a mechanism unchanged and the source establishing how it works.
 
