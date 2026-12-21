@@ -158,3 +158,18 @@ corrections. Never substitute the latest sheet for the pinned revision.
 [Combat acceptance goal](../Roadmaps/ROADMAP-combat.md#rb3--character-capability-binding)
 covers a private sheet and a synthetic example. Player sheets and source
 coordinates stay private. Printed capacity cannot establish remaining uses.
+
+The [read-only resolver](../../apps/live_control_server/services/character_binding.py)
+ships as an internal service for RB4. Call load_binding only after authorizing
+the owner and validating the Combat sheet pin. Supply the expected Source and
+accepted version. Use results only when gaps is empty. No public route or
+casting UI is added. The pinned [profile](https://github.com/Drakosfire/RulesIngestion/blob/3f7468f/mechanical_definitions/fey.binding.json)
+is copied byte for byte. Update the profile and its reviewed digest together.
+
+The first profile matches only the printed third-level Pact layout. Exact
+literal comparisons can use standalone headings and wording spans without
+interpreting free text. Changed labels require review. Remaining resources
+and relationship-dependent rules are outside this projection. Run
+`python -m pytest tests/test_character_binding.py` with RB_SHEET pointing to
+the private reference PDF to include the local acceptance flow. This creates
+an in-memory acceptance only and never changes the saved character.
