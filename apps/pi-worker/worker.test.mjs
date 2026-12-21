@@ -220,6 +220,24 @@ test("Document tools continue only on the chosen work and a new authorized ballo
   assert.deepEqual(exchange([doc,choice("mark"),answer(2,grant)],1).map(e=>e.event),["document","action"]);
 });
 
+test("Retained Build exposes ballots and scoped batches until the evidence limit", () => {
+  const doc = {phase:"document", messages:start.messages, document:"d".repeat(64),
+    menu:["answer_from_sources"], actions:[]};
+  const begin = [doc,answer(1,{work:doc.menu[0],selection:"a".repeat(64)})];
+  const step = (i,kind,ids) => answer(i,{catalog:[kind,ids],basis:String(i).repeat(64)});
+  const vote = step(2,"navigate",["find"]);
+  const batch = step(3,"acquire",["unit1"]);
+  const limit = step(4,"insufficient_evidence",[]);
+  const prefix = [...begin,vote,batch,limit];
+  assert.deepEqual(exchange([...prefix,step(5,"writer_selection",["cite"]),answer(6,closed),answer(7,"written")])
+    .map(e=>e.event),["document","document_work","catalog_vote","catalog_read","catalog_material",
+      "catalog_vote","revision_write","complete"]);
+  for (const bad of [step(5,"acquire",["unit2"]),step(5,"navigate",["find"])])
+    assert.equal(exchange([...prefix,bad],1).at(-1).event,"catalog_material");
+  for (const bad of [step(4,"acquire",["unit1"]),answer(4,closed),step(4,"writer_selection",["cite"])])
+    assert.equal(exchange([...begin,vote,batch,bad],1).at(-1).event,"catalog_read");
+});
+
 test("World discussion projects one ordered history, question, pending choices and evidence", () => {
   const selection = {work:"discuss", revision:false};
   assert.deepEqual(exchange([world, answer(1, selection), answer(2, material), answer(3, "written")]), [

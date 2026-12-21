@@ -220,7 +220,7 @@ async function invoke(start: unknown) {
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
       ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : []), ...(document ? [start.document] : [])];
     let binding = "";
-    let stage: "opening" | "target" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let stage: "opening" | "catalog" | "target" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
     let reviews = 0;
     const maxReviews = 2;
@@ -379,6 +379,49 @@ async function invoke(start: unknown) {
           }
         },
       })) : [];
+    // Retained Build receipts expose either an unanswered Jev ballot, a batch
+    // of admitted read IDs, or a terminal evidence disposition. A terminal can
+    // only reduce the evidence further (writer selection) before delivery.
+    let catalogCall: string | undefined;
+    let catalogClosed = false;
+    const acquired = new Set<string>();
+    function catalogTools(result: unknown): AgentTool[] {
+      fields(result, "catalog", "basis");
+      const {catalog, basis} = result;
+      if (typeof basis !== "string" || !/^[a-f0-9]{64}$/.test(basis) || seen.has(basis)
+          || !Array.isArray(catalog) || catalog.length !== 2) throw Error();
+      seen.add(basis);
+      const [kind, ids] = catalog;
+      if (typeof kind !== "string" || !Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id)
+          || new Set(ids).size !== ids.length) throw Error();
+      if (["provisionally_supported","insufficient_evidence","unresolved_conflict"].includes(kind)) {
+        if (catalogClosed) throw Error();
+        catalogClosed = true;
+        catalogCall = "catalog_material";
+      } else if (kind === "acquire") {
+        if (catalogClosed || !ids.length || ids.some(id => acquired.has(id))) throw Error();
+        for (const id of ids) acquired.add(id);
+        catalogCall = "catalog_read";
+      } else {
+        if (!ids.length || !(catalogClosed ? kind === "writer_selection" && catalogCall === "catalog_material"
+            : ["assess","navigate","coverage","retention"].includes(kind))) throw Error();
+        catalogCall = "catalog_vote";
+      }
+      const name = catalogCall;
+      stage = "catalog";
+      return [{
+        name, label:kind, description:"Resolve this exact retained Build grant.", replay:"never",
+        parameters:obj({}),
+        async execute() {
+          try {
+            return {content:[], details:await ask(name, binding)};
+          } catch (error) {
+            controller.abort(error);
+            throw error;
+          }
+        },
+      }];
+    }
     const placementResult: AgentTool = {
       name:"resolve_document_target", label:"Document target", replay:"never",
       parameters:obj({}), description:"Resolve the exact document location without granting another operation.",
@@ -437,6 +480,13 @@ async function invoke(start: unknown) {
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
+          if (document && (documentTools.some(t => t.name === toolResults[0].toolName)
+              || toolResults[0].toolName === catalogCall)
+              && result && typeof result === "object" && "catalog" in result)
+            return {context:{...context, tools:catalogTools(result)}};
+          if (catalogCall && (!catalogClosed || !result || typeof result !== "object"
+              || !("offers" in result) || !Array.isArray(result.offers) || result.offers.length
+              || !("objective" in result) || result.objective !== null)) throw Error();
           if (document && documentTools.some(t => t.name === toolResults[0].toolName)
               && result && typeof result === "object" && "target" in result && "basis" in result) {
             fields(result, "target", "basis");
@@ -563,6 +613,9 @@ async function invoke(start: unknown) {
           call = move;
           args = {detail};
         } else stage = "reply";
+      } else if (stage === "catalog") {
+        if (!catalogCall) throw Error();
+        call = catalogCall;
       } else if (stage === "target") {
         const result = await ask("target", binding);
         fields(result, "operation", "selection");

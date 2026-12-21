@@ -597,6 +597,47 @@ class DocumentInvocation:
                                              self.messages[-1]["content"], self.measure,
                                              tool, owner, invoke, observation))
 
+    def _catalog_grant(self, step):
+        """Bind the full immutable ballot, acquired batch or evidence limit before serving Pi."""
+        if self.closed or not self.binding:
+            raise PiUnavailable("No pending document catalog")
+        if step.kind == "decision":
+            descriptor = [step.phase, [q.name for q in step.questions]]
+        elif step.kind == "acquire":
+            descriptor = ["acquire", [a.id for a in step.actions]]
+        elif step.kind == "terminal":
+            if step.status == "refused":
+                raise ValueError(f"Jev refused delivery: {step.reason}")
+            descriptor = [step.status, list(step.relevant_ids)]
+        else:
+            raise PiUnavailable("Invalid document catalog")
+        state = dict(catalog=descriptor, basis=sha256(step.model_dump_json().encode()).hexdigest())
+        self.binding = _bind(self.binding, state)
+        return self.worker.reply(state, ("catalog_vote", "catalog_read", "catalog_material"), self.binding)
+
+    def serve_catalog(self, driver, decide, read):
+        while True:
+            grant = driver.step
+            request = self._catalog_grant(grant)
+            if grant != driver.step:
+                raise PiUnavailable("document grant changed")
+            if request == "catalog_vote" and grant.kind == "decision":
+                decide(driver)
+            elif request == "catalog_read" and grant.kind == "acquire":
+                read(driver)
+            elif request == "catalog_material" and grant.kind == "terminal":
+                return grant
+            else:
+                raise PiUnavailable("Mismatched document grant")
+
+    def select_material(self, selector, decide):
+        grant = selector.step
+        if (grant.phase != "writer_selection" or self._catalog_grant(grant) != "catalog_vote"
+                or grant != selector.step):
+            raise PiUnavailable("Invalid writer selection")
+        decide(selector)
+        return selector.receipt
+
     def resolve_document_target(self, dispatch, decide):
         """A single authorized vote can resolve placement and the first read atomically."""
         if self.closed or not self.binding or getattr(self, "targeted", False):
