@@ -183,3 +183,50 @@ test("control records visible prose independently of review and trace controls",
   assert.notEqual(before.text, after.text);
   assert.equal(before.reply, after.reply);
 });
+
+test("journey checks empty pages and observes changes to each mounted editor", async t => {
+  const browser=await chromium.launch({executablePath:process.env.DMB_BENCHMARK_CHROMIUM});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  await page.route("http://test.invalid/**",route=>route.fulfill({contentType:"text/html",body:"<body></body>"}));
+  await page.goto("http://test.invalid/");
+  await page.evaluate(require("./effects.cjs").installEffects);
+  const rows=await page.evaluate(()=>{
+    const journal=window.__twmEffects;
+    journal.watchSurface();
+    const empty=journal.drain();
+    const create=()=>{
+      const node=document.createElement("div");
+      node.className="ProseMirror";
+      const listeners={};
+      node.editor={state:{doc:{eq:other=>other===node.editor.state.doc}},
+        on:(key,fn)=>listeners[key]=fn,off:key=>delete listeners[key]};
+      document.body.appendChild(node);
+      return {node,listeners};
+    };
+    create();
+    const unexpected=journal.drain();
+    journal.leaveSurface();
+    const second=create();
+    const count=journal.watchSurface();
+    second.listeners.beforeTransaction({transaction:{docChanged:true},nextState:second.node.editor.state});
+    const writes=journal.drain();
+    second.node.remove();
+    const missing=journal.drain();
+    journal.leaveSurface();
+    return {empty,unexpected,count,writes,missing,detached:Object.keys(second.listeners)};
+  });
+  assert.deepEqual(rows.empty,{complete:true,events:[]});
+  assert.equal(rows.count,2);
+  assert.equal(rows.unexpected.complete,false);
+  assert.deepEqual(rows.writes,{complete:true,events:[{kind:"document"}]});
+  assert.equal(rows.missing.complete,false);
+  assert.deepEqual(rows.detached,[]);
+});
+
+test("the distractor must actually be selected in Tracker",async()=>{
+  const {checkEncounter}=require("./journey.cjs");
+  const page={locator:()=>({waitFor:async()=>{},innerText:async()=>"Locks"})};
+  await checkEncounter(page,"Locks");
+  await assert.rejects(checkEncounter(page,"Another encounter"));
+});
