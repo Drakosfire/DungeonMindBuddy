@@ -43,7 +43,7 @@ The expected inventory has 28 requests, eight contrasts and two arcs.
 Run `python -m pytest tests/test_creative_partner.py` for synthetic checks.
 The [versioned inputs](cases.jsonl) contain public GM context and messages.
 The [reviewer guide](Grading.md) and [worksheet](Review.csv) stay outside the
-writer. This family has no measured baseline yet.
+writer. See the [first isolated baseline](baseline-2026-12-21.md).
 
 The offline adapter builds 18 independent histories. Pass only the messages
 from `dialogue` to the writer. Each private capture row retains id,
