@@ -34,3 +34,18 @@ def test_new_or_duplicate_ownership_fails(tmp_path, monkeypatch, extra):
     monkeypatch.setattr(catalog, "ROOT", tmp_path)
     with pytest.raises(ValueError, match="owners|Unmapped"):
         catalog.historical()
+
+
+def test_registration_identity_and_provenance():
+    from evals.families import registrations as reg
+
+    rows = reg.registrations()
+    assert len(rows) == len({(r["name"], r["digest"]) for r in rows}) == 50
+    assert set().union(*(r["refs"] for r in rows)) == set(reg.REFS)
+    assert all(len(r["digest"]) == 64 for r in rows)
+    assert {r["family"] for r in rows if r["name"] == "buddy-connect"} == {"B07"}
+    records = reg.collect(
+        lambda ref: {"other": {}, "buddy-demo": {"n": int(ref == reg.REFS[0])}}
+    )
+    assert sorted(map(len, records.values())) == [1, 4]
+    assert {k for k, _ in records} == {"buddy-demo"}

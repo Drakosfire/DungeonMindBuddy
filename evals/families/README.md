@@ -48,3 +48,23 @@ has nine of ten cases. C2S23 read-only has five of 22 and C2S24 retrieval
 has 20 of 27. The remaining cases still need their original permissions,
 workflows and controls. No historical files or registrations are deleted.
 An unmeasured current release can still have historical evidence.
+
+## Registration evidence
+
+[50 Buddy registration versions](registrations.psv) have a primary family,
+OverMind key, canonical JSON SHA-256 and space-separated snapshot positions.
+Positions in [REFS](registrations.py) start at zero and correspond to main
+at 821266b1, then PRs 150, 178, 179 and 184. Each position names an exact
+commit, independent of merge status. The same key and digest share a row.
+A changed definition needs another row. Multi-family schedules retain a
+single registration owner. For example, the supplemental schedule belongs
+to B02 and also measures creative collaboration in B01.
+
+With those Git objects available locally, run
+`python -m evals.families.registrations /path/to/DungeonOverMind`.
+The check compares every buddy-prefixed entry at those revisions. Use the
+original catalog entry and frozen runner for the budget, sources and grading
+contract. A registration gives no execution credit or permission to repeat
+a spent schedule. Keep the [stopped attempts](../think_with_me/c3-stopped-2026-12-20.md),
+[retained delivery discrepancy](../think_with_me/c3-retained-stop.md) and
+[interruption](../think_with_me/c3-interrupted-stop.md) separate.
