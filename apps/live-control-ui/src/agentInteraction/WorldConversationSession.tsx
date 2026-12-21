@@ -133,7 +133,7 @@ export function WorldConversationSession(props:Props) {
   const handoff=useWorldHandoff();
   useLayoutEffect(()=>{
     if (!active || !handoff || handoff.world!==world) return;
-    for (const message of handoff.pending.messages) active.owner.accept(message.text,message.origin);
+    for (const message of handoff.pending.messages) active.owner.adopt(message);
     drafts.setComposerDrafts(previous=>{
       const next={...previous};
       for (const [key,text] of Object.entries(handoff.pending.drafts)) {
