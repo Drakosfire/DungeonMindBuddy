@@ -22,6 +22,14 @@ A reply made entirely of discussion must not acquire a technical search warning 
 
 Use completed exchanges to carry the GM’s ideas, corrections and references across pages. The current request determines the work. An earlier edit or draft request grants no standing permission to repeat it. Keep explicit replies to pending choices bound to their original question. [Check both creative continuation and factual recall after an edit](DESIGN-world-conversation-cutover-inventory.md#c3--separate-the-current-request-from-earlier-work).
 
+### The page at Send
+
+Capture the public Buddy page name with each message. A short follow-up can ask where the GM is after navigation. Earlier dialogue tells Buddy what the question means. The current registration tells Buddy which screen it came from. Both Adventure origins identify Adventure.
+
+The World host binds the page key before queueing. The [server registry](../../src/application_state/agent_conversation/types.py) resolves known keys and omits unknown or mismatched hints. Never interpret an opaque workspace instance as a name. A new workspace can supply its registered key to `registerWorkspace` without implementing conversation. Unnamed workspaces retain full conversation.
+
+Only the friendly name reaches Jev and the writer as `page_at_send`. Treat it as interface context. It grants no permissions and establishes no selected record, open file, visible roster or activity in play. For those, use the appropriate evidence owner. Keep the original page on delivery and retry. Navigation changes the next submission. Older turns with no label keep their exact evidence.
+
 ### Finding saved pages
 
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.

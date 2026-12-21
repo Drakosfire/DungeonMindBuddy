@@ -40,6 +40,12 @@ Two independent Codex reviewers scored the anonymized replies. A third resolved 
 
 The [production journey](../Reports/REPORT-conversation-first-production.md#signed-in-journey) demonstrates continuity and saved delivery for this case. The earlier comparison used a local operator and different source pins. It remains the evidence for creative scoring.
 
+### Orientation across pages
+
+A signed-in production thread retained the conversation but lost the page name. A follow-up from Combat Tracker triggered campaign discovery and an irrelevant Graph answer. The [page context contract](../Design/DESIGN-unified-world-conversation.md#the-page-at-send) separates the screen from its contents. The [host checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) and [turn checks](../../tests/test_plan_jev_harness.py) cover the submission and model boundaries. Live verification remains open.
+
+Repeat one orientation question from Build, Adventure, Graph, Players, Combat Tracker and document-free Home, then a brief follow-up after navigating during a reply. Require the correct page at Send with no campaign search, editor read or action. Ask a real World question on the same pages and verify the relevant evidence still opens. Preserve discussion when the page has no registration.
+
 ## G0 · A GM can always talk to Buddy
 
 Every deliberate nonempty Send or Enter appears once immediately. Keep accepting input while another turn runs or recovers. The GM never has to unlock an editor, save, choose a card, fix a session, repair storage or clear history to ask. Buddy owns context acquisition, delivery and recovery.

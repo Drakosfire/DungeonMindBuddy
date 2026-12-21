@@ -1070,3 +1070,32 @@ def test_world_result_narrows_actions_but_never_adds_one(version, origin):
             assert c.selected_saved_origin(current, vote) == c.selected_saved_origin(prior, old_vote)
     with pytest.raises(ValueError, match="did not offer this result"):
         decode_selection(current, result(answers=dict(original, requested_result=ChoiceDecisionAnswer(selected="other"))))
+
+
+def test_page_registration_keeps_the_same_world_offer_and_history():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    original = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="Now?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), world_opening_version="v4",
+        result_format="chat_or_action", history_format="completed_pairs",
+        dialogue=(c.RetrievalDialogue(role="user", content="Which screen?"),
+                  c.RetrievalDialogue(role="assistant", content="The Graph.")),
+        allowed_operations=("discover_more", "finish_retrieval"))
+    raw = original.model_dump(mode="json", by_alias=True)
+    assert "page_at_send" not in raw
+    before = prepare_decision(original)
+    for page in ("Players", "Combat Tracker"):
+        parent = c.parse_native_retrieval_input(dict(raw, page_at_send=page), surface_id="world")
+        after = prepare_decision(parent)
+        assert after.state == {**before.state, "page_at_send": page}
+        assert [(q.name, q.options) for q in after.questions] == [(q.name, q.options) for q in before.questions]
+        assert parent.digest != original.digest
+        wire = json.dumps({"model": c.MODEL, "state": after.state, "questions": {
+            q.name: {"type": "choice", "instructions": q.question, "criteria": dict(q.option_descriptions)}
+            for q in after.questions}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(original, wire)
+    for bad in (dict(page_at_send="admission-players"), dict(page_at_send="Graph", result_format=None)):
+        with pytest.raises(ValueError):
+            c.parse_native_retrieval_input(raw | bad, surface_id="world")

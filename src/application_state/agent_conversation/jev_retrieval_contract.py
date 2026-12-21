@@ -113,6 +113,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
         default=(), exclude_if=lambda values: not values)
     result_format: Literal["chat_or_action"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    page_at_send: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
     history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -123,6 +124,9 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        from .types import WORLD_PAGES
+        if self.page_at_send is not None and (not self.result_format or self.page_at_send not in WORLD_PAGES.values()):
+            raise ValueError("Expected a registered page on the World opening")
         if self.result_format and self.world_opening_version not in ("v2", "v4"):
             raise ValueError("A result requires a current World opening")
         if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
@@ -362,6 +366,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             ], "user_utterance": request.question}
         elif history:
             state["prior_dialogue"] = history
+        if request.page_at_send:
+            state["page_at_send"] = request.page_at_send
         if request.reference_kinds:
             state["attached_references"] = list(request.reference_kinds)
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,

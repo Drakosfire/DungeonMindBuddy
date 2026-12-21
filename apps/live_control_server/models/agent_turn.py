@@ -55,7 +55,7 @@ from application_state.agent_conversation.types import (
     PlayWorldGraphCompletionV1,
     PlayWorldGraphContextReceiptV1,
     PlanContextPolicyV1, PlanContextPolicyV2,
-    DiscussionOriginWorkV1, PendingSceneSave,
+    DiscussionOriginWorkV1, PendingSceneSave, registered_world_page,
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
@@ -286,6 +286,7 @@ class AgentTurnRequest(BaseModel):
     primary_work: AgentTurnPrimaryWork | None
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
+    page_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
     playable_target: SubmittedPlanPlayableTargetV1 | None = None
     play_target: SubmittedPlayTargetV1 | None = None
     client_work_state: Literal["none", "saved_clean", "saved_dirty", "new_unsaved"]
@@ -307,6 +308,12 @@ class AgentTurnRequest(BaseModel):
     plan_authoring_capture: PlanAuthoringOpeningCapture | None = None
     plan_placement_catalog: PlanPlacementCatalog | None = None
     message: str = Field(min_length=1)
+
+    @field_validator("page_key", mode="before")
+    @classmethod
+    def optional_page(cls, value, info):
+        surface = info.data.get("surface")
+        return value if surface and registered_world_page(surface.surface_id, value) else None
 
     @field_validator("client_thread_id", "turn_id", mode="before")
     @classmethod

@@ -346,6 +346,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if action.intent.page_at_send:
+            frame["page_at_send"] = action.intent.page_at_send
         if _creative_response(execution):
             frame["requested_result"] = "develop_in_chat"
         if "build_suggestion" in keys:
@@ -551,6 +553,10 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if page := execution.policy.action.intent.page_at_send:
+                keys.add("page_at_send")
+                if not isinstance(work, dict) or work.get("page_at_send") != page:
+                    raise ValueError("World discussion differs from the page at Send")
             if _creative_response(execution):
                 keys.add("requested_result")
                 if not isinstance(work, dict) or work.get("requested_result") != "develop_in_chat":

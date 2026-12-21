@@ -405,6 +405,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         if (parent.candidates or parent.examined_candidates
                 or parent.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Pending World discussion requires a source decision before discovery")
+        if getattr(parent, "page_at_send", None) != execution.policy.action.intent.page_at_send:
+            raise ValueError("World opening differs from the page at Send")
         if getattr(parent, "reference_kinds", ()) != execution.policy.action.intent.reference_kinds:
             raise ValueError("World opening differs from the submitted reference selection")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":

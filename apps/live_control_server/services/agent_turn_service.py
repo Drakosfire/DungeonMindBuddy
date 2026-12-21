@@ -6045,7 +6045,8 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common, working_text=request.working_text, origin_work=request.origin_work,
+        return WorldQuestionIntentV1(**common, page_key=request.page_key,
+                                     working_text=request.working_text, origin_work=request.origin_work,
                                      authored_references=request.authored_references, pending_scene=request.pending_scene)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
@@ -7810,7 +7811,7 @@ def execute_agent_turn(
                 or request.authored_references is not None and request.authored_references != prior.authored_references):
             raise AgentTurnServiceError("The saved question has changed.", code="discussion_retry_unavailable",
                                         status_code=409, provider_dispatched=False)
-        request = request.model_copy(update={"origin_work": prior.origin_work,
+        request = request.model_copy(update={"origin_work": prior.origin_work, "page_key": prior.page_key,
                                              "authored_references": prior.authored_references})
         submitted_request = request
     # A question-only retry stays under ordinary Build retry validation,

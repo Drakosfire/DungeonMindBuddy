@@ -294,6 +294,22 @@ def test_world_discussion_with_failed_offer(application_state_dsn, monkeypatch, 
     assert "prepare_combat" in caplog.text and "private registration detail" not in caplog.text
 
 
+@pytest.mark.parametrize("surface,key,page", [
+    ("workspace", "index", "Home"), ("workspace", "combat", "Combat Tracker"),
+    ("workspace", "graph", "Graph"), ("workspace", "players", "Players"),
+    ("build", "build", "Build"), ("plan", "plan", "Adventure"), ("play", "play", "Adventure"),
+    ("workspace", "private/unknown", None), ("workspace", {"bad": "registration"}, None),
+    ("plan", "combat", None),
+])
+def test_world_page_at_send(application_state_dsn, monkeypatch, tmp_path, request, surface, key, page):
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+                             message_override="Now?", page_key=key, expected_page=page)
+    intent = turn.graph_context_execution.policy.action.intent
+    assert intent.page_at_send == page
+    assert intent.page_key == (key if page else None)
+    assert not intent.origin_work and not turn.provenance.owner_reply and not turn.graph_write_receipt
+
+
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
@@ -425,7 +441,9 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
 
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
-                          message_override="What did Névé hide?", hosted=boundary)
+                          message_override="What did Névé hide?", hosted=boundary,
+                          page_key="players" if surface == "workspace" else surface,
+                          expected_page={"workspace":"Players","build":"Build","plan":"Adventure","play":"Adventure"}[surface])
 
 
 def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
@@ -583,6 +601,7 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
+        page_key="build", expected_page="Build",
         message_override=("Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
                           "Rewrite the selection."),
@@ -607,6 +626,7 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
+        page_key="plan", expected_page="Adventure",
         message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
         saved_origin=origin, placement=mode, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
@@ -837,7 +857,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
-                      creative_work=None):
+                      creative_work=None, page_key=None, expected_page=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -946,6 +966,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, origin_work=saved_origin, surface=dict(surface_id=surface, instance_id="empty"),
+        page_key=page_key,
         message=message_override if message_override is not None else
                 "What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
@@ -1881,7 +1902,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
-        assert opening["state"] == {"surface": "world", "user_utterance": request.message}
+        assert opening["state"] == {"surface": "world", "user_utterance": request.message,
+                                    **({"page_at_send": expected_page} if expected_page else {})}
         assert list(opening["questions"]) == ["requested_work", "requested_result"]
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
@@ -1916,6 +1938,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError):
                 validate_claims(invalid, execution)
     if world_page:
+        assert json.loads(decisions.calls[0].content)["state"].get("page_at_send") == expected_page
+        assert json.loads(json.loads(wire.calls[0].content)["input"][0]["content"]).get("page_at_send") == expected_page
         assert "Névé hid the silver bell." in saved["assistant_text"]
         claim, = turn.completion.answer_segments
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
@@ -2106,6 +2130,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
     assert work.get("requested_result") == ("develop_in_chat" if creative_work else None)
+    assert work.get("page_at_send") == expected_page
+    if expected_page:
+        from application_state.agent_conversation.native_writer import _input_frames
+        packet = json.loads(wire.calls[0].content)
+        packet["input"][0]["content"] = json.dumps(dict(work, page_at_send="unrelated page"))
+        with pytest.raises(ValueError, match="differs from the page at Send"):
+            _input_frames(packet, turn.graph_context_execution, "dmb_world_discussion_v1")
     if evidence == "direct" and surface == "workspace":
         from application_state.agent_conversation.native_writer import _input_frames
         packet = json.loads(wire.calls[0].content)

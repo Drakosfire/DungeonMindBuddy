@@ -12,6 +12,7 @@ export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" |
 export type Origin = Readonly<{
   surface: import("../api/types").DiscussionSurface;
   instance: string;
+  pageKey?: string;
   saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
   pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;

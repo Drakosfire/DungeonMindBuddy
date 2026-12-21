@@ -445,6 +445,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Answer from World records or rules. Identify people, check established facts, recall "
             "what actually happened in play or ground a new idea in specific existing material."
         )
+    if surface == "world" and state.get("page_at_send"):
+        menu["discuss"] += (
+            " Use page_at_send for orientation in Buddy. It identifies the screen only. "
+            "Campaign records cannot identify the screen."
+        )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."

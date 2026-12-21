@@ -69,12 +69,12 @@ export type WorkspaceBinding = Readonly<{
 }>;
 
 /** A workspace with no domain bindings needs only an opaque instance. */
-export function registerWorkspace(account:string, world:string, instance:string):WorkspaceBinding {
+export function registerWorkspace(account:string, world:string, instance:string, pageKey?:string):WorkspaceBinding {
   // Match the wire identity exactly. A malformed registration still gets
   // conversation, with a fresh key isolated from every existing draft.
   const trimmed = instance.trim();
   const key = /^[a-zA-Z0-9._:-]{1,128}$/.test(trimmed) ? trimmed : clientKey();
-  return {account,world,origin:{surface:"workspace",instance:key},draftKey:"workspace:" + key};
+  return {account,world,origin:{surface:"workspace",instance:key,...(pageKey && {pageKey})},draftKey:"workspace:" + key};
 }
 
 type Destination = Selection | PeerSelection;
