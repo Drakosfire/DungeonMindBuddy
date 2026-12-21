@@ -443,6 +443,8 @@ async function invoke(start: unknown) {
             if (typeof result.basis !== "string" || !/^[a-f0-9]{64}$/.test(result.basis)
                 || !Array.isArray(result.target) || new Set(result.target).size !== result.target.length
                 || result.target.some(k => !["select_candidates","discover_more","finish_retrieval"].includes(k))) throw Error();
+            if (seen.has(result.basis)) throw Error();
+            seen.add(result.basis);
             stage = "target";
             allowed = result.target;
             return {context:{...context, tools:[placementResult, ...allowed.map(k => readTool(k))]}};
