@@ -1,12 +1,14 @@
 # Combat — Ongoing Effects
 
-**Shipped · December 19, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
+[Combat surface roadmap](ROADMAP-combat.md)
+
+**Shipped December 19 · updated December 20, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
 
 **Next** · [Mechanical time delivery goal](#mechanical-time-delivery-goal) · proposed, implementation paused.
 
 ## At the table
 
-From a combatant row, start a named effect. The row shows the effect name. Hover for timing or open the effect for the next trigger on touch screens. Open the name for source, affected creatures, linked summons, instructions and end conditions. Use the existing turn controls and keep the roster visible. Surface each due decision once, with explicit GM actions. Next turn holds the current actor and round while end-of-turn and round-close decisions are due. Resolve or explicitly skip each occurrence, then press Next turn again. Closing the dialog keeps the decisions available under the due count, including after reopening. Start-of-turn and concentration checks also block forward progress until resolved. Plain labels never block play.
+On a standard row, Add creates a plain condition by default. Remove one pill with its red ×. Use the brain beside the skull for concentration. Expand Effect options for recurring work. A recurring step defaults to the selected row unless the GM changes the targets. The row shows the effect name. Hover for timing or open the effect for the next trigger on touch screens. Open the name for source, affected creatures, linked summons, instructions and end conditions. Use the existing turn controls and keep the roster visible. Surface each due decision once, with explicit GM actions. Next turn holds the current actor and round while end-of-turn and round-close decisions are due. Resolve or explicitly skip each occurrence, then press Next turn again. Closing the dialog keeps the decisions available under the due count, including after reopening. Start-of-turn and concentration checks also block forward progress until resolved. Plain labels never block play.
 
 Concentration belongs to its caster. An effect can require concentration, recur, or do both. A caster may sustain several dependent effects. Confirm replacement with a preview of everything that would end. End dependent effects together, cancel their pending prompts and show linked creatures for GM cleanup. Never delete a creature or end unrelated effects by inference. A summon has its own turn, even if its controller concentrates.
 
@@ -40,6 +42,12 @@ Signed-in production checks used the separate encounter [TEST] Ongoing Effects 8
 Replacing Moon Ward previewed Ember, Ash and Wolf. Sun Ward replaced it and Wolf’s unrelated Scout effect survived. The GM ended Sun Ward explicitly.
 
 The GM enters DCs and dice totals. For damage tracked outside the standard HP control, use the concentration detail to queue a check without changing a resource twice. Undo applies to the latest effect change before another edit or reload.
+
+### December 20 follow-up
+
+[Individual removal](https://github.com/Drakosfire/DungeonMindBuddy/pull/8142), [simple effect ending](https://github.com/Drakosfire/DungeonMindBuddy/pull/8149), [condition-first entry](https://github.com/Drakosfire/DungeonMindBuddy/pull/8156), [row targeting](https://github.com/Drakosfire/DungeonMindBuddy/pull/8161) and [turn holds](https://github.com/Drakosfire/DungeonMindBuddy/pull/8165) extend the initial release.
+
+After [activation of 32e0ff302849](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50681994531), a signed-in disposable standard encounter held Iris in round 1 through dismissal and reload. Failure allowed one advance without a duplicate save. Round 2 prompted again and success cleared Stunned. This exercised an end save. Backdating a missed start remains proposed. See the [surface baseline](ROADMAP-combat.md#shipped-baseline) for the subsequent serving commit.
 
 ## Mechanical time delivery goal
 

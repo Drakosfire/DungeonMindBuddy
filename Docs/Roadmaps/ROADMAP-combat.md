@@ -1,0 +1,49 @@
+# Combat Tracker
+
+**Surface roadmap · December 20, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. Implementation remains paused.
+
+**Next decision** — Start MT1 when authorized. The tracker already handles turns and recurring decisions. The gap is knowing which moments an effect spans, especially when the GM records it late. Keep combat responsive while making that history recoverable.
+
+## Shipped baseline
+
+[App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518) reported live commit [0954445e2523](https://github.com/Drakosfire/DungeonMindBuddy/commit/0954445e2523a99c7da0e0b465332a2f4a3b4d42). Compared with main at 27f390483434, the Combat UI directory, CombatRosterModule and encounter application state match exactly. This establishes deployed code coverage. Signed-in checks below cover specific journeys only.
+
+| GM task | Available today | Evidence |
+| --- | --- | --- |
+| Open a fight | Standalone Tracker, World encounter selection, direct open, resume last available encounter, create a standard or custom encounter, load a sample and use compact encounter options | [Resume](https://github.com/Drakosfire/DungeonMindBuddy/pull/7582) · [Direct open](https://github.com/Drakosfire/DungeonMindBuddy/pull/7651) |
+| Prepare in Adventure | Prepare or revise a roster from saved card sources. Open the bound tracker from the card. Keep the prepared encounter distinct from live play | [Card link](https://github.com/Drakosfire/DungeonMindBuddy/pull/7820) · [Roster](https://github.com/Drakosfire/DungeonMindBuddy/pull/7828) · [Conversation commit](https://github.com/Drakosfire/DungeonMindBuddy/pull/8024) |
+| Run a scene | Preview captured preparation, start a separate encounter for the run and resume its state. Respect read-only sessions. Stage late entrants and bring them in explicitly | [Run flow](../../apps/live-control-ui/src/combat/RunSceneEncounter.tsx) · [Waiting](https://github.com/Drakosfire/DungeonMindBuddy/pull/6045) |
+| Assemble a roster | Search player sheets, saved creatures and World entries, add missing party members or custom enemies, choose quantities, duplicate, reorder or remove rows. Copies have independent tracker values | [Picker](../../apps/live-control-ui/src/combat/CombatPicker.tsx) · [Duplicate](https://github.com/Drakosfire/DungeonMindBuddy/pull/7630) |
+| Use sheets and statblocks | Open a pinned player reference, jump between available creature action sections and retain reading position. Inspect exact mechanics, choose AC and HP policies when adopting revisions and recover interrupted adoption | [Player](https://github.com/Drakosfire/DungeonMindBuddy/pull/7621) · [Sections](https://github.com/Drakosfire/DungeonMindBuddy/pull/7880) · [Adoption](../../apps/live-control-ui/src/combat/CombatMechanicsAdoption.tsx) |
+| Run standard turns | Flat editable rows, current and next actor, round, enemy initiative roll and sort, manual order correction, Back and Next. Edit AC, HP, temporary HP and notes. Apply damage or healing. Collapse defeated rows, undo or restore | [Roster](../../apps/live-control-ui/src/surface/modules/CombatRosterModule.tsx) · [Initiative](https://github.com/Drakosfire/DungeonMindBuddy/pull/7663) · [Defeat](https://github.com/Drakosfire/DungeonMindBuddy/pull/7883) |
+| Run a custom system | Manual profiles, custom resources, ordered turns with or without rounds, sides and spotlight. Support explicit round close where needed. Standard row shortcuts vary by profile | [Manual editor](../../apps/live-control-ui/src/combat/ManualCombatEditor.tsx) |
+| Keep changes | Quiet autosave, revision conflict and reload controls, local draft recovery, explicit revert and scoped undo. Encounter edits leave pinned source sheets intact | [Autosave](https://github.com/Drakosfire/DungeonMindBuddy/pull/7604) · [Recovery](../../apps/live-control-ui/src/combat/combatRecovery.ts) |
+| Track conditions | Standard rows default to a plain condition with an independent red ×. Expand options for recurring steps. The selected actor defaults as recipient for those steps. The brain beside the skull toggles concentration | [Condition entry](https://github.com/Drakosfire/DungeonMindBuddy/pull/8156) · [Recipient](https://github.com/Drakosfire/DungeonMindBuddy/pull/8161) · [Brain](https://github.com/Drakosfire/DungeonMindBuddy/pull/8126) |
+| Resolve effects | Start/end and round prompts, damage, healing, saves, reminders, duration, dependent effects, concentration checks and summon review. Due work holds advancement across dismissal and reload. Resolve or skip, then press Next again | [Turn hold](https://github.com/Drakosfire/DungeonMindBuddy/pull/8165) · [Verification](ROADMAP-combat-ongoing-effects.md#delivery-evidence) |
+| Consult rules | Global navbar Toolbox keeps Combat open. Choose a book and ask for a cited ruling and table example. The GM configures mechanics separately | [Rules Lawyer](ROADMAP-global-rules-lawyer.md) · shipped and parked |
+
+Session 32 feedback closed for concentration #7680, recurring effects #7684, action navigation #7690, defeated rows #7693 and Toolbox access #7687. Preserve these journeys in regression checks. The [demo roadmap](ROADMAP-demo.md) owns broader session continuity and recorded roll work.
+
+## Outstanding and sequencing
+
+| Priority | Gap | Exit test |
+| --- | --- | --- |
+| Next · MT1–2 | Combat knows the active actor, cursor and pending queue. It lacks durable fictional positions for late entry. Existing receipts alone cannot reconstruct turn history | Persist stable local positions, occurrence keys and decisions. Load both draft versions and legacy encounters without inventing prior turns |
+| Then · MT3–4 | An effect added after turn start can silently wait until the next matching start. The panel describes a trigger without showing the first actual due moment. Source and recipient need separate choices | Show the first check before Add. Offer Began now, historical correction, assume still active or review. Test the Caelynn scenario below across both roster families |
+| Then · MT5–6 | Encounter state has no mechanical interval projection. Existing session anchors and recap placement must keep working | Verify governed history, correction and access, run the performance and recovery checks, then release with signed-in disposable evidence |
+| Independent backlog | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Linked summon cleanup covers only part of the request | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
+| Later · design needed | Reusable World definitions and reviewed Rules Ingestion mappings | Demonstrate a versioned manual and book-backed definition producing equivalent prompts with citations, GM overrides and safe handling of unsupported mechanics |
+
+### Fictional time in play
+
+The [contract proposal](../Design/DESIGN-mechanical-fictional-time.md) adds mechanical positions under fictional time. Combat produces application, turn start, turn end and round end ticks locally. Subscriptions select recipients and required decisions. A saved revision records when the GM entered a correction. Its fictional interval records when the condition applied. Graph projection follows durable save and must tolerate outages.
+
+**Acceptance example** — During Caelynn's R7 turn, adding plain Grappled never blocks. A configured start save begun now previews her next start. A correction to the Hybrid's R4 turn checks recorded starts. Given R5–R7, assume still active acknowledges two historical checks and holds R7. Resolving an earlier escape removes later obligations. No automatic damage replay. [Delivery goal and performance budget](ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal).
+
+## Older work and decisions
+
+The [June plan](../Plans/PLAN-command-board-combat-statblock-generator-roadmap.md) is historical. Its domain, interactive roster and reusable viewer goals now live in the Tracker and shared sheets. Generator APIs, authoring and revision belong to the [statblock workbench](../Design/DESIGN-statblock-lifecycle-agentic-workbench.md). Inline reinforcement generation, terrain panels and automatic corpus promotion remain uncommitted ideas. The [September projection plan](ROADMAP-play-world-object-combat-projection.md) remains historical.
+
+Open branches need a fresh comparison before reuse. [Quiet roster overlay #7607](https://github.com/Drakosfire/DungeonMindBuddy/pull/7607) overlaps shipped controls. [Optional proficiency #3668](https://github.com/Drakosfire/DungeonMindBuddy/pull/3668), [saved encounter attachments #4411](https://github.com/Drakosfire/DungeonMindBuddy/pull/4411) and [authored statblocks #4441](https://github.com/Drakosfire/DungeonMindBuddy/pull/4441) need owner disposition against current adoption, conversation and authoring paths. None is a prerequisite for MT1.
+
+Update this page when a Combat capability lands. Identify the merge, serving commit and actual verification separately. Keep proposed work here until its acceptance evidence exists.
