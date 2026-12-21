@@ -140,6 +140,7 @@ def save_encounter(
     verified_player_world: str | None = None,
     scope=None,
     authorize=None,
+    verify_pool=None,
 ) -> AnyCombatRecord:
     canonical_world_id = _world_id(world_id)
     canonical_encounter_id = _encounter_id(encounter_id)
@@ -230,6 +231,10 @@ def save_encounter(
         verify_current_slots(conn, world_id=canonical_world_id, snapshots=new_snapshots)
         if authorize is not None:
             authorize()
+        if not manual and before.draft.pools != request.draft.pools:
+            if not verify_pool or scope is not None:
+                raise ApplicationStateValidationError("Use the saved player sheet to change resources")
+            verify_pool(conn, before.draft, request.draft)
         saved = repo.cas_replace_draft(
             conn,
             encounter_id=canonical_encounter_id,
