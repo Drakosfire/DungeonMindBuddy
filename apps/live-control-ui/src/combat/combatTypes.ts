@@ -60,6 +60,7 @@ export interface CombatEntityProvenance {
 export type CombatWorldIdentity = WorldMechanicsTarget;
 
 export interface CombatEntity {
+  companion_card?: {kind:string; source:string; definition:string; version:string; effect_id:string; lines:{label:string;text:string}[]};
   id: string;
   name: string;
   team: "pc" | "ally" | "enemy" | "neutral";

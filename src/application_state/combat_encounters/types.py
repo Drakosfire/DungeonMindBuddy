@@ -211,7 +211,25 @@ class CompanionLink(BaseModel):
     initiative: Literal["after", "independent"]
 
 
+class CompanionLine(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    label: str = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=512)
+
+
+class CompanionCard(BaseModel):
+    """Encounter-local reference only. Never authorizes mechanics or sheet reads."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kind: str = Field(min_length=1, max_length=100)
+    source: str = Field(min_length=1, max_length=160)
+    definition: str = Field(pattern=r"^[a-f0-9]{64}$")
+    version: str = Field(pattern=r"^[a-f0-9]{64}$")
+    effect_id: str = Field(min_length=1, max_length=128)
+    lines: list[CompanionLine] = Field(min_length=1, max_length=24)
+
+
 class CombatEntity(BaseModel):
+    companion_card: CompanionCard | None = Field(default=None, exclude_if=lambda value: value is None)
     companion: CompanionLink | None = Field(default=None, exclude_if=lambda value: value is None)
 
     model_config = ConfigDict(extra="forbid")
@@ -243,6 +261,8 @@ class CombatEntity(BaseModel):
 
     @model_validator(mode="after")
     def _mechanics_target(self):
+        if self.companion_card and (self.player_sheet or self.mechanics_snapshot or self.source != "manual" or self.world_identity):
+            raise ValueError("Companion references require a separate manual row")
         if self.deleted_mechanics is not None and self.mechanics_snapshot is not None:
             raise ValueError("Deleted combat mechanics cannot retain a statblock snapshot")
         if isinstance(self.mechanics_snapshot, ConversationVariantCombatSnapshot) and self.world_identity is not None:
