@@ -73,7 +73,99 @@ class EffectReceipt(_State):
     value: int | None = Field(ge=0, le=999999)
 
 
+class Boundary(_State):
+    """Append order gives position. Identity survives Back and roster changes."""
+    id: Identity
+    kind: Literal["turn.start", "turn.end", "round.end", "effect.applied", "effect.ended"]
+    actor: Identity | None
+    number: Counter | None
+
+    @model_validator(mode="after")
+    def valid_actor(self):
+        if (self.kind == "round.end") != (self.actor is None):
+            raise ValueError("Only round close omits the actor")
+        return self
+
+
+class Lifetime(_State):
+    effect: Identity
+    name: Label
+    source: Identity
+    targets: list[Identity] = Field(max_length=100)
+    applied: Counter
+    began: Counter
+    ended: Counter | None
+    stop_after: Counter | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class DecisionRecord(_State):
+    id: Identity
+    effect: Identity
+    step: int = Field(ge=0, le=7)
+    at: Counter
+    actor: Identity
+    result: Literal["pending", "success", "failure", "applied", "skipped", "assumed", "cancelled"]
+
+
+class MechanicalHistory(_State):
+    version: Literal[1]
+    stream: Identity
+    ticks: list[Boundary] = Field(max_length=4096)
+    intervals: list[Lifetime] = Field(max_length=1000)
+    decisions: list[DecisionRecord] = Field(max_length=4096)
+
+    def check_links(self, active, pending):
+        if len({t.id for t in self.ticks}) != len(self.ticks):
+            raise ValueError("Duplicate mechanical tick")
+        intervals = {item.effect: item for item in self.intervals}
+        if len(intervals) != len(self.intervals):
+            raise ValueError("Duplicate effect lifetime")
+        if len({i.applied for i in self.intervals}) != len(self.intervals):
+            raise ValueError("Shared activation tick")
+        for item in self.intervals:
+            if not (item.began <= item.applied < len(self.ticks)
+                    and self.ticks[item.applied].kind == "effect.applied"
+                    and self.ticks[item.applied].actor == item.source
+                    and len(set(item.targets)) == len(item.targets)):
+                raise ValueError("Invalid mechanical interval")
+            if item.stop_after is not None and (item.ended is None or not item.began <= item.stop_after < item.applied):
+                raise ValueError("Invalid historical termination")
+            if item.ended is None:
+                effect = active.get(item.effect)
+                if not effect or effect.source_id != item.source or effect.target_ids != item.targets:
+                    raise ValueError("Missing active effect")
+            elif (item.effect in active or not item.began <= item.ended < len(self.ticks)
+                  or self.ticks[item.ended].kind != "effect.ended" or self.ticks[item.ended].actor != item.source):
+                raise ValueError("Invalid mechanical end")
+        keys = set()
+        ids = set()
+        prompts = {p.id: p for p in pending}
+        for row in self.decisions:
+            key = (row.effect, row.step, row.at, row.actor)
+            if key in keys or row.id in ids or row.at >= len(self.ticks):
+                raise ValueError("Invalid mechanical occurrence")
+            ids.add(row.id)
+            span = intervals.get(row.effect)
+            if not span or row.actor not in span.targets or row.at < span.began:
+                raise ValueError("Unbound mechanical decision")
+            if row.effect in active and row.step >= len(active[row.effect].instructions):
+                raise ValueError("Unknown mechanical step")
+            if span.stop_after is not None and row.at > span.stop_after:
+                raise ValueError("Decision after historical termination")
+            if span.ended is not None and row.at >= span.ended and row.result != "cancelled":
+                raise ValueError("Decision after effect termination")
+            keys.add(key)
+            prompt = prompts.get(row.id)
+            if (row.result == "pending") != (prompt is not None) or (prompt and
+                (prompt.effect_id, prompt.instruction_index, prompt.actor_id) != (row.effect, row.step, row.actor)):
+                raise ValueError("Inconsistent mechanical prompt")
+        for prompt in pending:
+            if prompt.effect_id in intervals and prompt.instruction_index is not None and prompt.id not in ids:
+                raise ValueError("Missing mechanical decision")
+
+
 class EncounterEffects(_State):
+    history: MechanicalHistory | None = Field(default=None, exclude_if=lambda value: value is None)
     active: list[OngoingEffect] = Field(max_length=100)
     pending: list[EffectPrompt] = Field(max_length=500)
     recent: list[EffectReceipt] = Field(max_length=100)
@@ -91,6 +183,8 @@ class EncounterEffects(_State):
         effects = {effect.id: effect for effect in self.active}
         if len(effects) != len(self.active):
             raise ValueError("Duplicate effect ID")
+        if self.history:
+            self.history.check_links(effects, self.pending)
         concentrating = set()
         for effect in self.active:
             actor_refs([effect.source_id])

@@ -1,3 +1,4 @@
+import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
 import {effectBoundary} from '../../combat/effectTiming';
 import {damageCheck} from '../../combat/effectResolution';
@@ -789,7 +790,8 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     : dirty ? validDraft ? "Unsaved" : "Paused" : "Saved";
   const guideToolbar = running || Boolean(toolbar);
   const effects=useEffectControls(visibleDraft,replacingDraft,(before,next)=>
-    draftRef.current===before&&updateDraft(()=>next));
+    draftRef.current===before&&updateDraft(()=>next),
+    visibleRecord&&<SavedEffectHistory key={JSON.stringify([visibleRecord.world_id,visibleRecord.encounter_id,visibleRecord.revision])} record={visibleRecord} scope={scope?.runScope}/>);
   const controls = (
     <section ref={!toolbar && visibleRecord && visibleDraft ? turnRailRef : undefined}
       onKeyDown={toolbar ? event => {
