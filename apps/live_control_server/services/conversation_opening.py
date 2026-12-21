@@ -134,6 +134,20 @@ def pending_offer(adapter, candidates, examined_candidates):
     return available(adapter)
 
 
+def registered_actions(adapter, menu):
+    """Issue an exact label and owner pair for each admitted operation."""
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+    actions = []
+    pending = getattr(getattr(adapter.request, "_admission", None), "question_capability", None)
+    for capability in CAPABILITIES.values():
+        for label in (capability.key, capability.preview_key if capability.proposal_type else None):
+            if label and label in menu:
+                actions.append(dict(work=label, owner=capability.key))
+        if pending == capability.key:
+            actions.append(dict(work=None, owner=capability.key))
+    return actions
+
+
 def selected(event, *, work=...):
     """A recorded choice remains an action even if its runtime binding disappears."""
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, opening_choice

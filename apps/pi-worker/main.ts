@@ -89,22 +89,23 @@ async function invoke(start: unknown) {
   const world = !!start && typeof start === "object" && "menu" in start;
   const registered = world && "reads" in start;
   const proposalsOffered = registered && "proposals" in start;
-  const actionsOffered = registered && "actions" in start;
+  const actionsOffered = world && (registered || "document" in start) && "actions" in start;
   const responsesOffered = registered && "responses" in start;
   const bound = registered && "session" in start;
   const revisionOffered = registered && "objective" in start;
+  const document = world && "document" in start;
   const resumed = !!start && typeof start === "object" && "resume" in start;
-  fields(start, "phase", "messages", ...(bound ? ["session"] : []), ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
+  fields(start, "phase", "messages", ...(document ? ["document"] : []), ...(bound ? ["session"] : []), ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
     ...(revisionOffered ? ["objective"] : []), ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (Number(world) + Number(resumed) + Number(named) !== 1
-      || start.phase !== (world ? "world" : resumed ? "resume" : "decide")) throw Error();
-  if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !bound && !(start.messages.length % 2))) throw Error();
+      || start.phase !== (document ? "document" : world ? "world" : resumed ? "resume" : "decide")) throw Error();
+  if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !bound && !document && !(start.messages.length % 2))) throw Error();
   const last = start.messages.length - 1;
   const prompts: Message[] = start.messages.map((entry, index) => {
     fields(entry, "role", "content");
     // Historical grants may retain an incomplete exchange. Bind the exact speaker
     // sequence without synthesizing a partner or weakening a fresh opening.
-    if (typeof entry.content !== "string" || (resumed || bound
+    if (typeof entry.content !== "string" || (resumed || bound || document
         ? entry.role !== "user" && (entry.role !== "assistant" || index === last)
         : entry.role !== (index % 2 ? "assistant" : "user"))) throw Error();
     return entry.role === "user" ? { role: "user", content: entry.content, timestamp: 0 }
@@ -186,7 +187,7 @@ async function invoke(start: unknown) {
 
   {
     const menu = world ? start.menu : ["discuss"];
-    if (!Array.isArray(menu) || !menu.includes("discuss") || menu.some(k => typeof k !== "string" || !k)
+    if (!Array.isArray(menu) || (!document && !menu.includes("discuss")) || !menu.length || menu.some(k => typeof k !== "string" || !k)
         || new Set(menu).size !== menu.length) throw Error();
     const reads = registered ? start.reads : [];
     const supported = ["read_source", "read_saved_work", "read_saved_work_and_source",
@@ -212,13 +213,14 @@ async function invoke(start: unknown) {
     if (!Array.isArray(responses) || new Set(responses).size !== responses.length ||
         responses.some(r => !menu.includes(r) || r === "discuss" || reads.includes(r)
           || proposals.some(p => p.name === r) || actions.some(a => a.work === r))) throw Error();
+    if (document && (!actionsOffered || registered || typeof start.document !== "string" || !/^[a-f0-9]{64}$/.test(start.document))) throw Error();
     if (bound && (proposalsOffered || typeof start.session !== "string" || !/^[a-f0-9]{64}$/.test(start.session))) throw Error();
     if (revisionOffered && (typeof start.objective !== "string" || !/^[a-f0-9]{64}$/.test(start.objective))) throw Error();
     const initial = (messages: unknown) => [messages, menu, ...(registered ? [reads] : []),
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
-      ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : [])];
+      ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : []), ...(document ? [start.document] : [])];
     let binding = "";
-    let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let stage: "opening" | "target" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
     let reviews = 0;
     const maxReviews = 2;
@@ -232,7 +234,7 @@ async function invoke(start: unknown) {
         async execute() {
           try {
             const result = await ask("read", binding);
-            if (resumed) return {content:[],details:result};
+            if (resumed || document) return {content:[],details:result};
             fields(result, "observation", "offers");
             const {observation, offers} = result;
             if (typeof observation !== "string" || !observation || !Array.isArray(offers)) throw Error();
@@ -359,6 +361,37 @@ async function invoke(start: unknown) {
       stage = revising ? "revision" : offers.length ? "choose" : "revision_write";
       return revising ? [resolveRevision] : offers.map(k => readTool(k));
     }
+    // A work-bound request has a different opening catalog from a World
+    // discussion. An authorized document tool may return a settled receipt
+    // or a fresh set of scoped read grants, never another opening.
+    const documentTools: AgentTool[] = document ? menu
+      .filter(work => !actions.some(a => a.work === work))
+      .map(work => ({
+        name:"document_" + work, label:work, description:"Resolve the selected work on its admitted document.",
+        parameters:obj({}), replay:"never" as const,
+        async execute() {
+          try {
+            const result = await ask("document_work", binding);
+            return {content:[],details:result};
+          } catch (error) {
+            controller.abort(error);
+            throw error;
+          }
+        },
+      })) : [];
+    const placementResult: AgentTool = {
+      name:"resolve_document_target", label:"Document target", replay:"never",
+      parameters:obj({}), description:"Resolve the exact document location without granting another operation.",
+      async execute() {
+        try {
+          const result = await ask("document_place", binding);
+          return {content:[],details:result};
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
     const pairs = textEntries(prompts).map(m => [m.role, m.content]);
     const initialTools = resumed ? resumeTools(start.resume) : reads.map(k => readTool(k));
     if (resumed) binding = digestOf([pairs, start.resume]);
@@ -373,7 +406,7 @@ async function invoke(start: unknown) {
     if (revisionOffered) initialTools.push(resolveRevision);
     if (withDialogue) initialTools.push(conversation);
     if (proposals.length) initialTools.push(placement);
-    initialTools.push(...actions.map(actionTool));
+    initialTools.push(...actions.map(actionTool), ...documentTools);
     if (new Set(initialTools.map(t => t.name)).size !== initialTools.length) throw Error();
     let admitted: ReturnType<typeof textEntries> | undefined;
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
@@ -404,7 +437,19 @@ async function invoke(start: unknown) {
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
-          if (resumed) return {context:{...context, tools:resumeTools(result, toolResults[0].toolName === "finish_retrieval")}};
+          if (document && documentTools.some(t => t.name === toolResults[0].toolName)
+              && result && typeof result === "object" && "target" in result && "basis" in result) {
+            fields(result, "target", "basis");
+            if (typeof result.basis !== "string" || !/^[a-f0-9]{64}$/.test(result.basis)
+                || !Array.isArray(result.target) || new Set(result.target).size !== result.target.length
+                || result.target.some(k => !["select_candidates","discover_more","finish_retrieval"].includes(k))) throw Error();
+            if (seen.has(result.basis)) throw Error();
+            seen.add(result.basis);
+            stage = "target";
+            allowed = result.target;
+            return {context:{...context, tools:[placementResult, ...allowed.map(k => readTool(k))]}};
+          }
+          if (resumed || document) return {context:{...context, tools:resumeTools(result, toolResults[0].toolName === "finish_retrieval")}};
           allowed = result.offers;
           settledBatch = false;
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
@@ -428,6 +473,11 @@ async function invoke(start: unknown) {
             stage = "done";
             return {action:"end"};
           }
+          if (document && documentTools.some(t => t.name === toolResults[0].toolName)
+              && ["question","committed","declined","replayed"].includes(toolResults[0].details as string)) {
+            stage = "done";
+            return {action:"end"};
+          }
           if (named || activeAction) {
             if (!named && activeAction && stage !== "arguments" && toolResults[0].toolName !== actionName(activeAction)) throw Error();
             if (continuation) return {action:"continue"};
@@ -446,12 +496,14 @@ async function invoke(start: unknown) {
       let args = {};
       if (stage === "opening") {
         const opening = initial(textEntries(context.messages));
-        const result = await ask("world", digestOf(opening));
-        fields(result, "work", "revision");
-        const {work, revision} = result;
+        const result = await ask(document ? "document" : "world", digestOf(opening));
+        fields(result, "work", document ? "selection" : "revision");
+        const {work} = result;
+        const revision = document ? false : result.revision;
+        if (document && (typeof result.selection !== "string" || !/^[a-f0-9]{64}$/.test(result.selection))) throw Error();
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
-        binding = digestOf([...opening, {work, revision}]);
+        binding = digestOf([...opening, result]);
         const proposal = !revision && proposals.find(p => p.name === work);
         activeAction = actions.find(a => a.work === work);
         if (revision) {
@@ -460,6 +512,8 @@ async function invoke(start: unknown) {
           call = work === "read_source" ? work : resolveRevision.name;
         } else if (activeAction) {
           call = actionName(activeAction);
+        } else if (document && work) {
+          call = "document_" + work;
         } else if (proposal) {
           pendingProposal = true;
           call = proposal.source ? "read_source" : placement.name;
@@ -509,6 +563,14 @@ async function invoke(start: unknown) {
           call = move;
           args = {detail};
         } else stage = "reply";
+      } else if (stage === "target") {
+        const result = await ask("target", binding);
+        fields(result, "operation", "selection");
+        const {operation, selection} = result;
+        if (typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)
+            || (operation !== null && (typeof operation !== "string" || !allowed.includes(operation)))) throw Error();
+        binding = digestOf([binding, result]);
+        call = operation ?? placementResult.name;
       } else if (stage === "choose") {
         const result = await ask("choose", binding);
         fields(result, "operation", "selection");
@@ -516,7 +578,7 @@ async function invoke(start: unknown) {
         if (typeof operation !== "string" || !allowed.includes(operation)
             || typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)) throw Error();
         binding = digestOf([binding, result]);
-        if (!resumed && operation === "finish_retrieval") stage = revising ? "revision" : "reply";
+        if (!resumed && !document && operation === "finish_retrieval") stage = revising ? "revision" : "reply";
         else {
           settledBatch = operation === "select_candidates";
           call = operation;
