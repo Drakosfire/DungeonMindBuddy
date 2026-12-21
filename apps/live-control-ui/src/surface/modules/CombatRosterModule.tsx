@@ -442,7 +442,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   function updateDraft(update: (current: CombatEncounterDraft) => CombatEncounterDraft): boolean {
     const current = draftRef.current, base = recordRef.current;
-    if (!current || !base || resourceLock.current) return false;
+    if (!current || !base || resourceLock.current===worldRequestGeneration.current) return false;
     try {
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
@@ -587,19 +587,19 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   // Costs are shared across encounters. Never publish a speculative slot
   // count to the local draft or replay a spend through ordinary autosave.
-  const resourceLock=useRef(false);
+  const resourceLock=useRef<number|null>(null);
   async function spend(before:CombatEncounterDraft,after:CombatEncounterDraft,cast:boolean){
     if(!worldId||!visibleRecord||scope?.runScope||scope?.onPreparedState||dirty||
-      operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current||
+      operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current===worldRequestGeneration.current||
       draftRef.current!==before||recordRef.current!==visibleRecord)
       throw Error('Wait for the encounter to save, then try again.');
     const generation=worldRequestGeneration.current;
     const {encounter_id,revision}=visibleRecord;
-    resourceLock.current=true;
+    resourceLock.current=generation;
     setBusy('resource');
     try{
       const saved=await saveWorldCombatEncounter(worldId,encounter_id,revision,after);
-      if(generation!==worldRequestGeneration.current)return;
+      if(generation!==worldRequestGeneration.current)throw Error("World changed.");
       if(saved.world_id!==worldId||saved.encounter_id!==encounter_id||saved.revision!==revision+1||
         !combatDraftEqual(saved.draft,after)||draftRef.current!==before)
         throw Error('Reload the encounter to confirm the save.');
@@ -612,7 +612,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if(generation===worldRequestGeneration.current)setError(message);
       throw Error(message);
     }finally{
-      resourceLock.current=false;
+      if(resourceLock.current===generation)resourceLock.current=null;
       if(generation===worldRequestGeneration.current)setBusy(null);
     }
   }

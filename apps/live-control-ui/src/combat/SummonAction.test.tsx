@@ -151,6 +151,10 @@ it('spends once for many targets, resolves separate saves and wakes only the dam
   expect(cast.pools?.[0].remaining).toBe(1);
   expect(cast.effects?.pending).toHaveLength(2);
   expect(isCombatRecoveryDraft(JSON.parse(JSON.stringify(cast)))).toBe(true);
+  const malformed=structuredClone(cast);
+  malformed.effects!.active[1].owner_id=null;
+  expect(isCombatRecoveryDraft(malformed)).toBe(false);
+  expect(isCombatRecoveryDraft({...cast,pools:[...cast.pools!,...cast.pools!]})).toBe(false);
   expect(prepareTurn(cast,stepCombatTurn(cast,'next'))).toBe(cast);
   const failed=decide(decide(cast,'failure'),'failure');
   expect(failed.effects?.active.map(e=>e.name)).toEqual(['Sleep','Incapacitated','Incapacitated']);
