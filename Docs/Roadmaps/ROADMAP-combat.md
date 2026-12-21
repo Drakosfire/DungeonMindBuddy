@@ -124,6 +124,14 @@ Verify repeated grants, ambiguous references, missing sources, both creature
 layouts, pinned identity and the working summon. Keep conversation available
 when a sheet or source is unavailable. Deploy and verify signed in.
 
+### Spellbook · Before RB8
+
+Show effects before sheet metadata. Distinguish the three Misty Step grants
+using verified source context. Label SRD comparisons, retain supplied text
+and acknowledge missing descriptions. Use the shared Players spellbook, with
+existing summon controls inside the entry. Verify inspection and cancellation
+without changing the encounter.
+
 RB8 generalizes mechanical definitions. RB9 applies Hex to a target. RB10
 subscribes to contextual events. RB11 carries durations across encounters.
 A second summon and another ruleset remain required for portability.
