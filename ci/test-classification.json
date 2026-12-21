@@ -15,6 +15,7 @@
       "tests/test_think_action.py",
       "tests/test_think_addition.py",
       "tests/test_think_memory.py",
+      "tests/test_think_reader_audit.py",
       "tests/test_think_recap.py",
       "tests/test_think_screen.py",
       "tests/test_think_wire.py",
