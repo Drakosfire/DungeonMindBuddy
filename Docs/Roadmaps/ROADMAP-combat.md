@@ -1,12 +1,12 @@
 # Combat Tracker
 
-**Surface roadmap · December 20, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. Implementation remains paused.
+**Surface roadmap · December 20, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. See [release evidence](ROADMAP-combat-ongoing-effects.md#mechanical-time-verification) for measured latency and scope.
 
-**Next decision** — Start MT1 when authorized. The tracker already handles turns and recurring decisions. The gap is knowing which moments an effect spans, especially when the GM records it late. Keep combat responsive while making that history recoverable.
+**[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
 
 ## Shipped baseline
 
-[App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518) reported live commit [0954445e2523](https://github.com/Drakosfire/DungeonMindBuddy/commit/0954445e2523a99c7da0e0b465332a2f4a3b4d42). Compared with main at 27f390483434, the Combat UI directory, CombatRosterModule and encounter application state match exactly. This establishes deployed code coverage. Signed-in checks below cover specific journeys only.
+The [pre-mechanical-time deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518) reported live commit [0954445e2523](https://github.com/Drakosfire/DungeonMindBuddy/commit/0954445e2523a99c7da0e0b465332a2f4a3b4d42). Compared with main at 27f390483434, the Combat UI directory, CombatRosterModule and encounter application state match exactly. This comparison covers the earlier baseline. Signed-in checks below cover specific journeys only.
 
 | GM task | Available today | Evidence |
 | --- | --- | --- |
@@ -28,15 +28,13 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 
 | Priority | Gap | Exit test |
 | --- | --- | --- |
-| Next · MT1–2 | Combat knows the active actor, cursor and pending queue. It lacks durable fictional positions for late entry. Existing receipts alone cannot reconstruct turn history | Persist stable local positions, occurrence keys and decisions. Load both draft versions and legacy encounters without inventing prior turns |
-| Then · MT3–4 | An effect added after turn start can silently wait until the next matching start. The panel describes a trigger without showing the first actual due moment. Source and recipient need separate choices | Show the first check before Add. Offer Began now, historical correction, assume still active or review. Test the Caelynn scenario below across both roster families |
-| Then · MT5–6 | Encounter state has no mechanical interval projection. Existing session anchors and recap placement must keep working | Verify governed history, correction and access, run the performance and recovery checks, then release with signed-in disposable evidence |
+| Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Independent backlog | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Linked summon cleanup covers only part of the request | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Later · design needed | Reusable World definitions and reviewed Rules Ingestion mappings | Demonstrate a versioned manual and book-backed definition producing equivalent prompts with citations, GM overrides and safe handling of unsupported mechanics |
 
 ### Fictional time in play
 
-The [contract proposal](../Design/DESIGN-mechanical-fictional-time.md) adds mechanical positions under fictional time. Combat produces application, turn start, turn end and round end ticks locally. Subscriptions select recipients and required decisions. A saved revision records when the GM entered a correction. Its fictional interval records when the condition applied. Graph projection follows durable save and must tolerate outages.
+The [contract proposal](../Design/DESIGN-mechanical-fictional-time.md) adds mechanical positions under fictional time. Combat produces application, turn start, turn end and round end ticks locally. Subscriptions select recipients and required decisions. A saved revision records when the GM entered a correction. Its fictional interval records when the condition applied. The GM requests the projection separately from saving. On failure, retry without blocking play.
 
 **Acceptance example** — During Caelynn's R7 turn, adding plain Grappled never blocks. A configured start save begun now previews her next start. A correction to the Hybrid's R4 turn checks recorded starts. Given R5–R7, assume still active acknowledges two historical checks and holds R7. Resolving an earlier escape removes later obligations. No automatic damage replay. [Delivery goal and performance budget](ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal).
 
