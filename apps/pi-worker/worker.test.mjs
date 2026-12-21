@@ -191,15 +191,32 @@ test("World discussion projects one ordered history, question, pending choices a
   ]);
 });
 
-test("World selections transfer once, preserving the original decision", () => {
+test("World refuses unregistered selections and unbound revision replies", () => {
   for (const selection of [{work:"prepare_combat", revision:false}, {work:"read_source", revision:false},
                            {work:"discuss", revision:true}, {work:null, revision:false}]) {
-    assert.deepEqual(exchange([world, answer(1, selection), answer(2, "transferred")]), [
-      {event:"world", sequence:1, digest:bound()},
-      {event:"handoff", sequence:2, digest:bound(selection)},
-      {event:"complete", sequence:3},
-    ]);
+    assert.deepEqual(exchange([world, answer(1, selection)],1), [{event:"world", sequence:1, digest:bound()}]);
   }
+});
+
+test("only the admitted revision can compare, replay or reassess once", () => {
+  const opening = {...world, reads:["read_source"], objective:"1".repeat(64)};
+  const prefix = [opening,answer(1,{work:"discuss",revision:true})];
+  const resolution = {selection:"2".repeat(64)};
+  assert.deepEqual(exchange([...prefix,answer(2,"replayed")]).map(e=>e.event), ["world","revision","complete"]);
+  const steps = exchange([...prefix,answer(2,resolution),answer(3,"reassess"),answer(4,"written")]);
+  assert.deepEqual(steps.map(e=>e.event), ["world","revision","revision_write","revision_reassess","complete"]);
+  assert.equal(steps[2].digest,chain(steps[1].digest,resolution));
+  assert.equal(steps[3].digest,steps[2].digest);
+  assert.deepEqual(exchange([...prefix,answer(2,resolution),answer(3,"reassess"),answer(4,"reassess")],1)
+    .map(e=>e.event),["world","revision","revision_write","revision_reassess"]);
+  assert.deepEqual(exchange([opening,answer(1,{work:"read_source",revision:true}),
+    answer(2,{observation:"result",offers:[]}),answer(3,resolution),answer(4,"written")]).map(e=>e.event),
+    ["world","read","revision","revision_write","complete"]);
+  const comparison = exchange([opening,answer(1,{work:"read_source",revision:true}),
+    answer(2,ballot),answer(3,select),answer(4,{...ballot,observation:"second"}),
+    answer(5,finish),answer(6,resolution),answer(7,"written")]);
+  assert.deepEqual(comparison.map(e=>e.event),
+    ["world","read","choose","read","choose","revision","revision_write","complete"]);
 });
 
 test("World rejects unoffered votes, retries, extra fields and changed sequence", () => {
@@ -281,8 +298,7 @@ test("Closed World read goes directly to the writer and never opens an action", 
     answer(3,material),answer(4,"written")]);
   assert.deepEqual(events.map(r=>r.event),["world","read","context","write","complete"]);
   for (const choice of [{...source,revision:true},{...source,work:"prepare_combat"}]) {
-    assert.deepEqual(exchange([lookup,answer(1,choice),answer(2,"transferred")]).map(r=>r.event),
-      ["world","handoff","complete"]);
+    assert.deepEqual(exchange([lookup,answer(1,choice)],1).map(r=>r.event),["world"]);
   }
 });
 

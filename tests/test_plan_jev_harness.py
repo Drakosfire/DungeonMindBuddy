@@ -477,8 +477,10 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
     return reader
 
 
-@pytest.mark.parametrize("surface", ["plan", "workspace", "play", "build"])
-@pytest.mark.parametrize("hosted", [False, True], ids=["local", "hosted"])
+@pytest.mark.parametrize("hosted,surface", [
+    *((hosted, surface) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
+    ("inspect", "plan"), ("inspect", "build"),
+])
 def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
@@ -504,8 +506,10 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     monkeypatch.setattr(pi._Worker, "exchange", capture)
     monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("World read left Pi"))
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
-        _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
-                          message_override="What did Névé hide?", hosted=boundary)
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                                 message_override="What did Névé hide?", hosted=boundary,
+                                 inspect_relationship=hosted == "inspect")
+    assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
     assert events[:4] == ["world", "read", "choose", "read"]
     assert events[-3:] == ["context", "write", "complete"]
     assert events.count("world") == 1 and "handoff" not in events
@@ -985,7 +989,8 @@ def _placement_reply(event, mode):
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None):
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
+                      inspect_relationship=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1236,6 +1241,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
                 read = "read_saved_work_and_source" if compare_saved else "read_source"
+                if inspect_relationship:
+                    read = "inspect_relationship"
                 if reservation_source:
                     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE
                     read = ADVENTURE_EDIT_WITH_SOURCE
@@ -2626,6 +2633,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError, match="supporting claims"):
                 verify_focus_locked(conn, pending, missing)
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
+        if not (adventure_accept or prep_repeat):
+            from apps.live_control_server.services import pi_world_loop
+            monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("World revision opened a second loop"))
         for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             if adventure_accept and reply_relation == "accept":
