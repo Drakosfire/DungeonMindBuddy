@@ -18,6 +18,8 @@ Can a GM take the next creative step using Buddy's reply, keep control of the id
 
 ## General Buddy conversation
 
+[Slice 2 results and coverage](pi-conversation-2026-12-21.md) · [Paired runbook](../twm-pi.md) · [No-login cross-page runbook](supplemental.md)
+
 [Campaign recall from any page](campaign-recall.md) checks whether Buddy can distinguish planned, prepared and played threats, follow a correction across pages and suggest unused threats. Score R01–R04 separately from the Adventure development protocol below.
 
 ## Set the table
