@@ -1193,6 +1193,73 @@ function switchFromAnotherTab() {
   });
 }
 
+function returnToBuddy() {
+  return act(async()=>{
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
+it("recovers a missed peer switch on return without waiting for a refusal",async()=>{
+  vi.stubGlobal("BroadcastChannel",undefined);
+  const view=render(shell("build"));
+  send("Imagine a traveler.");
+  await screen.findByText("Reply saved.");
+  const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  fireEvent.change(composer(),{target:{value:"Keep this Build draft."}});
+  view.rerender(shell("plan"));
+  const created=await switchFromAnotherTab();
+  history.mockClear();
+  await returnToBuddy();
+  await waitFor(()=>expect(screen.queryByText("Reply 1")).toBeNull());
+  expect(history).toHaveBeenCalledTimes(2);
+  expect(String(history.mock.calls[0][0])).toContain("view=selection");
+  expect(requests).toHaveLength(1);
+  send("What could happen at dusk?",true);
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+  view.rerender(shell("build"));
+  expect(composer()).toHaveValue("Keep this Build draft.");
+});
+
+it("checks only selection on return and ignores focus without leaving",async()=>{
+  render(fourth());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  history.mockClear();
+  fireEvent.focus(window);
+  expect(history).not.toHaveBeenCalled();
+  await returnToBuddy();
+  fireEvent.focus(window);
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(String(history.mock.calls[0][0])).toContain("view=selection");
+});
+
+it.each(["unavailable","late","typing"])("keeps Send independent of a return check (%s)",async mode=>{
+  render(fourth());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  history.mockClear();
+  let release!:()=>void;
+  const pause=new Promise<void>(resolve=>{release=resolve;});
+  if (mode==="typing") fireEvent.change(input,{target:{value:"My draft"}});
+  else history.mockImplementationOnce(async()=>{
+    if (mode==="unavailable") return respond({},503);
+    await pause;
+    return respond({...head,active_conversation_id:choiceKey,pointer_revision:4});
+  });
+  await returnToBuddy();
+  expect(history).toHaveBeenCalledTimes(mode==="typing" ? 0 : 1);
+  if (mode==="typing") expect(input).toHaveValue("My draft");
+  send("Give me a clue.",true);
+  await screen.findByText("Reply saved.");
+  await act(async()=>release());
+  expect(requests).toHaveLength(1);
+  expect(requests[0].conversation_baseline.expected_active_conversation_id).toBe(thread);
+  expect(screen.getByText("Reply 1")).toBeVisible();
+});
+
 it.each(placements)("refreshes idle %s from authorized history before a new submission",async place=>{
   const peer=peerChannel();
   render(placed(place));

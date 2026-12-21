@@ -1,6 +1,6 @@
 import {useLayoutEffect,useRef,useState} from "react";
 import {observeRecovery} from "./recoverySchedule";
-import {openConversation} from "../api/conversationLibraryApi";
+import {openConversation,readActiveSelection} from "../api/conversationLibraryApi";
 import {clientKey,type Row} from "./conversationController";
 
 export type PeerSelection = {
@@ -34,6 +34,8 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
     rows:readonly Row[], announce:boolean, install:(selection:PeerSelection)=>void) {
   const channel=useRef<BroadcastChannel | undefined>(undefined);
   const [hint,invalidate]=useState(0);
+  const [returns,checkSelection]=useState(0);
+  const checked=useRef(0);
   const refused=rows.filter(row=>row.refused).length;
   const handled=useRef(0);
   const announced=useRef(false);
@@ -51,8 +53,20 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
       if (event.newValue==="refresh" || (!channel.current && event.newValue==="broadcast"))
         invalidate(n=>n+1);
     };
+    // The other tab can lose both notification transports. Check on
+    // window return, never on an input focus or in the Send path.
+    let away=false;
+    const leave=()=>{away=true;};
+    const resume=()=>{
+      if (away) checkSelection(n=>n+1);
+      away=false;
+    };
+    window.addEventListener("blur",leave);
+    window.addEventListener("focus",resume);
     window.addEventListener("storage",onStorage);
     return ()=>{
+      window.removeEventListener("blur",leave);
+      window.removeEventListener("focus",resume);
       window.removeEventListener("storage",onStorage);
       channel.current?.close();
       channel.current=undefined;
@@ -67,7 +81,8 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
 
   useLayoutEffect(()=>{
     const version=hint+refused;
-    if (!idle || revision===undefined || version===handled.current) return;
+    const selectionOnly=version===handled.current;
+    if (!idle || revision===undefined || (selectionOnly && returns===checked.current)) return;
     const originalRevision=revision;
     let live=true;
     let stop:(()=>void)|undefined;
@@ -78,15 +93,25 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
       pending=abort;
       const timer=setTimeout(()=>abort.abort(),10_000);
       try {
+        if (selectionOnly) {
+          const selection=await readActiveSelection(world,abort.signal);
+          abort.signal.throwIfAborted();
+          if (selection.pointer_revision<=originalRevision) {
+            checked.current=returns;
+            return;
+          }
+        }
         const snapshot=await openConversation(world,abort.signal);
         abort.signal.throwIfAborted();
+        checked.current=returns;
         handled.current=version;
         stop?.();
         if (snapshot.pointer_revision>originalRevision)
           latest.current({key:clientKey(),snapshot,restoreFocus:false});
       } catch {
+        if (selectionOnly && live) checked.current=returns;
         // Retry a known conflict on the existing bounded, read-only schedule.
-        if (live && refused) stop ??= observeRecovery(refresh,()=>{});
+        if (!selectionOnly && live && refused) stop ??= observeRecovery(refresh,()=>{});
       } finally {
         pending=undefined;
         clearTimeout(timer);
@@ -94,5 +119,5 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
     }
     void refresh();
     return ()=>{live=false;stop?.();pending?.abort();};
-  },[world,revision,idle,hint,rows,refused]);
+  },[world,revision,idle,hint,rows,refused,returns]);
 }
