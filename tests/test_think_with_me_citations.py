@@ -354,6 +354,36 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
             with pytest.raises(ValueError, match=f"Unknown {arm} family"):
                 audit_saved_pages(tmp_path, {case: capture})
 
+        from evals.think_with_me import pi_pair
+
+        for arm, other in (("control", "candidate"), ("candidate", "control")):
+            world_result(arm, pi_pair.PRODUCTS[arm]["apps"])
+            path = tmp_path / "verified.json"
+            receipt = json.loads(path.read_text())
+            receipt["family"] = pi_pair.FAMILY
+            receipt["actual"]["src"] = pi_pair.SRC
+            receipt["frozen"]["products"] = pi_pair.PRODUCTS
+            receipt["plan"] = dict(freeze=receipt["frozen"])
+            path.write_text(json.dumps(receipt))
+            assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
+            for section, key, wrong in (
+                ("actual", "apps", pi_pair.PRODUCTS[other]["apps"]),
+                ("actual", "src", "different"),
+                ("plan", "freeze", {}),
+                ("frozen", "products", dict(pi_pair.PRODUCTS, **{arm: pi_pair.PRODUCTS[other]})),
+            ):
+                bad = json.loads(json.dumps(receipt))
+                bad[section][key] = wrong
+                if section == "frozen":
+                    bad["plan"]["freeze"] = bad["frozen"]
+                    bad["actual"]["apps"] = pi_pair.PRODUCTS[other]["apps"]
+                path.write_text(json.dumps(bad))
+                with pytest.raises(ValueError, match="Mismatched Pi product"):
+                    audit_saved_pages(tmp_path, {case: capture})
+            path.write_text(json.dumps(dict(receipt, family="unknown")))
+            with pytest.raises(ValueError, match=f"Unknown {arm} family"):
+                audit_saved_pages(tmp_path, {case: capture})
+
         for arm, expected, _ in pairs:
             world_result(arm, expected)
             assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]

@@ -30,6 +30,7 @@ from .fixture import BODY
 class Mounted:
     arm = None
     both_world = False
+    pi_options = None
     pending = None
 
     def __init__(self, app, bundle, record):
@@ -84,7 +85,7 @@ class Mounted:
         immutable_save(directory, "request", request)
         if uses_world(self):
             from .c3_capture import validate_world
-            validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"), page=self.both_world)
+            validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"), page=self.both_world and self.pi_options is None)
         else:
             parsed = validate_plan_browser_placement(
                 request,
@@ -140,6 +141,11 @@ class Mounted:
             with capture_turn_inventory(
                 directory, request["turn_id"], readers=plan_source_readers()
             ):
+                if self.pi_options is not None:
+                    from . import pi_capture
+
+                    with pi_capture.observe(directory, request, **self.pi_options):
+                        return await self.app(scope, replay, retain)
                 return await self.app(scope, replay, retain)
         finally:
             immutable_save(

@@ -26,9 +26,9 @@ def payload(directory, prompt):
     return json.loads(raw)
 
 
-def project(arm, question, vote, opening, execution, writers):
+def project(arm, question, vote, opening, execution, writers, *, pi_summary=None):
     """Distinguish input identity, raw choice, resolved work and emitted purpose."""
-    active = arm == "candidate"
+    active = arm == "candidate" and pi_summary is None
     page = "Adventure" if active else None
     state = opening["state"]
     menu = opening["questions"]
@@ -52,6 +52,10 @@ def project(arm, question, vote, opening, execution, writers):
         if e["kind"] == "native_retrieval_selected_v1"
         and e["controller_attempt_id"] == vote["provider_attempt_id"]
     ]
+    if pi_summary is not None:
+        from .pi_pair import check_choice
+
+        check_choice(pi_summary, vote, selected)
     effective = {
         k: selected.get(k)
         for k in (
@@ -130,7 +134,9 @@ def partial(directory, vote, prompts, *, veto=False):
     return dict(interrupted=True, vote=vote, requests=requests)
 
 
-def retain(directory, group, arm, record, *, veto=False):
+def retain(directory, group, arm, record, *, veto=False, pi=False):
+    if veto and pi:
+        raise ValueError("Ambiguous World contract")
     with readonly(os.environ[APP_DSN]) as conn:
         for case, question in group:
             path = directory / case
@@ -138,7 +144,8 @@ def retain(directory, group, arm, record, *, veto=False):
             history = load(path, "history-after")
             turn = history["turns"][-1]
             tid = turn["turn_id"]
-            if req["page_key"] != "plan" or turn["user_text"] != question:
+            wrong_page = "page_key" in req if pi else req["page_key"] != "plan"
+            if wrong_page or turn["user_text"] != question:
                 raise ValueError("Changed page or message")
             attempts = load(path, "context-trace")["body"]["attempts"]
             vote = workflow.first_requested_work(attempts)
@@ -155,6 +162,14 @@ def retain(directory, group, arm, record, *, veto=False):
                     arm, question, directory, vote, attempts, prompts
                 )
                 projector = veto_projection.project
+            if pi:
+                from . import pi_pair, veto_projection
+
+                # Both Pi builds use the result-less menu of the earlier control.
+                vote = veto_projection.attach(
+                    "control", question, directory, vote, attempts, prompts
+                )
+                summary = pi_pair.replay(path, arm, req, turn)
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,
@@ -191,5 +206,8 @@ def retain(directory, group, arm, record, *, veto=False):
                 payload(directory, first),
                 row["execution"],
                 writers,
+                **({"pi_summary": summary} if pi else {}),
             )
+            if pi:
+                pi_pair.check_revision(path, summary, result["revision_relation"])
             immutable_save(path, "opening-evidence", dict(result, turn_id=tid))
