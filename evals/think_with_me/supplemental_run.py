@@ -38,15 +38,27 @@ from . import (
 )
 from .reload_evidence import load
 
-FAMILY = "buddy-pi-supplemental-world"
-EVIDENCE = Path(__file__).with_name("pi-writer-pair-2026-12-21.md")
+FAMILIES = {
+    "proof": "buddy-pi-read-proof",
+    "supplemental": "buddy-pi-read-supplemental",
+}
+EVIDENCE = Path(__file__).with_name("pi-conversation-2026-12-21.md")
 LOCAL = dict(
     DMB_DEPLOYMENT_ENVIRONMENT="local",
     DMB_AUTH_MODE="local_operator",
     DMB_AGENT_GRAPH_AUTH_MODE="local_operator",
     DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
 )
-PRODUCT = pi_pair.PRODUCTS["candidate"]
+PRODUCT = dict(
+    revision="ecf284fcc4514c92b9f5cee334446b5efd54706c",
+    apps="b677fea686d3d29b25ad75e6f474209cacce3e16",
+    src="cbfd3e44c08dc136c90526e882be3d528e2704cf",
+    scheduler="19dd9af8c29962659d0ec076acb504ca7f8f5e9d2ea71f3fc15f56d2b229eeb3",
+)
+OPTIONS = dict(
+    expected_scheduler=PRODUCT["scheduler"], projection=True, registered_reads=True
+)
+ORIGINAL = "97375bb38419cacdc2171b62e0e3da1713f1ed2141b4386880c92f25ba327055"
 
 
 def digest(value):
@@ -64,7 +76,7 @@ def inventory(root):
     return digest(files)
 
 
-def identity(gate, bundle):
+def identity(gate, bundle, series):
     workflow.verify_capture_environment(LOCAL)
     node = Path(os.environ["DMB_BENCHMARK_NODE"])
     if node.resolve() != Path(shutil.which("node") or "").resolve():
@@ -80,14 +92,21 @@ def identity(gate, bundle):
             for f in a.git("diff", "--name-only", parent, "HEAD").splitlines()
         )
         or actual["apps"] != PRODUCT["apps"]
-        or actual["src"] != pi_pair.SRC
+        or actual["src"] != PRODUCT["src"]
         or binary != PRODUCT["scheduler"]
     ):
         raise ValueError("Unexpected product, observer overlay or scheduler")
-    groups, fixtures = worlds.schedule(node)
+    proof = series == "proof"
+    if series not in FAMILIES:
+        raise ValueError("Unregistered schedule")
+    groups, fixtures = worlds.demonstration() if proof else worlds.schedule(node)
+    if not proof and digest([list(groups.items()), fixtures]) != ORIGINAL:
+        raise ValueError("Supplemental schedule changed")
     actual.update(
         surface="ordinary-world-navigation",
-        history="cold-continuous-controls-memory-bridge",
+        history="three-independent-Adventure-Sends"
+        if proof
+        else "cold-continuous-controls-memory-bridge",
     )
     deps = {
         name: inventory(Path(import_module(name).__file__).resolve().parent)
@@ -96,6 +115,7 @@ def identity(gate, bundle):
     driver = Path(os.environ["DMB_BENCHMARK_PLAYWRIGHT"]).resolve()
     frozen.update(
         product=parent,
+        series=series,
         evals=a.git("rev-parse", "HEAD:evals"),
         scheduler=binary,
         python=gate.digest(sys.executable),
@@ -122,27 +142,55 @@ def registration(gate, actual, frozen):
         surface=["browser_ready"],
         history=["groups", "sends"],
     )
+    prior = pi_pair.PRODUCTS["candidate"]
+    reference = dict(
+        actual,
+        apps=prior["apps"],
+        src=pi_pair.SRC,
+        history="cold-continuous-controls-memory-bridge",
+    )
+    changed = {k for k in actual if actual[k] != reference[k]}
+    proof = frozen["series"] == "proof"
     base = dict(
-        baseline=PRODUCT["revision"],
+        baseline=prior["revision"],
         evidence_sha256=gate.digest(EVIDENCE),
         freeze=frozen,
     )
     record = dict(
         base,
-        capabilities=actual,
+        capabilities=reference,
         known=[],
-        construction={k: {v: metrics[k]} for k, v in actual.items()},
+        construction={
+            k: {choice: metrics[k] for choice in sorted({v, reference[k]})}
+            for k, v in actual.items()
+        },
     )
     plan = dict(
         base,
-        mode="reproduction",
-        inherit=sorted(actual),
-        changes={},
-        question="Can the same Slice 2 World product answer across pages and distinguish session facts, ideas and corrections?",
-        prior_work="The matched Adventure pair measured the same product but no supplemental schedule.",
+        mode="ablation",
+        inherit=sorted(actual.keys() - changed),
+        changes={
+            k: dict(
+                to=actual[k],
+                why={
+                    "apps": "Shipped host, UI and Pi worker including unrelated release changes.",
+                    "src": "Shipped evidence, scheduler and writer validation plus unrelated domain changes.",
+                    "history": "Separate supported, unsupported and creative Adventure questions.",
+                }[k],
+            )
+            for k in sorted(changed)
+        },
+        question="Can Adventure answer beyond the open plan, admit missing support, and invent without reading?"
+        if proof
+        else "How does the shipped read loop perform on the unchanged cross-page conversation schedule?",
+        prior_work="Slice 2 delivered 59 supplemental replies with 30/52 recall, 1/4 attribution and 3/3 bridge. No Slice 3 measurement.",
         decision="Report every development result independently. No promotion or hosted identity claim.",
-        success="Observe the complete registered schedule once with reload and effect evidence. Apply the original rubrics and preserve failures.",
-        repeat_reason="First supplemental schedule on these pins. No Adventure pair resends.",
+        success="Reopen and cite the matching page, state the missing evidence, then create a cue and choice without lookup."
+        if proof
+        else "Observe the complete registered schedule once with reload and effect evidence. Apply the original rubrics and preserve failures.",
+        repeat_reason="First three independent examples, no benchmark credit."
+        if proof
+        else "First unchanged 59 on the shipped release. Whole product only.",
     )
     return record, plan
 
@@ -251,7 +299,9 @@ def observe_group(session, group, directory, record, steps):
     try:
         turns.record_group(session, group, directory)
         journey.retain(session, directory, steps)
-        world_projection.retain(directory, group, "candidate", record, pi=True)
+        world_projection.retain(
+            directory, group, "candidate", record, pi=True, pi_options=OPTIONS
+        )
     except Exception as error:
         for case, message in group:
             if (directory / case / "history-after.json").is_file():
@@ -331,7 +381,7 @@ class Run:
             "fixture",
             dict(record=record, source=source, steps=steps, app=app, core=core),
         )
-        session[0].pi_options = pi_pair.options("candidate")
+        session[0].pi_options = OPTIONS
         session[0].journal = journal.install(app)
         return stack, session, directory, app, record, steps
 
@@ -371,10 +421,10 @@ class Run:
         receipt = self.gate.load(path)
         if (
             receipt["status"] != "verified"
-            or receipt["family"] != FAMILY
+            or receipt["family"] != FAMILIES[self.args.series]
             or receipt["actual"] != self.actual
             or receipt["frozen"] != self.frozen
-            or identity(self.gate, self.args.bundle) != self.pins
+            or identity(self.gate, self.args.bundle, self.args.series) != self.pins
         ):
             raise ValueError("Unverified worker or changed inputs")
         immutable_save(
@@ -410,9 +460,11 @@ def main():
     parser.add_argument("mode", choices=("prepare", "check", "run"))
     for key in ("bundle", "plan", "templates", "output"):
         parser.add_argument("--" + key, type=Path, required=key in ("bundle", "plan"))
+    parser.add_argument("--series", required=True, choices=tuple(FAMILIES))
     args = parser.parse_args()
+    family = FAMILIES[args.series]
     gate = a.policy()
-    pins = identity(gate, args.bundle)
+    pins = identity(gate, args.bundle, args.series)
     actual, frozen = pins[:2]
     record, plan = registration(gate, actual, frozen)
     if args.mode == "prepare":
@@ -421,15 +473,15 @@ def main():
         return
     if (
         gate.load(args.plan) != plan
-        or gate.load(gate.ROOT / "catalog.json")[FAMILY] != record
+        or gate.load(gate.ROOT / "catalog.json")[family] != record
     ):
         raise ValueError("Unreviewed plan or registration")
     if args.mode == "check":
-        with gate.experiment(FAMILY, args.plan, EVIDENCE, actual, frozen, check=True):
+        with gate.experiment(family, args.plan, EVIDENCE, actual, frozen, check=True):
             return
     if not args.templates or not args.output:
         parser.error("run requires templates and output")
-    folder = gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen)
+    folder = gate.ROOT / "receipts" / gate.fingerprint(family, actual, frozen)
     unused(folder, gate)
     with ExitStack() as stack:
         run = Run(gate, args, pins, stack)
@@ -445,7 +497,7 @@ def main():
             return run.construct()
 
         with gate.experiment(
-            FAMILY, args.plan, EVIDENCE, actual, frozen, construct=construct
+            family, args.plan, EVIDENCE, actual, frozen, construct=construct
         ) as receipt:
             finish(run, receipt, stack)
 
