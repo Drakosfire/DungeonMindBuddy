@@ -6045,7 +6045,7 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common, page_key=request.page_key,
+        return WorldQuestionIntentV1(**common,
                                      working_text=request.working_text, origin_work=request.origin_work,
                                      authored_references=request.authored_references, pending_scene=request.pending_scene)
     if local_lore:
