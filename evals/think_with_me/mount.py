@@ -28,6 +28,7 @@ from .fixture import BODY
 
 
 class Mounted:
+    journey = None
     arm = None
     both_world = False
     pi_options = None
@@ -54,7 +55,7 @@ class Mounted:
             target = (self.bundle / path.lstrip("/")).resolve()
             if target.is_relative_to(self.bundle) and target.is_file():
                 return await FileResponse(target)(scope, receive, send)
-            if path == "/adventure":
+            if path == "/adventure" or (self.journey and path in self.journey.routes):
                 return await FileResponse(self.bundle / "index.html")(
                     scope, receive, send
                 )
@@ -83,7 +84,9 @@ class Mounted:
                 break
         request = json.loads(b"".join(f["body"] for f in frames))
         immutable_save(directory, "request", request)
-        if uses_world(self):
+        if self.journey:
+            self.journey.validate(request, history, question, dict(scope["headers"]).get(b"prefer"))
+        elif uses_world(self):
             from .c3_capture import validate_world
             validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"), page=self.both_world and self.pi_options is None)
         else:
@@ -171,7 +174,7 @@ def exchange(process, command):
 
 
 @contextmanager
-def browser(bundle, record, directory, *, arm=None, both_world=False):
+def browser(bundle, record, directory, *, arm=None, both_world=False, journey=None):
     from apps.live_control_server import main
     from apps.live_control_server.hosted_worker import with_startup_gc
 
@@ -199,6 +202,7 @@ def browser(bundle, record, directory, *, arm=None, both_world=False):
         ):
             mount = Mounted(main.create_app(), bundle, record)
             mount.arm = arm
+            mount.journey = journey
             mount.both_world = both_world
             server = uvicorn.Server(
                 uvicorn.Config(
@@ -277,13 +281,13 @@ def browser(bundle, record, directory, *, arm=None, both_world=False):
                                         origin=origin,
                                         token=token,
                                         world=world,
-                                        documentId=record["work"]["object_id"],
+                                        **(dict(target=journey.initial) if journey else dict(documentId=record["work"]["object_id"])),
                                     ),
                                     body=BODY,
                                 ),
                             )
                             immutable_save(directory, "opened", opened)
-                            if opened["turns"] or opened["path"] != "/adventure":
+                            if opened["turns"] or opened["path"] != (journey.initial["path"] if journey else "/adventure"):
                                 raise ValueError("Wrong starting page")
                             yield mount, client, route, process
                         finally:

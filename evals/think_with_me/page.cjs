@@ -166,7 +166,9 @@ async function main() {
     page.on("response", r => {
       if (r.status() >= 400) errors.push([new URL(r.url()).pathname, r.status()]);
     });
+    let journey;
     async function mount(body) {
+      if (journey) return journey.mounted();
       await page.getByText(body, {exact: false}).first().waitFor({timeout:20000});
       await ensureComposer(composer, launcher, ready);
       await page.evaluate(() => window.__twmEffects.watch());
@@ -180,10 +182,16 @@ async function main() {
           if (new URL(route.request().url()).origin !== origin) return route.abort();
           return route.continue({ headers: { ...route.request().headers(), authorization: "Bearer " + token } });
         });
+        if (cmd.open.target) {
+          journey = require("./journey.cjs").journey(page, origin, composer, launcher, ready, ensureComposer, cleanBoundary);
+          return journey.start(cmd.open.target);
+        }
         await page.goto(origin + "/adventure?" + new URLSearchParams({world,documentId}));
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.arrive) return journey.arrive(cmd.arrive);
+      if (cmd.sources) return journey.sources(cmd.sources);
       if (cmd.verify) return {measurement:shared.checkTurn(cmd.verify)};
       if (cmd.snapshot) return {displays:await Promise.all(cmd.snapshot.map(n=>shared.snapshot(page,n)))};
       if (cmd.review) return {review:await awaitReview(cmd.review)};
@@ -220,7 +228,8 @@ async function main() {
           null,150000,150);
         const timing = shared ? await shared.finish(page,cmd.sequence,observation)
           : await measureReply(page, launcher, cmd.sequence, started);
-        return {status:response.status(),reopened,...timing};
+        const observationData = journey ? await journey.evidence(cmd.evidence, response) : {};
+        return {status:response.status(),reopened,...timing,...observationData};
       }
       return {};
     }

@@ -88,3 +88,24 @@ def test_campaign_records(variant, monkeypatch):
             worlds.verify(clone, damaged)
         with pytest.raises(ValueError, match="empty disposable"):
             worlds.seed(clone, variant, fixtures)
+
+
+def test_page_inventory_and_original_binding():
+    from evals.think_with_me.journey import Journey, PAGES
+
+    groups, _ = worlds.schedule("node")
+    assert {
+        steps[0]["page"] for key, steps in groups.items() if key.startswith("cold:")
+    } == set(PAGES)
+    record = dict(
+        world="test", active="session", other=dict(template=dict(encounter_id="other"))
+    )
+    steps = groups["cross"]
+    journey = Journey(record, steps)
+    assert journey.target("Adventure Run")["params"] == dict(
+        world="test", mode="run", run="session"
+    )
+    assert journey.target("Combat Tracker")["params"]["encounter"] == "other"
+    assert journey.initial["params"] == dict(world="test")
+    assert journey.target("Adventure Prep", direct=False)["link"] == "Adventure"
+    assert [s["reload"] for s in steps] == [False, False, False, True]

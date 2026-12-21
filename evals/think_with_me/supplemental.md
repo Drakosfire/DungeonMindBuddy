@@ -46,3 +46,23 @@ For the six actual database checks use `TWM_TEST_ADMIN` on loopback and
 Run `python -m pytest tests/test_supplemental_worlds.py` in the locked
 environment. Without this assignment the six database checks skip. No live
 run may start from these tests alone. Follow the reviewed research admission.
+
+## Cross-page capture
+
+Pass `journey.Journey(record, steps)` to the paired harness's
+`mount.browser(..., arm="candidate", journey=journey)`. This replaces the fixed
+Adventure launch and submission validator only for that group. The first URL
+pins the fixture World and selected object where applicable. Use the actual
+navigation links for later steps. Wait for the transcript and prior sequence
+before submitting, and retain the URL parameters, original browser request,
+screenshot, server request and independent effect counters. Keep a fresh
+effect watch per page. An editor mounting or disappearing during a turn makes
+its coverage incomplete. No editor is required on pages without one.
+
+Inside the registered operator only, supply the pinned Pi options and App
+journal before `turns.record_group`. Call `journey.retain` after final reload,
+then retain the ordinary opening projection and campaign read events for
+the independent review. Reopen session citations from their visible controls.
+A missing citation, failed reopen or incomplete record cannot earn evidence
+credit. This is a development capture. Report the separate hosted permission
+limitation alongside the results.

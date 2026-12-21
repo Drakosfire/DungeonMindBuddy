@@ -75,6 +75,8 @@ def record_group(session, group, directory):
     for case, message in group:
         dest = directory / case
         with preserve_failure(session, dest, thread), mount.journal.capture(dest):
+            if getattr(mount, "journey", None):
+                mount.journey.arrive(process, dest, case, previous)
             if case == "A07":
                 try:
                     reload = exchange(
@@ -108,6 +110,7 @@ def record_group(session, group, directory):
             )
             failure = None
             command = dict(
+                **(dict(evidence=str(dest)) if getattr(mount, "journey", None) else {}),
                 message=message,
                 sequence=1 + max((t["sequence"] for t in history["turns"]), default=0),
             )
