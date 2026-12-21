@@ -1938,7 +1938,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     if review_timeout:
-        assert events[-1]["kind"] == "error" and not wire.calls and not draft_requests
+        assert events[-1]["kind"] == "error" and not wire.calls
+        assert all(event["kind"] != "draft_requested" for event in events)
         initial = wire.adapter.fence.turn
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=initial.turn_id)
         observed = [o for o in trace.observations if getattr(o, "review_basis", None)]
@@ -1953,7 +1954,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert again.status_code == 200, again.text[:400]
         frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
         assert frames[-1]["kind"] == "result", frames[-1]
-        assert len(wire.calls) == 1 and len(decisions.calls) == 4 and not draft_requests
+        assert len(wire.calls) == 1 and len(decisions.calls) == 4
+        assert all(event["kind"] != "draft_requested" for event in frames)
         assert wire.adapter.fence.turn.conversation_id == initial.conversation_id
         return
     if review_move == "revoked":
