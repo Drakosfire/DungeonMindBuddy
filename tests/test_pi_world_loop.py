@@ -36,6 +36,56 @@ def ballot():
     return SimpleNamespace(parent=parent, selection_event=selection)
 
 
+@pytest.mark.parametrize("fault", [None, "worker", "repeat", "refused", "declined"])
+def test_retained_build_catalog_requires_a_fresh_grant(workers, fault):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.build_jev_transitions import (
+        AcquisitionIntent, DecisionIntent, DecisionQuestion, Disposition, ReadAction,
+    )
+
+    ballot = DecisionIntent(request_id="one", phase="navigate", state={},
+                            questions=(DecisionQuestion(name="open", kind="binary", question="Useful?"),))
+    batch = AcquisitionIntent(actions=(ReadAction(id="read1", label="first", kind="saved_build_section", unit_ids=("u",)),))
+    limit = Disposition(status="refused" if fault == "refused" else "insufficient_evidence", reason="limit",
+                        evidence=(), relevant_ids=(), acquired_action_ids=("read1",), excluded_unread_ids=())
+    driver = SimpleNamespace(step=ballot)
+    calls = []
+
+    def decide(owner):
+        calls.append("decide")
+        owner.step = batch
+        if fault == "worker":
+            workers[-1].close()
+
+    def read(owner):
+        calls.append("read")
+        owner.step = batch if fault == "repeat" else limit
+
+    async def write():
+        calls.append("write")
+        return "answer"
+
+    def run_catalog():
+        with pi.document_invocation(dialogue=(), question="What survived?", menu=["answer_from_sources"],
+                                    actions=[], basis="3"*64, trace=None) as doc:
+            doc.select("answer_from_sources", ballot)
+            assert doc.serve_catalog(driver, decide, read) == limit
+            selector = SimpleNamespace(step=ballot.model_copy(update={"phase":"writer_selection"}), receipt="ok")
+            if fault == "declined":
+                selector.step = ballot
+            assert doc.select_material(selector, lambda _: calls.append("retain")) == "ok"
+            return asyncio.run(doc.resume(None, write, lambda: None, None))
+
+    if fault:
+        with pytest.raises((pi.PiUnavailable, OSError, ValueError)):
+            run_catalog()
+        assert calls == (["decide"] if fault == "worker" else ["decide", "read"])
+    else:
+        assert run_catalog() == "answer"
+        assert calls == ["decide", "read", "retain", "write"]
+    assert len(workers) == 1
+
+
 def test_reuse_and_writer_handoff(workers):
     rounds = Mock(decide=AsyncMock(), current=ballot())
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)

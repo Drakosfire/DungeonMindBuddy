@@ -23,8 +23,8 @@ BOUNDARIES = {
     "services/conversation_opening._claim_and_dispatch": "binding.execute",
     "services/play_jev_harness._Discussion.execute": "run_conversation",
     "services/play_jev_harness._Discussion.execute.invoke": "conversation_opening.dispatch",
-    # Temporary specialist entries. See DESIGN-pi-execution-ownership.md.
-    "services/build_jev_harness.BuildJevHarness._execute": "_opening_decision document_invocation",
+    # Bound document tools. See DESIGN-pi-execution-ownership.md.
+    "services/build_jev_harness.BuildJevHarness._execute": "_opening_decision document_invocation document.serve_catalog document.select_material",
     "services/build_jev_harness.BuildJevHarness._execute.invoke": "conversation_opening.dispatch",
     "services/build_jev_harness.BuildJevHarness._native_completion": "run_conversation",
     "services/plan_jev_harness.PlanJevHarness._execute": "requested_work requested_work _run_decision document_invocation resolve_document_target",
@@ -36,6 +36,8 @@ BOUNDARIES = {
     "services/pi_world_loop.run_loop": "_lease _serve_offers",
     "services/pi_world_loop._settle_action.run_action": "_serve_offers",
     "services/pi_world_loop.document_invocation": "_lease",
+    "services/pi_world_loop.DocumentInvocation.serve_catalog": "_catalog_grant",
+    "services/pi_world_loop.DocumentInvocation.select_material": "_catalog_grant",
     "services/pi_world_loop._serve_resume": "rounds.decide rounds.apply",
     "services/pi_world_loop._serve_offers": "action.choose action.invoke action.following",
     # Separate legacy agent integration. Never an alternative World entry.
@@ -95,6 +97,12 @@ class ExecutionOwnership(unittest.TestCase):
             actual.update(edges(path.relative_to(SERVER).with_suffix("").as_posix(), path.read_bytes()))
         self.assertEqual((actual - EXPECTED, EXPECTED - actual), (Counter(), Counter()),
                          "Unexpected and stale execution entries. Check the inventory before changing owners.")
+
+    def test_build_cannot_schedule_its_own_catalog(self):
+        source = (SERVER / "services/build_jev_harness.py").read_text()
+        execute = next(node for node in ast.walk(ast.parse(source))
+                       if isinstance(node, ast.FunctionDef) and node.name == "_execute")
+        self.assertFalse(any(isinstance(node, ast.While) for node in ast.walk(execute)))
 
     def test_injected_entries(self):
         for call, expected in [
