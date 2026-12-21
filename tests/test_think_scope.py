@@ -170,3 +170,20 @@ def test_reject_unbound(capture, fault):
         del files["provider-calls"]["writer"]
     with pytest.raises(ValueError):
         read(files)
+
+
+@pytest.mark.parametrize("fault", [None, "provider", "kind"])
+def test_controller_snapshot(capture, fault):
+    emit, read = capture
+    files = emit({})
+    snapshot = files["context-trace"]["body"]["attempts"][0]["observations"][1]
+    snapshot["snapshot_kind"] = "other" if fault == "kind" else "provider_response"
+    provider = "different" if fault == "provider" else "j"
+    snapshot["materials"][0]["item_id"] = (
+        f"unvalidated-controller-decision:{provider}:receipt"
+    )
+    if fault is None:
+        assert read(files)["vote"] == "discuss"
+    else:
+        with pytest.raises(ValueError):
+            read(files)
