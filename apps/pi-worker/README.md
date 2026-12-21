@@ -67,8 +67,12 @@ authorized writer recovery keep their explicit owners.
 Only an open World source search can offer a review. A settled, reviewable
 batch must have read a page or session and have another candidate. The host
 skips mixed Rules batches and oversized observations. The same Pi loop can
-ask the configured reasoning model once through GenerationEngine, before
-streaming. The request includes projected records, dialogue and remaining
+ask the configured reasoning model through GenerationEngine before
+streaming. At most two reviews can run per attempt. The second requires
+a new candidate selection and newly settled page or session evidence after
+the first review identified a missing fact. Each review has a distinct
+provider attempt and event. A finished, stale or interrupted review cannot
+be repeated. The request includes projected records, dialogue and remaining
 labels. It carries no effects. The review can finish, suggest a clarification
 or name a missing fact. Only the third result enables another read tool.
 Jev still chooses from authorized candidates. The missing fact is untrusted

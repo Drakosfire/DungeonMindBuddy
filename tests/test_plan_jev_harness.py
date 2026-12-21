@@ -517,12 +517,22 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     assert events.count("world") == 1 and "handoff" not in events
 
 
-@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "invalid", "revoked"])
+@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked"])
 def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services import pi_world_loop as pi
 
     destination = "adventure" if move == "invalid" else "build"
+    if move == "third_read":
+        idle = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Highway",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, idle.document_id, "Unused road.")
+    if move in ("second", "third_read", "timeout"):
+        remaining = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Meadow",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, remaining.document_id, "Unused evidence.")
     for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
                         ("Forest", "The unhelpful first read.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
@@ -551,6 +561,8 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
 
     monkeypatch.setattr(EvidenceReview, "offer", check_size)
 
+    reviews = []
+
     async def witnessed(self):
         from hashlib import sha256
 
@@ -559,7 +571,11 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         review = await decide(self)
         assert review.request_sha256 == sha256(self.prepared.body).hexdigest()
         assert str(review.provider_attempt_id) == self.prepared.attempt_id
-        assert review.move == move
+        expected = ("finish" if reviews else "read_source") if move == "second" else move
+        assert review.move == ("read_source" if move in ("third_read", "timeout") else expected)
+        assert all(review.basis_event_id != prior.basis_event_id and review.provider_attempt_id != prior.provider_attempt_id
+                   for prior in reviews)
+        reviews.append(review)
         # A second decision, a substituted decision and a changed grant must all fail closed.
         with pytest.raises(ValueError, match="pending"):
             await decide(self)
@@ -574,12 +590,19 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
     monkeypatch.setattr(EvidenceReview, "decide", witnessed)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "world_page", request,
                       message_override="What did Névé hide?", review_move=move)
+    if move == "timeout":
+        assert events.count("review") == 2 and len(reviews) == 1
+        assert events.count("world") == 2 and events.count("write") == 1
+        assert events[-4:] == ["world", "context", "write", "complete"]
+        return
     if move in ("invalid", "revoked"):
         assert events[:5] == ["world", "read", "choose", "read", "review"]
         assert "write" not in events and events.count("review") == 1
         return
     assert events == ["world", "read", "choose", "read", "review",
-                      *(["read", "choose", "read"] if move == "read_source" else []),
+                      *(["read", "choose", "read"] if move in ("read_source", "second", "third_read") else []),
+                      *(["review"] if move in ("second", "third_read") else []),
+                      *(["read", "choose", "read", "choose"] if move == "third_read" else []),
                       "context", "write", "complete"]
 
 
@@ -1125,6 +1148,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     sheet = evidence in {"sheet", "sheet_stale", "sheet_offline"}
     research = published or source or evidence == "unavailable" or world_page or sheet
     reply_relation = None
+    third_read = review_move == "third_read"
+    review_timeout = review_move == "timeout"
+    second_review = review_move in ("second", "third_read", "timeout")
+    if second_review:
+        review_move = "read_source"
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
@@ -1265,7 +1293,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
                     choice = "finish_if_selected_reads_succeed" if published or source or (
-                        world_page and (not review_move or len(self.calls) > 2)) or (
+                        world_page and (not review_move or (len(self.calls) > 2 and not second_review))) or (
                         session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
@@ -1288,8 +1316,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if world_page:
-                        if review_move == "read_source" and len(self.calls) == 2:
-                            include = candidate["label"] == "Forest"
+                        if review_move == "read_source" and (len(self.calls) == 2 or (third_read and len(self.calls) == 3)):
+                            include = candidate["label"] == ("Forest" if len(self.calls) == 2 else "Meadow")
                             item.update(choice="include" if include else "exclude",
                                         probabilities={"include": float(include), "exclude": float(not include)})
                             continue
@@ -1311,13 +1339,18 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             packet = json.loads(req.content)
             if packet["text"]["format"]["name"] == "world_evidence_review":
                 assert review_move and not self.calls
+                reconsider = second_review and len(decisions.calls) == 3
                 assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
                 if session_kind:
                     assert "The ferryman joined." in req.content.decode()
                 else:
-                    assert ("silver bell" in req.content.decode()) == (review_move != "read_source")
+                    assert ("silver bell" in req.content.decode()) == ((reconsider and not third_read) or review_move != "read_source")
                 assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
-                result = json.dumps(dict(move=review_move, detail="" if review_move == "finish" else "Which canal?"))
+                if review_timeout and reconsider:
+                    raise httpx.ReadTimeout("Synthetic review timeout", request=req)
+                response_move = "finish" if reconsider and not third_read else review_move
+                detail = "Where is the bell?" if reconsider else "Which canal?"
+                result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
                     output=[dict(type="message",id="msg_review",role="assistant",status="completed",
@@ -1402,7 +1435,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 work = json.loads(packet["input"][0]["content"])
                 pages = work["related_authored_pages"]["pages"]
                 if review_move == "read_source":
-                    assert len(pages) == 2 and "unhelpful first read" in pages[0]["markdown"]
+                    assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in pages[0]["markdown"]
                 else:
                     assert len(pages) == 1
                 page = pages[-1]
@@ -1904,6 +1937,27 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    if review_timeout:
+        assert events[-1]["kind"] == "error" and not wire.calls
+        assert all(event["kind"] != "draft_requested" for event in events)
+        initial = wire.adapter.fence.turn
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=initial.turn_id)
+        observed = [o for o in trace.observations if getattr(o, "review_basis", None)]
+        assert [o.outcome for o in observed] == ["authorized", "response_received", "authorized", "failed"]
+        assert observed[0].provider_attempt_id != observed[2].provider_attempt_id == observed[3].provider_attempt_id
+        assert len(decisions.calls) == 3
+        world_page = research = False
+        again = asyncio.run(post(stream=True, overrides=dict(client_work_state="none", working_text=None,
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
+            message="Give me another possibility.")))
+        assert again.status_code == 200, again.text[:400]
+        frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
+        assert frames[-1]["kind"] == "result", frames[-1]
+        assert len(wire.calls) == 1 and len(decisions.calls) == 4
+        assert all(event["kind"] != "draft_requested" for event in frames)
+        assert wire.adapter.fence.turn.conversation_id == initial.conversation_id
+        return
     if review_move == "revoked":
         assert events[-1]["kind"] == "error" and not wire.calls
         trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
@@ -2087,9 +2141,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         if review_move == "clarify":
             assert frame["unresolved_question"]["detail"] == "Which canal?"
         if review_move == "read_source":
-            assert len(frame["related_authored_pages"]["pages"]) == 2
-            assert json.loads(decisions.calls[-1].content)["state"]["missing_detail"] == "Which canal?"
-    assert len(decisions.calls) == int(research) + (2 if review_move == "read_source" or source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+            assert len(frame["related_authored_pages"]["pages"]) == (3 if third_read else 2)
+            assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
+            if third_read:
+                assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
+    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
@@ -2139,7 +2195,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
 
         execution = turn.graph_context_execution
         page_reads = records(execution)
-        assert len(page_reads) == (2 if review_move == "read_source" else 1)
+        assert len(page_reads) == (3 if third_read else 2 if review_move == "read_source" else 1)
         read = page_reads[-1]
         assert read.read_id == claim.read_id
         preview = read_active_messages(world)["messages"][-1]["citation_preview"]

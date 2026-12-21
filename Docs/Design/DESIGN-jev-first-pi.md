@@ -166,6 +166,11 @@ offer and each read still needs its own grant. A clarification is an untrusted
 question for the response, never a source or a user commitment.
 
 Bind the decision to the same World evidence prefix and provider attempt.
+Permit at most two reviews within one attempt. After advice to look for
+a missing fact, Jev must select again and the host must settle a new
+page or session read before Pi may ask again. Keep both decisions and their
+provider identities distinct. Finishing, clarifying, loss of authority or
+a failed call ends that opportunity. Never spend a review to satisfy a quota.
 Close only a settled batch with actual reads. Preserve the earlier scheduler
 stops for exhaustion and lack of progress. A closed or stale prefix cannot
 admit further reads. No new operation is available to edit or save content.

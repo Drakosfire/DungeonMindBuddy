@@ -336,6 +336,25 @@ test("World continuation stops on failure or cancellation before the next read",
 });
 
 const review = {observation:'{"pages":["a bound excerpt"]}', offers:["read_source","clarify","finish"]};
+test("another review needs another selected batch and stops at the per-attempt limit", () => {
+  const read = {move:"read_source",detail:"Where was it moved?"};
+  const prefix = [lookup,answer(1,source),answer(2,ballot),answer(3,select),answer(4,review),answer(5,read)];
+  const second = {...review,observation:"two records"};
+  assert.equal(exchange([...prefix,answer(6,second)],1).at(-1).event,"read");
+  const selected = [...prefix,answer(6,{...ballot,observation:"second menu"}),
+    answer(7,{...select,selection:"c".repeat(64)})];
+  assert.equal(exchange([...selected,answer(8,review)],1).at(-1).event,"read");
+  const again = [...selected,answer(8,second)];
+  const events = exchange([...again,answer(9,{move:"finish",detail:""}),answer(10,material),answer(11,"written")]);
+  assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","review","read","choose",
+    "read","review","context","write","complete"]);
+  const last = [...again,answer(9,{move:"read_source",detail:"Who was there?"}),
+    answer(10,{...ballot,observation:"last menu"}),answer(11,{...select,selection:"d".repeat(64)})];
+  const stopped = exchange([...last,answer(12,{...review,observation:"three records"})],1);
+  assert.equal(stopped.at(-1).event,"read");
+  assert.equal(stopped.filter(r=>r.event === "review").length,2);
+});
+
 test("Pi consumes evidence review in the original source scope before writing", () => {
   const first = [lookup,answer(1,source),answer(2,ballot),answer(3,select),answer(4,review)];
   for (const vote of [{move:"finish",detail:""},{move:"clarify",detail:"Which harbor?"}]) {
