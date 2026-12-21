@@ -81,6 +81,7 @@ def score(rows, readers, adjudication):
     if any(
         not isinstance(r["reader"], str)
         or not r["reader"].strip()
+        or r["reader"] != r["reader"].strip()
         or r["digest"] != digest
         for r in [*readers, adjudication]
     ):
@@ -110,6 +111,15 @@ def score(rows, readers, adjudication):
         if row["delivery"] not in ("ok", "failed", "unknown"):
             raise ValueError("Unknown delivery classification")
         excerpts = row["verified_excerpts"]
+        if not isinstance(excerpts, dict) or any(
+            not isinstance(title, str)
+            or not title.strip()
+            or not isinstance(quotes, list)
+            or not quotes
+            or not all(isinstance(q, str) and q.strip() for q in quotes)
+            for title, quotes in excerpts.items()
+        ):
+            raise ValueError("Malformed campaign excerpts")
         present = [
             any(marker in quote for quote in excerpts.get(title, []))
             for title, marker in target["required"]

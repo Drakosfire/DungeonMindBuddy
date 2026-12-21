@@ -212,7 +212,18 @@ def test_campaign_separate_content_and_evidence():
     ]
     third = dict(reader="three", digest=c.packet_digest(rows), grades={})
     assert c.score(rows, readers, third)["totals"]["time"]["pass_with_all_markers"] == 7
-    rows["M01"]["verified_excerpts"].popitem()
+    for reader in ("one", "two ", " three"):
+        with pytest.raises(ValueError, match="reader"):
+            c.score(rows, readers, dict(third, reader=reader))
+    with pytest.raises(ValueError, match="reader"):
+        c.score(rows, [readers[0], dict(readers[1], reader="one ")], third)
+    quotes = rows["M01"]["verified_excerpts"]
+    title, original = quotes.popitem()
+    for bad in ([{original[0]: True}], [original], [" "], original[0], []):
+        quotes[title] = bad
+        with pytest.raises(ValueError, match="excerpts"):
+            c.score(rows, readers, third)
+    del quotes[title]
     rows["M03"]["delivery"] = "failed"
     readers[0]["grades"]["M04"] = "fail"
     with pytest.raises(ValueError, match="judgment"):
