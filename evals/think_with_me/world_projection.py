@@ -93,7 +93,7 @@ def project(arm, question, vote, opening, execution, writers):
     )
 
 
-def partial(directory, vote, prompts):
+def partial(directory, vote, prompts, *, veto=False):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
     for prompt in prompts:
@@ -103,6 +103,17 @@ def partial(directory, vote, prompts):
         }
         if prompt["api_mode"] == "responses":
             frame = json.loads(body["input"][0]["content"])
+            if veto:
+                row["writer_context"] = {
+                    key: frame[key]
+                    for key in (
+                        "page_key",
+                        "screen_key",
+                        "screen_at_send",
+                        "creative_response",
+                    )
+                    if key in frame
+                }
             row.update(
                 {
                     k: frame.get(k)
@@ -119,7 +130,7 @@ def partial(directory, vote, prompts):
     return dict(interrupted=True, vote=vote, requests=requests)
 
 
-def retain(directory, group, arm, record):
+def retain(directory, group, arm, record, *, veto=False):
     with readonly(os.environ[APP_DSN]) as conn:
         for case, question in group:
             path = directory / case
@@ -136,11 +147,23 @@ def retain(directory, group, arm, record):
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
+            projector = project
+            if veto:
+                from . import veto_projection
+
+                vote = veto_projection.attach(
+                    arm, question, directory, vote, attempts, prompts
+                )
+                projector = veto_projection.project
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,
                     "opening-evidence",
-                    dict(arm=arm, turn_id=tid, **partial(directory, vote, prompts)),
+                    dict(
+                        arm=arm,
+                        turn_id=tid,
+                        **partial(directory, vote, prompts, veto=veto),
+                    ),
                 )
                 continue
             if vote["status"] != "observed" or vote["attempt"] != 1:
@@ -161,7 +184,7 @@ def retain(directory, group, arm, record):
                 """,
                 (record["world"], history["active_conversation_id"], tid),
             ).fetchall()
-            result = project(
+            result = projector(
                 arm,
                 question,
                 vote,

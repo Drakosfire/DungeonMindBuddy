@@ -324,6 +324,36 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
         write("original-outcome", dict(status="found", saved_turn=saved_turn))
         write("world-capture", packet)
         write("reloaded-world", packet)
+        from evals.twm_veto import FAMILY, PRODUCTS
+
+        for arm, other in (("control", "candidate"), ("candidate", "control")):
+            world_result(arm, PRODUCTS[arm]["apps"])
+            path = tmp_path / "verified.json"
+            receipt = json.loads(path.read_text())
+            receipt["family"] = FAMILY
+            receipt["actual"]["src"] = "b500e422a9ff619871d6239c76e02c68b8ed7575"
+            receipt["frozen"]["products"] = PRODUCTS
+            receipt["plan"] = dict(freeze=receipt["frozen"])
+            path.write_text(json.dumps(receipt))
+            assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
+            for section, key, wrong in (
+                ("actual", "apps", PRODUCTS[other]["apps"]),
+                ("actual", "src", "different"),
+                ("plan", "freeze", {}),
+                ("frozen", "products", dict(PRODUCTS, **{arm: PRODUCTS[other]})),
+            ):
+                bad = json.loads(json.dumps(receipt))
+                bad[section][key] = wrong
+                if section == "frozen":
+                    bad["plan"]["freeze"] = bad["frozen"]
+                    bad["actual"]["apps"] = PRODUCTS[other]["apps"]
+                path.write_text(json.dumps(bad))
+                with pytest.raises(ValueError, match="Mismatched screen action product"):
+                    audit_saved_pages(tmp_path, {case: capture})
+            path.write_text(json.dumps(dict(receipt, family="unknown")))
+            with pytest.raises(ValueError, match=f"Unknown {arm} family"):
+                audit_saved_pages(tmp_path, {case: capture})
+
         for arm, expected, _ in pairs:
             world_result(arm, expected)
             assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
