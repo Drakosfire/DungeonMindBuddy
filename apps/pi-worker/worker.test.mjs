@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import test from "node:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import ts from "typescript";
 
 const path = resolve("dist/worker.mjs");
@@ -320,8 +321,7 @@ test("Discussion consumes admitted speakers once through the local conversation 
   assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
 });
 
-function executionSites(file, source) {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+function executionSites(file, tree) {
   const sites = [];
   function visit(node, owner) {
     if (ts.isFunctionLike(node)) owner = node.name?.getText(tree) ?? "<callback>";
@@ -346,16 +346,32 @@ function executionSites(file, source) {
   return sites;
 }
 
+function workerSites(root) {
+  const program = ts.createProgram([resolve(root, "main.ts")], {
+    module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    allowJs: true, types: [], noLib: true,
+  });
+  return program.getSourceFiles()
+    .filter(file => !file.isDeclarationFile && !program.isSourceFileFromExternalLibrary(file))
+    .flatMap(file => executionSites(relative(root, file.fileName), file));
+}
+
 test("only the World and retiring specialist branches can start Pi", () => {
-  const sites = readdirSync(".").filter(f => f.endsWith(".ts"))
-    .flatMap(file => executionSites(file, readFileSync(file, "utf8")));
-  assert.deepEqual(sites, [
+  assert.deepEqual(workerSites("."), [
     ["main.ts", "invoke", "runAgentLoop"],
     ["main.ts", "invoke", "runAgentLoop"], // Remove with the specialist branch.
     ["main.ts", "serve", "invoke"],
   ]);
-  const injection = "async function execute() { await runAgentLoop(); await invoke(); }";
-  assert.deepEqual(executionSites("nested.ts", injection), [
-    ["nested.ts", "execute", "runAgentLoop"], ["nested.ts", "execute", "invoke"],
+});
+
+test("nested worker dependencies cannot hide a second execution site", t => {
+  const root = mkdtempSync(resolve(tmpdir(), "pi-import-"));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  mkdirSync(resolve(root, "tools"));
+  writeFileSync(resolve(root, "main.ts"), 'import "./tools/nested.js";');
+  writeFileSync(resolve(root, "tools/nested.ts"),
+    "async function execute() { await runAgentLoop(); await invoke(); }");
+  assert.deepEqual(workerSites(root), [
+    ["tools/nested.ts", "execute", "runAgentLoop"], ["tools/nested.ts", "execute", "invoke"],
   ]);
 });
