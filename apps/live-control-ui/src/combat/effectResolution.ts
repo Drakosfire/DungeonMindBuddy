@@ -1,3 +1,4 @@
+import {activate,terminate,roundNumber} from './mechanicalHistory';
 import {isEffectShape} from './validateCombatRecovery';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {adjustManualResource} from './ManualCombatState';
@@ -36,7 +37,7 @@ function removeBranch<D extends AnyCombatDraft>(draft: D, id: string): D {
   const state = draft.effects ?? emptyEffects();
   const {ended, remaining, reviewSummons} = planEffectEnd(state.active, id);
   const ending = new Set(ended.map(effect => effect.id));
-  const next = {...state, active: remaining,
+  const next = {...state, ...terminate(state,ending,roundNumber(draft)), active: remaining,
     pending: state.pending.filter(row => !ending.has(row.effect_id)),
     review_summons: [...new Set([...state.review_summons, ...reviewSummons])]};
   const actors = new Map(draft.entities.map(actor => [actor.id, actor.name]));
@@ -56,7 +57,7 @@ export function beginEffect<D extends AnyCombatDraft>(draft: D, effect: OngoingE
   if ((previous ? previous.id : undefined) !== replaceId) throw new Error('Check concentration before replacing it.');
   const base = previous ? endEffect(draft, previous.id) : draft;
   const state = base.effects ?? emptyEffects();
-  return withEffects(base, {...state, active: [...state.active, effect]});
+  return withEffects(base, {...state, history:activate(state,effect,roundNumber(base)), active: [...state.active, effect]});
 }
 
 function positive(amount: number) {
@@ -136,7 +137,9 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
     throw new Error('Choose a valid outcome for this decision.');
   }
   const changesResource = result === 'applied' && (action === 'damage' || action === 'healing');
-  const updated = record({...state, pending: state.pending.filter(item => item.id !== id)}, {
+  const history=state.history && {...state.history,decisions:state.history.decisions.map(d=>
+    d.id===id ? {...d,result} : d)};
+  const updated = record({...state, ...(history?{history}:{}), pending: state.pending.filter(item => item.id !== id)}, {
     id, result, actor_name: actor.name, effect_name: parent.name, instruction: row.instruction,
     value: changesResource ? value ?? null : action === 'save' ? row.dc : null,
   });

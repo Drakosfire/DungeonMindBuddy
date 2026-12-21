@@ -1,20 +1,36 @@
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import type {EffectInstruction, EffectPrompt, OngoingEffect} from './ongoingEffects';
-import {expiredIds, settleExpired, withEffects} from './effectResolution';
+import {emptyEffects,expiredIds, settleExpired, withEffects} from './effectResolution';
 
 function actor(draft: AnyCombatDraft) {
   return draft.schema === 'dmb_combat_encounter_draft_v1'
     ? draft.active_turn_entity_id : draft.turn.active_actor_id;
 }
 
-export function roundNumber(draft: AnyCombatDraft) {
-  if (draft.schema === 'dmb_combat_encounter_draft_v1') return draft.round;
-  return draft.turn.kind === 'ordered_rounds' ? draft.turn.round : null;
-}
+import {append,historyOf,match,roundNumber} from './mechanicalHistory';
+export {roundNumber} from './mechanicalHistory';
+type History = ReturnType<typeof historyOf>;
 
-function due(active: OngoingEffect[], timing: EffectInstruction['timing'], turn: string | null) {
+function due(h:History, number:number|null, active: OngoingEffect[], timing: EffectInstruction['timing'], turn: string | null) {
   const prompts: EffectPrompt[] = [];
   if (timing !== 'round' && !turn) return prompts;
+  const kind=timing==='round'?'round.end':timing==='start'?'turn.start':'turn.end';
+  // Departure may already have been recorded by a hold. Explicit round
+  // marks on roundless profiles always establish a new boundary.
+  let at=-1;
+  if (timing==='end' || (timing==='round' && number!==null)) {
+    for (let i=h.ticks.length-1;i>=0;i--) {
+      const prior=h.ticks[i];
+      if (prior.kind==='turn.start') break;
+      if (prior.kind===kind) {
+        if (prior.actor===turn && prior.number===number) at=i;
+        break;
+      }
+    }
+  }
+  if (at<0) at=append(h,kind,turn,number);
+  const spans=new Map(h.intervals.map(span=>[span.effect,span.began]));
+  const issued=new Set(h.decisions.filter(d=>d.at>=at).map(d=>JSON.stringify([d.effect,d.step,d.at,d.actor])));
   const expired = expiredIds(active);
   for (const effect of active) {
     if (expired.has(effect.id)) continue;
@@ -22,9 +38,16 @@ function due(active: OngoingEffect[], timing: EffectInstruction['timing'], turn:
     if (timing === 'round' && effect.round_queued) continue;
     effect.instructions.forEach((step, index) => {
       if (step.timing !== timing || (step.whose === 'source' && effect.source_id !== turn)) return;
-      for (const target of effect.target_ids) {
-        if (step.whose === 'target' && target !== turn) continue;
-        prompts.push({id:crypto.randomUUID(), actor_id:target, effect_id:effect.id,
+      const began=spans.get(effect.id);
+      // New work during an open hold is effective at application, while
+      // the original departure supplies the selector and remains unique.
+      const effective=Math.max(at,began??at);
+      for (const key of match(h,at,effect,index,Math.min(at,began??at))) {
+        const target=key[4];
+        if (issued.has(JSON.stringify([effect.id,index,effective,target]))) continue;
+        const id=crypto.randomUUID();
+        if (began!==undefined) h.decisions.push({id,actor:target,effect:effect.id,step:index,at:effective,result:'pending'});
+        prompts.push({id, actor_id:target, effect_id:effect.id,
           instruction_index:index, damage:null, dc:step.dc, amount:step.amount,
           instruction:step.instruction});
         if (prompts.length > 500) throw new Error('Too many simultaneous effects. Reduce the affected targets.');
@@ -44,8 +67,9 @@ export function prepareTurn<D extends AnyCombatDraft>(before:D, after:D): D | nu
   const from=actor(before);
   if (!from || before===after || state.cursor<state.processed) return null;
   const wraps=(roundNumber(after)??0)>(roundNumber(before)??0);
-  const ending=due(state.active,'end',from);
-  const rounding=wraps?due(state.active,'round',null):[];
+  const history=historyOf(state);
+  const ending=due(history,roundNumber(before),state.active,'end',from);
+  const rounding=wraps&&!ending.length?due(history,roundNumber(before),state.active,'round',null):[];
   if (!ending.length && !rounding.length) return null;
   const endIds=new Set(ending.map(row=>row.effect_id));
   const roundIds=new Set(rounding.map(row=>row.effect_id));
@@ -54,7 +78,7 @@ export function prepareTurn<D extends AnyCombatDraft>(before:D, after:D): D | nu
     ...(endIds.has(item.id)?{end_queued_for:from}:{}),
     ...(roundIds.has(item.id)?{round_queued:true}:{}),
   }));
-  return withEffects(before,{...state,active,pending:[...ending,...rounding]});
+  return withEffects(before,{...state,history,active,pending:[...ending,...rounding]});
 }
 
 /** Call only on explicit progression, never on render, Save, sorting or selection repair.
@@ -64,8 +88,7 @@ export function prepareTurn<D extends AnyCombatDraft>(before:D, after:D): D | nu
 export function effectBoundary<D extends AnyCombatDraft>(
   before: D, after: D, movement: 'next' | 'previous' | 'round' = 'next',
 ): D {
-  const state = before.effects;
-  if (!state || (!state.active.length && state.cursor === state.processed)) return after;
+  const state = before.effects ?? emptyEffects();
   const from = actor(before);
   const to = actor(after);
   if (movement === 'round') {
@@ -82,11 +105,12 @@ export function effectBoundary<D extends AnyCombatDraft>(
   if (movement !== 'round' && cursor <= state.processed) return withEffects(after, {...state, cursor});
 
   const closeRound = movement === 'round' || (roundNumber(after) ?? 0) > (roundNumber(before) ?? 0);
+  const history=historyOf(state);
   const pending = [...state.pending];
   let active = state.active;
-  if (movement !== 'round') pending.push(...due(active, 'end', from));
+  if (movement !== 'round') pending.push(...due(history,roundNumber(before),active, 'end', from));
   if (closeRound) {
-    pending.push(...due(active, 'round', null));
+    pending.push(...due(history,roundNumber(before),active, 'round', null));
     active = active.map(effect => effect.rounds_left
       ? {...effect, rounds_left:effect.rounds_left - 1} : effect);
   }
@@ -97,6 +121,6 @@ export function effectBoundary<D extends AnyCombatDraft>(
     if (closeRound) delete next.round_queued;
     return next;
   });
-  if (movement !== 'round') pending.push(...due(active, 'start', to));
-  return settleExpired(withEffects(after, {...state, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
+  if (movement !== 'round') pending.push(...due(history,roundNumber(after),active, 'start', to));
+  return settleExpired(withEffects(after, {...state, history, active, pending, cursor, processed:Math.max(cursor, state.processed)}));
 }
