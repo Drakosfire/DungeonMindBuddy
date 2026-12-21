@@ -44,11 +44,44 @@ function assistant(content: AssistantMessage["content"], stopReason: "stop" | "t
 
 const input = frames();
 let sequence = 0;
-function emit(event: string, digest?: string) {
-  process.stdout.write(JSON.stringify({ event, sequence: ++sequence, digest }) + "\n");
+function emit(event: string, digest?: string, input?: unknown) {
+  process.stdout.write(JSON.stringify({ event, sequence: ++sequence, digest, input }) + "\n");
 }
 class Cancelled extends Error {}
 class HostFailure extends Error {}
+
+function textEntries(messages: Message[]) {
+  return messages.map(m => {
+    if (m.role === "user" && typeof m.content === "string") return {role:m.role, content:m.content};
+    if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
+      return {role:m.role, content:m.content[0].text};
+    throw Error();
+  });
+}
+
+// Host fields are canonical JSON fragments. Keep evidence bytes (including
+// numeric precision) intact, and never interpret an excerpt as a message.
+function withField(parts: unknown, name: string, value: unknown) {
+  if (!parts || typeof parts !== "object" || Array.isArray(parts) || Object.hasOwn(parts, name)
+      || Object.values(parts).some(v => typeof v !== "string")) throw Error();
+  const all: Record<string, string> = {...parts, [name]: JSON.stringify(value)};
+  return "{" + Object.keys(all).sort().map(k => JSON.stringify(k) + ":" + all[k]).join(",") + "}";
+}
+
+function writerMessages(messages: Message[], material: unknown): Message[] {
+  fields(material, "work", "rules", "evidence");
+  if (typeof material.rules !== "string") throw Error();
+  const dialogue = textEntries(messages);
+  const question = dialogue.pop();
+  if (question?.role !== "user") throw Error();
+  // Preserve the existing World provider schema and attribution.
+  const history = dialogue.map(({role, content}) => ({content, role}));
+  return [
+    withField(material.work, "dialogue_reference", history),
+    material.rules,
+    withField(material.evidence, "user_question", question.content),
+  ].map(content => ({role: "user", content, timestamp: 0}));
+}
 
 async function invoke(start: unknown) {
   const named = !!start && typeof start === "object" && "offer" in start;
@@ -66,9 +99,9 @@ async function invoke(start: unknown) {
       : assistant([{ type: "text", text: entry.content }], "stop");
   });
   const controller = new AbortController();
-  async function ask(event: string, digest?: string) {
+  async function ask(event: string, digest?: string, projection?: unknown) {
     controller.signal.throwIfAborted();
-    emit(event, digest);
+    emit(event, digest, projection);
     const { value } = await input.next();
     fields(value, "sequence", "result");
     if (value.sequence !== sequence) throw Error();
@@ -88,27 +121,27 @@ async function invoke(start: unknown) {
         || new Set(menu).size !== menu.length) throw Error();
     let selection: { work: string | null; revision: boolean } | undefined;
     let finished = false;
+    let material: unknown;
+    const binding = () => digestOf([start.messages, menu, selection]);
     await runAgentLoop(prompts, { messages: [] }, {
       model,
+      prepareRequest: async () => {
+        if (selection) material = await ask("context", binding());
+      },
       // A synthetic decision completion must never enter the writer dialogue.
       transformContext: async messages => messages.slice(0, prompts.length),
-      convertToLlm: messages => messages,
+      convertToLlm: messages => selection ? writerMessages(messages, material) : messages,
       finishTurn: async ({message}) => {
         if (message.stopReason !== "stop" || !selection) throw Error();
         if (finished) return { action: "end" };
         if (selection.work === "discuss" && !selection.revision) return { action: "continue" };
-        if (await ask("handoff", digestOf([start.messages, menu, selection])) !== "transferred") throw Error();
+        if (await ask("handoff", binding()) !== "transferred") throw Error();
         finished = true;
         return { action: "end" };
       },
     }, async () => {}, controller.signal, async (_, context) => {
       if (finished) throw Error();
-      const dialogue = context.messages.map(m => {
-        if (m.role === "user" && typeof m.content === "string") return {role:m.role, content:m.content};
-        if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
-          return {role:m.role, content:m.content[0].text};
-        throw Error();
-      });
+      const dialogue = textEntries(context.messages);
       if (!selection) {
         const result = await ask("world", digestOf([dialogue, menu]));
         fields(result, "work", "revision");
@@ -117,7 +150,7 @@ async function invoke(start: unknown) {
           throw Error();
         selection = {work, revision};
       } else {
-        if (await ask("write", digestOf([dialogue, menu, selection])) !== "written") throw Error();
+        if (await ask("write", binding(), dialogue) !== "written") throw Error();
         finished = true;
       }
       const stream = createAssistantMessageEventStream();

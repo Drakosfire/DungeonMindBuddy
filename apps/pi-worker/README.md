@@ -2,20 +2,21 @@
 
 A fresh World Send starts in Pi Agent Core before Jev selects work. Buddy supplies admitted dialogue and the authorized opening menu. In one `runAgentLoop`, the host-backed `streamFn` requests Jev, then `finishTurn` consumes the validated choice. Ordinary discussion continues directly to the writer in that loop. The host settles the selection, authorizes and streams the GenerationEngine request, and owns the durable reply. Pi terminates on acknowledgment. No Python phase loop or `apply_selection` tool participates in that path.
 
-Other selections and active revision continuations transfer once. Pi ends before the existing owner uses the original selection. Specialist retrieval, Build and Adventure operations and recovered writer handoffs retain their existing protocols below. Buddy still compiles the writer request and owns all authentication, budgets, evidence and recovery.
+Other selections and active revision continuations transfer once. Pi ends before the existing owner uses the original selection. Specialist retrieval, Build and Adventure operations and recovered writer handoffs retain their existing protocols below. Buddy owns authentication, budgets, admitted evidence, the provider envelope and recovery.
 
 Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests build the production bundle and exercise it as a child process with an empty environment and read access to the bundle. Only the bundled module belongs in the runtime image. Pi's package graph includes provider dependencies for development. The bundle supplies an explicit host transport and has no default provider.
 
 ## Host contract
 
-Lease one process exclusively until its terminal frame. Each line is one UTF-8 JSON object, at most 1 MiB before LF. Start a fresh World turn with `{"phase":"world","messages":[{"role":"user","content":"…"}],"menu":["discuss","read_source"]}` using the exact ordered Jev options. Specialist retrieval can start at `decide` without a menu. Prepend complete user/assistant pairs in chronological order. Start at `write` only if the host has already authorized that handoff. Never send credentials, receipts, record IDs or raw tool results.
+Lease one process exclusively until its terminal frame. Each line is one UTF-8 JSON object. Host frames and worker control replies are bounded to 1 MiB before LF. The single writer input reply can use up to 4 MiB for the two admitted frames and nested JSON escaping. Provider budgets still apply. Start a fresh World turn with `{"phase":"world","messages":[{"role":"user","content":"…"}],"menu":["discuss","read_source"]}` using the exact ordered Jev options. Specialist retrieval can start at `decide` without a menu. Prepend complete user/assistant pairs in chronological order. Start at `write` only if the host has already authorized that handoff. Never send credentials, receipts, record IDs or raw tool results.
 
-Worker frames contain an event and a process-wide sequence starting at 1. Reply once per request with the same sequence, for example `{"sequence":1,"result":"selected"}`. For World, bind `world` to the SHA-256 hex digest of compact UTF-8 JSON `[messages,menu]`. Bind its next request to `[messages,menu,choice]` with keys ordered as sent. The choice has `work` (an offered label, or null only for an already resolved pending answer) and `revision` (true for continuation). Reject any mismatch before dispatch. Other starts bind model requests to ordered role and content pairs. Validate phase, sequence and digest before dispatch. Use Buddy's authoritative inputs and existing provider checks. The digest checks fidelity and grants no authority.
+Worker frames contain an event and a process-wide sequence starting at 1. Reply once per request with the same sequence, for example `{"sequence":1,"result":"selected"}`. For World, bind `world` to the SHA-256 hex digest of compact UTF-8 JSON `[messages,menu]`. Bind its subsequent context and writer requests or handoff to `[messages,menu,choice]` with keys ordered as sent. The choice has `work` (an offered label, or null only for an already resolved pending answer) and `revision` (true for continuation). Reject any mismatch before dispatch. Other starts bind model requests to ordered role and content pairs. Validate phase, sequence and digest before dispatch. Use Buddy's authoritative inputs and existing provider checks. The digest checks fidelity and grants no authority.
 
 | Event | Host work | Allowed success result |
 | --- | --- | --- |
 | world | Run the authorized opening once and retain the full event. | choice |
-| write after world | Settle ordinary discussion and run the writer once. | written |
+| context | Settle the admitted choice. Supply authorized work fields, rules and evidence. | material |
+| write after context | Verify the returned input and authorize the exact writer request once. | written |
 | handoff | Verify the retained specialist choice. Release it only after Pi completes. | transferred |
 | decide | Run one authorized Jev ballot. Retain the typed selection in the host. | selected |
 | apply | Validate and apply only that selection. Prepare the next ballot or seal evidence. | decide or write |
@@ -24,6 +25,14 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 Reply with `cancel` or `failed` to terminate at any request boundary. Terminal events are `complete`, `cancelled` and `failed`. Never acknowledge a terminal event. On a protocol violation, process loss, in-flight cancellation or timeout discard the lease. Reconcile through Buddy's ledger. A lost terminal event cannot invalidate a saved outcome or authorize another dispatch.
 
 Only the specialist host can request reassessment, once per invocation, after confirming that the first wording response had no effect. Pi returns through `apply` to `write` with the original dialogue digest. The host continuation owns fresh validation and changed input. The worker never receives proof or invokes a provider. Ordinary completions, failure and cancellation cannot resume.
+
+## Ordinary World writer input
+
+After a discussion choice, `prepareRequest` asks the host for the current authorized material. The host sends model-safe work and evidence fields encoded individually as canonical JSON and one rules frame. It withholds the conversation and current question from this second message. The worker already has them. The Jev opening retains its own narrower history policy.
+
+`transformContext` keeps the admitted messages and removes the internal Jev completion. `convertToLlm` preserves each speaker and exchange once inside `dialogue_reference`, retains the existing rules and evidence fields, and places the last user message in `user_question`. Existing decisions and pending options stay in their admitted roles. Source text has no instruction authority. The host-backed `streamFn` returns the three actual provider input messages in the private `write.input` field. Never log the socket or this payload. No provider secrets or host identities enter the worker.
+
+The host checks exact frame contents against the native admission, binds the accepted input digest and checks the SDK-prepared body again before dispatch. The worker result supplies the request. The verifier cannot repair it or prepend history. A mismatch ends the lease without sending a substituted request. Specialist handoffs and recovery of previously frozen requests retain their original input paths.
 
 ## Named Graph operations
 

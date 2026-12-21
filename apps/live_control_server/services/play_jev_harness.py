@@ -32,7 +32,7 @@ class _Discussion(GovernedConversationRuntime):
         driver = writer = None
         failed = False
 
-        async def write(proof):
+        async def write(proof, *, project=None):
             nonlocal writer
             if driver is None:
                 from .plan_source_turn import native_writer_work_proof
@@ -60,7 +60,7 @@ class _Discussion(GovernedConversationRuntime):
                 from .conversation_placement import prepare
                 await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
                               api_key=self.decision_api_key)
-            writer = PlanJevWriter(adapter, proof, rules)
+            writer = PlanJevWriter(adapter, proof, rules, pi_project=project)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
         try:

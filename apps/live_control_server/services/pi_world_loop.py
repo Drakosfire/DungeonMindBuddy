@@ -52,8 +52,10 @@ class _Worker:
             self.process.kill()
         self.process.wait()
 
-    def exchange(self, payload, expected, digest=None):
+    def exchange(self, payload, expected, digest=None, *, writer_input=False):
         """Require the exact next event before any corresponding host action."""
+        if len(payload) > 1024 * 1024:
+            raise PiUnavailable("Pi request exceeds the worker frame limit")
         self.channel.settimeout(_TIMEOUT)
         self.channel.sendall(payload + b"\n")
         self.sequence += 1
@@ -64,18 +66,33 @@ class _Worker:
         wanted = {_encode({"event": name, "sequence": self.sequence, **binding}) + b"\n": name
                   for name in events}
         deadline = monotonic() + _TIMEOUT
-        received = b""
-        while received not in wanted:
+        received = bytearray()
+        # The writer returns both bounded inputs. Embedding dialogue as JSON
+        # in the provider's content string can double its escaping.
+        limit = (4 if writer_input else 1) * 1024 * 1024
+        while True:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise PiUnavailable("Pi worker timed out")
             self.channel.settimeout(remaining)
-            chunk = self.channel.recv(256)
-            received += chunk
-            if not chunk or not any(frame.startswith(received) for frame in wanted):
+            chunk = self.channel.recv(65536 if writer_input else 256)
+            received.extend(chunk)
+            if not chunk or len(received) > limit + 1:
                 raise PiUnavailable("Pi worker lost or returned an invalid event")
-
-        return wanted[received]
+            if not writer_input and not any(frame.startswith(received) for frame in wanted):
+                raise PiUnavailable("Pi worker returned an invalid event")
+            if b"\n" in chunk:
+                break
+        if writer_input:
+            try:
+                messages = json.loads(received.decode("utf-8"))["input"]
+                frame = {"event": "write", "sequence": self.sequence, **binding, "input": messages}
+                if isinstance(messages, list) and received == _encode(frame) + b"\n":
+                    return messages
+            except (ValueError, KeyError, TypeError, RecursionError):
+                pass
+            raise PiUnavailable("Invalid Pi writer input")
+        return wanted[bytes(received)]
 
     def reply(self, result, expected, digest=None):
         return self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
@@ -172,8 +189,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected):
             _stop(worker, exc)
             raise
         with measure("pi_world_selection"):
-            request = worker.reply(choice, ("handoff", "write"),
-                                   sha256(_encode([messages, menu, choice])).hexdigest())
+            binding = sha256(_encode([messages, menu, choice])).hexdigest()
+            request = worker.reply(choice, ("handoff", "context"), binding)
         if request == "handoff":
             if work == "discuss" and not choice["revision"]:
                 raise PiUnavailable("Ordinary discussion cannot be transferred")
@@ -187,8 +204,21 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected):
             rounds.apply()
             if rounds.current is not None:
                 raise PiUnavailable("Unfinished retrieval cannot write")
+            projected = False
+
+            def project(material):
+                nonlocal projected
+                if projected:
+                    raise PiUnavailable("Duplicate World writer request")
+                projected = True
+                with measure("pi_world_projection"):
+                    return worker.exchange(_encode({"sequence": worker.sequence, "result": material}),
+                                           "write", binding, writer_input=True)
+
             with measure("pi_world_write"):
-                completed = await deliver()
+                completed = await deliver(project)
+            if not projected:
+                raise PiUnavailable("Missing Pi writer input")
             if isinstance(completed, RevisionReassessment):
                 raise PiUnavailable("Discussion cannot reopen a revision")
         except BaseException as exc:
@@ -213,7 +243,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
             await rounds.close()
         await compare(adapter, opening, transport=transport, api_key=api_key)
 
-    async def deliver():
+    async def deliver(project=None):
         if rounds is not None:
             await rounds.close()
         from application_state.agent_conversation.revision_replay import recalled
@@ -221,7 +251,8 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         if events and recalled(events[-1]):
             from .revision_selection import complete_replay
             return complete_replay(adapter)
-        return await write(driver.measured_proof() if driver is not None else None)
+        proof = driver.measured_proof() if driver is not None else None
+        return await write(proof, project=project) if project is not None else await write(proof)
 
     try:
         parent = getattr(getattr(rounds, "current", None), "parent", None)

@@ -73,6 +73,36 @@ Use `prepareRequest`, `transformContext` and `convertToLlm` to project the host-
 
 **Proof.** Compare the admitted material, model-facing request and restored reply. Detect omitted corrections, duplicated history, changed speakers and injected source instructions. Keep private text in protected evidence. Verify ordinary chat still uses the same call budget. Show a useful creative response that keeps an unresolved choice open through a page switch and reload.
 
+#### Slice 2 evidence · 21 December 2026
+
+**Execution.** On a fresh ordinary World discussion the [worker](../../apps/pi-worker/README.md#ordinary-world-writer-input) now emits `world → context → write → complete`. Pi projects the admitted exchanges and current question alongside authorized work, rules and evidence. Its actual three input messages reach GenerationEngine. The [writer](../../apps/live_control_server/services/plan_jev_writer.py) skips its separate history builder on this path. Buddy still checks the native proof, exact message contents, request identity, body and budget. Jev opening policy, the saved format, specialist handoffs and replay are unchanged.
+
+**Local demonstration.** Used the normal browser composer, hosted test identity in a disposable World, real worker and configured providers. No registered surface actions, attached work or usable Adventure editor. General World choices remained available. Atlas used the existing Players slot with a test registration only. The displaced phase dispatcher and history reader were set to fail during ordinary composition. At each Send the worker admission matched the full visible prefix and current message. The returned projection matched the prepared SDK input. Each prior exchange appeared once with its original speakers. All five replies matched the saved text and restored in sequence. The browser reloaded on Combat Tracker and again after the Atlas answer.
+
+| Send | Observed result with Pi | First prose / complete, ms | Jev input / output | Luna input / output |
+|---|---|---:|---:|---:|
+| Home | Two possible causes for a village disappearing one winter night | 1,655 / 3,049 | 575 / 66 | 880 / 253 |
+| Adventure | Changed to a traveling market. Kept both causes open and ruled out deaths. | 1,712 / 3,043 | 840 / 66 | 1,389 / 349 |
+| Graph | Signs point to an empty road. Follow the frost or warn the traders. | 1,204 / 2,117 | 1,059 / 66 | 1,596 / 214 |
+| Combat Tracker | A token theft could prompt a fight or negotiation without settling either cause. | 1,185 / 2,321 | 1,187 / 66 | 1,715 / 209 |
+| Atlas | Recalled the market and no deaths. Left the hidden road and spirit exchange open. | 2,161 / 2,493 | 1,093 / 66 | 1,857 / 261 |
+
+**Content caveat.** Buddy also described everyone returning safely by dawn as settled. The GM ruled out deaths. The stronger claim came from Buddy. The request preserved the distinction in speakers. Accurate delivery alone cannot establish that the model respected every attribution.
+
+**Measurements.** One pass on the Slice 1 implementation at `d2802fdea1f`, then one on Slice 2. Identical GM messages and navigation. The first parsed writer requests matched exactly. Later replies and thus follow-up inputs differed. Both passes used one Jev 1.14.0 and one GPT-6 Luna call per Send, one completed saved reply at attempt one, zero draft exchanges, source discovery, unrequested effects or duplicate dispatches.
+
+| Five-turn observations | Slice 1 | Slice 2 |
+|---|---:|---:|
+| Median submit to visible prose / completed row, ms | 2,159 / 2,902 | 1,655 / 2,493 |
+| Median writer packet composition, ms | 3.22 | 4.05 |
+| Median recorded Jev / Luna call, ms | 390 / 2,334 | 369 / 2,041 |
+| Total Jev input / output tokens | 4,288 / 330 | 4,754 / 330 |
+| Total Luna uncached input / cached input / output tokens | 6,914 / 0 / 1,166 | 7,437 / 0 / 1,286 |
+
+Requested and returned model IDs matched. Jev cache split and monetary costs were unavailable. Composition includes the new Pi projection exchange. Browser times use form submission and rendered DOM state. These short runs do not establish a speed improvement. Keep private request material in protected evidence.
+
+**Controlled verification.** With identical scripted replies all five parsed SDK requests matched the previous implementation. [Worker tests](../../apps/pi-worker/worker.test.mjs) cover role order, pending choices, untrusted source text, malformed context and cancellation. [Bridge tests](../../tests/test_pi_world_loop.py) change speakers, omit a correction, repeat an exchange, substitute foreign text, inject an instruction or unauthorized evidence and alter the current question. Invalid inputs stop before dispatch. [Application tests](../../tests/test_plan_jev_harness.py) check the real SDK authorization boundary with a modified body and matching recomputed digest, including a modified in-memory message list. No qualification or deployment is implied.
+
 ### 3. Let an observation change the next step
 
 Expose existing conversation, registered context and authorized World reads as typed `AgentTool` calls. Let the reasoning model request a bounded read when it discovers a missing fact. Replace the unconditional final-writer assumption on that path. Return the observation to the same loop. Use `prepareNextTurn` to refresh permitted moves and `finishTurn` to enforce stopping conditions. Resolve evidence needs before streaming final claims. The shared retrieval scheduler retains its internal search and citation policy.
