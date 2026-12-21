@@ -1129,6 +1129,63 @@ it("announces a verified New only once without any World or thread data",async()
   expect(peer.post).toHaveBeenCalledTimes(1);
 });
 
+const peerKey="buddy-conversation-selection";
+function storageHint(value:string|null,key=peerKey) {
+  return act(async()=>{window.dispatchEvent(new StorageEvent("storage",{key,newValue:value,storageArea:localStorage}));});
+}
+
+it.each(["sent","missing","failed","blocked"])("keeps New independent of peer notification (%s)",async mode=>{
+  const peer=peerChannel();
+  if (mode==="missing") vi.stubGlobal("BroadcastChannel",undefined);
+  if (mode==="failed") peer.post.mockImplementation(()=>{throw new Error("not connected");});
+  const write=Storage.prototype.setItem;
+  const spy=vi.spyOn(Storage.prototype,"setItem").mockImplementation(function(this:Storage,key,value) {
+    if (key===peerKey && mode==="blocked") throw new Error("storage blocked");
+    write.call(this,key,value);
+  });
+  try {
+    render(fourth());
+    const button=screen.getByRole("button",{name:"New conversation"});
+    await waitFor(()=>expect(button).toBeEnabled());
+    expect(spy.mock.calls.some(([key])=>key===peerKey)).toBe(false);
+    fireEvent.click(button);
+    await waitFor(()=>expect(spy.mock.calls.filter(([key])=>key===peerKey)).toEqual([
+      [peerKey,mode==="sent" || mode==="blocked" ? "broadcast" : "refresh"],
+    ]));
+    expect(localStorage.getItem(peerKey)).toBeNull();
+    expect(peer.post).toHaveBeenCalledTimes(mode==="missing"?0:1);
+    send("Where does the bridge lead?");
+    await screen.findByText("Reply saved.");
+    expect(requests).toHaveLength(1);
+    expect(requests[0].conversation_baseline.expected_pointer_revision).toBe(4);
+  } finally {spy.mockRestore();}
+});
+
+it.each(["receiver","sender","both"])("follows a verified storage hint when the channel is missing at %s",async mode=>{
+  const peer=peerChannel();
+  if (mode!=="sender") vi.stubGlobal("BroadcastChannel",undefined);
+  render(fourth());
+  send("Imagine a traveler.");
+  await screen.findByText("Reply saved.");
+  const created=await switchFromAnotherTab();
+  history.mockClear();
+  await storageHint(created.conversation_id);
+  await storageHint("refresh","unrelated");
+  if (mode==="sender") await storageHint("broadcast");
+  expect(history).not.toHaveBeenCalled();
+  await storageHint(mode==="receiver" ? "broadcast" : "refresh");
+  await storageHint(null);
+  expect(history).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Reply 1")).toBeNull();
+  expect(peer.post).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+  send("Make the crossing dangerous.",true);
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(2);
+  expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+});
+
 function switchFromAnotherTab() {
   return vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
     schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
