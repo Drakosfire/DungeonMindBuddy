@@ -1,4 +1,4 @@
-import {checkpoint,endEffect} from './effectResolution';
+import {checkpoint,endFromRow,endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -359,4 +359,32 @@ it('reconciles only recorded turns and separates assumptions from current decisi
   expect(applyTimed(draft,grapple,undefined,null,true,{},false).effects!.pending).toHaveLength(1);
   expect(applyTimed(draft,grapple,undefined,null,false,{},false).effects!.pending).toHaveLength(0);
   expect(draft.effects!.history!.decisions).toEqual([]);
+});
+
+it('preserves the other targets, their checks and concentration through a partial end',()=>{
+  const shared={...focus,target_ids:['wolf','target','caster'],summon_ids:['wolf'],rounds_left:3,
+    instructions:[{...damage,whose:'source' as const,timing:'end' as const}]};
+  const cast=beginEffect(encounter(),shared);
+  const held=prepareTurn(cast,stepCombatTurn(cast,'next'))!;
+  expect(held.effects!.pending).toHaveLength(3);
+  const released=endFromRow(held,shared.id,'wolf');
+  expect(()=>endFromRow(released,shared.id,'wolf')).toThrow(/no longer affected/);
+  expect(held.effects!.active[0].target_ids).toHaveLength(3);
+  expect(released.effects!.active[0]).toEqual({...held.effects!.active[0],target_ids:['target','caster']});
+  expect(released.effects!.pending).toEqual(held.effects!.pending.filter(p=>p.actor_id!=='wolf'));
+  const h=released.effects!.history!;
+  expect(h.intervals[1]).toMatchObject({began:h.intervals[0].began,targets:['wolf'],ended:expect.any(Number)});
+  expect(h.decisions.find(d=>d.actor==='wolf')).toMatchObject({result:'cancelled',effect:h.intervals[1].effect});
+  const restored=JSON.parse(JSON.stringify(released));
+  const closed=endFromRow(restored,shared.id,'caster');
+  expect(closed.effects.active).toHaveLength(0);
+  expect(closed.effects.pending).toHaveLength(0);
+});
+
+it('releases targets without history and cleans up the last recipient',()=>{
+  const shared={...focus,target_ids:['wolf','target'],summon_ids:[]};
+  const cast=checkpoint(beginEffect(encounter(),shared));
+  const one=endFromRow(cast,shared.id,'wolf');
+  expect(one.effects!.active[0].target_ids).toEqual(['target']);
+  expect(endFromRow(one,shared.id,'target').effects!.active).toHaveLength(0);
 });

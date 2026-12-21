@@ -212,3 +212,16 @@ it('casts from the accepted occurrence only after selecting targets and a starti
   await waitFor(()=>expect(close).toHaveBeenCalledTimes(1));
   expect(spend).toHaveBeenCalledWith(scene,expect.objectContaining({pools:[expect.objectContaining({remaining:1})]}),true);
 });
+
+import {useEffectControls} from './useEffectControls';
+
+it('distinguishes the caster’s whole cast from their own target pill',()=>{
+  const cast=applyPool(scene,actor,staged,'cast',2,['foe',actor.id]);
+  function Row(){
+    return useEffectControls(cast,false,()=>true).row(actor.id);
+  }
+  render(<Row/>);
+  expect(screen.getByText('◇ Sleep (cast)')).toBeTruthy();
+  expect(screen.getByLabelText('End Sleep for all targets from '+actor.name)).toBeTruthy();
+  expect(screen.getByLabelText('End Sleep for '+actor.name)).toBeTruthy();
+});

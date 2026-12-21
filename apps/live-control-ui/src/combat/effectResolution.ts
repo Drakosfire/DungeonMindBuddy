@@ -1,4 +1,4 @@
-import {activate,terminate,roundNumber} from './mechanicalHistory';
+import {append,historyOf,activate,terminate,roundNumber} from './mechanicalHistory';
 import {isEffectShape} from './validateCombatRecovery';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {adjustManualResource} from './ManualCombatState';
@@ -38,6 +38,45 @@ export function endEffect<D extends AnyCombatDraft>(draft: D, id: string): D {
   if(item?.stages && item.owner_id && !next.effects?.active.some(e=>e.owner_id===item.owner_id))
     return settleExpired(removeBranch(next,item.owner_id));
   return settleExpired(next);
+}
+
+/** The source controls the whole cast. A recipient can leave a shared effect. */
+export function endsOnlyTarget(item: OngoingEffect, actor: string) {
+  return item.source_id !== actor && item.target_ids.includes(actor) && item.target_ids.length > 1;
+}
+
+export function endFromRow<D extends AnyCombatDraft>(draft: D, id: string, actor: string): D {
+  const state = draft.effects;
+  const item = state?.active.find(row => row.id === id);
+  if (!state || !item) throw new Error('Effect no longer active.');
+  if (item.source_id !== actor && !item.target_ids.includes(actor) &&
+      (item.target_ids.length || !item.summon_ids.includes(actor))) {
+    throw new Error('This creature is no longer affected.');
+  }
+  if (!endsOnlyTarget(item,actor)) return endEffect(draft,id);
+
+  const targets = item.target_ids.filter(target => target !== actor);
+  const active = state.active.map(row => row === item ? {...row,target_ids:targets} : row);
+  const pending = state.pending.filter(row => row.effect_id !== id || row.actor_id !== actor);
+  const history = state.history && historyOf(state);
+  const span = history?.intervals.find(i => i.effect === id);
+  if (history && span) {
+    // Each lifetime owns its decisions and must match its live target list.
+    // Record the departing target separately at the original fictional start.
+    const archived = crypto.randomUUID();
+    const round = roundNumber(draft);
+    history.intervals = history.intervals.map(i => i === span ? {...i,targets} : i);
+    history.intervals.push({...span,effect:archived,targets:[actor],
+      applied:append(history,'effect.applied',item.source_id,round),
+      ended:append(history,'effect.ended',item.source_id,round)});
+    history.decisions = history.decisions.map(d => d.effect === id && d.actor === actor
+      ? {...d,effect:archived,result:d.result === 'pending' ? 'cancelled' : d.result} : d);
+  }
+  const next = record({...state,active,pending,...(history?{history}:{})}, {
+    id:crypto.randomUUID(),effect_name:item.name,actor_name:draft.entities.find(a=>a.id===actor)!.name,
+    result:'ended',instruction:'Ended for this target',value:null,
+  });
+  return settleExpired(withEffects(draft,next));
 }
 
 function removeBranch<D extends AnyCombatDraft>(draft: D, id: string): D {
