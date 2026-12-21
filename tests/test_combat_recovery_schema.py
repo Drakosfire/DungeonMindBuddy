@@ -26,3 +26,17 @@ def test_local_companion_reference_survives_draft_round_trip():
     restored = CombatEncounterDraft.model_validate_json(draft.model_dump_json(by_alias=True))
     assert restored.entities[1].companion_card.model_dump() == card
     assert "companion_card" not in restored.entities[0].model_dump()
+
+
+def test_recipient_save_scope_preserves_legacy_boolean_values():
+    import pytest
+    from application_state.combat_encounters.effects import EffectInstruction
+
+    fields = dict(action="save", timing="end", whose="target", instruction="Resist", amount="", dc=12)
+    for scope in (True, False, "recipient"):
+        step = EffectInstruction(**fields, ends_on_success=scope)
+        assert json.loads(step.model_dump_json())["ends_on_success"] == scope
+    with pytest.raises(ValueError):
+        EffectInstruction(**fields, ends_on_success="unknown")
+    with pytest.raises(ValueError):
+        EffectInstruction(**{**fields, "action": "damage"}, ends_on_success="recipient")

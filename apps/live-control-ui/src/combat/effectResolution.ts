@@ -55,9 +55,18 @@ export function endFromRow<D extends AnyCombatDraft>(draft: D, id: string, actor
   }
   if (!endsOnlyTarget(item,actor)) return endEffect(draft,id);
 
+  return releaseRecipient(draft,id,actor);
+}
+
+// A save releases its recipient even when that actor also created the effect.
+export function releaseRecipient<D extends AnyCombatDraft>(draft:D,id:string,actor:string,stopAfter?:number):D {
+  const state=draft.effects;
+  const item=state?.active.find(row=>row.id===id);
+  if(!state||!item?.target_ids.includes(actor)) throw new Error('This creature is no longer affected.');
+  if(item.target_ids.length===1) return endEffect(draft,id);
   const targets = item.target_ids.filter(target => target !== actor);
   const active = state.active.map(row => row === item ? {...row,target_ids:targets} : row);
-  const pending = state.pending.filter(row => row.effect_id !== id || row.actor_id !== actor);
+  const pending = state.pending.filter(row => row.effect_id !== id || row.actor_id !== actor || row.instruction_index === null);
   const history = state.history && historyOf(state);
   const span = history?.intervals.find(i => i.effect === id);
   if (history && span) {
@@ -67,6 +76,7 @@ export function endFromRow<D extends AnyCombatDraft>(draft: D, id: string, actor
     const round = roundNumber(draft);
     history.intervals = history.intervals.map(i => i === span ? {...i,targets} : i);
     history.intervals.push({...span,effect:archived,targets:[actor],
+      ...(stopAfter===undefined?{}:{stop_after:stopAfter}),
       applied:append(history,'effect.applied',item.source_id,round),
       ended:append(history,'effect.ended',item.source_id,round)});
     history.decisions = history.decisions.map(d => d.effect === id && d.actor === actor
@@ -211,6 +221,10 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
         {end_queued_for:row.actor_id}:{})
     });
     return settleExpired(withEffects(base,{...updated,active}));
+  }
+  if(result==='success' && row.instruction_index!==null &&
+      parent.instructions[row.instruction_index].ends_on_success==='recipient'){
+    return releaseRecipient(base,parent.id,row.actor_id);
   }
   const ends = row.instruction_index === null ? result === 'failure'
     : result === 'success' && parent.instructions[row.instruction_index].ends_on_success;

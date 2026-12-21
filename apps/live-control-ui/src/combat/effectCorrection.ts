@@ -1,6 +1,6 @@
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import type {OngoingEffect,DecisionRecord,EffectPrompt} from './ongoingEffects';
-import {beginEffect,endEffect,withEffects} from './effectResolution';
+import {beginEffect,endEffect,releaseRecipient,withEffects} from './effectResolution';
 import {match} from './mechanicalHistory';
 
 export type Missed = {key:string; at:number; actor:string; step:number; current:boolean};
@@ -35,6 +35,23 @@ export function preview(draft:AnyCombatDraft,item:OngoingEffect,began:number|nul
   return {rows,remaining,expired,expiration};
 }
 
+// Share the cutoff calculation between the editor and committed history.
+export function reviewRows(rows:Missed[],item:OngoingEffect,answers:Record<string,Outcome>) {
+  const released=new Map<string,number>();
+  const relevant:Missed[]=[];
+  for(const row of rows){
+    if(released.has(row.actor))continue;
+    relevant.push(row);
+    if(row.current||answers[row.key]!=='success')continue;
+    const scope=item.instructions[row.step].ends_on_success;
+    if(!scope)continue;
+    if(scope===true||released.size+1===item.target_ids.length)
+      return {relevant,released,ended:true};
+    released.set(row.actor,row.at);
+  }
+  return {relevant,released,ended:false};
+}
+
 export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:string|undefined,
     began:number|null,now:boolean,answers:Record<string,Outcome>,assume:boolean) {
   const h=draft.effects?.history;
@@ -58,8 +75,8 @@ export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:strin
   });
   const pending:EffectPrompt[]=[];
   const records:DecisionRecord[]=[];
-  let ended=false;
-  for(const row of rows){
+  const {relevant,released,ended}=reviewRows(rows,item,assume?{}:answers);
+  for(const row of relevant){
     const instruction=item.instructions[row.step];
     const result:Outcome=row.current?'pending':assume?'assumed':answers[row.key];
     if(!result || (!row.current && result==='pending'))throw new Error('Review the missed checks or assume still active.');
@@ -67,11 +84,11 @@ export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:strin
     records.push({id,effect:item.id,actor:row.actor,step:row.step,at:row.at,result});
     if(result==='pending')pending.push({id,effect_id:item.id,actor_id:row.actor,instruction_index:row.step,
       instruction:instruction.instruction,dc:instruction.dc,amount:instruction.amount,damage:null});
-    if(result==='success' && instruction.ends_on_success){ended=true;break;}
   }
   if(expired && pending.length)throw new Error('Resolve the open round before correcting this duration.');
-  const next=withEffects(started,{...state,history:{...history,decisions:[...history.decisions,...records]},
+  let next=withEffects(started,{...state,history:{...history,decisions:[...history.decisions,...records]},
     pending:[...state.pending,...pending]});
+  for(const [actor,at] of released) next=releaseRecipient(next,item.id,actor,at);
   if(!ended&&!expired)return next;
   const closed=endEffect(next,item.id);
   const final=closed.effects!;
