@@ -1077,6 +1077,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 raise httpx2.ReadTimeout('Synthetic ambiguous Play controller outcome',request=request)
             body=json.loads(request.content)
             opening=body["state"].get("surface")=="play"
+            if opening:
+                assert starts == ["world"] * (1 + len(self.calls))
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
@@ -1143,7 +1145,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
     def observe_start(worker, payload, expected, digest=None):
         result = exchange(worker, payload, expected, digest)
-        if b'"phase":' in payload:
+        frame = json.loads(payload)
+        if "phase" in frame:
+            if frame["phase"] == "world":
+                assert len(frame["session"]) == 64 and "proposals" not in frame
             starts.append(result)
         return result
 
@@ -1253,7 +1258,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert refused.value.code == 'native_source_access_denied'
         assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
-    assert starts == (["choose", "revision_write"] if recover_writer else ["choose"])
+    assert starts == (["world", "revision_write"] if recover_writer else ["world"])
     if recover_writer:
         assert wire.adapter.turn.attempt == interrupted.attempt
         prefix = interrupted.graph_context_execution.events
@@ -1453,7 +1458,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 assert history_row.play_context.settled_world_graph == response.play_context.settled_world_graph
     if mode=='work':
         followup=request.model_copy(update={'turn_id':str(uuid4()),'message':'Continue from my previous request.'})
+        assert starts == ["world"]  # replay did not start a second agent
         next_reply=execute_agent_turn(followup,**kwargs)
+        assert starts == ["world", "world"]
         assert next_reply.answer.status=='ok'
         state=json.loads(decisions.calls[-1].content)['state']
         assert state['prior_dialogue']==[dict(role='user',content=request.message),

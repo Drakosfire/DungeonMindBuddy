@@ -376,9 +376,16 @@ class PlanJevDispatch:
             **navigation)
         return dispatch
 
+    @property
+    def session_opening(self):
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+        return type(self.parent) is NativePlayIntentDecisionInputV1
+
     def world_menu(self):
         """Give Pi the exact labels of the opening we will authorize and send."""
-        if self._world_request is not None or not getattr(self.parent, "world_opening_version", None):
+        session = self.session_opening
+        if self._world_request is not None or not (session or getattr(self.parent, "world_opening_version", None)
+                                                   or getattr(self.parent, "opening_menu", None)):
             raise ValueError("World opening requires a fresh ballot")
         self._world_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
         from application_state.agent_conversation.surface_action_catalog import (
@@ -390,7 +397,8 @@ class PlanJevDispatch:
         from application_state.agent_conversation.surface_action_catalog import (
             ACCENT_PREVIEWS, CAPABILITIES, EDITABLE_CHAT,
         )
-        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k == EDITABLE_CHAT)
+        session_responses = ("clarify_request", "play_edit", "different_destination") if session else ()
+        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k == EDITABLE_CHAT or k in session_responses)
         actions = []
         pending = getattr(getattr(self.adapter.request, "_admission", None), "question_capability", None)
         for capability in CAPABILITIES.values():
