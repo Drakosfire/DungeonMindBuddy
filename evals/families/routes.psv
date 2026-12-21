@@ -1,0 +1,23 @@
+B01|voice|adapt|npc-voice style
+B02|campaign|adapt|campaign-identity campaign-time
+B02|temporal|restricted|temporal_shadow_holdout temporal_shadow_holdout_v2 temporal_shadow_holdout_v3 temporal_shadow_holdout_v4 temporal_shadow_holdout_v5 temporal_shadow_holdout_v6 temporal_shadow_holdout_v7 temporal_shadow_holdout_v8 temporal_shadow_holdout_v9 temporal_shadow_holdout_v10 temporal_shadow_holdout_v11 temporal_shadow_holdout_v12 temporal_shadow_holdout_v13 temporal_shadow_holdout_v14 temporal_shadow_holdout_v15
+B02|planning|adapt|c1s4-prep
+B03|breadcrumbs|adapt|breadcrumbs-c1s1 breadcrumbs-c1s2 breadcrumbs-c1s3 breadcrumbs-c1s13 breadcrumbs-c2s20
+B03|corpus|adapt|longmont-c1-qa mirathorn-council mirathorn-worldbuilding mirathorn-worldbuilding-gm
+B03|controller|diagnostic|controller-challenge controller-coverage controller-explicit controller-question-only
+B03|negative|diagnostic|negative-development negative-h5
+B03|negative|restricted|negative-heldout-draft
+B03|retrieval|adapt|shared-retrieval forest
+B03|mpnet|archive|mpnet-k0 mpnet-k10 mpnet-k20 mpnet-k30 mpnet-k40 mpnet-k50
+B04|decisions|diagnostic|cases cases-v2 build-source-followup-cases
+B04|follow-up|diagnostic|draft-cases expanded-cases
+B04|utterance|diagnostic|fresh instructions public north-gate
+B04|mounted|adapt|mounted workflow
+B04|surface|diagnostic|surface-cohort surface-cohort-play-handoff-fixtures surface-image-intent surface-probe
+B04|surface|restricted|surface-image-intent-holdout
+B05|authoring|adapt|PA initial semantic-block
+B05|continuation|regression|DO-IT
+B05|conversation|adapt|conversation-image long-chat-page
+B06|graph|adapt|canon graph-gold graph-memory crawl c2s23-hub-world
+B07|workflow|adapt|adventure AW planner c2s23-prep c2s23-prep-read-only c2s24-projection c2s24-projection-retrieval
+B08|extraction|adapt|ocr session_events_extraction session_recap_ingest session_recap_timeline_append session_recap_timeline_pass stage_c_npc_candidates stage_d_entity_resolution
