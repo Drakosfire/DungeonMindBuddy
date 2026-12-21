@@ -473,6 +473,21 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
                   result="applied", value=3)
     state = dict(active=[effect], pending=[check, repeat], recent=[result], cursor=2,
                  processed=3, review_summons=[])
+    history = dict(version=1, stream="run", ticks=[
+        dict(id="apply", kind="effect.applied", actor="crew-a", number=1),
+        dict(id="end", kind="turn.end", actor="crew-a", number=1)],
+        intervals=[dict(effect="a", name="Focus", source="crew-a", targets=["crew-a"],
+                        applied=0, began=0, ended=None)],
+        decisions=[dict(id="repeat", effect="a", step=0, at=1, actor="crew-a", result="pending")])
+    legacy = type(draft).model_validate(dict(payload, effects=state))
+    assert "history" not in legacy.effects.model_dump()
+    for invalid in [dict(decisions=[]), dict(decisions=[dict(history["decisions"][0],step=1)]),
+                    dict(ticks=history["ticks"] * 2), dict(decisions=history["decisions"] * 2),
+                    dict(intervals=[dict(history["intervals"][0], began=1)]),
+                    dict(decisions=[dict(history["decisions"][0], result="success")])]:
+        with pytest.raises(ValidationError):
+            type(draft).model_validate(dict(payload, effects=dict(state, history={**history, **invalid})))
+    state["history"] = history
     payload["effects"] = state
     reopened = type(draft).model_validate_json(json.dumps(payload))
     assert reopened.model_dump(mode="json", by_alias=True) == payload
@@ -484,6 +499,7 @@ def test_effect_draft_preserves_checks_and_rejects_invalid_links(manual):
     assert mapping["crew-a"] != "crew-a"
     assert fresh.effects.active[0].source_id == mapping["crew-a"]
     assert fresh.effects.active[0].target_ids == [mapping["crew-a"]]
+    assert fresh.effects.history is None
     assert fresh.effects.active[0].end_queued_for is None
     assert fresh.effects.active[0].round_queued is False
     assert fresh.effects.pending == fresh.effects.recent == []

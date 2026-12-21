@@ -281,3 +281,24 @@ it('holds the outgoing actor through saves, follow-up concentration and round cl
   const back=step(step(moved));
   expect(prepareTurn(back,next(back))!.effects!.pending).toHaveLength(2);
 });
+
+it('recovers a bound mechanical prompt and rejects inconsistent local history',()=>{
+  const state=due(burn);
+  state.history={version:1,stream:'one',ticks:[
+    {id:'a',kind:'effect.applied',actor:burn.source_id,number:1},
+    {id:'b',kind:'turn.start',actor:'caster',number:1}],
+    intervals:[{effect:burn.id,source:burn.source_id,name:burn.name,targets:['caster'],applied:0,began:0,ended:null}],
+    decisions:[{id:'once',effect:burn.id,step:0,actor:'caster',at:1,result:'pending'}]};
+  expect(withEffects(encounter(),JSON.parse(JSON.stringify(state))).effects).toEqual(state);
+  const saved=state.history.decisions.pop()!;
+  expect(()=>withEffects(encounter(),state)).toThrow();
+  state.history.decisions.push(saved);
+  saved.step=1;
+  expect(()=>withEffects(encounter(),state)).toThrow();
+  saved.step=0;
+  state.history.decisions[0].result='applied';
+  expect(()=>withEffects(encounter(),state)).toThrow();
+  state.history.decisions[0].result='pending';
+  state.history.ticks[1].id='a';
+  expect(()=>withEffects(encounter(),state)).toThrow();
+});

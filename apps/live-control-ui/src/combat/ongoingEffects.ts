@@ -104,7 +104,62 @@ export interface EffectReceipt {
   value: number | null;
 }
 
+export type Boundary = {
+  id: string;
+  kind: 'turn.start' | 'turn.end' | 'round.end' | 'effect.applied' | 'effect.ended';
+  actor: string | null;
+  number: number | null;
+};
+export type Lifetime = {
+  effect: string; name: string; source: string; targets: string[];
+  applied: number; began: number; ended: number | null;
+};
+export type DecisionRecord = {
+  id: string; effect: string; step: number; at: number; actor: string;
+  result: 'pending' | 'success' | 'failure' | 'applied' | 'skipped' | 'assumed' | 'cancelled';
+};
+export type MechanicalHistory = {
+  version: 1; stream: string; ticks: Boundary[]; intervals: Lifetime[]; decisions: DecisionRecord[];
+};
+
+function validHistory(state: EncounterEffects, history: MechanicalHistory) {
+  const {ticks, intervals, decisions} = history;
+  if (new Set(ticks.map(t=>t.id)).size !== ticks.length ||
+      ticks.some(t=>(t.kind==='round.end') !== (t.actor===null))) return false;
+  if (new Set(intervals.map(i=>i.effect)).size !== intervals.length) return false;
+  if (new Set(intervals.map(i=>i.applied)).size !== intervals.length) return false;
+  const live=new Map(state.active.map(a=>[a.id,a]));
+  const spans = new Map(intervals.map(i=>[i.effect,i]));
+  for (const i of intervals) {
+    if (i.began>i.applied || ticks[i.applied]?.kind!=='effect.applied' ||
+        ticks[i.applied].actor!==i.source || new Set(i.targets).size!==i.targets.length) return false;
+    const active=state.active.find(a=>a.id===i.effect);
+    if (i.ended===null) {
+      if (!active || active.source_id!==i.source || JSON.stringify(active.target_ids)!==JSON.stringify(i.targets)) return false;
+    } else if (active || i.ended<i.began || ticks[i.ended]?.kind!=='effect.ended' || ticks[i.ended].actor!==i.source) return false;
+  }
+  const prompts=new Map(state.pending.map(p=>[p.id,p]));
+  const keys=new Set<string>();
+  const ids=new Set<string>();
+  for (const d of decisions) {
+    const key=JSON.stringify([d.effect,d.step,d.at,d.actor]);
+    if (keys.has(key) || ids.has(d.id) || !ticks[d.at]) return false;
+    const span=spans.get(d.effect);
+    if (!span || !span.targets.includes(d.actor) || d.at<span.began) return false;
+    const effect=live.get(d.effect);
+    if (effect && d.step>=effect.instructions.length) return false;
+    if (span.ended!==null && d.at>=span.ended && d.result!=='cancelled') return false;
+    keys.add(key);
+    ids.add(d.id);
+    const p=prompts.get(d.id);
+    if ((d.result==='pending') !== !!p ||
+        (p && (p.effect_id!==d.effect || p.instruction_index!==d.step || p.actor_id!==d.actor))) return false;
+  }
+  return state.pending.every(p=>p.instruction_index===null || !spans.has(p.effect_id) || ids.has(p.id));
+}
+
 export interface EncounterEffects {
+  history?: MechanicalHistory;
   active: OngoingEffect[];
   pending: EffectPrompt[];
   recent: EffectReceipt[];
@@ -121,6 +176,7 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   if (actors.size !== draft.entities.length) return false;
   try {
     validateEffectLinks(state.active, actors);
+    if (state.history && !validHistory(state,state.history)) return false;
   } catch { return false; }
   if (state.cursor > state.processed || new Set(state.review_summons).size !== state.review_summons.length
       || state.review_summons.some(id => !actors.has(id))) return false;
