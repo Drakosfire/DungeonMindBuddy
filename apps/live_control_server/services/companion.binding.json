@@ -1,0 +1,28 @@
+{
+  "schema": "sheet-binding.v1",
+  "definition": "8ade26784334f405f04b7a4a19ba6cbe6d7ba2e39f7030e0b0f897d6369543ab",
+  "ability": "summon_fey",
+  "book": "phb_2024",
+  "page": 326,
+  "row": {
+    "name_prefix": "spellName",
+    "name": "Summon Fey",
+    "reference_prefix": "spellPage",
+    "reference": "PHB-2024 326",
+    "context_prefix": "spellSource",
+    "context_field": "spellCastingClass0"
+  },
+  "numbers": {
+    "attack": {"field": "spellAtkBonus0", "scope": "page", "minimum": -100, "maximum": 100},
+    "dc": {"field": "spellSaveDC0", "scope": "page", "minimum": 1, "maximum": 100},
+    "proficiency": {"field": "ProfBonus", "scope": "document", "minimum": 1, "maximum": 100}
+  },
+  "supported": {
+    "key": "slot",
+    "value": 3,
+    "context": "Warlock",
+    "requires": {"spellHeader3": "=== 3rd LEVEL ===", "spellSlotHeader3": "2 Pact OO"}
+  },
+  "choice": "mood",
+  "variants": ["fuming", "mirthful", "tricksy"]
+}

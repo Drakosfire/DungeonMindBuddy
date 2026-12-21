@@ -195,3 +195,17 @@ it('restores an overview-only sheet without action cards', async () => {
   await userEvent.click(screen.getByRole('button', {name:'Close projected statblock'}));
   expect((await open()).scrollTop).toBe(123);
 });
+
+import * as players from '../players/api';
+it('offers the document control for a PC and refuses another operation',async()=>{
+  const value=draft();
+  const actor=value.entities[0];
+  actor.mechanics_snapshot=null;
+  actor.player_sheet={native_world_id:'n',pc_id:'p',revision:2,operation_id:'op',initiative_bonus:null};
+  vi.spyOn(players,'roster').mockResolvedValue({native_world_id:'n',sheets:[
+    {pc_id:'p',revision:2,operation_id:'other'}
+  ]} as players.Catalog);
+  render(<CombatRosterWorkspace playerWorld="w" draft={value} renderRow={(entity,p)=>p.available?row(entity,p):null}/>);
+  fireEvent.click(screen.getByText('Project Bridge brute'));
+  expect(await screen.findByText(/Pinned sheet unavailable/)).toBeTruthy();
+});
