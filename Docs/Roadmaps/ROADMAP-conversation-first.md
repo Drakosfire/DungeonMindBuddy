@@ -22,6 +22,30 @@ Every PR must advance the shared conversation, its verification or its productio
 
 ## Release assessment
 
+### Screen awareness and corrections in chat
+
+**Hold the release.** The [integrated assessment](https://github.com/Drakosfire/DungeonMindBuddy/pull/8220) compared `1ba2c625` with `6b0464d3` using the same World UI, writer, inputs and scoring. Both retained the page at Send. The candidate let Jev request an explanation of the screen and checked whether the GM wanted an action in the same call. [Buddy #8219](https://github.com/Drakosfire/DungeonMindBuddy/pull/8219) and [OverMind #173](https://github.com/Drakosfire/DungeonOverMind/pull/173) tested the two changes together. The earlier [nine decisions](../../evals/think_with_me/action-check-2026-12-20.md) tested routing alone.
+
+| Observed measure | Control | Candidate |
+|---|---:|---:|
+| Unassisted replies saved and restored | 20/20 | 20/20 |
+| Continuous conversation | 6/10 | 6/10 |
+| Independent prompts | 7/10 | 8/10 |
+| Contrast pairs | 2/5 | 3/5 |
+| Provider calls | 48 | 45 |
+| Total tokens | 74,641 | 74,188 |
+| Median time to visible reply | 2,562 ms | 2,330 ms |
+
+**The correction stayed in chat.** At A06 the control requested editor context before acknowledging the new motive. On the candidate, Jev assigned 0.60 to proposing an edit but only 0.07 to the GM wanting an action. Buddy answered without requesting editor context and passed the follow-up after reload. Both versions reopened the ledger at A04 and B04, and proposed a change only at B10 when asked. Both proposals preserved the original text.
+
+**Creative support fell short.** At A02 the candidate repeated that players could choose when to flood the alley without giving them a way to trigger it. The control passed this turn. At A03 both offered tactics without giving the GM a design choice. At A08 the candidate assumed a flood even though the GM had reserved that decision for the players. At A10 both treated suggestions as settled facts.
+
+The candidate gained A07, A09 and B06 and lost A02 and A08. Both failed to label inventions as hypothetical at B03. At B09 the candidate recommended a timing without comparing the alternative. Two blind readers and a third adjudicator resolved all scores. No hard failures or delivery vetoes occurred. One observation per prompt cannot establish a speed improvement.
+
+**Release boundary.** Keep [#8199](https://github.com/Drakosfire/DungeonMindBuddy/pull/8199), [#8200](https://github.com/Drakosfire/DungeonMindBuddy/pull/8200) and [#8215](https://github.com/Drakosfire/DungeonMindBuddy/pull/8215) out of production. Conversation First owns shared integration. Think with me owns independent evidence on preserving GM decisions and creative usefulness. Require the same ten-turn and five-pair gates before sealed assessment or a GM rehearsal. This local comparison cannot establish signed-in passage handling, screen answers or physical phone behavior.
+
+**Forward recovery.** The combined build passed 313 focused tests. In a controlled browser journey with simulated models, an independent reader with both options disabled restored all eight saved turns and reconstructed the exact dialogue for the next question. Preserve the new readers after any new writes and use the [forward recovery procedure](../Runbooks/RUNBOOK-buddy-actions-cutover.md#forward-only-activation-on-the-current-app-schema). The test did not cover pending effects or older images.
+
 ### World page and reply intent
 
 **Hold the combined change.** [Buddy #8177](https://github.com/Drakosfire/DungeonMindBuddy/pull/8177) and [OverMind #167](https://github.com/Drakosfire/DungeonOverMind/pull/167) registered one comparison of the [control](https://github.com/Drakosfire/DungeonMindBuddy/commit/6ec4ee737049acbb6e83b6c38b1fe7f940b3cd62) and [candidate](https://github.com/Drakosfire/DungeonMindBuddy/commit/e90762616019e17f367d716ac0b0f95401c72ed6). Both used the same World UI. The candidate activated [reply intent](https://github.com/Drakosfire/DungeonMindBuddy/pull/8174) and [page identity at Send](https://github.com/Drakosfire/DungeonMindBuddy/pull/8179) together. The comparison cannot isolate their individual effects.
