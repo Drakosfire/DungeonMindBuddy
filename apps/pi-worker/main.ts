@@ -1,6 +1,6 @@
 import { runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
-import { obj, oneOf, tuple, lit } from "@earendil-works/pi-schema";
+import { str, obj, oneOf, tuple, lit } from "@earendil-works/pi-schema";
 import { createHash } from "node:crypto";
 
 // One host lease at a time. The host discards the process on broken framing,
@@ -126,20 +126,24 @@ async function invoke(start: unknown) {
 
     const initial = (messages: unknown) => registered ? [messages, menu, reads] : [messages, menu];
     let binding = "";
-    let stage: "opening" | "choose" | "reply" | "transfer" | "done" = "opening";
+    let stage: "opening" | "review" | "choose" | "reply" | "transfer" | "done" = "opening";
     const seen = new Set<string>();
+    let reviewed = false;
+    let sourceScope = false;
     type Observation = {observation: string, offers: string[]};
-    function readTool(name: string): AgentTool {
+    function readTool(name: string, request = false): AgentTool {
       return {
         name, label: name, description: "Execute only the bound, authorized read batch.",
-        parameters: obj({}), replay: "never",
+        parameters: request ? obj({detail:str()}) : obj({}), replay: "never",
         async execute() {
           try {
             const result = await ask("read", binding);
             fields(result, "observation", "offers");
             const {observation, offers} = result;
-            if (typeof observation !== "string" || !observation || !Array.isArray(offers)
-                || offers.length === 1 || (offers.length && !offers.includes("finish_retrieval"))
+            if (typeof observation !== "string" || !observation || !Array.isArray(offers)) throw Error();
+            const review = JSON.stringify(offers) === '["read_source","clarify","finish"]';
+            if (review ? (!sourceScope || reviewed) :
+                offers.length === 1 || (offers.length && !offers.includes("finish_retrieval"))
                 || offers.some(k => !["discover_more", "select_candidates", "finish_retrieval"].includes(k))
                 || new Set(offers).size !== offers.length) throw Error();
             // The host owns the durable read budget and closes an exhausted
@@ -156,7 +160,7 @@ async function invoke(start: unknown) {
       };
     }
     let allowed: string[] = [];
-    await runAgentLoop(prompts, { messages: [], tools: reads.map(readTool) }, {
+    await runAgentLoop(prompts, { messages: [], tools: reads.map(k => readTool(k)) }, {
       model, toolExecution: "sequential",
       prepareNextTurn: async ({context, toolResults}) => {
         allowed = [];
@@ -164,9 +168,10 @@ async function invoke(start: unknown) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
           allowed = result.offers;
-          stage = allowed.length ? "choose" : "reply";
+          stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
         }
-        const tools = allowed.filter(k => k !== "finish_retrieval").map(readTool);
+        const tools = stage === "review" ? [readTool("read_source", true)]
+          : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
       // Pi retains tool results. Only the admission-checked projection goes
@@ -191,6 +196,7 @@ async function invoke(start: unknown) {
       },
     }, async () => {}, controller.signal, async (_, context) => {
       let call: string | undefined;
+      let args = {};
       if (stage === "opening") {
         const opening = initial(textEntries(context.messages));
         const result = await ask("world", digestOf(opening));
@@ -199,8 +205,25 @@ async function invoke(start: unknown) {
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
         binding = digestOf([...opening, {work, revision}]);
-        if (!revision && work && reads.includes(work)) call = work;
+        if (!revision && work && reads.includes(work)) {
+          call = work;
+          sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
+        }
         else stage = !revision && work === "discuss" ? "reply" : "transfer";
+      } else if (stage === "review") {
+        if (reviewed || !sourceScope) throw Error();
+        reviewed = true;
+        const result = await ask("review", binding);
+        fields(result, "move", "detail");
+        const {move, detail} = result;
+        if (typeof move !== "string" || !allowed.includes(move) || typeof detail !== "string"
+            || detail.trim() !== detail || detail.includes("\0") || [...detail].length > 320
+            || (move === "finish") !== !detail) throw Error();
+        binding = digestOf([binding, result]);
+        if (move === "read_source") {
+          call = move;
+          args = {detail};
+        } else stage = "reply";
       } else if (stage === "choose") {
         const result = await ask("choose", binding);
         fields(result, "operation", "selection");
@@ -216,7 +239,7 @@ async function invoke(start: unknown) {
       } else throw Error();
       const stream = createAssistantMessageEventStream();
       const reason = call ? "toolUse" : "stop";
-      const message = assistant(call ? [{type:"toolCall", id:String(sequence), name:call, arguments:{}}] : [], reason);
+      const message = assistant(call ? [{type:"toolCall", id:String(sequence), name:call, arguments:args}] : [], reason);
       stream.push({type:"done", reason, message});
       return stream;
     });

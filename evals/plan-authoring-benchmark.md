@@ -184,6 +184,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 At the [native proposal boundary](../tests/test_surface_native_build_ordinary.py), preserve short and long instructions exactly. Stop after proposal persistence and before turn completion. Live, expired and interrupted recovery must preserve the exact proposal, turn attempt and provider counts. An expired owner cannot complete directly.
 
+[World read review](../tests/test_plan_jev_harness.py) must demonstrate a settled page leading to an answer, a clarification, or a second authorized read before streaming. Verify one metered review, rejection of substituted results and changed access, exact writer inputs and replay without a second effect.
+
 [Pi worker tests](../apps/pi-worker/worker.test.mjs) check ordered World decision and selection callbacks and stop on failed or cancelled work. The [host checks](../tests/test_pi_world_loop.py) reject a changed dialogue digest and a lost worker before selection application. In both World origins kill Pi after durable completion but before its final acknowledgement. Require one answer, unchanged citations, one writer and exact replay.
 
 [World discussion without work](../tests/test_plan_jev_harness.py) covers

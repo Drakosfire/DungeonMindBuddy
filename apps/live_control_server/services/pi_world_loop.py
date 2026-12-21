@@ -168,19 +168,31 @@ def _bind(previous, result):
     return sha256(_encode([previous, result])).hexdigest()
 
 
-async def _serve_reads(worker, rounds, binding, measure):
+async def _serve_reads(worker, rounds, binding, measure, reviewer):
     """Respond to Pi with the actual authorized ballot or its sealed result.
 
     The opening selected the first tool. Only a bound read event can execute
     that selection. The native scheduler retains search and citation policy.
     """
     while True:
+        selected = rounds.current.selection_event
         rounds.apply()
         current = rounds.current
         if current is None:
             # Return the final tool observation when the native projection
             # supplies the authorized excerpts, before any provider dispatch.
             return binding, True
+        proposal = reviewer.offer(current, selected) if reviewer else None
+        if proposal is not None:
+            binding = _bind(binding, proposal)
+            worker.reply(proposal, "review", binding)
+            review = await reviewer.decide()
+            reply = dict(move=review.move, detail=review.detail)
+            binding = _bind(binding, reply)
+            worker.reply(reply, "read" if review.move == "read_source" else "context", binding)
+            reviewer.apply(review, rounds)
+            if review.move != "read_source":
+                return binding, False
         offers = current.parent.allowed_operations
         observation = dict(observation=_encode(current.world_observation()).decode(), offers=offers)
         binding = _bind(binding, observation)
@@ -200,7 +212,7 @@ async def _serve_reads(worker, rounds, binding, measure):
             return binding, False
 
 
-async def _world_opening(rounds, adapter, dialogue, deliver, selected):
+async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer):
     """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
     from application_state.agent_conversation.surface_action_catalog import (
         DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE,
@@ -243,7 +255,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected):
                 raise PiUnavailable("World read cannot dispatch an action")
             pending_read = False
             if request == "read":
-                binding, pending_read = await _serve_reads(worker, rounds, binding, measure)
+                binding, pending_read = await _serve_reads(worker, rounds, binding, measure, reviewer)
             else:
                 rounds.apply()
             if rounds.current is not None:
@@ -277,7 +289,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected):
         return False, completed
 
 
-async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None):
+async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None,
+                           reviewer=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
@@ -306,7 +319,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
     try:
         parent = getattr(getattr(rounds, "current", None), "parent", None)
         if getattr(parent, "world_opening_version", None):
-            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected)
+            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
             if not transferred:
                 return result
             if selected(result):
