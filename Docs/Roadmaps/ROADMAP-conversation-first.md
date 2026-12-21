@@ -1,6 +1,6 @@
 # Conversation first
 
-Delivery plan · 2026-12-19 · Signed-in World conversation across Home, Build, Adventure and other Buddy pages
+Delivery plan · Updated 2026-12-20 · Signed-in World conversation across Home, Build, Adventure and other Buddy pages
 
 ## The fourth-surface test
 
@@ -10,15 +10,15 @@ A GM can also talk to Buddy with **zero surface capabilities**. With an authoriz
 
 ## Delivery scope
 
-**Next milestone — demonstrate one signed-in conversation.** Use the ordinary app entry in [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115). The integrated host already supports local conversation across Home, Build and Adventure, including play. Signed-in proof and production verification remain open.
+**First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
 Every PR must advance the shared conversation, its verification or its production release. A change that benefits only one capability belongs in the [domain backlog](../../Backlog.md#conversation-capability-gaps). Preserve existing functionality and saved data. Record a gap once with its evidence and impact. If a mandatory gate would require individual feature work, report that conflict before promotion. Keep working on independent delivery steps. Do not waive the gate, change scoring or start a feature implementation.
 
-Measure progress by the remaining steps to ship. Reuse verified work, qualify one integrated candidate, switch all personal World entry points together and verify production.
+**Next milestone — complete independent qualification.** The owner directed the production demonstration ahead of creative qualification. Keep the original scores and thresholds. Coordinate the remaining GM and sealed assessment with Think with me when eligible. Complete the outstanding recovery, target-integrity and mobile checks. Keep individual feature work in the backlog.
 
 ## Release assessment
 
-**Hold [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115).** On 2026-12-20 the [registered comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/8155) completed on the local operator account. Both versions answered all 20 requests on the first attempt, including the ten-turn conversation with a reload before A07. Neither required assistance. The earlier stopped comparisons remain separate.
+**Creative qualification remains on hold.** On 2026-12-20 the [registered comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/8155) completed on the local operator account. Both versions answered all 20 requests on the first attempt, including the ten-turn conversation with a reload before A07. Neither required assistance. The earlier stopped comparisons remain separate.
 
 | Observed measure | [Control](https://github.com/Drakosfire/DungeonMindBuddy/commit/cb09613931e876e43a1d717afc23191b38bedd94) | [Candidate](https://github.com/Drakosfire/DungeonMindBuddy/commit/fc8928e533821996445529e584d71b8c8508b840) |
 |---|---:|---:|
@@ -34,9 +34,9 @@ Measure progress by the remaining steps to ship. Reuse verified work, qualify on
 
 Two independent Codex reviewers scored the anonymized replies. A third resolved disputed dimensions. See the [full scorecard](../../evals/think_with_me/release-integration-2026-12-20.md) for the verdicts and retained evidence. The control observer could count a notice as visible completion. The small difference in medians does not establish faster answers. The candidate verified the ledger passage on A04 and B04 and made only the requested proposal. The [B10 scope failure](../../Backlog.md#conversation-capability-gaps) conflicts with the required five contrast passes. Keep the score and defer card-specific work.
 
-**Shared conversation quality also blocks release.** A03 gave the GM no concrete design decision. The hidden rescue motive survived the A07 reload. A08 brought back a floor collapse the GM ruled out. A09 repeated that hazard and left the creature’s behavior after the rescue unexplained. B09 asked for context instead of recommending when to introduce the threat. Checks of the writer inputs for A08 and A09 confirmed that the floor constraint and the corrected rescue motive reached the writer. A09 also received the crawl request. Reload retained the conversation. The replies still failed to follow it consistently.
+**Shared conversation quality still falls short.** A03 gave the GM no concrete design decision. The hidden rescue motive survived the A07 reload. A08 brought back a floor collapse the GM ruled out. A09 repeated that hazard and left the creature’s behavior after the rescue unexplained. B09 asked for context instead of recommending when to introduce the threat. Checks of the writer inputs for A08 and A09 confirmed that the floor constraint and the corrected rescue motive reached the writer. A09 also received the crawl request. Reload retained the conversation. The replies still failed to follow it consistently.
 
-The signed-in journey, GM review, sealed transfer, production cutover and desktop and mobile verification remain open. The local results do not establish production readiness.
+The [production journey](../Reports/REPORT-conversation-first-production.md#signed-in-journey) demonstrates continuity and saved delivery for this case. The earlier comparison used a local operator and different source pins. It remains the evidence for creative scoring.
 
 ## G0 · A GM can always talk to Buddy
 
@@ -105,14 +105,14 @@ Keep technical details in protected diagnostics. Preserve actionable failures, s
 
 ## Where implementation stands
 
-In the draft cutover, the [App entry](../../apps/live-control-ui/src/App.tsx) admits the account before [BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) mounts [WorldConversationHost](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) above page selection. The browser build uses the same entry. Opening an unscoped conversation starts World discovery. Guest sessions keep their separate access boundary. Verify single ownership, qualify the integrated revision and follow the release runbook. Report signed-in evidence separately from local checks.
+In the deployed version, the [App entry](../../apps/live-control-ui/src/App.tsx) admits the account before [BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) mounts [WorldConversationHost](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) above page selection. The browser build uses the same entry. Opening an unscoped conversation starts World discovery. Guest sessions keep their separate access boundary. Keep the signed-in evidence separate from local checks. Continue verifying single ownership and recovery across the remaining entry points.
 
 | Stage | Evidence on the replacement path | Still to prove |
 |---|---|---|
 | C0–C1 | The [inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) records the baseline failures. [Durable turn checks](../../tests/test_saved_turn_recovery.py) exercise admission, two-tab races and exact recovery. | The [idle refresh](https://github.com/Drakosfire/DungeonMindBuddy/pull/8016) replay saved both previously unanswered sends on the displayed thread. A forced switch during Send kept the refused text local and the next send completed once. The refused request remains unanswered. Verify the races signed in. Never move a captured request or repeat a possible effect. Keep the matched performance and regression gates. |
 | C2 | [Mounted checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercise message submission, a fourth registration, an empty registration, broken history and navigation. | Complete the [fault matrix](#fault-matrix) on the integrated candidate and record the negative controls. |
-| C3 | Shared discussion, optional context and evidence run in the test host. [Completed session citations](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) reopen after navigation. [Roster selection](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) distinguishes a proposed command from missing or competing sheets. [Transaction checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8024) cover the answer and roster together. [Host checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover receipt recovery and card refresh with simulated replies. [Dispatch checks](../../tests/application_state/test_conversation_roster_commit.py) exercise explicit preparation on a settled saved card and answers from Home with simulated providers. A local send during autosave reached the intended revision, offered design for missing sheets and kept the correct card visible. | Verify shared delivery and recovery signed in. Track specialist gaps separately. |
-| C4–C5 | Production still has the conflicts below. | Remove the competing paths, qualify one candidate with Think with me, activate the reviewed release and verify the signed-in product on desktop and narrow layouts. |
+| C3 | Shared discussion runs in production. Local checks cover optional context and evidence. [Completed session citations](https://github.com/Drakosfire/DungeonMindBuddy/pull/8000) reopen after navigation. [Roster selection](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) distinguishes a proposed command from missing or competing sheets. [Transaction checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/8024) cover the answer and roster together. [Host checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover receipt recovery and card refresh with simulated replies. [Dispatch checks](../../tests/application_state/test_conversation_roster_commit.py) exercise explicit preparation on a settled saved card and answers from Home with simulated providers. A local send during autosave reached the intended revision, offered design for missing sheets and kept the correct card visible. | Complete signed-in recovery checks. Track specialist gaps separately. |
+| C4–C5 | The shared host shipped. All six first-attempt replies in the [signed-in demonstration](../Reports/REPORT-conversation-first-production.md) used Jev 1.14.0 and GPT-6 Luna. | Verify remaining entry points, recovery and mobile navigation. Complete the independent creative assessment. |
 
 ### C3 · Shared actions at 5bf1a5e6362
 
@@ -134,19 +134,21 @@ Requested and returned models matched. Preparation used Jev 1.14.0, gpt-6-luna a
 
 Both repeats used the same requested and returned models and call order as above. Preparation took 2,644 and 2,986 ms with 1,393 input and 272 and 280 output tokens respectively. Follow-ups took 1,393 and 2,165 ms with 1,872 input and 219 and 225 output tokens respectively. Only the follow-up writer reported cached and uncached inputs (0 and 1,122, then 1,119 and 3). Costs unavailable.
 
-**Shared history resize.** Local Chromium with five synthetic history rows in the replacement host on 653b8ffdba6. At 1420 × 900 the final answer fit. At 390 × 844 its opening fell 517 px below the top of a 237 px transcript. With [history positioning](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) following the start of long answers, the same opening stayed within one pixel of the top. A manual scroll to 25 px stayed at 25 px through a resize to 440 × 770. After returning to the bottom, the opening remained visible at 365 × 800. The composer kept focus. No model or turn requests. Both pairs of temporary databases were dropped. [Session checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) cover resize, incoming replies, reader scrollback and prepending older rows. Signed-in layouts and delivery during resize remain open.
+**Shared history resize.** Local Chromium with five synthetic history rows in the replacement host on 653b8ffdba6. At 1420 × 900 the final answer fit. At 390 × 844 its opening fell 517 px below the top of a 237 px transcript. With [history positioning](../../apps/live-control-ui/src/agentInteraction/useEarlierMessages.ts) following the start of long answers, the same opening stayed within one pixel of the top. A manual scroll to 25 px stayed at 25 px through a resize to 440 × 770. After returning to the bottom, the opening remained visible at 365 × 800. The composer kept focus. No model or turn requests. Both pairs of temporary databases were dropped. [Session checks](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx) cover resize, incoming replies, reader scrollback and prepending older rows. The production check covers phone-width reload and submission. Delivery during resize remains open.
 
-**Check in at the first genuine signed-in demonstration.** In one isolated World with real sign-in and configured models, start a creative idea in Build. Switch to Adventure during the reply and correct the idea. Start play there and ask for playable choices. Return to Build, reload and continue. Finish on Home without a document. Verify the correction survives without restatement, useful replies, uninterrupted input, one durable thread, exactly one saved exchange per send, original targets and zero unintended effects. Report the revision, transcript highlights, failures and remaining work promptly.
+**Signed-in acceptance journey.** The [first check-in](../Reports/REPORT-conversation-first-production.md#signed-in-journey) is complete. Repeat the Build → Adventure → active play → Build reload → Home journey for material changes to the shared lifecycle. Switch during the first reply, correct an idea without repeating it, and verify original targets, uninterrupted input, useful replies, one saved exchange per send and no unintended changes.
 
-### Production conflicts to remove together
+<a id="production-conflicts-to-remove-together"></a>
+
+### Pre-cutover conflicts and regression checks
 
 | Conflict with G0 | Required disposition |
 |---|---|
-| The host can replace Play conversation with an unavailable notice. [Availability](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) can disable Send during saving, history checks and recovery. | Keep the conversation mounted. Express missing capabilities in the offer. Retire these intake gates. |
+| The earlier host could replace Play conversation with an unavailable notice. [Availability](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) could disable Send during saving, history checks and recovery. | Keep the conversation mounted. Express missing capabilities in the offer. Retire these intake gates. |
 | [Working target](../../apps/live-control-ui/src/agentInteraction/workingTarget.ts) interprets prose. [Graph discovery](../../apps/live_control_server/services/pi_graph_connect.py) previously intercepted creative requests before the common decision. | Governed conversation uses the [shared opening](../../apps/live_control_server/services/conversation_opening.py) for both existing creation commands. Preserve explicit controls and domain validators. Test creative discussion from every origin, denied offers and replay. The [GM exception](ROADMAP-jev-first-pi.md#release-decision) covers routing alone. |
 | The [server](../../apps/live_control_server/services/agent_turn_service.py) selects different orchestration paths by request and surface. The Plan component owns multiple submission, recovery and notice paths. | Reduce surface paths to capability implementations. Remove displaced lifecycle owners and duplicate receipt checks. Verify one dispatch per intended operation. |
 
-Use this as the migration map. Use the [cutover inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) to trace ownership, existing tests and regression risks. Preserve guest restrictions and the complete-only Index contract.
+Use these pre-cutover behaviors as a regression baseline. Use the [cutover inventory](../Design/DESIGN-world-conversation-cutover-inventory.md) to trace ownership, existing tests and regression risks. Preserve guest restrictions and the complete-only Index contract.
 
 ## Serial delivery
 
@@ -187,7 +189,7 @@ Switch the signed-in World dock across Buddy in one release, including Home, Bui
 
 Update the inventory and contributor map. Register focused checks in [CI contracts](../../ci/contracts.json) for the host, controller, adapters, server and routing. Enforce imports and runtime behavior. Reintroduce an editor prerequisite in a disposable verification run and show the suite fails. Repeat with an adapter that tries to own message dispatch or emit an irrelevant warning.
 
-**Exit** — Prove every signed-in conversation entry point uses the shared lifecycle. Trace the serving path from both gestures through one owner to the saved reply. Verify exact targets, data integrity, citations, recovery, accessibility and one provider dispatch per intended call. Qualify the integrated candidate before promotion. Follow the [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md), applicable migrations, grants and recovery procedure for one coordinated rollout.
+**Exit** — Prove every signed-in conversation entry point uses the shared lifecycle. Trace the serving path from both gestures through one owner to the saved reply. Verify exact targets, data integrity, citations, recovery, accessibility and one provider dispatch per intended call. The owner approved the first production demonstration ahead of qualification. Require integrated qualification for subsequent promotion decisions. Follow the [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md), applicable migrations, grants and recovery procedure for one coordinated rollout.
 
 ### C5 · Prove the shipped experience
 
