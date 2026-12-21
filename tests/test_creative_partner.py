@@ -694,3 +694,55 @@ def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="digest"):
         runner.capture((mount,), tmp_path, ["first", "second"], wire)
     assert started == ["first"]
+
+
+def test_home_wire_replay_binds_body(tmp_path):
+    from hashlib import sha256
+    from evals.creative_partner.home_replay import audit_wire
+
+    body = b'{"model":"m"}'
+    row = dict(model="m", sha256=sha256(body).hexdigest())
+    (tmp_path / "requests.json").write_text(json.dumps([row]))
+
+    def store(raw):
+        (tmp_path / "1.json").write_text(json.dumps(dict(row, body_hex=raw.hex())))
+
+    calls = {"a": dict(model="m")}
+    events = [
+        dict(
+            kind="prompt_reference",
+            provider_attempt_id="a",
+            payload_sha256=row["sha256"],
+        )
+    ]
+    store(body)
+    assert audit_wire(tmp_path, calls, events)[0]["binding"] == "digest"
+    store(body + b" ")
+    with pytest.raises(ValueError, match="outbound"):
+        audit_wire(tmp_path, calls, events)
+    store(body)
+    (tmp_path / "2.json").write_text("{}")
+    with pytest.raises(ValueError, match="inventory"):
+        audit_wire(tmp_path, calls, events)
+
+
+def test_home_timing_binds_original(tmp_path):
+    from evals.creative_partner.home_replay import timing
+
+    (tmp_path / "reloaded-world.json").write_text(
+        json.dumps(dict(first=dict(ms=10), completion=dict(ms=40)))
+    )
+    record = dict(
+        turn="t", thread="c", reloadMismatch=False, first_prose_ms=10, visible_ms=40
+    )
+
+    def check(**changes):
+        (tmp_path / "verified-display.json").write_text(
+            json.dumps(dict(record, **changes))
+        )
+        return timing(tmp_path, dict(turn_id="t", hard=[]), "c")
+
+    assert check() == (10, 40)
+    for wrong in [dict(thread="d"), dict(visible_ms=42), dict(reloadMismatch=True)]:
+        with pytest.raises(ValueError, match="verified-display"):
+            check(**wrong)
