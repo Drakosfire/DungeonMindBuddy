@@ -534,3 +534,128 @@ def test_b03_rejects_either_inventory_drifting(tmp_path, monkeypatch):
         q.verify_fixture(**kwargs)
     monkeypatch.setattr(artifacts, "row_inventory", lambda *a, **kw: {"new": []})
     assert q.verify_fixture(**kwargs)["migrated"] == q.MIGRATED
+
+
+@pytest.fixture
+def b03_send(monkeypatch):
+    from uuid import uuid4
+    from evals.families import retrieval_routes as routes
+
+    cases = [dict(id="Q01", question="Where did the party go?")]
+    monkeypatch.setattr(routes, "CASES", routes.digest(cases))
+
+    def schedule(route):
+        pos = routes.Position(route, "Q01", *(str(uuid4()) for _ in range(3)), 5)
+        history = dict(
+            world_id="elderwyld",
+            conversation_state="active",
+            conversation_id=pos.conversation,
+            active_conversation_id=pos.conversation,
+            pointer_revision=5,
+            turns=[],
+        )
+        return pos, cases, history, pos.request(cases)
+
+    return schedule
+
+
+@pytest.mark.parametrize(
+    "route", ["saved-build", "world-build", "saved-plan", "world-plan"]
+)
+def test_b03_world_positions(b03_send, route):
+    from copy import deepcopy
+
+    pos, cases, history, raw = b03_send(route)
+    intent = pos.validate_send(cases, history, raw)
+    assert intent.primary_work is None and intent.surface_id == route.split("-")[1]
+    assert bool(intent.origin_work) == route.startswith("saved-")
+    if intent.origin_work:
+        work = intent.origin_work.work
+        assert work.expected_revision == (24 if route == "saved-build" else 2)
+        assert intent.origin_work.playable_target is None
+    other = deepcopy(raw)
+    if "origin_work" in other:
+        other["origin_work"]["work"]["expected_revision"] += 1
+    else:
+        other["origin_work"] = None
+    for changed in [
+        other,
+        raw | dict(message="changed"),
+        raw | dict(client_thread_id=pos.instance),
+        raw
+        | dict(
+            conversation_baseline=dict(
+                expected_active_conversation_id=pos.conversation,
+                expected_pointer_revision=4,
+            )
+        ),
+        raw | dict(working_text="draft"),
+    ]:
+        with pytest.raises(ValueError, match="Send"):
+            pos.validate_send(cases, history, changed)
+    for drift in [
+        dict(world_id="other"),
+        dict(conversation_state="absent"),
+        dict(conversation_id=pos.client),
+        dict(next_before_sequence=1),
+        dict(turns=[{}]),
+        dict(pointer_revision=6),
+        dict(active_conversation_id=pos.client),
+    ]:
+        with pytest.raises(ValueError, match="Send"):
+            pos.validate_send(cases, history | drift, raw)
+
+
+def test_b03_world_joins_original_turn_and_distinguishes_excerpt(b03_send):
+    from types import SimpleNamespace as Obj
+    from uuid import uuid4
+    from application_state.agent_conversation.native_execution import (
+        SavedDiscussionExcerpt,
+    )
+    from application_state.agent_conversation.types import world_turn_key
+
+    pos, cases, history, raw = b03_send("saved-build")
+    intent = pos.validate_send(cases, history, raw)
+    action = Obj(intent=intent, surface_id="world")
+    turn = Obj(
+        world_id=intent.world_id,
+        turn_id=uuid4(),
+        conversation_id=pos.conversation,
+        idempotency_key=world_turn_key(intent.world_id, pos.client),
+        sequence=1,
+        attempt=1,
+        user_text=intent.message,
+        graph_context_execution=Obj(policy=Obj(action=action)),
+        graph_context_receipt=Obj(
+            work_context=Obj(
+                surface_id="world", origin_surface_id="build", world_id=intent.world_id
+            )
+        ),
+    )
+    auth = Obj(discussion_saved=None, discussion_draft=None, native_read_event_ids=())
+    assert pos._bind(intent, turn, auth)["saved_excerpt"] == "none"
+    auth.discussion_saved = "unavailable"
+    assert pos._bind(intent, turn, auth)["saved_excerpt"] == "unavailable"
+    auth.discussion_saved = SavedDiscussionExcerpt(
+        world_id=intent.world_id,
+        target=intent.origin_work,
+        title="Page",
+        text="Private excerpt",
+        truncated=False,
+    )
+    report = pos._bind(intent, turn, auth)
+    assert report["saved_excerpt"] == "admitted" and "Private excerpt" not in str(
+        report
+    )
+    for drift in [
+        dict(attempt=2),
+        dict(sequence=2),
+        dict(conversation_id=uuid4()),
+        dict(idempotency_key=uuid4()),
+        dict(user_text="changed"),
+    ]:
+        with pytest.raises(ValueError, match="durable"):
+            pos._bind(intent, Obj(**(vars(turn) | drift)), auth)
+    action.intent = intent.model_copy(update={"origin_work": None})
+    with pytest.raises(ValueError, match="durable"):
+        pos._bind(intent, turn, auth)

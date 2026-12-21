@@ -52,3 +52,36 @@ The check binds 15 ordered questions, 72 oracle items, 84 UTF-8 byte
 ranges and seven source files. It does not verify all App rows, fresh
 conversation isolation, source reopening or provider inputs. Those require
 separate runtime evidence on each of the four routes.
+
+## Current World request binding
+
+Run `python -m pytest tests/test_benchmark_families.py -k b03` in the
+locked Buddy environment. The developer fixture check uses
+`questions(build_manifest)` from retrieval_inputs, then for each route
+in retrieval_routes.ROUTES and each of the 15 ordered cases:
+
+```python
+from evals.families.retrieval_routes import Position
+
+# Allocate the two client IDs before submission. Read a fresh empty App conversation.
+position = Position(route, case["id"], client_id, surface_instance_id,
+                    history["active_conversation_id"], history["pointer_revision"])
+request = position.request(cases)
+position.validate_send(cases, history, request)
+```
+
+Retain the scheduled position separately from observed bytes. At capture
+call `position.verify(cases, history, observed_request, ready, prepared, terminal)`
+with the original history and the three local transport artifacts. Require
+World context capture on **all** four routes. Saved Build and Adventure
+provide origin_work only. The pinned Adventure has no selected scene.
+A World-only route omits origin_work. Matching the original intent,
+idempotency key, first sequence and attempt prevents substitution by
+another saved turn. The authorization reports an admitted excerpt,
+unavailability or no saved excerpt separately from the attached origin.
+It does not prove any writer used the evidence. The route adapter does
+not launch, grant permission, deduplicate a batch or score retrieval.
+
+This measures the current World API shape. Historical direct editor
+requests have different semantics. Keep comparisons descriptive and
+report historical denominators separately.
