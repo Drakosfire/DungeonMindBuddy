@@ -77,7 +77,7 @@ export function registerWorkspace(account:string, world:string, instance:string)
   return {account,world,origin:{surface:"workspace",instance:key},draftKey:"workspace:" + key};
 }
 
-type Destination = Selection | PeerSelection;
+type Destination = Selection | (PeerSelection & {activeAlternate?:{destination:string;key:string}});
 type RowStatus = ActiveConversationMessages["messages"][number]["status"];
 type Session = ReturnType<typeof createRecoveringConversation>;
 type Props = {account:string; world:string; workspace:WorkspaceBinding};
@@ -203,7 +203,11 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const {current:primary,available}=composerSlots(slots,destination);
   const alternate=alternateDraft && composerSlots(slots,alternateDraft.key).current;
   const alternateKey=alternateDraft?.key;
-  const [choice,setChoice]=useState({destination,alternateKey,showingAlternate:false});
+  // An automatic refresh replaces the thread owner, not the visible draft.
+  // Preserve only the slot identity, never text or references from another slot.
+  const peer=selection && "snapshot" in selection ? selection : undefined;
+  const [choice,setChoice]=useState(()=>({destination,alternateKey,showingAlternate:
+    peer?.activeAlternate?.destination===destination && peer.activeAlternate.key===alternateKey}));
   // A mounted session may acquire its parent while the GM is typing. Keep
   // that same slot active before the textarea or picker can see other work.
   const changed=choice.destination!==destination || choice.alternateKey!==alternateKey;
@@ -437,7 +441,6 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     (switching ? stage : drafts.setComposerDrafts)(previous=>({...previous,[draftKey]:value}));
   }
   const input=useRef<HTMLTextAreaElement>(null);
-  const peer=selection && "snapshot" in selection ? selection : undefined;
   const [buildReview,setBuildReview]=useState<string>();
   const placement=workspace.placement;
   useLayoutEffect(()=>setBuildReview(undefined),[placement?.documentId,placement?.bridge,thread]);
@@ -471,7 +474,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   usePeerSelection(world,pointer?.expected_pointer_revision,idle,rows,
     (resolved && !!selection && !peer) || assigned,next=>{
       if (owner.snapshot()!==rows || input.current?.value) return;
-      select({...next,retained:rows.some(row=>row.refused && !row.retryDiscussion),restoreFocus:document.activeElement===input.current});
+      select({...next,retained:rows.some(row=>row.refused && !row.retryDiscussion),
+        ...(showingAlternate && alternateKey && {activeAlternate:{destination,key:alternateKey}}),
+        restoreFocus:document.activeElement===input.current});
     });
   function choose() {
     if (pointer) select(selectThread(world,pointer));
