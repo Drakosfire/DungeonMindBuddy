@@ -310,6 +310,26 @@ def test_world_screen_only(application_state_dsn, monkeypatch, tmp_path, request
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
 
+    from application_state.agent_conversation import native_retrieval
+    from application_state.agent_conversation.native_writer import _requested_screen
+
+    verify = native_retrieval.verify_selection
+    substitutions = []
+    other = "combat" if key == "graph" else "graph"
+
+    def verify_original(turn, event, proof, trace, **kwargs):
+        import json
+        parent = json.loads(proof["parent_request_json"])
+        assert parent["screen_key"] == key
+        changed = dict(proof, parent_request_json=json.dumps(dict(parent, screen_key=other)))
+        with pytest.raises(ValueError, match="registered screen"):
+            verify(turn, event, changed, trace, **kwargs)
+        with pytest.raises(ValueError, match="Screen selection differs"):
+            verify(turn, event.model_copy(update={"screen_key": other}), proof, trace, **kwargs)
+        substitutions.append(other)
+        return verify(turn, event, proof, trace, **kwargs)
+
+    monkeypatch.setattr(native_retrieval, "verify_selection", verify_original)
     with (hosted_discussion(monkeypatch) if hosted else nullcontext()) as boundary:
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="And where am I now?", page_key=key, screen_reply=True, hosted=boundary)
@@ -318,6 +338,11 @@ def test_world_screen_only(application_state_dsn, monkeypatch, tmp_path, request
     from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
     event, = [e for e in turn.graph_context_execution.events if type(e) is NativeRetrievalSelectedV1]
     assert event.screen_key == key and event.operation == "finish_retrieval"
+    assert substitutions
+    execution = turn.graph_context_execution
+    altered = tuple(e.model_copy(update={"screen_key": other}) if e is event else e for e in execution.events)
+    with pytest.raises(ValueError, match="Selected screen differs"):
+        _requested_screen(execution.model_copy(update={"events": altered}))
     for field, value in (("saved_origin","plan"), ("draft_origin","workspace"), ("operation","discover_more")):
         with pytest.raises(ValueError, match="Screen orientation"):
             NativeRetrievalSelectedV1.model_validate(event.model_dump(by_alias=True) | {field:value})

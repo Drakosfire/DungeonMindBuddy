@@ -832,6 +832,27 @@ def test_reference_kinds_are_context_for_one_world_decision(version):
         assert c.selected_world_action(offered, answer) is None
 
 
+@pytest.mark.parametrize("relation", ["accept", "explain", "unclear", "new_topic"])
+def test_screen_context_respects_pending_revision(relation):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.offer_lineage import HistoricalOffer
+    from application_state.agent_conversation.revision_objective import RevisionObjective
+
+    pending = RevisionObjective(world_id="managed", conversation_id=uuid4(), offer_turn_id=uuid4(),
+        offer_sequence=3, correction="Move it to dusk.", citations=(),
+        proposal=HistoricalOffer(kind="revision_offer", text="Change the crossing to dusk?",
+            author_quote="dusk", basis_quote="crossing", account_support="conversation only"))
+    parent = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="And now?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", screen_key="combat", revision_objective=pending)
+    labels = {"requested_work": "describe_screen", "revision_reply": relation}
+    vote = result(answers={q.name: ChoiceDecisionAnswer(selected=labels[q.name],
+        probabilities={label: float(label == labels[q.name]) for label in q.options})
+        for q in prepare_decision(parent).questions})
+    assert c.selected_screen(parent, vote) == ("combat" if relation == "new_topic" else None)
+
+
 @pytest.mark.parametrize("version", ["v2", "v4"])
 def test_screen_offer_is_generic_optional_and_distinct_from_every_read(version):
     from application_state.agent_conversation import jev_retrieval_contract as c
