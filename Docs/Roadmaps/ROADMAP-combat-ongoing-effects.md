@@ -2,6 +2,8 @@
 
 **Shipped · December 19, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
 
+**Next** · [Mechanical time delivery goal](#mechanical-time-delivery-goal) · proposed, implementation paused.
+
 ## At the table
 
 From a combatant row, start a named effect. The row shows the effect name. Hover for timing or open the effect for the next trigger on touch screens. Open the name for source, affected creatures, linked summons, instructions and end conditions. Use the existing turn controls and keep the roster visible. Surface each due decision once, with explicit GM actions. Next turn holds the current actor and round while end-of-turn and round-close decisions are due. Resolve or explicitly skip each occurrence, then press Next turn again. Closing the dialog keeps the decisions available under the due count, including after reopening. Start-of-turn and concentration checks also block forward progress until resolved. Plain labels never block play.
@@ -38,3 +40,22 @@ Signed-in production checks used the separate encounter [TEST] Ongoing Effects 8
 Replacing Moon Ward previewed Ember, Ash and Wolf. Sun Ward replaced it and Wolf’s unrelated Scout effect survived. The GM ended Sun Ward explicitly.
 
 The GM enters DCs and dice totals. For damage tracked outside the standard HP control, use the concentration detail to queue a check without changing a resource twice. Undo applies to the latest effect change before another edit or reload.
+
+## Mechanical time delivery goal
+
+**Proposed · 20 December 2026 · implementation paused.** The shipped lifecycle above remains the baseline. Follow the [mechanical tick and subscription design](../Design/DESIGN-mechanical-fictional-time.md).
+
+**Goal** — Deliver Combat as the first consumer of fictional mechanical time. A GM can apply an effect now or correct when it began, see the first due check, resolve each obligation exactly once and recover the resulting relationship in World history. Keep normal play local and fast, with no dependency on graph availability or model calls.
+
+Deliver serially from Buddy main. Each slice follows its merged predecessor. Keep runtime activation behind compatibility checks until the integrated release.
+
+| Slice | Outcome and proof |
+| --- | --- |
+| MT1 · Time | Version the shared position, tick, interval and subscription contracts. Prove deterministic identity, optional parents, distinct extra turns, insertion, unrelated streams and session-only compatibility with shared fixtures |
+| MT2 · Encounter storage | Persist phases, history, occurrences and correction receipts. Round-trip both draft versions, old pending decisions and queued markers. Test stale writes, limits, recovery and fresh runs. Establish reader compatibility and rollback before enabling writes |
+| MT3 · Combat | Route ordered and manual progression through the local evaluator. Prove start, end, round close and application order, multi-target cancellation, concentration, Back, undo, defeat and pass. Assert no duplicate changes after reload |
+| MT4 · GM interaction | Show the first trigger, separate source from recipient, disclose Began now and reconcile missed checks. Exercise all four Caelynn cases, early success, missing history, cancellation and no retroactive damage on narrow and wide screens |
+| MT5 · World history | Register and verify the sibling temporal schema, existing World reads and approved projection. Prove visibility, provenance, retry, correction and before/after escape queries. Route any required external contract change through its owner before activation |
+| MT6 · Release | Compare baseline and candidate on identical fixtures. Verify signed-in disposable encounters and World history on the reviewed deployment. Record release and recovery evidence here |
+
+**Acceptance** — Measure input to visible feedback across 100 warmed actions on a documented device with 24 actors and 50 active effects. Proposed p95 budget is 100 ms for Add, Next and resolving one check. Report history preview separately for three missed rounds. Verify zero blocking network, model or graph calls with projection unavailable. Save conflicts must remain visible. Use focused contract, persistence and UI checks plus independent review of each executable PR. No live campaign edits, automatic Rules Ingestion execution or deployment under this planning change.
