@@ -123,3 +123,9 @@ export async function companion(world:string,c:Catalog,s:Snapshot,signal:AbortSi
   if(expected)params.set('expected_reading',expected);
   return (await api(world,'/reading?'+params,{signal,cache:'no-store'})).json();
 }
+
+export async function stagedOffer(world:string,c:Catalog,s:Snapshot,signal:AbortSignal):Promise<import('../combat/stagedSave').SaveCard|null>{
+  const params=new URLSearchParams(Object.entries(readingPin(c,s)).map(([k,v])=>[k,String(v)]));
+  params.set('pool_operation',s.operation_id);
+  return (await api(world,'/reading?'+params,{signal,cache:'no-store'})).json();
+}

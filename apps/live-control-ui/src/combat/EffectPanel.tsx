@@ -37,7 +37,7 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
       parent.instructions[row.instruction_index].ends_on_success&&<small>On success · {consequence(draft,parent.id)}</small>}
     {action==='save'?<><button onClick={()=>apply('success')}>Success</button>
       <button onClick={()=>apply('failure')}>Failure</button></>:<button onClick={()=>apply('applied')}>{amount?'Apply':'Done'}</button>}
-    {advancing?<details><summary>Skip</summary>
+    {parent.stages?<small>{parent.stages.phase==="first"?"Failure → "+parent.stages.initial:"Failure → "+parent.stages.final}</small>:advancing?<details><summary>Skip</summary>
       <button onClick={()=>apply('skipped')}>Skip this check</button>
     </details>:<button onClick={()=>apply('skipped')}>Skip</button>}
     {dirty&&<button onClick={()=>change(()=>editPrompt(draft,edited))}>Save this occurrence</button>}
@@ -96,7 +96,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {!!item.summon_ids.length&&<div>Summons · {item.summon_ids.map(name).join(', ')}</div>}
       {item.owner_id&&<div>Ends with {active.find(row=>row.id===item.owner_id)?.name}</div>}
       {item.notes&&<div>{item.notes}</div>}
-      {!expired.has(item.id)&&item.instructions.map((step,i)=><div key={i}>Next · {trigger(step)} · {step.action} {step.amount} {step.instruction}
+      {item.stages&&<button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>Wake {name(item.target_ids[0])}</button>}
+      {!expired.has(item.id)&&(!item.stages||item.stages.phase==='repeat')&&item.instructions.map((step,i)=><div key={i}>Next · {trigger(step)} · {step.action} {step.amount} {step.instruction}
         {step.dc!==null&&' DC '+step.dc}{step.ends_on_success&&' · Success ends effect'}</div>)}
       {item.concentration&&!expired.has(item.id)&&source===item.source_id&&<details>
         <summary>Damage recorded elsewhere</summary>

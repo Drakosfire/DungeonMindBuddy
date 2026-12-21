@@ -342,7 +342,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const [busy, setBusy] = useState<string | null>(null);
   const [adoptionBlocked,setAdoptionBlocked]=useState(false);
   const operationsBlocked=busy!==null||adoptionBlocked||manualBlocked;
-  const replacingDraft = adoptionBlocked || busy === "create" || busy === "open" || busy === "reload" || availableRecovery !== null;
+  const replacingDraft = busy==="resource" || adoptionBlocked || busy === "create" || busy === "open" || busy === "reload" || availableRecovery !== null;
   const [error, setError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -442,7 +442,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   function updateDraft(update: (current: CombatEncounterDraft) => CombatEncounterDraft): boolean {
     const current = draftRef.current, base = recordRef.current;
-    if (!current || !base) return false;
+    if (!current || !base || resourceLock.current) return false;
     try {
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
@@ -584,6 +584,38 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       && new Set(entity.conditions).size === entity.conditions.length
       && entity.conditions.every(condition => condition.trim() && [...condition].length <= 80));
   }, [visibleDraft]);
+
+  // Costs are shared across encounters. Never publish a speculative slot
+  // count to the local draft or replay a spend through ordinary autosave.
+  const resourceLock=useRef(false);
+  async function spend(before:CombatEncounterDraft,after:CombatEncounterDraft,cast:boolean){
+    if(!worldId||!visibleRecord||scope?.runScope||scope?.onPreparedState||dirty||
+      operationsBlocked||pendingSave.current||availableRecovery||resourceLock.current||
+      draftRef.current!==before||recordRef.current!==visibleRecord)
+      throw Error('Wait for the encounter to save, then try again.');
+    const generation=worldRequestGeneration.current;
+    const {encounter_id,revision}=visibleRecord;
+    resourceLock.current=true;
+    setBusy('resource');
+    try{
+      const saved=await saveWorldCombatEncounter(worldId,encounter_id,revision,after);
+      if(generation!==worldRequestGeneration.current)return;
+      if(saved.world_id!==worldId||saved.encounter_id!==encounter_id||saved.revision!==revision+1||
+        !combatDraftEqual(saved.draft,after)||draftRef.current!==before)
+        throw Error('Reload the encounter to confirm the save.');
+      recordRef.current=saved;draftRef.current=saved.draft;
+      setRecord(saved);setDraft(saved.draft);setError(null);
+      setEncounters(rows=>[combatEncounterPickerRecord(saved),...rows.filter(r=>r.encounter_id!==encounter_id)]);
+      if(cast)effects.resolveCast();
+    }catch(e){
+      const message=(e instanceof Error?e.message:'Could not confirm the save.')+' Reopen the encounter before retrying.';
+      if(generation===worldRequestGeneration.current)setError(message);
+      throw Error(message);
+    }finally{
+      resourceLock.current=false;
+      if(generation===worldRequestGeneration.current)setBusy(null);
+    }
+  }
 
   async function saveEncounter() {
     if (!pendingSave.current && !validDraft) return;
@@ -961,7 +993,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
-                <CombatRosterWorkspace playerWorld={worldId}
+                <CombatRosterWorkspace playerWorld={worldId} spend={scope?.runScope||scope?.onPreparedState?undefined:spend}
                   commit={replacingDraft ? undefined : (before,after)=>{
                     if(draftRef.current!==before||!updateDraft(()=>after))return false;
                     fold(new Set());

@@ -77,6 +77,7 @@ export interface EffectInstruction {
 }
 
 export interface OngoingEffect extends EffectLinks {
+  stages?: {phase:"first"|"repeat"|"final";initial:string;final:string;ends_on_damage:boolean};
   end_queued_for?: string;
   round_queued?: boolean;
   notes: string;
