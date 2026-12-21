@@ -2,7 +2,7 @@ import {checkpoint,beginEffect,canEndDirectly,endEffect,expiredIds} from './effe
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
-import {actorLabel,trigger} from './EffectAuthor';
+import {actorLabel,consequence,trigger} from './EffectAuthor';
 import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
 import {validEffectState} from './ongoingEffects';
 
@@ -58,14 +58,12 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
     return <>
-      {standard&&items.map(item=>
-        <button key={item.id} type="button" className="combat-effect-chip" disabled={disabled}
-          aria-haspopup="dialog" title={[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>◇ {item.name}</button>)}
-      {simple.map(item=><span key={item.id} className="combat-roster-condition">
+      {standard&&[...items,...simple].map(item=><span key={item.id} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
-          title={item.name} onClick={e=>open({source:id,anchor:e.currentTarget})}>{item.name}</button>
-        <button type="button" disabled={disabled} aria-label={'End '+item.name+' for '+actor}
+          title={[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}</button>
+        <button type="button" disabled={disabled} aria-label={'End '+item.name+(item.target_ids.length>1?' for all targets from ':' for ')+actor}
+          title={(item.target_ids.length>1?'End for all targets. ':'')+consequence(draft,item.id)}
           onClick={()=>{
             try {
               if(write(draft,endEffect(draft,item.id)))warn('');
