@@ -641,7 +641,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "chat", "correction", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "chat", "correction", "split", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -649,7 +649,7 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode == "correction" else
+        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode in {"correction", "split"} else
                           "Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
                           "Rewrite the selection."),
@@ -657,7 +657,7 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "correction", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "chat", "correction", "split", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
@@ -674,7 +674,7 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
-        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode == "correction" else
+        message_override=("Actually, the keeper is trying to help. Keep that motive secret." if mode in {"correction", "split"} else
                           "Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection."),
         saved_origin=origin, placement=mode, page_key="plan", writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
@@ -907,7 +907,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, page_key=None,
                       screen_reply=False, creative_work=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
-    correction = placement == "correction"
+    split = placement == "split"
+    correction = placement == "correction" or split
     if correction:
         placement = "chat"  # Require all the same no-effect checks, even with a competing edit vote.
     build_placement = placement and surface == "build"
@@ -1075,6 +1076,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     choice = "discuss" if (placement == "chat" and not correction) or wire.calls else placement_choice
                 extra = {} if name == "target" else {"requested_result":_result_vote(
                     body, "develop_in_chat" if correction else "answer_in_chat" if choice == "discuss" else "use_action")}
+                if split and not wire.calls:
+                    extra["requested_result"].update(choice="use_action", confidence=.45, probabilities={
+                        "develop_in_chat":.35, "answer_in_chat":.20, "use_action":.45})
                 assert set(body["questions"]) == {name, *extra}
                 answer = dict(type="choice", choice=choice, confidence=1.,
                     probabilities={key:float(key==choice) for key in body["questions"][name]["criteria"]})
@@ -1916,6 +1920,21 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
+        if correction:
+            from application_state.agent_conversation.context_trace_store import read_selection_response_trace
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+            completed = service.inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            opening, = [e for e in completed.graph_context_execution.events if type(e) is NativeRetrievalSelectedV1]
+            assert opening.operation == "finish_retrieval" and opening.world_action is None
+            with service._transaction(read_only=True) as conn:
+                trace = read_selection_response_trace(
+                    conn, completed, f"unvalidated-native-retrieval-result:{opening.controller_attempt_id}")
+            raw, = trace["observations"][0]["materials"]
+            votes = json.loads(raw["text"])["answers"]
+            assert votes["requested_work"]["selected"] == placement_choice
+            assert votes["requested_result"]["selected"] == ("use_action" if split else "develop_in_chat")
+            assert votes["requested_result"]["probabilities"]["use_action"] == (.45 if split else 0.)
+            assert not queries and not draft_requests
         assert len(draft_requests) == int(placement not in {"chat", "stale"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
         if source:
