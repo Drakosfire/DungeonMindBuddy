@@ -1,5 +1,7 @@
 # Buddy benchmark families
 
+[Pinned product baseline plan](current-674202b.md) · Scope and admission requirements only.
+
 ## Find a score or choose a benchmark
 
 From the Buddy root, run `python -m evals.families.scorecard` for the nine
