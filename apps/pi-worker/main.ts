@@ -284,6 +284,7 @@ async function invoke(start: unknown) {
               if (receipt.owner !== tool.owner) throw Error();
               continuation = [offeredTool(receipt.offer)];
               if (receipt.nextOffer !== null) {
+                if (tool.work === "preview_" + tool.owner) throw Error();
                 next = offeredTool(receipt.nextOffer);
                 if (next.name === continuation[0].name) throw Error();
               }

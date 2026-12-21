@@ -770,7 +770,9 @@ class GraphCreateConnected(GraphAction):
 
     @staticmethod
     def incomplete(reply):
-        return f"{reply} I couldn't verify the additional connection."
+        from .conversation_graph_write import HiddenCommit
+        message = f"{reply} I couldn't verify the additional connection."
+        return HiddenCommit(message) if isinstance(reply, HiddenCommit) else message
 
     def following(self, reply):
         return following(self.identity, self.principal, reply, self.renew, self.trace, self.calls,

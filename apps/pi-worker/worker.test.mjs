@@ -251,6 +251,10 @@ test("World validates the selected owner's offers, actual observation and depend
   assert.notEqual(steps[2].digest,steps[4].digest);
   assert.deepEqual(exchange([...first,answer(4,result),answer(5,{name:"inspect",arguments:{scope:"request"}})],1)
     .map(e=>e.event),["world","action","decide","invoke","decide"]);
+  const preview = "preview_" + owner;
+  const previewTurn = {...turn,menu:["discuss",preview],actions:[{work:preview,owner}]};
+  assert.deepEqual(exchange([previewTurn,answer(1,{work:preview,revision:false}),
+    answer(2,{owner,offer:create,nextOffer:connect})],1).map(e=>e.event),["world","action"]);
   const phase = [...open,answer(2,{owner,offer:create,nextOffer:connect}),answer(3,call)];
   const saved = answer(4,{outcome:"committed",advance:true});
   const link = answer(5,{name:"connect",arguments:{source:"created"}});
