@@ -170,6 +170,10 @@ Close only a settled batch with actual reads. Preserve the earlier scheduler
 stops for exhaustion and lack of progress. A closed or stale prefix cannot
 admit further reads. No new operation is available to edit or save content.
 The absence of a review preserves the existing wire and ledger.
+These types validate scope and settlement. Before issuing a review, the
+producer must verify the actual GenerationEngine request, attempt identity
+and decoded response against the authorization and captured bytes. Shape
+validation alone cannot prove provider provenance.
 
 ## Decision contract
 

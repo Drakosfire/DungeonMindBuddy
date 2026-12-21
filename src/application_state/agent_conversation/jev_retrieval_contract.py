@@ -16,7 +16,7 @@ from generationengine.types import ChoiceDecisionAnswer, ChoiceDecisionQuestion,
 
 from .types import WorldDiscussionOrigin
 from .revision_objective import reply_questions, RevisionObjective
-from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
+from .native_source_keywords import (KEYWORD_PREFIX, KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
     RECOVERY_KEYWORD_GUIDANCE)
 
 MODEL = "jev-1.14.0"
@@ -179,8 +179,11 @@ class NativePlanBatchDecisionInputV3(NativeRetrievalDecisionInputV2):
 
     @model_validator(mode="after")
     def review_requests_navigation(self):
-        if self.world_review and (self.world_review.move != "read_source" or not self.candidates
-                                  or self.bounded_continuation or "select_candidates" not in self.allowed_operations):
+        if self.world_review and (
+            self.world_review.move != "read_source" or self.bounded_continuation
+            or "select_candidates" not in self.allowed_operations
+            or not any(not c.handle.startswith(KEYWORD_PREFIX) for c in self.candidates)
+        ):
             raise ValueError("A review may request only an available World read")
         return self
 

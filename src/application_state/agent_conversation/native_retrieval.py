@@ -441,7 +441,7 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.world_review:
         from .native_batch_completion import review_basis
 
-        if not review_basis(execution, parent.world_review.basis_event_id, before_sequence=auth.sequence):
+        if not review_basis(receipt, execution, parent.world_review.basis_event_id, before_sequence=auth.sequence):
             raise ValueError("Navigation request lacks its preceding World evidence")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.bounded_continuation:
         from .native_batch_completion import selected_read_closure

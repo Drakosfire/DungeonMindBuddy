@@ -52,7 +52,7 @@ def round_read_ids(events):
     )), key=str))
 
 
-def review_basis(execution, basis_event_id, *, before_sequence=None):
+def review_basis(receipt, execution, basis_event_id, *, before_sequence=None):
     """Review requires actual results in the latest explicitly reviewable World batch."""
     from .native_retrieval import NativeRetrievalSelectedV2, native_selection_types
 
@@ -66,7 +66,9 @@ def review_basis(execution, basis_event_id, *, before_sequence=None):
         return False
     after = events[selection.sequence + 1:]
     return (not any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after)
-            and bool(round_read_ids(after)))
+            and bool(round_read_ids(after))
+            and _settled_read_batch(receipt, execution, selection.event_id, before_sequence=before_sequence,
+                                    required_plan="review_after_reads", scheduler=True) is not None)
 
 
 def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequence, stop):
@@ -93,8 +95,10 @@ def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequen
     if stop.reason == "reviewed":
         if (not stop.review or stop.review.move not in ("finish", "clarify")
                 or stop.review.basis_event_id != stop.basis_event_id
-                or not review_basis(execution, stop.basis_event_id, before_sequence=before_sequence)):
+                or stop.eligible_offer_sha256 == empty_offer
+                or not review_basis(receipt, execution, stop.basis_event_id, before_sequence=before_sequence)):
             return None
+        return reads
     elif stop.reason == 'exhausted':
         if stop.eligible_offer_sha256 != empty_offer:
             return None
