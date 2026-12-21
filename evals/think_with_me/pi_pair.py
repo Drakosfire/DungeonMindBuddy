@@ -87,3 +87,15 @@ def check_choice(summary, vote, selected):
         or summary["work"] != expected
     ):
         raise ValueError("Inconsistent Pi selection")
+
+
+def check_revision(path, summary, relation):
+    from . import pi_capture
+    from .reload_evidence import load
+
+    record = load(path, "pi-capture")
+    if pi_capture._digest(record, sort=True) != summary["capture_sha256"]:
+        raise ValueError("Changed Pi capture after replay")
+    observed = record["events"][1]["result"]["revision"]
+    if observed is not (relation is not None and relation != "new_topic"):
+        raise ValueError("Inconsistent Pi revision")

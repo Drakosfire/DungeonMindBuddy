@@ -208,4 +208,6 @@ def retain(directory, group, arm, record, *, veto=False, pi=False):
                 writers,
                 **({"pi_summary": summary} if pi else {}),
             )
+            if pi:
+                pi_pair.check_revision(path, summary, result["revision_relation"])
             immutable_save(path, "opening-evidence", dict(result, turn_id=tid))

@@ -179,3 +179,24 @@ def test_mixed_world_schedule(tmp_path, monkeypatch):
                 assert observed["lifecycle_status"] == (
                     "interrupted" if case in ("A06", "B06") else "completed"
                 )
+
+
+@pytest.mark.parametrize(
+    "relation,expected", [(None, False), ("new_topic", False), ("amend", True)]
+)
+def test_revision_handoff(tmp_path, relation, expected):
+    import json
+    from evals.think_with_me import pi_capture
+
+    def record(flag):
+        packet = dict(events=[{}, dict(result=dict(revision=flag))])
+        (tmp_path / "pi-capture.json").write_text(json.dumps(packet))
+        return dict(capture_sha256=pi_capture._digest(packet, sort=True))
+
+    original = record(expected)
+    pair.check_revision(tmp_path, original, relation)
+    wrong = record(not expected)
+    with pytest.raises(ValueError, match="Inconsistent Pi revision"):
+        pair.check_revision(tmp_path, wrong, relation)
+    with pytest.raises(ValueError, match="Changed Pi capture"):
+        pair.check_revision(tmp_path, original, relation)
