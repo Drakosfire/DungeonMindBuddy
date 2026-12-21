@@ -1224,8 +1224,33 @@ it("recovers a missed peer switch on return without waiting for a refusal",async
   expect(composer()).toHaveValue("Keep this Build draft.");
 });
 
+it("checks again on return after a notified switch replaces the background conversation",async()=>{
+  const peer=peerChannel();
+  const focus=vi.spyOn(document,"hasFocus").mockReturnValue(true);
+  try {
+    render(fourth());
+    send("Give me a clue.");
+    await screen.findByText("Reply saved.");
+    focus.mockReturnValue(false);
+    fireEvent.blur(window);
+    await switchFromAnotherTab();
+    await peer.hint();
+    await waitFor(()=>expect(screen.queryByText("Reply 1")).toBeNull());
+    const latest=await switchFromAnotherTab();
+    history.mockClear();
+    focus.mockReturnValue(true);
+    await act(async()=>{fireEvent.focus(window);});
+    expect(history).toHaveBeenCalledTimes(2);
+    send("Who arrived?",true);
+    await screen.findByText("Reply saved.");
+    expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:latest.conversation_id,
+      expected_pointer_revision:5,observed_reply_id:null});
+  } finally {focus.mockRestore();}
+});
+
 it("checks only selection on return and ignores focus without leaving",async()=>{
-  render(fourth());
+  const focus=vi.spyOn(document,"hasFocus").mockReturnValue(true);
+  try { render(fourth()); } finally { focus.mockRestore(); }
   await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
   history.mockClear();
   fireEvent.focus(window);

@@ -55,7 +55,8 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
     };
     // The other tab can lose both notification transports. Check on
     // window return, never on an input focus or in the Send path.
-    let away=false;
+    // A notified switch can remount this listener while the tab is away.
+    let away=!document.hasFocus();
     const leave=()=>{away=true;};
     const resume=()=>{
       if (away) checkSelection(n=>n+1);
