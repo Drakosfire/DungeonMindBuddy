@@ -239,7 +239,7 @@ def test_changed_recipe(monkeypatch, tmp_path):
     monkeypatch.setattr(
         c3,
         "verify_entry",
-        lambda *a: recipe.update(browser_capture={"bundle": "other"}),
+        lambda *a, **kw: recipe.update(browser_capture={"bundle": "other"}),
     )
     worker = c3.LocalPair(
         "control", None, tmp_path / "recipe", tmp_path, None, object()
@@ -442,3 +442,33 @@ def test_placement_usage_requires_separate_accounting():
     ]:
         with pytest.raises(ValueError):
             read(extra, [account])
+
+
+def test_both_world_admission_is_check_only():
+    from evals import twm_world as world
+    from evals.think_with_me.mount import uses_world
+
+    for arm in world.PRODUCTS:
+        worker = world.WorldPair(arm, None, None, None, None, None)
+        assert worker.arm == arm and uses_world(worker)
+        with pytest.raises(RuntimeError, match="Check-only"):
+            worker.run(None, None)
+        old = c3.LocalPair(arm, None, None, None, None, None)
+        assert uses_world(old) == (arm == "candidate")
+
+
+def test_world_activation_is_the_only_product_delta():
+    from evals import twm_world as world
+
+    path = world.ACTIVATION
+    on = '                fields["result_format"] = "chat_or_action"\n'
+    world.check_delta([path, "tests/a.py"], "pass", on + "pass")
+    for paths, new in [
+        ([path, "src/other.py"], on + "pass"),
+        ([path], on + on + "pass"),
+        ([path], on + "different"),
+        ([path], "pass"),
+        (["tests/a.py"], on + "pass"),
+    ]:
+        with pytest.raises(ValueError, match="product delta"):
+            world.check_delta(paths, "pass", new)

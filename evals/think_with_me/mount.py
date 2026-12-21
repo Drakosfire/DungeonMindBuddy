@@ -29,6 +29,7 @@ from .fixture import BODY
 
 class Mounted:
     arm = None
+    both_world = False
     pending = None
 
     def __init__(self, app, bundle, record):
@@ -81,7 +82,7 @@ class Mounted:
                 break
         request = json.loads(b"".join(f["body"] for f in frames))
         immutable_save(directory, "request", request)
-        if self.arm == "candidate":
+        if uses_world(self):
             from .c3_capture import validate_world
             validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"))
         else:
@@ -147,6 +148,11 @@ class Mounted:
             self.retained = True
 
 
+def uses_world(mount):
+    """Keep the historical candidate-only path for older registrations."""
+    return getattr(mount, "both_world", False) or getattr(mount, "arm", None) == "candidate"
+
+
 def exchange(process, command):
     process.stdin.write(json.dumps(command) + "\n")
     process.stdin.flush()
@@ -159,7 +165,7 @@ def exchange(process, command):
 
 
 @contextmanager
-def browser(bundle, record, directory, *, arm=None):
+def browser(bundle, record, directory, *, arm=None, both_world=False):
     from apps.live_control_server import main
     from apps.live_control_server.hosted_worker import with_startup_gc
 
@@ -187,6 +193,7 @@ def browser(bundle, record, directory, *, arm=None):
         ):
             mount = Mounted(main.create_app(), bundle, record)
             mount.arm = arm
+            mount.both_world = both_world
             server = uvicorn.Server(
                 uvicorn.Config(
                     with_startup_gc(mount),
@@ -249,7 +256,7 @@ def browser(bundle, record, directory, *, arm=None):
                         [
                             os.environ["DMB_BENCHMARK_NODE"],
                             str(Path(__file__).with_name("page.cjs")),
-                            arm or "legacy",
+                            "candidate" if uses_world(mount) else arm or "legacy",
                         ],
                         stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,

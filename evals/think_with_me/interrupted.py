@@ -106,8 +106,8 @@ def verify(path, turn):
     return calls(trace["body"], world, thread, tid, interrupted=True)
 
 
-def projection(browser, turn, arm):
-    if arm == "candidate":
+def projection(browser, turn, arm, *, world_host=False):
+    if world_host or arm == "candidate":
         (row,) = [r for r in browser["turns"] if r["sequence"] == str(turn["sequence"])]
         if row["state"] != "interrupted":
             raise ValueError("Changed interrupted state")
@@ -118,17 +118,17 @@ def projection(browser, turn, arm):
     return row
 
 
-def retain(path, browser, arm):
+def retain(path, browser, arm, *, world_host=False):
     (turn,) = [
         t
         for t in load(path, "history-after")["turns"]
         if t["turn_id"] == load(path, "delivery-failure")["turn_id"]
     ]
-    if arm == "candidate":
+    if world_host or arm == "candidate":
         for name in ("interrupted-world", "interrupted-world-reloaded"):
             world_history(load(path, name), load(path, "history-after"), turn)
-    prior = projection(load(path, "browser"), turn, arm)
-    restored = projection(browser, turn, arm)
+    prior = projection(load(path, "browser"), turn, arm, world_host=world_host)
+    restored = projection(browser, turn, arm, world_host=world_host)
     immutable_save(
         path,
         "reload-evidence",

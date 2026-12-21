@@ -70,6 +70,7 @@ async def clients():
 class Worker:
     family = admission.FAMILY
     arm = None
+    both_world = False
 
     def __init__(self, plan, recipe, output, stack, channel=None):
         self.channel = channel
@@ -180,7 +181,7 @@ class Worker:
             raise ValueError("Changed native read path")
         self.check_seed(dsn)
         session = stack.enter_context(
-            browser(self.check_bundle(), self.record, directory, arm=self.arm)
+            browser(self.check_bundle(), self.record, directory, arm=self.arm, both_world=self.both_world)
         )
         session[0].journal = install(clone)
         immutable_save(directory, "clone", clone)

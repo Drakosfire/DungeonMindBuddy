@@ -227,11 +227,14 @@ def audit_saved_pages(run, captures):
         ):
             raise ValueError(f"{case} saved conversation mismatch")
         world_candidate = False
-        if recipe.get("pair", {}).get("arm") == "candidate":
+        arm = recipe.get("pair", {}).get("arm")
+        if "pair" in recipe:
+            if arm not in {"control", "candidate"}:
+                raise ValueError("Invalid assessment arm")
             receipt = load(run / "verified.json")
             if receipt["status"] != "verified":
                 raise ValueError("Unverified worker")
-            world_candidate = receipt["family"] in {
+            shared_family = receipt["family"] in {
                 "buddy-think-c3-entry",
                 "buddy-think-shared-opening",
                 "buddy-think-receipt-repeat",
@@ -239,8 +242,13 @@ def audit_saved_pages(run, captures):
                 "buddy-think-retained-delivery",
                 "buddy-think-release-integration",
             }
-            if not world_candidate and receipt["family"] != "buddy-think-with-me":
-                raise ValueError("Unknown candidate family")
+            world_candidate = shared_family and arm == "candidate"
+            if receipt["family"] == "buddy-think-world-result":
+                if receipt["actual"]["apps"] != receipt["frozen"]["products"][arm]["apps"]:
+                    raise ValueError("Mismatched World arm")
+                world_candidate = True
+            elif not shared_family and receipt["family"] != "buddy-think-with-me":
+                raise ValueError(f"Unknown {arm} family")
         world_capture = (
             world_candidate
             or (directory / "original-outcome.json").exists()

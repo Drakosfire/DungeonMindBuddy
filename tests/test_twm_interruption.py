@@ -142,7 +142,7 @@ class Lab:
         )
 
 
-def simulate(tmp_path, monkeypatch):
+def simulate(tmp_path, monkeypatch, both_world=False):
     fixture(tmp_path / "seed", "control", monkeypatch)
     seed = tmp_path / "seed" / "B01"
     monkeypatch.setenv(turns.APP_DSN, "unused")
@@ -182,6 +182,7 @@ def simulate(tmp_path, monkeypatch):
             group = schedule[i]
             thread = group[0][0] if i != 10 else "arc"
             lab = Lab(arm, thread, seed)
+            lab.both_world = both_world
             save(directory, "thread", lab.history)
             turns.record_group((lab, lab, "/history", lab), group, directory)
             seen.extend(k for k, _ in group)
@@ -206,11 +207,17 @@ def simulate(tmp_path, monkeypatch):
             job.result(timeout=30)
 
 
-def test_mixed_schedule(tmp_path, monkeypatch):
-    simulate(tmp_path, monkeypatch)
+@pytest.mark.parametrize("both_world", [False, True])
+def test_mixed_schedule(tmp_path, monkeypatch, both_world):
+    simulate(tmp_path, monkeypatch, both_world)
     # Citation scoring is separate from the synthetic delivery exercise.
     monkeypatch.setattr(scorecard, "audit_saved_pages", lambda *_: None)
     for arm in paired.ARMS:
+        if both_world:
+            for group, case in [(5, "B06"), (10, "A06"), (10, "A07")]:
+                path = tmp_path / arm / f"group-{group:02}" / case
+                assert load(path, "reload-evidence")["arm"] == arm
+                assert (path / ("reloaded-world.json" if case == "A07" else "interrupted-world-reloaded.json")).exists()
         caps = observations()
         for case, c in caps.items():
             c.update(answer="Prose", visible_ms=1)

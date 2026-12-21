@@ -108,7 +108,7 @@ def matched(spec):
     )
 
 
-def verify_entry(arm, spec, base):
+def verify_entry(arm, spec, base, *, both_world=False):
     ui = a.ROOT / "apps/live-control-ui"
     node = os.environ["DMB_BENCHMARK_NODE"]
     with (
@@ -116,7 +116,7 @@ def verify_entry(arm, spec, base):
         TemporaryDirectory() as tmp,
     ):
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if arm == "candidate":
+        if both_world or arm == "candidate":
             result = subprocess.run(
                 [node, "tests/buildConversationHost.mjs"],
                 cwd=ui,
@@ -158,7 +158,7 @@ class LocalPair(Worker):
         recipe = gate.load(self.recipe)
         if self.channel is None or recipe["pair"]["arm"] != self.arm:
             raise ValueError("Both pinned peers required")
-        verify_entry(self.arm, recipe["browser_capture"], self.recipe.parent)
+        verify_entry(self.arm, recipe["browser_capture"], self.recipe.parent, both_world=self.both_world)
         if recipe != gate.load(self.recipe):
             raise ValueError("Recipe changed during bundle build")
         counts = super().construct()
