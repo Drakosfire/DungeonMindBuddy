@@ -10,6 +10,7 @@ def test_historical_coverage_and_scope():
     assert Counter(r["index"] for r in rows) == {"cases": 85, "controls": 68}
     assert sum(r["count"] for r in rows if r["index"] == "controls") == 874
     assert len({r["id"] for r in rows}) == 153
+    assert all(r["source_revision"] != r["protocol_revision"] for r in rows)
     assert sum(bool(r["subset_of"]) for r in rows) == 3
     assert {r["family"] for r in rows} == catalog.report().keys()
     assert all("ids" not in r for r in rows)

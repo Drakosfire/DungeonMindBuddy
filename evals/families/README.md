@@ -22,7 +22,7 @@ The table counts [85 historical groups](../pre-pi-cases.tsv) and
 [68 additional control arms](../pre-pi-controls.tsv). It does not count
 current workflows, unique questions or passes. Keep the original historical
 [run and grade instructions](../pre-pi-inventory.md) and use the cited Git
-revision for source paths. Each entry has one primary family. Cross-links
+source_revision for fixture paths and protocol_revision for the guide. Each entry has one primary family. Cross-links
 show other concerns without adding a second score. Owners designate evaluation
 responsibilities, without assigning a person or changing release authority.
 
