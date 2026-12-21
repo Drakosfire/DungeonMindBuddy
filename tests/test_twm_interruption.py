@@ -298,3 +298,29 @@ def test_stream_must_end_in_one_correlated_error(tmp_path, monkeypatch):
         check(event, event)
     with pytest.raises(ValueError, match="another request"):
         check(dict(event, client_turn_id="other"))
+
+
+def test_review_limit_survives_interrupted_reload(tmp_path, monkeypatch):
+    from hashlib import sha256
+    from tests.test_twm_c3 import review_series
+    from evals.think_with_me.reload_evidence import finish_group
+
+    simulate(tmp_path, monkeypatch, both_world=True)
+    root = tmp_path / "control" / "group-05"
+    d = root / "B06"
+    trace = load(d, "context-trace")
+    trace["body"]["attempts"][0]["observations"].extend(
+        review_series(100) + review_series(120)[:1]
+    )
+    raw = json.dumps(trace["body"]).encode()
+    trace.update(raw_body_hex=raw.hex(), raw_body_sha256=sha256(raw).hexdigest())
+    (d / "context-trace.json").write_text(json.dumps(trace))
+    turn = load(d, "history-after")["turns"][0]
+    calls = interrupted.verify(d, turn, max_reviews=2)
+    (d / "provider-calls.json").write_text(json.dumps(calls))
+    (root / "delivery.json").unlink()
+    args = root, admission.schedule()[5], "control"
+    with pytest.raises(ValueError, match="budget"):
+        finish_group(*args, world_host=True)
+    finish_group(*args, world_host=True, max_reviews=2)
+    assert load(root, "delivery")[0]["hard"] == ["delivery_failure"]

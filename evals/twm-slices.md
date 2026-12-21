@@ -73,8 +73,13 @@ to source and effect journals. Never infer attention from evidence availability.
 No hosted, sealed or supplemental cases are included.
 
 For registered reads the observer must supply review_provider_attempt_ids
-(zero or one) and writer_provider_attempt_ids, even on interruption. Match
+(at most one by default) and writer_provider_attempt_ids, even on interruption. Match
 review IDs to typed provider calls and writer IDs to Responses prompt
 references. Preserve the basis, request digest, receipt digest when available
 and outcome in evidence_reviews. Keep the private review body in Pi capture.
 A review alone earns no delivery credit. Usage accounting remains independent.
+
+Only an explicit single-loop contract with registered reads may raise that
+limit. Check independent, ordered attempts with distinct evidence bases.
+Only the last review may be incomplete on an interrupted turn. Enforce the
+same ceiling during capture, projection and final reload.

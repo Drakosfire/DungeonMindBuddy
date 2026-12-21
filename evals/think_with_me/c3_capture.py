@@ -187,22 +187,45 @@ def _accounting(trace, client_id):
     return trace["model_calls"]
 
 
-def _review_groups(observations, *, interrupted):
+def _review_groups(observations, *, interrupted, max_reviews=1):
+    """Count attempts in trace order, never usage rows or model names."""
+    if type(max_reviews) is not int or max_reviews < 0:
+        raise ValueError("Invalid evidence review budget")
+    keys = dict.fromkeys(
+        e["provider_attempt_id"]
+        for e in observations
+        if any(
+            e.get(k) is not None
+            for k in ("review_basis", "review_request_sha256", "review_response_sha256")
+        )
+    )
+    if len(keys) > max_reviews:
+        raise ValueError("Evidence review budget exceeded")
+    result = {}
+    bases = set()
+    previous = -1
+    for index, key in enumerate(keys):
+        group = _review_attempt(
+            observations, key, interrupted=interrupted and index == len(keys) - 1
+        )
+        first = group[0]
+        if first["sequence"] <= previous or first["review_basis"] in bases:
+            raise ValueError("Overlapping or repeated evidence review")
+        bases.add(first["review_basis"])
+        result[key] = group
+        previous = group[-1]["sequence"]
+    if len(keys) > 1 and [
+        e for e in observations
+        if e.get("provider_attempt_id") in keys and e["kind"] == "provider_call"
+    ] != [e for group in result.values() for e in group]:
+        raise ValueError("Interleaved evidence reviews")
+    return result
+
+
+def _review_attempt(observations, key, *, interrupted):
     from uuid import UUID
     import re
 
-    keys = {
-        e["provider_attempt_id"]
-        for e in observations
-        if e.get("review_basis")
-        or e.get("review_request_sha256")
-        or e.get("review_response_sha256")
-    }
-    if not keys:
-        return {}
-    if len(keys) != 1:
-        raise ValueError("Repeated evidence review")
-    (key,) = keys
     group = [
         e
         for e in observations
@@ -258,10 +281,12 @@ def _review_groups(observations, *, interrupted):
         )
     ):
         raise ValueError("Invalid evidence review trace")
-    return {key: group}
+    return group
 
 
-def calls(trace, world, thread, turn, *, accounting=None, interrupted=False):
+def calls(
+    trace, world, thread, turn, *, accounting=None, interrupted=False, max_reviews=1
+):
     attempts = trace["attempts"]
     if (
         len(attempts) != 1
@@ -302,7 +327,9 @@ def calls(trace, world, thread, turn, *, accounting=None, interrupted=False):
                 type(n) is not int or n < 0 or call.setdefault(field, n) != n
             ):
                 raise ValueError("Inconsistent token evidence")
-    reviews = _review_groups(row["observations"], interrupted=interrupted)
+    reviews = _review_groups(
+        row["observations"], interrupted=interrupted, max_reviews=max_reviews
+    )
     if reviews and (not prompts or (accounting is None and not interrupted)):
         raise ValueError("Uncorroborated review")
     singles = events.keys() - prompts.keys() - reviews.keys()
@@ -362,6 +389,18 @@ def attempt_rows(world, thread, key):
         ).fetchall()
 
 
+def review_limit(mount):
+    return option_limit(getattr(mount, "pi_options", None) or {})
+
+
+def option_limit(options):
+    if options.get("single_loop") is True:
+        if options.get("registered_reads") is not True:
+            raise ValueError("Single loop requires registered reads")
+        return options["max_reviews"]
+    return 1
+
+
 def observe(session, dest, history, request, answer, turn, visible, trace):
     mount, client, route, process = session
     thread = history["active_conversation_id"]
@@ -380,7 +419,7 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         from .interrupted import projection, verify, world_history
 
         projection(visible, turn, mount.arm, world_host=uses_world(mount))
-        inventory = verify(dest, turn)
+        inventory = verify(dest, turn, max_reviews=review_limit(mount))
         if uses_world(mount):
             active = active_messages(client, route)
             immutable_save(dest, "interrupted-world", active)
@@ -407,6 +446,7 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         thread,
         tid,
         accounting=lambda: _accounting(answer["answer"]["trace"], key),
+        max_reviews=review_limit(mount),
     )
     immutable_save(dest, "provider-calls", inventory)
     if not inventory or visible["visible_ms"] is None:
