@@ -915,7 +915,7 @@ def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     return status, reply
 
 
-def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None, verified=None):
+def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None, verified=None, run_action=None):
     from generationengine import GenerationEngineError
     from .conversation_graph_write import GraphWriteUnverified
     context = principal, renew, trace, calls, transport, observe
@@ -961,6 +961,8 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         action = action_type(envelope, binding, identity, *context)
         action.command = command
     try:
+        if run_action is not None:
+            return asyncio.run(run_action(action))
         return asyncio.run(pi_world_loop.run_loop(dialogue=getattr(command, "dialogue", ()), question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
     except (GenerationEngineError, OSError, ValueError, pi_world_loop.PiUnavailable) as exc:

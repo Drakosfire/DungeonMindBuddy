@@ -32,9 +32,10 @@ class _Discussion(GovernedConversationRuntime):
         driver = writer = None
         failed = False
 
-        def invoke(event, *, receipt=False):
+        def invoke(event, *, receipt=False, run_action=None):
             from .conversation_opening import dispatch as dispatch_capability
-            return dispatch_capability(adapter, event, dialogue, driver.calls, self.decision_transport, receipt=receipt)
+            return dispatch_capability(adapter, event, dialogue, driver.calls, self.decision_transport,
+                                       receipt=receipt, run_action=run_action)
 
         async def place(proof):
             from .conversation_placement import prepare

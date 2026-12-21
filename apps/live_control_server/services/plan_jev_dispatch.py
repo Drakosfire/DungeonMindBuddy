@@ -390,8 +390,6 @@ class PlanJevDispatch:
         actions = []
         pending = getattr(getattr(self.adapter.request, "_admission", None), "question_capability", None)
         for capability in CAPABILITIES.values():
-            if not capability.atomic:
-                continue
             for label in (capability.key, capability.preview_key if capability.proposal_type else None):
                 if label and label in menu:
                     actions.append(dict(work=label, owner=capability.key))

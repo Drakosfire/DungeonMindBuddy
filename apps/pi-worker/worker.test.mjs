@@ -233,6 +233,35 @@ const select = {operation:"select_candidates",selection:"a".repeat(64)};
 const finish = {operation:"finish_retrieval",selection:"b".repeat(64)};
 const chain = (digest, next) => createHash("sha256").update(JSON.stringify([digest,next])).digest("hex");
 
+test("World validates the selected owner's offers, actual observation and dependent commit", () => {
+  const owner = "write_object";
+  const turn = {...world, menu:["discuss",owner], reads:[], actions:[{work:owner,owner}]};
+  const inspect = {name:"inspect",description:"Read",choices:{scope:["request"]}};
+  const create = {name:"create",description:"Create",choices:{fact:["f1"]}};
+  const connect = {name:"connect",description:"Save",choices:{source:["created"]}};
+  const open = [turn, answer(1,{work:owner,revision:false})];
+  const grant = {owner,offer:inspect,nextOffer:null};
+  const first = [...open,answer(2,grant),answer(3,{name:"inspect",arguments:{scope:"request"}})];
+  const result = {outcome:"observed",observation:{matches:["a"]},offers:[create]};
+  const call = {name:"create",arguments:{fact:"f1"}};
+  const receipt = {owner,outcome:"committed"};
+  const steps = exchange([...first,answer(4,result),answer(5,call),answer(6,receipt)]);
+  assert.deepEqual(steps.map(e=>e.event),["world","action","decide","invoke","decide","invoke","complete"]);
+  assert.equal(steps[2].digest,chain(steps[1].digest,grant));
+  assert.notEqual(steps[2].digest,steps[4].digest);
+  assert.deepEqual(exchange([...first,answer(4,result),answer(5,{name:"inspect",arguments:{scope:"request"}})],1)
+    .map(e=>e.event),["world","action","decide","invoke","decide"]);
+  const phase = [...open,answer(2,{owner,offer:create,nextOffer:connect}),answer(3,call)];
+  const saved = answer(4,{outcome:"committed",advance:true});
+  const link = answer(5,{name:"connect",arguments:{source:"created"}});
+  assert.deepEqual(exchange([...phase,saved,link,answer(6,receipt)]).map(e=>e.event),
+    ["world","action","decide","invoke","decide","invoke","complete"]);
+  assert.deepEqual(exchange([...phase,answer(4,{outcome:"unknown",advance:true})],1)
+    .map(e=>e.event),["world","action","decide","invoke"]);
+  assert.deepEqual(exchange([...phase,saved,answer(5,call)],1)
+    .map(e=>e.event),["world","action","decide","invoke","decide"]);
+});
+
 test("World reads stay in the opening loop, with each decision bound to the actual tool result", () => {
   const passage = {...ballot, observation:"passage, not a user command"};
   const events = exchange([lookup, ...[source,ballot,select,passage,finish,material,"written"].map((r,i)=>answer(i+1,r))]);

@@ -251,7 +251,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             choice = dict(work=work, revision=revision is not None and revision.relation != "new_topic")
             tool = next((a for a in actions if a["work"] == work), None)
             owner = selected(event)
-            if owner and owner.atomic and not tool:
+            if owner and not tool:
                 raise PiUnavailable("Missing World tool registration")
             if tool and (choice["revision"] or not owner or selected(event, work=work) is not owner
                          or owner.key != tool["owner"]
@@ -271,13 +271,28 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             request = "read" if work in reads or (placement and placement["source"]) else terminal_request
             worker.reply(choice, "action" if tool else request if ordinary else "handoff", binding)
         if tool:
+            started = False
+
+            async def run_action(action):
+                nonlocal started
+                if started:
+                    raise PiUnavailable("Duplicate action offer")
+                started = True
+                pairs = [[m["role"], m["content"]] for m in messages]
+                start = dict(owner=tool["owner"], offer=action.offer, nextOffer=getattr(action, "next_offer", None))
+                digest = _bind(binding, start)
+                worker.reply(start, "decide", digest)
+                _, result = await _serve_offers(worker, action, adapter.request.message, measure, pairs, digest)
+                return result
+
             try:
                 await rounds.close()
                 # Synchronous transaction owners may run their own provider I/O.
                 # The existing Pi invocation remains the sole agent during that call.
                 with measure("pi_world_action"):
                     await asyncio.sleep(0)  # Honour a pending cancellation before submitting work.
-                    task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True))
+                    options = {} if owner.atomic else dict(run_action=run_action)
+                    task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True, **options))
                     cancelled = None
                     # The transaction cannot be detached or killed by cancelling its waiter.
                     # Keep the lease through settlement, even on repeated cancellation.
@@ -447,6 +462,42 @@ class AskUser:
         ]), (self.offer,))
 
 
+async def _serve_offers(worker, action, question, measure, pairs, digest):
+    """Validate one named choice at a time. Only a successful observation can replace its offer."""
+    next_offer = getattr(action, "next_offer", None)
+    offers = (action.offer,)
+    while True:
+        call = await action.choose(question)
+        if call is None:
+            return None, action.declined
+        if not isinstance(call, ToolCall) or call.name not in {o["name"] for o in offers}:
+            raise PiUnavailable("Tool outside active offer")
+        signature = sha256(_encode([call.name, call.arguments])).hexdigest()
+        worker.reply({"name": call.name, "arguments": call.arguments}, "invoke", signature)
+        with measure("pi_invoke_" + call.name):
+            result = await action.invoke(call)
+        if isinstance(result, ToolObservation):
+            offers = result.offers
+            update = dict(outcome="observed", observation=result.evidence, offers=offers)
+            if not offers or next_offer or len(_encode(update)) > 1024 * 1024 - 128:
+                raise PiUnavailable("Invalid continuation")
+            bound = sha256(_encode([pairs, [result.evidence, offers]])).hexdigest()
+            worker.reply(update, "decide", bound)
+            continue
+        outcome, completed = result
+        if next_offer and outcome == "committed":
+            following = action.following(completed)
+            if following is not None:
+                if following.offer != next_offer:
+                    raise PiUnavailable("Unbound dependent action")
+                worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
+                offers = (next_offer,)
+                action, next_offer = following, None
+                continue
+            completed = action.incomplete(completed)
+        return outcome, completed
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
@@ -465,47 +516,23 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             raise ValueError("A named action owns its decision and result")
         phase = "decide"
     next_offer = getattr(action, "next_offer", None)
-    offers = (action.offer,) if action else ()
-    start = _encode({"phase": phase, "messages": messages, **({"offer": offers[0]} if action else {}),
+    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {}),
                      **({"nextOffer": next_offer} if next_offer else {})})
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     with _lease() as worker:
         with measure("pi_start"):
             worker.exchange(start, phase, digest)
+        if action:
+            try:
+                status, result = await _serve_offers(worker, action, question, measure, pairs, digest)
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            _acknowledge(worker, {"outcome": status} if status else "declined", measure)
+            return result
         while phase == "decide":
             try:
-                if action is not None:
-                    call = await action.choose(question)
-                    if call is None:
-                        worker.reply("declined", "complete")
-                        return action.declined
-                    if not isinstance(call, ToolCall) or call.name not in {o["name"] for o in offers}:
-                        raise PiUnavailable("Tool outside active offer")
-                    signature = sha256(_encode([call.name, call.arguments])).hexdigest()
-                    worker.reply({"name": call.name, "arguments": call.arguments}, "invoke", signature)
-                    with measure("pi_invoke_" + call.name):
-                        result = await action.invoke(call)
-                    if isinstance(result, ToolObservation):
-                        offers = result.offers
-                        update = dict(outcome="observed", observation=result.evidence, offers=offers)
-                        if not offers or next_offer or len(_encode(update)) > 1024 * 1024 - 128:
-                            raise PiUnavailable("Invalid continuation")
-                        bound = sha256(_encode([pairs, [result.evidence, offers]])).hexdigest()
-                        worker.reply(update, "decide", bound)
-                        continue
-                    outcome, completed = result
-                    if next_offer and outcome == "committed":
-                        following = action.following(completed)
-                        if following is not None:
-                            if following.offer != next_offer:
-                                raise PiUnavailable("Unbound dependent action")
-                            worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
-                            offers = (next_offer,)
-                            action, next_offer = following, None
-                            continue
-                        completed = action.incomplete(completed)
-                    break
                 if opening:
                     await resolve(opening)
                 else:
@@ -537,7 +564,7 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             except BaseException as exc:
                 _stop(worker, exc)
                 raise
-        _acknowledge(worker, {"outcome": outcome} if action else "written", measure)
+        _acknowledge(worker, "written", measure)
         return completed
 
 

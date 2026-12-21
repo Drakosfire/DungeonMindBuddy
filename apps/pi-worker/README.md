@@ -101,3 +101,22 @@ target can still receive a chat reply. No suggestion applies an edit.
 Neither an ordinary discussion nor a source read grants placement access.
 Writer recovery continues from its retained reservation without another
 placement request.
+
+## Registered operations
+
+The World envelope appends an ordered list of actions to the digest after
+any proposal menu. Each work choice maps to its owner. A null work choice
+belongs only to the admitted pending question. Previews, direct requests
+and answers must match the original decision before the owner receives a
+claim. Only the host can authorize or settle that claim.
+
+At the action request the host either returns the owner's final outcome
+or offers finite argument choices. Pi validates a named call against the
+current choices. A successful observation can replace the choices. A
+dependent step requires the committed result and the exact previously
+offered step. Each step uses its own journal identity. A question closes
+the invocation. A later answer starts a new Send.
+
+The terminal receipt carries only the owner and outcome. A failed
+acknowledgment after durable completion cannot trigger another invocation,
+provider dispatch or effect. Recovery checks the original operation.

@@ -525,7 +525,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         next_message(SAVE)
         other = replace(CONNECT, key="other")
         if scenario == "supersede":
-            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+            # Add the older owner without removing the live operations offered on this Send.
+            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {**objectives.catalog.CAPABILITIES, other.key: other})
         with service._transaction() as conn:
             for table in ("capability_claim", "objective_transition"):
                 conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
@@ -1009,6 +1010,16 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", lambda **_: pytest.fail("second Pi invocation"))
+    events = []
+    exchange = connect.pi_world_loop._Worker.exchange
+
+    def record(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        events.append(event)
+        return event
+
+    monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening="graph_add" if message == ADD else None)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1035,6 +1046,11 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
         assert wire.calls == 1 + int(message in (SAVE, ADD))
+        assert events.count("world") == events.count("action") == events.count("complete") == 1
+        assert events[0:2] == ["world", "action"] and events[-1] == "complete"
+        assert not set(events).intersection({"handoff", "write", "context"})
+        if expected == "committed":
+            assert "invoke" in events
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
