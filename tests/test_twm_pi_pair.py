@@ -276,6 +276,10 @@ def test_release_pins_reject_drift(monkeypatch):
     monkeypatch.setattr(s.a, "git", git)
     pair = s.products(spec)
     assert pair["candidate"]["revision"] == "b" * 40
+    extra = dict(single_loop=True, max_reviews=3, registered_reads=True)
+    mixed = s.products(dict(spec, candidate=spec["candidate"] | extra))
+    assert mixed["control"] == pair["control"]
+    assert mixed["candidate"] == pair["candidate"] | extra
     for path in (
         "uv.lock",
         s.ROOT + "turns.tsv",
@@ -322,7 +326,14 @@ def test_release_receipt_requires_exact_arm_and_registered_measurements(tmp_path
         status="verified",
         measurements=dict(matched_schemas=1),
     )
+    pair["candidate"].update(single_loop=True, max_reviews=1, registered_reads=True)
     s.check_receipt(gate, receipt, "candidate")
+    for wrong in (1.0, True):
+        changed = dict(pair, candidate=dict(pair["candidate"], max_reviews=wrong))
+        with pytest.raises(ValueError, match="Unbound"):
+            s.check_receipt(
+                gate, dict(receipt, frozen=dict(products=changed)), "candidate"
+            )
     with pytest.raises(ValueError, match="Unbound"):
         s.check_receipt(gate, receipt, "control")
     with pytest.raises(KeyError):
@@ -521,3 +532,40 @@ def test_legacy_response_roles():
         )
     with pytest.raises(ValueError):
         audit_review(prompts, ids=())
+
+
+def test_per_arm_loop_contract_requires_both_observers(monkeypatch):
+    from evals import twm_slices as s
+
+    pin = dict(scheduler="digest", registered_reads=True)
+    for bad in (
+        dict(max_reviews=2),
+        dict(single_loop=True),
+        dict(single_loop=True, max_reviews=-1),
+        dict(single_loop=1, max_reviews=2),
+        dict(single_loop=True, max_reviews=False),
+        dict(single_loop=True, max_reviews=2, registered_reads=False),
+    ):
+        with pytest.raises(ValueError, match="contract"):
+            s.options(dict(pin, **bad))
+
+    def old(*, registered_reads):
+        pass
+
+    def new(*, registered_reads, single_loop=False, max_reviews=1):
+        pass
+
+    for observe, verify in ((old, new), (new, old), (new, new)):
+        monkeypatch.setattr(s.pi_capture, "observe", observe)
+        monkeypatch.setattr(s.pi_capture, "verify", verify)
+        original = dict(
+            expected_scheduler="digest", projection=True, registered_reads=True
+        )
+        assert s.options(pin) == original
+        for limit in (0, 1, 3):
+            extra = dict(single_loop=True, max_reviews=limit)
+            if old in (observe, verify):
+                with pytest.raises(ValueError, match="Single-loop"):
+                    s.options(pin | extra)
+            else:
+                assert s.options(pin | extra) == original | extra

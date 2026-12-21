@@ -20,7 +20,14 @@ def inventory(folder, digest):
     }
 
 
-def build(folder, reads):
+def build(folder, reads, *, single_loop=False, max_reviews=None):
+    loop = {}
+    if single_loop or max_reviews is not None:
+        loop = slices.loop_contract(
+            dict(
+                single_loop=single_loop, max_reviews=max_reviews, registered_reads=reads
+            )
+        )
     a = slices.a
     if (
         Path.cwd().resolve() != a.ROOT.resolve()
@@ -70,6 +77,7 @@ def build(folder, reads):
             bundle=ui["sha256"],
             scheduler=scheduler,
             registered_reads=reads,
+            **loop,
         ),
     )
     deps = {
@@ -104,8 +112,15 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
     p.add_argument("--registered-reads", action="store_true")
+    p.add_argument("--single-loop", action="store_true")
+    p.add_argument("--max-reviews", type=int)
     args = p.parse_args()
-    build(args.directory.resolve(), args.registered_reads)
+    build(
+        args.directory.resolve(),
+        args.registered_reads,
+        single_loop=args.single_loop,
+        max_reviews=args.max_reviews,
+    )
 
 
 if __name__ == "__main__":
