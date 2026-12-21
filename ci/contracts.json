@@ -338,6 +338,7 @@
         "src/App.sessionStartup.test.tsx",
         "src/selectedWorld/WorldOwnerApp.integration.test.tsx",
         "src/agentInteraction/WorldConversationShell.test.tsx",
+        "src/agentInteraction/conversationOwnership.test.ts",
         "src/agentInteraction/WorldConversationSession.test.tsx",
         "src/agentInteraction/conversationController.test.tsx",
         "src/agentInteraction/conversationComposerDrafts.test.tsx",

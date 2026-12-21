@@ -8,21 +8,9 @@ on:
       - ci/test-classification.json
       - ci/contracts.json
       - apps/live-control-ui/src/agentInteraction/**
-      - apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx
-      - apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx
-      - apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx
-      - apps/live-control-ui/src/App.tsx
-      - apps/live-control-ui/src/BuddyApp.tsx
-      - apps/live-control-ui/src/LocalWorkspace.tsx
-      - apps/live-control-ui/src/App.test.tsx
-      - apps/live-control-ui/src/App.guestEntry.test.tsx
-      - apps/live-control-ui/src/App.sessionStartup.test.tsx
-      - apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx
-      - apps/live-control-ui/src/selectedWorld/SelectedWorldContext.tsx
-      - apps/live-control-ui/src/api/conversation*.ts
-      - apps/live-control-ui/src/api/buildConstructionStream.ts
-      - apps/live-control-ui/src/api/worldTurnApi.ts
-      - apps/live-control-ui/src/surface/SurfaceGraphReferenceInput.tsx
+      # Any new workspace can introduce a second conversation owner.
+      - apps/live-control-ui/src/**/*.ts
+      - apps/live-control-ui/src/**/*.tsx
       - scripts/ci_contract.py
       - scripts/check_frontend_discovery.py
       - pyproject.toml
