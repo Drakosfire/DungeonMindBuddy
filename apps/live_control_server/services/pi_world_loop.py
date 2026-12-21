@@ -253,7 +253,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             owner = selected(event)
             if owner and owner.atomic and not tool:
                 raise PiUnavailable("Missing World tool registration")
-            if tool and (choice["revision"] or getattr(owner, "key", None) != tool["owner"]
+            if tool and (choice["revision"] or not owner or selected(event, work=work) is not owner
+                         or owner.key != tool["owner"]
                          or not callable(invoke)):
                 raise PiUnavailable("World tool differs from its admitted owner")
         except BaseException as exc:
@@ -275,7 +276,17 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 # Synchronous transaction owners may run their own provider I/O.
                 # The existing Pi invocation remains the sole agent during that call.
                 with measure("pi_world_action"):
-                    receipt = await asyncio.to_thread(invoke, event, receipt=True)
+                    await asyncio.sleep(0)  # Honour a pending cancellation before submitting work.
+                    task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True))
+                    cancelled = None
+                    # The transaction cannot be detached or killed by cancelling its waiter.
+                    # Keep the lease through settlement, even on repeated cancellation.
+                    while not task.done():
+                        try:
+                            await asyncio.shield(task)
+                        except asyncio.CancelledError as exc:
+                            cancelled = exc
+                    receipt = task.result()
                 if (receipt.outcome not in ("question", "committed", "declined")
                         or receipt.turn.status != "completed"):
                     raise PiUnavailable("Unsettled World tool result")
@@ -283,6 +294,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 _stop(worker, exc)
                 raise
             _acknowledge(worker, dict(owner=tool["owner"], outcome=receipt.outcome), measure)
+            if cancelled is not None:
+                raise cancelled
             return False, receipt.turn
         if not ordinary:
             worker.reply("transferred", "complete")

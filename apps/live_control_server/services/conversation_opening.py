@@ -134,13 +134,16 @@ def pending_offer(adapter, candidates, examined_candidates):
     return available(adapter)
 
 
-def selected(event):
+def selected(event, *, work=...):
     """A recorded choice remains an action even if its runtime binding disappears."""
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, opening_choice
 
     choice = opening_choice(event)
-    return next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
-                 or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
+    owner = next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
+                  or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
+    if owner and work is not ... and (choice != work or (work is None) != (type(event) is owner.reply_type)):
+        return None
+    return owner
 
 
 def dispatch(adapter, event, dialogue, calls, transport, *, receipt=False):

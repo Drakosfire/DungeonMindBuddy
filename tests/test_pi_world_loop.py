@@ -170,6 +170,72 @@ def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None):
     return send, rounds, writer
 
 
+@pytest.mark.parametrize("work", [None, "preview_revise_passage", "revise_passage"])
+def test_same_owner_cannot_exchange_direct_preview_and_pending_authority(workers, work):
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    invoke = Mock()
+    send, rounds, writer = _world_turn(work, invoke=invoke)
+    owner = "revise_passage"
+    rounds.pending_answer = True
+    rounds.current.selection_event = (NativeRetrievalSelectedV1.model_construct(preview_capability=owner)
+        if work == owner else NativeRetrievalSelectedV1.model_construct(world_action=owner))
+    rounds.current.world_menu = lambda: (("discuss", owner, "preview_" + owner), (), [], [dict(work=work, owner=owner)])
+    with pytest.raises(pi.PiUnavailable, match="admitted owner"):
+        send()
+    invoke.assert_not_called()
+    writer.assert_not_called()
+
+
+def test_cancellation_drains_started_owner_before_returning_lease(workers, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from apps.live_control_server.services.conversation_opening import Resolution
+
+    entered, release = Event(), Event()
+    work = "prepare_combat"
+
+    def commit(event, *, receipt):
+        entered.set()
+        assert release.wait(5)
+        return Resolution(SimpleNamespace(status="completed"), "committed")
+
+    pi.prestart_worker()
+    exchange = workers[0].exchange
+    observed = []
+
+    def record(*args, **kwargs):
+        step = exchange(*args, **kwargs)
+        observed.append(step)
+        return step
+
+    monkeypatch.setattr(workers[0], "exchange", record)
+    _, rounds, writer = _world_turn(work)
+    rounds.current.selection_event = NativeRetrievalSelectedV1.model_construct(world_action=work)
+    rounds.current.world_menu = lambda: (("discuss", work), (), [], [dict(work=work, owner=work)])
+
+    async def cancel():
+        driver = Mock(prepare_rounds=Mock(return_value=rounds))
+        adapter = SimpleNamespace(request=SimpleNamespace(message="Prepare the combat."))
+        task = asyncio.create_task(pi.run_conversation(driver, adapter=adapter, dialogue=(), write=writer,
+                                                       transport=None, invoke=commit))
+        try:
+            assert await asyncio.to_thread(entered.wait, 3)
+            for _ in range(2):
+                task.cancel()
+                await asyncio.sleep(0)
+                assert not task.done() and observed == ["world", "action"]
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert observed == ["world", "action", "complete"]
+
+    asyncio.run(cancel())
+    writer.assert_not_called()
+
+
 @pytest.mark.parametrize("mode", ["question", "committed", "declined", "lost_ack", "wrong_owner", "missing", "cancel"])
 def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch, mode):
     from types import SimpleNamespace
