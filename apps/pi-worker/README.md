@@ -15,6 +15,9 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 | Event | Host work | Allowed success result |
 | --- | --- | --- |
 | world | Run the authorized opening once and retain the full event. | choice |
+| session_write | Deliver the immutable Adventure session packet bound to the selection and the authorized session digest. | written |
+| document | Bind the original messages, ordered menu, eligible actions and admitted work digest. Run the document decision once or restore its verified receipt. | work label and selection digest |
+| document_work | Resolve scope and placement only for the selected document tool. A registered effect instead goes directly to the action owner. | settled question, receipt or next retrieval grant |
 | context | Settle the admitted choice. Supply authorized work fields, rules and evidence. | material |
 | write after context | Verify the returned input and authorize the exact writer request once. | written |
 | revision | Compare only the admitted objective, or recover its verified receipt. | selection digest or replayed |

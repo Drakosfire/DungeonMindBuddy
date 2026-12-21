@@ -292,47 +292,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             request = "read" if work in reads or (placement and placement["source"]) else terminal_request
             worker.reply(choice, "action" if tool else request, binding)
         if tool:
-            started = False
-
-            async def run_action(action):
-                nonlocal started
-                if started:
-                    raise PiUnavailable("Duplicate action offer")
-                started = True
-                pairs = [[m["role"], m["content"]] for m in messages]
-                start = dict(owner=tool["owner"], offer=action.offer, nextOffer=getattr(action, "next_offer", None))
-                digest = _bind(binding, start)
-                worker.reply(start, "decide", digest)
-                _, result = await _serve_offers(worker, action, adapter.request.message, measure, pairs, digest)
-                return result
-
-            try:
-                await rounds.close()
-                # Synchronous transaction owners may run their own provider I/O.
-                # The existing Pi invocation remains the sole agent during that call.
-                with measure("pi_world_action"):
-                    await asyncio.sleep(0)  # Honour a pending cancellation before submitting work.
-                    options = {} if owner.atomic else dict(run_action=run_action)
-                    task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True, **options))
-                    cancelled = None
-                    # The transaction cannot be detached or killed by cancelling its waiter.
-                    # Keep the lease through settlement, even on repeated cancellation.
-                    while not task.done():
-                        try:
-                            await asyncio.shield(task)
-                        except asyncio.CancelledError as exc:
-                            cancelled = exc
-                    receipt = task.result()
-                if (receipt.outcome not in ("question", "committed", "declined")
-                        or receipt.turn.status != "completed"):
-                    raise PiUnavailable("Unsettled World tool result")
-            except BaseException as exc:
-                _stop(worker, exc)
-                raise
-            _acknowledge(worker, dict(owner=tool["owner"], outcome=receipt.outcome), measure)
-            if cancelled is not None:
-                raise cancelled
-            return receipt.turn
+            return await _settle_action(worker, binding, messages, adapter.request.message, measure, tool,
+                                        owner, invoke, event, rounds.close)
 
         try:
             # Session work describes the writer's task. It never grants mutation authority.
@@ -410,6 +371,53 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         return completed
 
 
+async def _settle_action(worker, binding, messages, question, measure, tool, owner, invoke, event, close=None):
+    started = False
+
+    async def run_action(action):
+        nonlocal started
+        if started:
+            raise PiUnavailable("Duplicate action offer")
+        started = True
+        pairs = [[m["role"], m["content"]] for m in messages]
+        start = dict(owner=tool["owner"], offer=action.offer, nextOffer=getattr(action, "next_offer", None))
+        digest = _bind(binding, start)
+        worker.reply(start, "decide", digest)
+        _, result = await _serve_offers(worker, action, question, measure, pairs, digest)
+        return result
+
+    try:
+        if close is not None:
+            await close()
+        # Synchronous transaction owners may run their own provider I/O.
+        # The existing Pi invocation remains the sole agent during that call.
+        with measure("pi_world_action"):
+            await asyncio.sleep(0)  # Honour a pending cancellation before submitting work.
+            options = {} if owner.atomic else dict(run_action=run_action)
+            task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True, **options))
+            cancelled = None
+            # The transaction cannot be detached or killed by cancelling its waiter.
+            # Keep the lease through settlement, even on repeated cancellation.
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError as exc:
+                    cancelled = exc
+            receipt = task.result()
+        if (receipt.outcome not in ("question", "committed", "declined")
+                or receipt.turn.status != "completed"):
+            raise PiUnavailable("Unsettled World tool result")
+    except BaseException as exc:
+        # The document context handles its own failure frame.
+        if close is not None:
+            _stop(worker, exc)
+        raise
+    _acknowledge(worker, dict(owner=tool["owner"], outcome=receipt.outcome), measure)
+    if cancelled is not None:
+        raise cancelled
+    return receipt.turn
+
+
 async def _session_reply(worker, deliver, measure):
     completed = await deliver()
     if isinstance(completed, RevisionReassessment):
@@ -419,7 +427,7 @@ async def _session_reply(worker, deliver, measure):
 
 
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None,
-                           reviewer=None, place=None, invoke=None):
+                           reviewer=None, place=None, invoke=None, document=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
@@ -452,6 +460,8 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         parent = getattr(getattr(rounds, "current", None), "parent", None)
         session = getattr(getattr(rounds, "current", None), "session_opening", False) is True
         if session or getattr(parent, "world_opening_version", None) or getattr(parent, "opening_menu", None):
+            if document is not None:
+                raise PiUnavailable("A document cannot start another opening")
             async def compare_pending():
                 if target := pending(adapter):
                     await resolve(target)
@@ -459,6 +469,8 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
                                         compare_pending, session=session)
         if rounds is not None and getattr(rounds, "pending_answer", False):
             raise PiUnavailable("Pending answer has no registered opening")
+        if document is not None:
+            return await document.resume(rounds, deliver, lambda: pending(adapter), resolve)
         return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
                               write=deliver, trace=getattr(adapter, "trace", None),
                               revision=lambda: pending(adapter), resolve=resolve)
@@ -556,6 +568,71 @@ def _continuation(rounds, revision):
                 objective=sha256(objective.model_dump_json().encode()).hexdigest() if objective is not None else None), objective
 
 
+class DocumentInvocation:
+    """One admitted work offer. Only Pi may enter the chosen owner or consume its next grant."""
+
+    def __init__(self, worker, messages, menu, actions, basis, measure):
+        self.worker, self.messages, self.actions, self.measure = worker, messages, actions, measure
+        self.initial = [messages, menu, actions, basis]
+        self.binding = None
+        self.closed = False
+        start = dict(phase="document", messages=messages, menu=menu, actions=actions, document=basis)
+        worker.exchange(_encode(start), "document", sha256(_encode(self.initial)).hexdigest())
+
+    def select(self, work, observation, *, owner=None, invoke=None):
+        if self.closed or self.binding is not None:
+            raise PiUnavailable("Duplicate document selection")
+        tool = next((a for a in self.actions if a["work"] == work), None)
+        if (owner is not None) != bool(tool) or (tool and (not callable(invoke) or owner.key != tool["owner"])):
+            raise PiUnavailable("Unbound document owner")
+        if work is None and not owner:
+            raise PiUnavailable("No document operation")
+        selection = sha256(observation.model_dump_json().encode()).hexdigest()
+        choice = dict(work=work, selection=selection)
+        self.binding = sha256(_encode([*self.initial, choice])).hexdigest()
+        self.worker.reply(choice, "action" if tool else "document_work", self.binding)
+        if tool:
+            self.closed = True
+            return asyncio.run(_settle_action(self.worker, self.binding, self.messages,
+                                             self.messages[-1]["content"], self.measure,
+                                             tool, owner, invoke, observation))
+
+    def _consume(self):
+        if not self.binding or self.closed:
+            raise PiUnavailable("No outstanding document tool")
+        self.closed = True
+
+    def settle(self, outcome, turn):
+        if outcome not in ("question", "committed", "declined", "replayed") or turn.status != "completed":
+            raise PiUnavailable("Unsettled document result")
+        self._consume()
+        _acknowledge(self.worker, outcome, self.measure)
+        return turn
+
+    async def resume(self, rounds, write, revision, resolve):
+        self._consume()
+        state, objective = _continuation(rounds, revision)
+        digest = _bind(self.binding, state)
+        event = self.worker.reply(state, _RESUME_EVENTS, digest)
+        return await _serve_resume(self.worker, event, digest, state, objective, rounds, write, revision, resolve,
+                                   self.measure)
+
+
+@contextmanager
+def document_invocation(*, dialogue, question, menu, actions, basis, trace):
+    measure = getattr(trace, "measure_host_work", nullcontext)
+    with _lease() as worker:
+        with measure("pi_document_start"):
+            document = DocumentInvocation(worker, _messages(dialogue, question), menu, actions, basis, measure)
+        try:
+            yield document
+            if not document.closed:
+                raise PiUnavailable("Document owner returned without a receipt")
+        except BaseException as exc:
+            _stop(worker, exc)
+            raise
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
@@ -583,41 +660,45 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
                 status, result = await _serve_offers(worker, action, question, measure, pairs, digest)
                 _acknowledge(worker, {"outcome": status} if status else "declined", measure)
                 return result
-            while event == "choose":
-                current = rounds.current
-                if current is None or not state["offers"] or current.parent.digest != state["basis"]:
-                    raise PiUnavailable("No matching retrieval offer")
-                await rounds.decide()
-                selection = current.selection_event
-                if rounds.current is not current or selection.operation not in state["offers"]:
-                    raise PiUnavailable("Selection outside the current offer")
-                result = dict(operation=selection.operation, selection=sha256(selection.model_dump_json().encode()).hexdigest())
-                digest = _bind(digest, result)
-                with measure("pi_selection"):
-                    worker.reply(result, "read", digest)
-                rounds.apply()
-                state, objective = _continuation(rounds, revision)
-                digest = _bind(digest, state)
-                with measure("pi_next_turn"):
-                    event = worker.reply(state, _RESUME_EVENTS, digest)
-            if state["offers"] or (event == "revision") != (objective is not None):
-                raise PiUnavailable("Unsettled retrieval or revision")
-            if objective is not None:
-                result = await resolve(objective)
-                digest = _bind(digest, result)
-                worker.reply(result, "revision_write", digest)
-            completed = await write()
-            if isinstance(completed, RevisionReassessment):
-                with measure("pi_reassessment"):
-                    worker.reply("reassess", "revision_reassess", digest)
-                completed = await completed.resume()
-                if isinstance(completed, RevisionReassessment):
-                    raise PiUnavailable("Repeated revision reassessment")
+            return await _serve_resume(worker, event, digest, state, objective, rounds, write, revision, resolve, measure)
         except BaseException as exc:
             _stop(worker, exc)
             raise
-        _acknowledge(worker, "written", measure)
-        return completed
+
+
+async def _serve_resume(worker, event, digest, state, objective, rounds, write, revision, resolve, measure):
+    while event == "choose":
+        current = rounds.current
+        if current is None or not state["offers"] or current.parent.digest != state["basis"]:
+            raise PiUnavailable("No matching retrieval offer")
+        await rounds.decide()
+        selection = current.selection_event
+        if rounds.current is not current or selection.operation not in state["offers"]:
+            raise PiUnavailable("Selection outside the current offer")
+        result = dict(operation=selection.operation, selection=sha256(selection.model_dump_json().encode()).hexdigest())
+        digest = _bind(digest, result)
+        with measure("pi_selection"):
+            worker.reply(result, "read", digest)
+        rounds.apply()
+        state, objective = _continuation(rounds, revision)
+        digest = _bind(digest, state)
+        with measure("pi_next_turn"):
+            event = worker.reply(state, _RESUME_EVENTS, digest)
+    if state["offers"] or (event == "revision") != (objective is not None):
+        raise PiUnavailable("Unsettled retrieval or revision")
+    if objective is not None:
+        result = await resolve(objective)
+        digest = _bind(digest, result)
+        worker.reply(result, "revision_write", digest)
+    completed = await write()
+    if isinstance(completed, RevisionReassessment):
+        with measure("pi_reassessment"):
+            worker.reply("reassess", "revision_reassess", digest)
+        completed = await completed.resume()
+        if isinstance(completed, RevisionReassessment):
+            raise PiUnavailable("Repeated revision reassessment")
+    _acknowledge(worker, "written", measure)
+    return completed
 
 
 def _stop(worker, exc):

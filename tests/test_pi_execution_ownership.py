@@ -26,15 +26,16 @@ BOUNDARIES = {
     # Temporary specialist entries. See DESIGN-pi-execution-ownership.md.
     "services/build_jev_harness.BuildJevHarness.execute": "_opening_decision conversation_opening.dispatch",
     "services/build_jev_harness.BuildJevHarness._native_completion": "run_conversation",
-    "services/plan_jev_harness.PlanJevHarness.execute": (
-        "requested_work requested_work _run_decision conversation_opening.dispatch"
-    ),
+    "services/plan_jev_harness.PlanJevHarness._execute": "requested_work requested_work _run_decision document_invocation",
+    "services/plan_jev_harness.PlanJevHarness._execute.invoke": "conversation_opening.dispatch",
     "services/plan_jev_harness.PlanJevHarness._observe_author_scope": "_run_decision",
-    "services/plan_jev_harness.PlanJevHarness.execute.run": "run_conversation",
+    "services/plan_jev_harness.PlanJevHarness._execute.run": "run_conversation",
     "services/plan_jev_driver.PlanJevDriver.run": "prepare_rounds run_loop",
     "services/pi_graph_connect.execute": "run_loop",
-    "services/pi_world_loop.run_loop": "_lease rounds.decide rounds.apply _serve_offers",
-    "services/pi_world_loop._world_opening.run_action": "_serve_offers",
+    "services/pi_world_loop.run_loop": "_lease _serve_offers",
+    "services/pi_world_loop._settle_action.run_action": "_serve_offers",
+    "services/pi_world_loop.document_invocation": "_lease",
+    "services/pi_world_loop._serve_resume": "rounds.decide rounds.apply",
     "services/pi_world_loop._serve_offers": "action.choose action.invoke action.following",
     # Separate legacy agent integration. Never an alternative World entry.
     "services/hermes_graph_agent_host.hermes_graph_agent_worker_main": "run_hermes_graph_agent_turn",
@@ -111,7 +112,7 @@ class ExecutionOwnership(unittest.TestCase):
     def test_duplicate_specialist_calls(self):
         for module, owner, target in [
             ("services/pi_world_loop", "_serve_offers", "action.invoke"),
-            ("services/pi_world_loop", "run_loop", "rounds.apply"),
+            ("services/pi_world_loop", "_serve_resume", "rounds.apply"),
             ("services/conversation_opening", "_claim_and_dispatch", "binding.execute"),
         ]:
             key = (f"{module}.{owner}", target)

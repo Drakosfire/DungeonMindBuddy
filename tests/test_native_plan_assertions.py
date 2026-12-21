@@ -1315,7 +1315,7 @@ def _ordinary_native_case(
                 assert sha256(sdk_request.content).hexdigest() == interrupted.graph_context_execution.events[-1].envelope_sha256
     if failure == 'pi_missing':
         assert response.status_code == 503, response.text
-        assert len(decision_requests) == 1 and not wire.calls
+        assert not decision_requests and not wire.calls
         failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
         assert failed.status == 'interrupted' and failed.completion is None
         assert not any(isinstance(e, NativeWriterAuthorizedV1) for e in failed.graph_context_execution.events)
@@ -1954,7 +1954,7 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
         assert prep_pi_phases[-2:] == ["revision_write", "complete"]
         assert prep_pi_phases.count("revision_write") == 1
         decisions = prep_pi_phases.count("choose")
-        assert prep_pi_phases == ["choose", "read"] * decisions + ["revision_write", "complete"]
+        assert prep_pi_phases == ["document", "document_work"] + ["choose", "read"] * decisions + ["revision_write", "complete"]
         if not (qualified or unavailable or mixed):
             assert decisions >= 1
 
@@ -1985,6 +1985,12 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
     assert prep_pi_phases[-2:] == ["revision_write", "complete"]
     assert prep_pi_phases.count("complete") == 1
     assert "choose" not in prep_pi_phases
+    if recovery == "intent":
+        # The fixture seeds a settled decision before starting the recovery worker.
+        assert prep_pi_phases == ["revision_write", "complete"]
+    else:
+        assert prep_pi_phases[:2] == ["document", "document_work"]
+        assert prep_pi_phases.count("document") == 1
     if recovery in {"writer", "lost_ack"}:
         assert full_frame_validation == [True]
     elif recovery is None:

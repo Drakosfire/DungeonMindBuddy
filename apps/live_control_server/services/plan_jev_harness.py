@@ -1,5 +1,5 @@
 """Plan parent orchestration: semantic decisions, unique reads, one writer."""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import asyncio
 import logging
 from time import monotonic
@@ -63,7 +63,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                 calls.append(dispatch.call)
         return dispatch.selection_event
 
-    def _interpret_opening_intent(self, adapter, dialogue, calls):
+    def _interpret_opening_intent(self, adapter, dialogue, calls, *, dispatch=None):
         from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
         from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
         from .agent_turn_service import AgentTurnServiceError
@@ -86,7 +86,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                 )
             intent = observations[0]
         else:
-            dispatch = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
+            dispatch = dispatch or PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
             intent = self._observe_author_scope(dispatch, calls)
         from .conversation_opening import selected
         if selected(intent):
@@ -95,12 +95,12 @@ class PlanJevHarness(GovernedConversationRuntime):
             raise _destination_unavailable()
         return intent
 
-    def _interpret_author_scope(self, adapter, dialogue, calls, *, contextual=True):
+    def _interpret_author_scope(self, adapter, dialogue, calls, *, contextual=True, intent=None):
         from application_state.agent_conversation.native_plan_opening import (
             author_scope_review_required, can_skip_author_scope_recheck,
         )
 
-        intent = self._interpret_opening_intent(adapter, dialogue, calls)
+        intent = intent or self._interpret_opening_intent(adapter, dialogue, calls)
         if not contextual or intent.scope_observation.requested_work in {"discuss", "clarify"}:
             return intent
         first_dispatch = PlanJevDispatch.author_scope(adapter, dialogue=dialogue)
@@ -119,12 +119,16 @@ class PlanJevHarness(GovernedConversationRuntime):
         return second
 
     def execute(self, adapter, *, dialogue=(), retained_navigation=()):
+        with ExitStack() as stack:
+            return self._execute(adapter, dialogue, retained_navigation, stack)
+
+    def _execute(self, adapter, dialogue, retained_navigation, stack):
         from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
         from .agent_turn_service import AgentTurnServiceError
         self.calls = []
         author_scope_calls = []
         page_title = next((line[2:].strip() for line in adapter.work.plan_markdown.splitlines() if line.startswith('# ') and line[2:].strip()), 'Current Plan')
-        semantic = None
+        semantic = document = None
         rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
         driver = writer = None
         primary_error = False
@@ -146,7 +150,7 @@ class PlanJevHarness(GovernedConversationRuntime):
         def run(opening=None):
             from .pi_world_loop import run_conversation
             return asyncio.run(run_conversation(
-                driver, adapter=adapter, dialogue=dialogue, write=write, opening=opening,
+                driver, adapter=adapter, dialogue=dialogue, write=write, opening=opening, document=document,
                 transport=self.decision_transport, api_key=self.decision_api_key,
             ))
 
@@ -172,15 +176,34 @@ class PlanJevHarness(GovernedConversationRuntime):
                 if type(adapter.request.plan_context_policy) is not t.PlanContextPolicyV2:
                     raise ValueError('Current Plan orchestration requires the governed native request protocol')
                 adapter.claim_native_plan_request(dialogue=dialogue)
+                from .conversation_opening import registered_actions, selected, dispatch as dispatch_capability
+                from .pi_world_loop import document_invocation
+                from application_state.agent_conversation.surface_action_catalog import opening_choice
+
+                def invoke(event, **options):
+                    return dispatch_capability(adapter, event, dialogue, author_scope_calls,
+                                               self.decision_transport, **options)
+
                 prepare_graph = getattr(adapter, 'prepare_deferred_plan_query', None)
+                intent = None
+                from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1
+                admission = getattr(adapter.fence.turn.graph_context_receipt, "assembled_input", None)
+                if isinstance(admission, NativePlanRequestAdmissionV1):
+                    initial = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
+                    request = initial.parent.intent_opening.prepare()
+                    menu = next(q.options for q in request.questions if q.name == "requested_work")
+                    document = stack.enter_context(document_invocation(
+                        dialogue=dialogue, question=adapter.request.message, menu=menu,
+                        actions=registered_actions(adapter, menu), basis=admission.manifest_sha256, trace=trace))
+                    intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls, dispatch=initial)
+                    work = opening_choice(intent)
+                    owner = selected(intent, work=work)
+                    result = document.select(work, intent, owner=owner, invoke=invoke)
+                    if owner:
+                        return result
                 if prepare_graph is not None:
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
-                    intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
-                    from .conversation_opening import selected
-                    if selected(intent):
-                        from .conversation_opening import dispatch as dispatch_capability
-                        return dispatch_capability(adapter, intent, dialogue, author_scope_calls, self.decision_transport)
                     if prepare_retrieval_start(adapter) is not None:
                         adapter.turn = adapter.fence.turn
                         return run()
@@ -198,7 +221,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                     clarification = prepare_plan_scope(adapter, intent, prepare_graph=prepare_graph,
                                                        decide_graph_need=decide_graph_need)
                     if clarification is not None:
-                        return clarification
+                        return document.settle("question", clarification)
                 from application_state.agent_conversation.native_execution import NativePlanActionV3
                 action = adapter.fence.turn.graph_context_execution.policy.action
                 if type(action) is NativePlanActionV3:
@@ -207,7 +230,7 @@ class PlanJevHarness(GovernedConversationRuntime):
 
                 adapter.fence.begin_plan_opening()
                 contextual = type(action) is NativePlanActionV3
-                first = self._interpret_author_scope(adapter, dialogue, author_scope_calls, contextual=contextual)
+                first = self._interpret_author_scope(adapter, dialogue, author_scope_calls, contextual=contextual, intent=intent)
                 author_scope = first if contextual else None
                 acquire(adapter)
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
