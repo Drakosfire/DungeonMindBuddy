@@ -1313,6 +1313,11 @@ def _ordinary_native_case(
             if writer_interruption is not None:
                 sdk_request, = wire.calls
                 assert sha256(sdk_request.content).hexdigest() == interrupted.graph_context_execution.events[-1].envelope_sha256
+    if failure == 'pi_read_lost':
+        assert response.status_code == 503, response.text
+        assert not opened_with_grant and not wire.calls
+        assert len([r for r in decision_requests if "operation" in json.loads(r.content)["questions"]]) <= 1
+        return
     if failure == 'pi_missing':
         assert response.status_code == 503, response.text
         assert not decision_requests and not wire.calls
@@ -1923,6 +1928,27 @@ def test_ordinary_prep_worker_loss(lane, tmp_path, monkeypatch, native_read_admi
         pi._shutdown()
 
 
+def test_atomic_document_selection_cannot_read_after_worker_loss(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from apps.live_control_server.services import pi_world_loop as pi
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+    original = pi._Worker.reply
+    refused = []
+
+    def lose_read(worker, result, expected, digest=None):
+        if expected == "read":
+            refused.append(result)
+            raise pi.PiUnavailable("Synthetic loss before the first selected read")
+        return original(worker, result, expected, digest)
+
+    monkeypatch.setattr(pi._Worker, "reply", lose_read)
+    monkeypatch.setattr(PlanJevDriver, "apply_opening", lambda *_: pytest.fail("Read before worker approval"))
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+                          "pi_read_lost", False, native_read_admission_probes)
+    assert len(refused) == 1 and refused[0]["operation"] in {"select_candidates", "discover_more"}
+
+
 @pytest.fixture
 def prep_pi_phases(monkeypatch):
     """Observe acknowledged frames from the bundled worker, including recovery."""
@@ -1954,7 +1980,7 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
         assert prep_pi_phases[-2:] == ["revision_write", "complete"]
         assert prep_pi_phases.count("revision_write") == 1
         decisions = prep_pi_phases.count("choose")
-        assert prep_pi_phases == ["document", "document_work"] + ["choose", "read"] * decisions + ["revision_write", "complete"]
+        assert prep_pi_phases == ["document", "document_work", "target", "read"] + ["choose", "read"] * decisions + ["revision_write", "complete"]
         if not (qualified or unavailable or mixed):
             assert decisions >= 1
 

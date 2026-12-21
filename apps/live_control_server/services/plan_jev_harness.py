@@ -63,7 +63,8 @@ class PlanJevHarness(GovernedConversationRuntime):
                 calls.append(dispatch.call)
         return dispatch.selection_event
 
-    def _interpret_opening_intent(self, adapter, dialogue, calls, *, dispatch=None):
+    @staticmethod
+    def _retained_intent(adapter):
         from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
         from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
         from .agent_turn_service import AgentTurnServiceError
@@ -84,8 +85,11 @@ class PlanJevHarness(GovernedConversationRuntime):
                     'The earlier Plan intent has no settled result and cannot be repeated.',
                     code='plan_intent_outcome_uncertain', status_code=409, provider_dispatched=False,
                 )
-            intent = observations[0]
-        else:
+            return observations[0]
+
+    def _interpret_opening_intent(self, adapter, dialogue, calls, *, dispatch=None):
+        intent = self._retained_intent(adapter)
+        if intent is None:
             dispatch = dispatch or PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
             intent = self._observe_author_scope(dispatch, calls)
         from .conversation_opening import selected
@@ -189,13 +193,24 @@ class PlanJevHarness(GovernedConversationRuntime):
                 from application_state.agent_conversation.native_context import NativePlanRequestAdmissionV1
                 admission = getattr(adapter.fence.turn.graph_context_receipt, "assembled_input", None)
                 if isinstance(admission, NativePlanRequestAdmissionV1):
-                    initial = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
-                    request = initial.parent.intent_opening.prepare()
-                    menu = next(q.options for q in request.questions if q.name == "requested_work")
+                    intent = self._retained_intent(adapter)
+                    if intent is None:
+                        initial = PlanJevDispatch.author_scope(adapter, dialogue=dialogue, intent_opening=True)
+                        request = initial.parent.intent_opening.prepare()
+                        menu = next(q.options for q in request.questions if q.name == "requested_work")
+                        actions = registered_actions(adapter, menu)
+                    else:
+                        # Restore exactly the admitted choice. Dispatch still rechecks
+                        # current permission and can settle a withdrawn owner as declined.
+                        menu = (opening_choice(intent),)
+                        actions = [a for a in registered_actions(adapter, menu) if a["work"] is not None]
                     document = stack.enter_context(document_invocation(
                         dialogue=dialogue, question=adapter.request.message, menu=menu,
-                        actions=registered_actions(adapter, menu), basis=admission.manifest_sha256, trace=trace))
-                    intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls, dispatch=initial)
+                        actions=actions, basis=admission.manifest_sha256, trace=trace))
+                    if intent is None:
+                        intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls, dispatch=initial)
+                    elif intent.scope_observation.requested_work == "different_destination":
+                        raise _destination_unavailable()
                     work = opening_choice(intent)
                     owner = selected(intent, work=work)
                     result = document.select(work, intent, owner=owner, invoke=invoke)
@@ -246,7 +261,10 @@ class PlanJevHarness(GovernedConversationRuntime):
                             'work_choice_guidance_version': 'v2' if source_free else 'v1',
                             'finish_source_free_edit': source_free or None,
                         })
-            selected, _ = self._run_decision(semantic)
+            if document is not None:
+                selected = document.resolve_document_target(semantic, self._run_decision)
+            else:
+                selected, _ = self._run_decision(semantic)
             _require_guest_discussion_selection(adapter, selected)
             if selected == 'different_destination':
                 raise _destination_unavailable()

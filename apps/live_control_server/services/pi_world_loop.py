@@ -597,6 +597,26 @@ class DocumentInvocation:
                                              self.messages[-1]["content"], self.measure,
                                              tool, owner, invoke, observation))
 
+    def resolve_document_target(self, dispatch, decide):
+        """A single authorized vote can resolve placement and the first read atomically."""
+        if self.closed or not self.binding or getattr(self, "targeted", False):
+            raise PiUnavailable("No outstanding document target")
+        self.targeted = True
+        parent = dispatch.parent
+        offers = list(parent.allowed_operations)
+        state = dict(target=offers, basis=parent.digest)
+        self.binding = _bind(self.binding, state)
+        self.worker.reply(state, "target", self.binding)
+        work, _ = decide(dispatch)
+        event = dispatch.selection_event
+        if (event.requested_work != work or event.parent_request_sha256 != dispatch.parent.digest
+                or (event.operation is not None and event.operation not in offers)):
+            raise PiUnavailable("Selection does not belong to the active target")
+        choice = dict(operation=event.operation, selection=sha256(event.model_dump_json().encode()).hexdigest())
+        self.binding = _bind(self.binding, choice)
+        self.worker.reply(choice, "read" if event.operation else "document_place", self.binding)
+        return work
+
     def _consume(self):
         if not self.binding or self.closed:
             raise PiUnavailable("No outstanding document tool")

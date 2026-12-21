@@ -220,7 +220,7 @@ async function invoke(start: unknown) {
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
       ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : []), ...(document ? [start.document] : [])];
     let binding = "";
-    let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
+    let stage: "opening" | "target" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
     let reviews = 0;
     const maxReviews = 2;
@@ -379,6 +379,19 @@ async function invoke(start: unknown) {
           }
         },
       })) : [];
+    const placementResult: AgentTool = {
+      name:"resolve_document_target", label:"Document target", replay:"never",
+      parameters:obj({}), description:"Resolve the exact document location without granting another operation.",
+      async execute() {
+        try {
+          const result = await ask("document_place", binding);
+          return {content:[],details:result};
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
     const pairs = textEntries(prompts).map(m => [m.role, m.content]);
     const initialTools = resumed ? resumeTools(start.resume) : reads.map(k => readTool(k));
     if (resumed) binding = digestOf([pairs, start.resume]);
@@ -424,6 +437,16 @@ async function invoke(start: unknown) {
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
+          if (document && documentTools.some(t => t.name === toolResults[0].toolName)
+              && result && typeof result === "object" && "target" in result && "basis" in result) {
+            fields(result, "target", "basis");
+            if (typeof result.basis !== "string" || !/^[a-f0-9]{64}$/.test(result.basis)
+                || !Array.isArray(result.target) || new Set(result.target).size !== result.target.length
+                || result.target.some(k => !["select_candidates","discover_more","finish_retrieval"].includes(k))) throw Error();
+            stage = "target";
+            allowed = result.target;
+            return {context:{...context, tools:[placementResult, ...allowed.map(k => readTool(k))]}};
+          }
           if (resumed || document) return {context:{...context, tools:resumeTools(result, toolResults[0].toolName === "finish_retrieval")}};
           allowed = result.offers;
           settledBatch = false;
@@ -538,6 +561,14 @@ async function invoke(start: unknown) {
           call = move;
           args = {detail};
         } else stage = "reply";
+      } else if (stage === "target") {
+        const result = await ask("target", binding);
+        fields(result, "operation", "selection");
+        const {operation, selection} = result;
+        if (typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)
+            || (operation !== null && (typeof operation !== "string" || !allowed.includes(operation)))) throw Error();
+        binding = digestOf([binding, result]);
+        call = operation ?? placementResult.name;
       } else if (stage === "choose") {
         const result = await ask("choose", binding);
         fields(result, "operation", "selection");

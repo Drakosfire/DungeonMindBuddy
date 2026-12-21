@@ -1114,8 +1114,8 @@ def graph_attempts(chat, turn_id):
     return response.json()["attempts"]
 
 
-@pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged")])
-def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid):
+@pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged"), (False, "withdrawn")])
+def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
@@ -1155,9 +1155,40 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         return execute_agent_turn(request, runtime=PlanJevHarness(decision_transport=wire), root=tmp_path, pointer_store=HermesSessionPointerStore(tmp_path / "pointers"), native_principal=principal, operator_subject=principal.subject,
             owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=resolve,
             native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"),
+            historical_work_resolver=lambda *_args, **_kwargs: work, authorize_build_world=lambda _: None,
             graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
             conversation_service=a.service)
 
+    if invalid == "withdrawn":
+        import psycopg
+        from apps.live_control_server.services import conversation_opening as opening
+
+        class Lost(Exception):
+            pass
+
+        before = _read(explorer).json()["graph"]
+
+        def interrupt(harness, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
+            adapter.claim_native_plan_request(dialogue=dialogue)
+            harness._interpret_opening_intent(adapter, dialogue, [])
+            adapter.stop()
+            turn = adapter.fence.turn
+            assert len(turn.graph_context_execution.events) == 4
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                             "WHERE turn_id=%s", (turn.turn_id,))
+            raise Lost()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(PlanJevHarness, "execute_response", interrupt)
+            with pytest.raises(Lost):
+                send()
+        monkeypatch.setattr(opening, "bindings", lambda: ())
+        for _ in range(2):
+            denied = send()
+            assert denied.answer.status == "ok" and not denied.graph_write_root_turn_id
+        assert wire.calls == 1 and _read(explorer).json()["graph"] == before
+        return
     if switched:
         a.service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(), **baseline.model_dump()))
         with pytest.raises(AgentTurnServiceError) as error:

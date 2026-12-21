@@ -205,6 +205,14 @@ test("Document tools continue only on the chosen work and a new authorized ballo
     ["document","document_work","complete"]);
   assert.deepEqual(exchange([doc,choice("mark"),answer(2,{owner:"mark",outcome:"committed"})]).map(e=>e.event),
     ["document","action","complete"]);
+  const target = answer(2,{target:grant.offers,basis:grant.basis});
+  assert.deepEqual(exchange([doc,choice("discuss"),target,answer(3,accepted),answer(4,closed),
+    answer(5,"written")]).map(e=>e.event),["document","document_work","target","read","revision_write","complete"]);
+  assert.deepEqual(exchange([doc,choice("adjust"),target,answer(3,{...accepted,operation:null}),
+    answer(4,closed),answer(5,"written")]).map(e=>e.event),
+    ["document","document_work","target","document_place","revision_write","complete"]);
+  assert.deepEqual(exchange([doc,choice("adjust"),target,answer(3,{...accepted,operation:"discover_more"})],1)
+    .map(e=>e.event),["document","document_work","target"]);
   for (const bad of [choice("unknown"),answer(1,{work:"mark",selection:""}),choice(null)])
     assert.deepEqual(exchange([doc,bad],1).map(e=>e.event),["document"]);
   assert.deepEqual(exchange([doc,choice("mark"),answer(2,grant)],1).map(e=>e.event),["document","action"]);
