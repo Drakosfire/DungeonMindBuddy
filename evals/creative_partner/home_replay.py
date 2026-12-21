@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from statistics import median
-import sys
+import argparse
 from unittest.mock import patch
 
 from evals.think_with_me import reload_evidence
@@ -123,4 +123,8 @@ def replay(root, *, campaign=False):
 
 
 if __name__ == "__main__":
-    print(json.dumps(replay(Path(sys.argv[1])), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--campaign", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(replay(args.root, campaign=args.campaign), indent=2))

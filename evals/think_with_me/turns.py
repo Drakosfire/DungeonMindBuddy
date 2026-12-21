@@ -211,13 +211,14 @@ def record_group(session, group, directory, *, creative_partner=False, campaign=
             immutable_save(dest, "context-trace", workflow.response_envelope(trace))
             if failure:
                 raise failure
+            from .interrupted import delivery_code
             interrupted = (
                 status == 503
                 and turn["lifecycle_status"] == "interrupted"
                 and turn["assistant_text"] is None
                 and isinstance(answer, dict)
                 and isinstance(answer.get("detail"), dict)
-                and answer["detail"].get("code") == "plan_jev_delivery_failure"
+                and answer["detail"].get("code") == delivery_code(campaign)
             )
             completed = (
                 status == 200

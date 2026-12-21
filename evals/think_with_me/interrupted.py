@@ -10,7 +10,11 @@ from .reload_evidence import load
 from .score import binding, messages
 
 
-def terminal(path, turn):
+def delivery_code(campaign):
+    return "workspace_jev_delivery_failure" if campaign else "plan_jev_delivery_failure"
+
+
+def terminal(path, turn, *, campaign=False):
     request = load(path, "request")
     wire = load(path, "plan-wire-response")
     raw = bytes.fromhex(wire["raw_body_hex"])
@@ -44,7 +48,7 @@ def terminal(path, turn):
         or wire["status"] not in (200, 503)
         or browser["status"] != wire["status"]
         or status != 503
-        or body["detail"]["code"] != "plan_jev_delivery_failure"
+        or body["detail"]["code"] != delivery_code(campaign)
         or load(path, "answer-http") != dict(status=status, body=body)
         or load(path, "delivery-failure")
         != dict(status=status, turn_id=turn["turn_id"])
@@ -67,7 +71,7 @@ def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False)
         prompts = dict(item for group in schedule(campaign=campaign) for item in group)
     else:
         prompts = messages()
-    terminal(path, turn)
+    terminal(path, turn, campaign=campaign)
     request = load(path, "request")
     before, after = (load(path, "history-" + name) for name in ("before", "after"))
     world, thread = after["world_id"], after["active_conversation_id"]
@@ -111,7 +115,7 @@ def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False)
         or json.loads(raw) != trace["body"]
     ):
         raise ValueError("Missing interruption trace")
-    return calls(trace["body"], world, thread, tid, interrupted=True, max_reviews=max_reviews)
+    return calls(trace["body"], world, thread, tid, interrupted=True, max_reviews=max_reviews, campaign=campaign)
 
 
 def projection(browser, turn, arm, *, world_host=False):

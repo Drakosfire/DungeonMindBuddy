@@ -283,3 +283,71 @@ def test_campaign_wire_order(tmp_path):
         pytest.fail("Skipped the first case")
     with pytest.raises(ValueError, match="order"), wire.turn("P1a"):
         pytest.fail("Wrong benchmark")
+
+
+def test_campaign_interrupted_writer_strict_terminal():
+    from evals.think_with_me.c3_capture import calls
+
+    def events(key, offset, failed):
+        base = dict(provider_attempt_id=key, provider="openai", model="gpt-6-luna")
+        group = [
+            dict(base, sequence=offset, kind="prompt_reference"),
+            dict(base, sequence=offset + 1, kind="provider_call", outcome="authorized"),
+        ]
+        if not failed:
+            group.append(
+                dict(
+                    base,
+                    sequence=offset + 2,
+                    kind="provider_call",
+                    outcome="response_received",
+                )
+            )
+        group.append(
+            dict(
+                base,
+                sequence=offset + 3,
+                kind="provider_call",
+                outcome="failed" if failed else "response_received",
+                duration_ms=8,
+                input_tokens=6,
+                output_tokens=1,
+            )
+        )
+        return group
+
+    def audit(obs, campaign=True, interrupted=True):
+        row = dict(
+            world_id="w",
+            conversation_id="c",
+            turn_id="t",
+            attempt=1,
+            observations=obs,
+            capture_status="complete",
+            terminal_status="interrupted" if interrupted else "completed",
+        )
+        return calls(
+            dict(world_id="w", turn_id="t", attempts=[row]),
+            "w",
+            "c",
+            "t",
+            interrupted=interrupted,
+            campaign=campaign,
+        )
+
+    obs = events("writer", 0, True)
+    assert audit(obs)["writer"]["outcomes"] == ["authorized", "failed"]
+    with pytest.raises(ValueError):
+        audit(obs, campaign=False)
+    with pytest.raises(ValueError):
+        audit(obs, interrupted=False)
+    with pytest.raises(ValueError):
+        audit(obs + events("after", 5, False))
+    for change in (
+        dict(input_tokens=None),
+        dict(sequence=1),
+        dict(duration_ms=None),
+        dict(provider_attempt_id="other"),
+    ):
+        with pytest.raises(ValueError):
+            audit(obs[:-1] + [dict(obs[-1], **change)])

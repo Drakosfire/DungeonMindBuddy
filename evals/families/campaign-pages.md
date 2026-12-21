@@ -31,3 +31,5 @@ python -m evals.creative_partner.home_run run --campaign --bundle "$bundle" --pl
 ```
 
 Bind the original Send, delivery, SQL row, provider calls, attempted effects and reloaded answer per case. The shared capture retains related page citations through the actual passage API and the source ledger independently. Keep private artifacts out of Git. Stop on unknown attempt evidence, incorrect page inventory or a budget breach. Count a verified interruption as failed and proceed to the next independent question. No other campaign conversation is reused.
+
+For Home campaign interruptions require the exact `workspace_jev_delivery_failure` terminal code. A final authorized Luna attempt ending in a failed usage record is admissible only with the interrupted row, null answer, ordered matching prompt and provider identities, full usage, duration and matching request bytes. Retain the veto. Adventure and the original B01 evaluator keep their prior rules. Replay the nine groups with `python -m evals.creative_partner.home_replay --campaign "$private/observed"`.
