@@ -36,12 +36,28 @@ One dedicated test conversation in an existing test World held six distinct comp
 | 5 | From Home with only the World selected, ask what changed and what helping it could do. | Buddy recalled the removed guards and the tower’s fear. It described the steadier climb patience would earn. | 2.45 s |
 | 6 | Reload Home at phone width and ask for one line to read aloud when it finally trusts the party. | “I’ll hold steady for you now. Climb when you’re ready.” | 2.04 s |
 
-The median recorded trace window was 2.89 seconds. This measures trace start to close. Time to first visible text was not measured. The additional mobile check used a browser viewport. Physical phone input and a full mobile navigation sequence remain untested.
+The median recorded trace window was 2.89 seconds. This measures trace start to close. Time to first visible text was not measured. The additional mobile check used a browser viewport. The [second run](#full-mobile-journey) exercised every step at phone width.
 
 Both Enter and Send worked. Build restored all three exchanges, phone-width Home restored five, and a final desktop reload restored all six in order. The rendered question and answer text matched exactly after excluding the transient “Reply saved.” notice. The library showed six turns. The Build and Adventure save timestamps stayed unchanged. No editor prerequisite, draft warning, action proposal or unintended edit appeared. The GM explicitly started play and stopped it afterward. The test Adventure offered Resume play. The browser and displayed traces do not independently prove the absence of every server-side write.
+
+## Full mobile journey
+
+The second production run used a separate test conversation at 390 × 844 throughout. Build restored the first conversation before New conversation opened an empty one. **Delivery passed. Creative support and action selection each failed once.** Buddy accepted all five submissions on attempt one, with one World and conversation, distinct turn IDs and five completed replies. The composer remained enabled during the first page switch and while a later source question was unresolved.
+
+| Turn | Observation | Trace window | Provider calls |
+| --- | --- | ---: | ---: |
+| Build → Adventure | Asked for two night ferry complications with a clue and a choice. Adventure showed “Sending…” and then the two options, including a blinking lantern. | 2.75 s | 2 |
+| Adventure | Changed the invented premise. The ferryman was deaf and generous, his daughter was signaling for help, and the toll was out. Jev chose `revise_passage` and Buddy asked which saved passage to change. The GM had requested no save. No selection was made. | 0.95 s | 2 |
+| Active play | Without answering the source question, asked how the party could help him respond. Buddy suggested signaling back or taking the helm while he guided the party with gestures. Both options used the daughter’s signal. | 3.41 s | 3 |
+| Build after reload | Asked what silent gesture would show the helmsman where to turn. Jev chose `discuss`. Luna said the exact gesture was uncertain, without suggesting one. | 1.70 s | 2 |
+| Home without a document | Asked who sent the signal and why, then explicitly asked for an invented gesture. Buddy recalled the daughter’s call for help and suggested sweeping a flat hand toward the bank. | 2.38 s | 2 |
+
+The Adventure and Build save timestamps stayed unchanged. Stopping play left the test session resumable. Build restored the first three turns, including the unwanted passage chooser. Home restored all five after reload. Only the transient “Reply saved.” status was excluded from the rendered text comparison. The composer fit inside the phone viewport. This was responsive browser testing on the production site. On-screen keyboard and touch behavior on a phone remain unverified.
+
+The [Jev-first contract](../Design/DESIGN-jev-first-pi.md#a-clear-instruction-is-authorization) gives exploratory chat no write authority. The opening selected a saved effect with a 0.60 vote and discussion at 0.28. The trace shows a wrong destination even though no edit was observed. The fourth turn reached the writer as discussion and the uncertainty was in its generated answer. The two prompts on turns four and five differ in more than one respect, so their contrast cannot establish a cause. These are production development findings outside the frozen benchmark. Conversation First owns both shared boundaries.
 
 ## Remaining evidence
 
 - Preserve the local creative scorecard and capability backlog. GM judgment and sealed transfer remain outstanding. The live journey does not settle the benchmark failures.
 - Check the remaining recovery and original-target cases across registered workspaces. The demonstration exercised ordinary discussion and navigation, without an edit, provider outage or competing tab.
-- Verify the remaining narrow-screen journey and guest-to-personal transition before claiming complete layout and access coverage.
+- Check actual phone input and the guest-to-personal transition. Resolve the two shared conversation failures before claiming full quality coverage.
