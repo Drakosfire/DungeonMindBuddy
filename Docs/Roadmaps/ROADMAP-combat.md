@@ -132,7 +132,7 @@ and acknowledge missing descriptions. Use the shared Players spellbook, with
 existing summon controls inside the entry. Verify inspection and cancellation
 without changing the encounter.
 
-RB8 delivers Sleep before Hex. RB9 applies Hex to a target. RB10
+RB8 delivered Sleep. SL1 and SL2 investigate condition propagation before RB9 applies Hex to a target. RB10
 subscribes to contextual events. RB11 carries durations across encounters.
 A second summon and another ruleset remain required for portability.
 
@@ -147,3 +147,24 @@ makes that target unconscious. Damage, waking, duration and concentration
 loss remove the appropriate effects. The GM adjudicates range and immunity.
 Hex follows separately. No new graph writes. After new state is saved use
 forward repair, since earlier readers reject new draft fields.
+
+### SL1 and SL2 · Can independent rules explain self-cancellation?
+
+Current defect in RB8 — a caster who fails their own first save can remain
+concentrating. The multi-target test in SummonAction.test.tsx preserves
+that behavior. Keep this open until SL3 changes Combat.
+
+[Rules Ingestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md)
+owns the offline experiment. SL1 lifts source-backed relations from separate
+2024 PHB entries and records what needed interpretation. SL2 resolves actor
+identity, maintenance and condition ownership within one fictional time tick.
+The simulator must distinguish ending maintenance from removing a condition
+with a separately specified duration. Show both rulings if that link is open.
+
+Check self-failure, another target failing, that target maintaining its own
+effect, interruption of a summon, overlapping causes, removal without
+restoring focus and referral to the GM for missing support. Preserve spent
+slots and unrelated effects. Require the same behavior after renaming concepts.
+
+SL3 needs separate review before changing encounter saves, the turn modal,
+undo or linked summons. No runtime inference or graph admission in SL1–SL2.
