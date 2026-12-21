@@ -180,22 +180,35 @@ def _capture(client, directory, cases, route, case):
     return result
 
 
+def loopback(dsn):
+    import os
+    from psycopg.conninfo import conninfo_to_dict
+
+    db = conninfo_to_dict(dsn)
+    if (
+        db.get("host") not in {"127.0.0.1", "::1"}
+        or "hostaddr" in db
+        or "service" in db
+        or os.getenv("PGHOSTADDR")
+        or os.getenv("PGSERVICE")
+    ):
+        raise ValueError("Require unambiguous loopback database")
+    return db
+
+
 def rehearse(client, directory, cases, route, case):
     from fastapi.testclient import TestClient
 
     if type(client) is not TestClient:
         raise ValueError("Require in-process application client")
-    from evals.buddy_benchmark.cohort_capture import APP_DSN
-    from psycopg.conninfo import conninfo_to_dict
+    from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN
     import os
     import re
 
-    db = conninfo_to_dict(os.environ[APP_DSN])
+    loopback(os.environ[CORE_DSN])
+    db = loopback(os.environ[APP_DSN])
     if (
-        db.get("host") not in {"127.0.0.1", "::1"}
-        or db.get("hostaddr")
-        or db.get("service")
-        or not re.fullmatch("benchmark_run_[0-9a-f]{32}", db.get("dbname", ""))
+        not re.fullmatch("benchmark_run_[0-9a-f]{32}", db.get("dbname", ""))
         or os.environ.get("DMB_AUTH_MODE") != "local_operator"
         or os.environ.get("DMB_DEPLOYMENT_ENVIRONMENT") != "local"
     ):

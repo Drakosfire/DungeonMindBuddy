@@ -707,7 +707,6 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
     import secrets
     from pathlib import Path
     from unittest.mock import patch
-    from psycopg.conninfo import conninfo_to_dict
     from urllib.parse import urlsplit
     from fastapi.testclient import TestClient
     from evals.buddy_benchmark.cohort_capture import (
@@ -725,12 +724,7 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
     admin = os.environ["B03_TEST_OWNER"]
     core = os.environ["B03_LOCAL_READER"]
     for url in (core, admin):
-        parsed = conninfo_to_dict(url)
-        assert (
-            parsed["host"] in {"127.0.0.1", "::1"}
-            and not parsed.get("hostaddr")
-            and not parsed.get("service")
-        )
+        capture.loopback(url)
     require_read_only_core(core)
     cases = questions(Path(os.environ["B03_BUILD_MANIFEST"]))
     token = secrets.token_urlsafe(32)
@@ -783,3 +777,27 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
                 with pytest.raises(FileExistsError):
                     capture.rehearse(client, tmp_path / route, cases, route, "Q01")
             assert len(ids) == 4
+
+
+@pytest.mark.parametrize("override", ["PGHOSTADDR", "PGSERVICE"])
+def test_b03_no_redirect_before_setup_or_rehearsal(monkeypatch, tmp_path, override):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN
+    from evals.families import retrieval_capture as capture
+
+    url = "postgresql://127.0.0.1/postgres"
+    monkeypatch.setenv(override, "unexpected")
+    for name in [APP_DSN, CORE_DSN, "B03_TEST_OWNER", "B03_LOCAL_READER"]:
+        monkeypatch.setenv(name, url)
+    monkeypatch.setenv("B03_TEST_TEMPLATE", "{}")
+    monkeypatch.setattr(
+        "psycopg.connect", lambda *a, **kw: pytest.fail("attempted connection")
+    )
+    with pytest.raises(ValueError, match="loopback"):
+        test_b03_four_offline_packets(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="loopback"):
+        capture.rehearse(
+            TestClient(FastAPI()), tmp_path / "blocked", [], "world-build", "Q01"
+        )
+    assert not (tmp_path / "blocked").exists()
