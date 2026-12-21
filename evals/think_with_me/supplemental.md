@@ -67,3 +67,48 @@ the independent review. Reopen session citations from their visible controls.
 A missing citation, failed reopen or incomplete record cannot earn evidence
 credit. This is a development capture. Report the separate hosted permission
 limitation alongside the results.
+
+## Registered measurement
+
+Use the unchanged matched Slice 2 runtime from [the paired measurement](pi-writer-pair-2026-12-21.md).
+The pair has no observations on these other pages. This is a separate development
+measurement with one schedule and no paired credit. Its admission belongs to
+`buddy-pi-supplemental-world`. The launcher is evaluation-only.
+
+1. In an isolated checkout of the candidate in `pi_pair.PRODUCTS`, overlay only
+   the reviewed `evals/think_with_me` tree from Buddy and commit once locally.
+   Copy the complete tree, including the paired report. Keep a clean worktree.
+   Use the locked interpreter and Node from [the paired runbook](../twm-pi.md).
+   Install with `npm ci` in both apps/pi-worker and apps/live-control-ui.
+   Run `npm run build` in the worker and `node tests/buildConversationHost.mjs`
+   in the UI. Retain its printed bundle path.
+2. From the product root set `PYTHONPATH=src:.`, `DUNGEON_RESEARCH_ROOT` to
+   the trusted OverMind checkout, both auth modes to local_operator, both
+   environments to local as specified by `supplemental_run.LOCAL`. Set
+   DMB_BENCHMARK_NODE, DMB_BENCHMARK_PLAYWRIGHT and DMB_BENCHMARK_CHROMIUM
+   to the absolute executable, installed playwright directory and browser.
+   Keep all plans, traces, credentials and captures in private storage.
+3. Run `python -m evals.think_with_me.supplemental_run prepare --plan "$private/plan.json" --bundle "$bundle"`.
+   Review the exact registration.json against the shared catalog. Preserve prior
+   receipts. Run the same command replacing prepare with check. Neither path
+   starts a browser or calls a provider. A new candidate needs a fresh reviewed
+   registration and product identity. Never use a changed path to repeat work.
+4. In an isolated loopback cluster prepare two disposable benchmark templates
+   through disposable_benchmark_database, empty migrated App 0293 and the
+   evaluation Core migrated through 0029. Grant a separate read-only Core
+   role SELECT on the fixture schemas and pg_control_system execution, with
+   default_transaction_read_only on. Supply the owner's App URL and the
+   read-only Core URL using APP_DSN and CORE_DSN from cohort_capture. Save
+   the identity maps returned by the owner as app and core in templates.json.
+   No passwords in that file. The owner creates distinct children for each
+   group. Initialize only the new World's Graph and publish the fixture Build
+   page before switching Core to the read-only role. Use the configured Jev
+   and OpenAI credentials. No interactive sign-in.
+5. For the single authorized execution replace check with run and add
+   `--templates "$private/templates.json" --output "$private/observed"`.
+   Use a new output directory. Save the gate receipt, original terminal and
+   reload evidence, group removal records and provider identities privately.
+   A failed or interrupted dispatch consumes this schedule. Report any
+   unreached positions. Do not replay. Record the source and effect audit
+   separately from independent answer review. Reapply recall.cjs, quality.py
+   and the implicit creative rubric. Preserve the hosted limitation above.

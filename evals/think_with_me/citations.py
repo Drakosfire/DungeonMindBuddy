@@ -13,7 +13,7 @@ from .fixture import SOURCES
 def _excerpts(record, claim):
     page = claim["page"]
     title = page["title"]
-    source = SOURCES[title].encode("utf-8")
+    source = record.get("source_text", SOURCES)[title].encode("utf-8")
     pin = record["sources"][title]
     if not (
         page["world_id"] == record["world"]
