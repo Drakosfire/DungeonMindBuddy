@@ -1,0 +1,255 @@
+"""Synthetic World RPC receipts, independent of the selected release."""
+
+from hashlib import sha256
+import json
+from uuid import uuid4
+
+import pytest
+from application_state.agent_conversation.types import world_turn_key
+from evals.think_with_me import pi_capture as pc
+
+
+def receipt(tmp_path, *, projection=True, work="discuss", interrupted=False):
+    client, thread, key = (str(uuid4()) for _ in range(3))
+    path = tmp_path / "case"
+    path.mkdir()
+    evidence = tmp_path / "artifacts/out/agent_request_evidence"
+    evidence.mkdir(parents=True)
+    request = dict(
+        turn_id=client,
+        client_thread_id=client,
+        owner_scope=dict(world_id="world"),
+        message="And then?",
+        conversation_baseline=dict(expected_active_conversation_id=thread),
+    )
+    status = "interrupted" if interrupted else "completed"
+    turn = dict(
+        turn_id=key,
+        user_text=request["message"],
+        lifecycle_status=status,
+        idempotency_key=str(world_turn_key("world", client)),
+    )
+    trace = dict(
+        world_id="world",
+        turn_id=key,
+        attempts=[
+            dict(
+                attempt=1,
+                conversation_id=thread,
+                world_id="world",
+                turn_id=key,
+                terminal_status=status,
+                observations=[],
+            )
+        ],
+    )
+    messages = [
+        dict(role="user", content="Can we sail?"),
+        dict(role="assistant", content="At dawn."),
+        dict(role="user", content=request["message"]),
+    ]
+    menu = ["discuss", "read_source"]
+    selection = dict(work=work, revision=False)
+    binding = pc._digest([messages, menu, selection])
+    inputs = [
+        dict(role="user", content=json.dumps(x))
+        for x in [
+            dict(dialogue_reference=messages[:-1]),
+            {},
+            dict(user_question=request["message"]),
+        ]
+    ]
+
+    def witness(mode, body):
+        provider, ident = str(uuid4()), str(uuid4())
+        raw = json.dumps(body).encode()
+        (evidence / (ident + ".json")).write_bytes(raw)
+        digest = sha256(raw).hexdigest()
+        trace["attempts"][0]["observations"].append(
+            dict(
+                kind="prompt_reference",
+                api_mode=mode,
+                provider_attempt_id=provider,
+                evidence_id=ident,
+                payload_sha256=digest,
+                payload_utf8_bytes=len(raw),
+            )
+        )
+        return dict(
+            client=client,
+            world="world",
+            conversation=thread,
+            turn=key,
+            attempt=1,
+            provider=provider,
+            digest=digest,
+        )
+
+    opening = witness(
+        "decision",
+        dict(
+            state=dict(user_utterance=request["message"]),
+            questions=dict(requested_work=dict(criteria=dict.fromkeys(menu))),
+        ),
+    )
+    rows = []
+
+    def event(name, digest=None, **data):
+        rows.append(
+            dict(event=name, sequence=8 + len(rows), pid=42, digest=digest, **data)
+        )
+
+    event("world", pc._digest([messages, menu]), messages=messages, menu=menu)
+    if work == "discuss":
+        event("context" if projection else "write", binding, result=selection)
+        if projection:
+            event("write", binding, input=inputs)
+    else:
+        event("handoff", binding, result=selection)
+    if interrupted:
+        event("failed", result="failed")
+    else:
+        event("complete", result="written" if work == "discuss" else "transferred")
+    args = dict(
+        directory=path,
+        request=request,
+        turn=turn,
+        trace=trace,
+        expected_scheduler="a" * 64,
+        projection=projection,
+    )
+    record = dict(
+        scheduler=args["expected_scheduler"],
+        projection=projection,
+        request=pc._digest(request, sort=True),
+        events=rows,
+        openings=[dict(opening, work=work)],
+        writers=[witness("responses", dict(input=inputs))],
+    )
+    return args, record
+
+
+def store(args, record):
+    (args["directory"] / "pi-capture.json").write_text(
+        json.dumps(record, sort_keys=True)
+    )
+
+
+@pytest.mark.parametrize("projection", [False, True])
+@pytest.mark.parametrize("work", ["discuss", "read_source"])
+def test_read_only(tmp_path, projection, work):
+    args, record = receipt(tmp_path, projection=projection, work=work)
+    store(args, record)
+    files = {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+    result = pc.verify(**args)
+    assert result == pc.verify(**args)
+    assert files == {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+    assert result["work"] == work and result["projected"] == (
+        projection and work == "discuss"
+    )
+
+
+@pytest.mark.parametrize(
+    "drift",
+    [
+        "scheduler",
+        "request",
+        "turn",
+        "work",
+        "messages",
+        "digest",
+        "provider",
+        "attempt",
+        "sequence",
+        "pid",
+        "projection",
+        "delivery",
+        "missing_writer",
+        "extra_projection",
+        "wrong_thread",
+        "lifecycle",
+    ],
+)
+def test_drift(tmp_path, drift):
+    args, r = receipt(tmp_path)
+    events = r["events"]
+    match drift:
+        case "scheduler":
+            args["expected_scheduler"] = "b" * 64
+        case "request":
+            args["request"]["origin_work"] = {}
+        case "turn":
+            args["turn"]["idempotency_key"] = "wrong"
+        case "work":
+            r["openings"][0]["work"] = "read_source"
+        case "messages":
+            events[0]["messages"][1]["role"] = "user"
+        case "digest":
+            events[1]["digest"] = "invalid"
+        case "provider":
+            r["writers"][0]["provider"] = "other"
+        case "attempt":
+            r["openings"][0]["attempt"] = 2
+        case "sequence":
+            events[2]["sequence"] += 1
+        case "pid":
+            events[-1]["pid"] += 1
+        case "projection":
+            events[2]["input"][1]["content"] = "edited"
+        case "delivery":
+            events.pop()
+        case "missing_writer":
+            r["writers"] = []
+        case "extra_projection":
+            events[1]["input"] = []
+        case "wrong_thread":
+            args["trace"]["attempts"][0]["conversation_id"] = "wrong"
+        case "lifecycle":
+            args["turn"]["lifecycle_status"] = "interrupted"
+    store(args, r)
+    with pytest.raises(ValueError):
+        pc.verify(**args)
+
+
+def test_private_files_required(tmp_path):
+    args, r = receipt(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        pc.verify(**args)
+    store(args, r)
+    next(tmp_path.glob("artifacts/out/agent_request_evidence/*.json")).write_bytes(
+        b"{}"
+    )
+    with pytest.raises(ValueError, match="Changed provider request"):
+        pc.verify(**args)
+
+
+def test_interruption(tmp_path):
+    args, r = receipt(tmp_path, interrupted=True)
+    store(args, r)
+    assert pc.verify(**args)["lifecycle_status"] == "interrupted"
+    args["trace"]["attempts"][0]["terminal_status"] = args["turn"][
+        "lifecycle_status"
+    ] = "completed"
+    with pytest.raises(ValueError, match="scheduler path"):
+        pc.verify(**args)
+
+
+def test_bind_before_prestart(tmp_path, monkeypatch):
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    file = tmp_path / "worker.mjs"
+    file.write_bytes(b"stub")
+    monkeypatch.setattr(pi, "_BUNDLE", file)
+    expected = sha256(b"stub").hexdigest()
+    with (
+        pytest.raises(ValueError, match="scheduler drift"),
+        pc.bind_workers(expected_scheduler="0" * 64),
+    ):
+        pytest.fail("unreachable")
+    with pc.bind_workers(expected_scheduler=expected):
+        with pc.observe(tmp_path, {}, expected_scheduler=expected, projection=True):
+            with pytest.raises(ValueError, match="unverified worker"):
+                worker = pi._Worker.__new__(pi._Worker)
+                worker.process = object()
+                worker.exchange(b"{}", "world")
+        assert (tmp_path / "pi-capture.json").stat().st_mode & 0o777 == 0o600

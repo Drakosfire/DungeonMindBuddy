@@ -1,0 +1,371 @@
+"""Private World benchmarks only. Observe the real worker without adding prompt data."""
+
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import re
+from threading import Lock
+from unittest.mock import patch
+from weakref import WeakKeyDictionary
+
+from evals.buddy_benchmark.artifacts import immutable_save
+
+_binding = Lock()
+_active = Lock()
+_workers = None
+
+
+def _require(ok, why):
+    if not ok:
+        raise ValueError("Pi capture: " + why)
+
+
+def _digest(value, *, sort=False):
+    return sha256(
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=sort, separators=(",", ":")
+        ).encode()
+    ).hexdigest()
+
+
+def _pin(expected):
+    _require(re.fullmatch("[0-9a-f]{64}", expected), "invalid scheduler pin")
+
+
+@contextmanager
+def bind_workers(*, expected_scheduler):
+    """Install before prestart. Never accept a pooled worker from another binding."""
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    global _workers
+    _pin(expected_scheduler)
+    _require(_binding.acquire(False), "concurrent worker binding")
+    try:
+
+        def check():
+            _require(
+                sha256(pi._BUNDLE.read_bytes()).hexdigest() == expected_scheduler,
+                "scheduler drift",
+            )
+
+        check()
+        _workers = WeakKeyDictionary()
+        init = pi._Worker.__init__
+
+        def start(worker):
+            check()
+            init(worker)
+            try:
+                check()
+                _require(worker.process.args[-1] == str(pi._BUNDLE), "worker path")
+                _workers[worker] = (worker.process, expected_scheduler)
+            except BaseException:
+                worker.close()
+                raise
+
+        with patch.object(pi._Worker, "__init__", start):
+            yield
+        check()
+    finally:
+        _workers = None
+        _binding.release()
+
+
+def _witness(owner):
+    adapter = owner.adapter
+    turn = adapter.fence.turn
+    return dict(
+        client=str(adapter.request.turn_id),
+        world=str(turn.world_id),
+        conversation=str(turn.conversation_id),
+        turn=str(turn.turn_id),
+        attempt=turn.attempt,
+        provider=str(owner.authorization.provider_attempt_id)
+        if owner.authorization
+        else None,
+        digest=owner.prepared.body_sha256 if owner.prepared else None,
+    )
+
+
+@contextmanager
+def observe(directory, request, *, expected_scheduler, projection):
+    """One original Send in an isolated worker process, including its async callbacks."""
+    from apps.live_control_server.services.pi_world_loop import _Worker
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    _require(_workers is not None, "bind before prestart")
+    _pin(expected_scheduler)
+    _require(type(projection) is bool, "invalid projection setting")
+    _require(not (directory / "pi-capture.json").exists(), "duplicate Send")
+    record = dict(
+        scheduler=expected_scheduler,
+        projection=projection,
+        request=_digest(request, sort=True),
+        events=[],
+        openings=[],
+        writers=[],
+    )
+    exchange, decide, authorize = (
+        _Worker.exchange,
+        PlanJevDispatch.run,
+        PlanJevWriter.authorize,
+    )
+
+    def ipc(worker, payload, expected, digest=None, **kwargs):
+        _require(
+            _workers.get(worker) == (worker.process, expected_scheduler),
+            "unverified worker",
+        )
+        frame = json.loads(payload)
+        result = exchange(worker, payload, expected, digest, **kwargs)
+        if frame.get("phase") == "world" or (
+            record["events"]
+            and record["events"][-1]["event"] not in ("complete", "failed", "cancelled")
+        ):
+            row = dict(
+                pid=worker.process.pid,
+                sequence=worker.sequence,
+                digest=digest,
+                event="write" if isinstance(result, list) else result,
+            )
+            if frame.get("phase") == "world":
+                row.update(messages=frame["messages"], menu=frame["menu"])
+            elif isinstance(result, list):
+                row["input"] = json.loads(json.dumps(result))
+            else:
+                row["result"] = frame["result"]
+            record["events"].append(row)
+        return result
+
+    async def opening(owner, *args, **kwargs):
+        try:
+            return await decide(owner, *args, **kwargs)
+        finally:
+            if owner._world_request is not None:
+                record["openings"].append(dict(_witness(owner), work=owner.world_work))
+
+    def writer(owner, prepared):
+        accepted = authorize(owner, prepared)
+        if accepted:
+            record["writers"].append(_witness(owner))
+        return accepted
+
+    _require(_active.acquire(False), "overlapping Send")
+    try:
+        with (
+            patch.object(_Worker, "exchange", ipc),
+            patch.object(PlanJevDispatch, "run", opening),
+            patch.object(PlanJevWriter, "authorize", writer),
+        ):
+            yield
+    finally:
+        _active.release()
+        immutable_save(directory, "pi-capture", record)
+
+
+def _events(rows, question, projection, interrupted, work):
+    first = rows[0]
+    _require(
+        all(
+            r["event"]
+            in {
+                "world",
+                "write",
+                "context",
+                "handoff",
+                "complete",
+                "cancelled",
+                "failed",
+            }
+            for r in rows
+        ),
+        "invalid event",
+    )
+    messages = [dict(role=m["role"], content=m["content"]) for m in first["messages"]]
+    menu = first["menu"]
+    _require(
+        messages == first["messages"]
+        and messages[-1] == dict(role="user", content=question)
+        and first["event"] == "world"
+        and first["digest"] == _digest([messages, menu]),
+        "opening frame",
+    )
+    for i, row in enumerate(rows):
+        _require(
+            row["pid"] == first["pid"]
+            and row["sequence"] == first["sequence"] + i
+            and row["sequence"] > 0,
+            "worker continuity",
+        )
+    active = rows
+    if interrupted and rows[-1]["event"] in ("failed", "cancelled"):
+        _require(
+            rows[-1]["result"]
+            == {"failed": "failed", "cancelled": "cancel"}[rows[-1]["event"]],
+            "failure frame",
+        )
+        active = rows[:-1]
+    if interrupted and len(active) == 1:
+        _require(not any("input" in row for row in rows), "early projection")
+        return messages, None, None
+    _require(len(active) > 1, "missing selection")
+    _require(active[1]["event"] in ("context", "write", "handoff"), "missing selection")
+    vote = active[1]["result"]
+    choice = dict(work=work, revision=vote["revision"])
+    _require(
+        vote == choice and type(choice["revision"]) is bool and work in menu, "choice"
+    )
+    bound = _digest([messages, menu, choice])
+    ordinary = work == "discuss" and not choice["revision"]
+    path = (
+        (["context", "write"] if projection else ["write"]) if ordinary else ["handoff"]
+    )
+    expected = ["world", *path, "complete"]
+    names = [row["event"] for row in active]
+    _require(
+        names == (expected[: len(names)] if interrupted else expected), "scheduler path"
+    )
+    for row in active[1:]:
+        if row["event"] == "complete":
+            _require(
+                row["digest"] is None
+                and row["result"] == ("written" if ordinary else "transferred"),
+                "terminal",
+            )
+        else:
+            _require(row["digest"] == bound, "selection binding")
+    has_input = ordinary and projection and len(active) > 2
+    _require(
+        [i for i, row in enumerate(rows) if "input" in row]
+        == ([2] if has_input else []),
+        "unexpected projection",
+    )
+    projected = active[2]["input"] if has_input else None
+    return messages, ordinary, projected
+
+
+def verify(directory, request, turn, trace, *, expected_scheduler, projection):
+    """Recheck from files only. Interruptions attest observed prefixes, never success."""
+    from application_state.agent_conversation.types import world_turn_key
+    from .world_projection import payload
+
+    _pin(expected_scheduler)
+    record = json.loads((directory / "pi-capture.json").read_bytes())
+    _require(
+        record["scheduler"] == expected_scheduler
+        and record["projection"] is projection
+        and record["request"] == _digest(request, sort=True),
+        "arm or Send",
+    )
+    (attempt,) = trace["attempts"]
+    status = turn["lifecycle_status"]
+    interrupted = status == "interrupted"
+    client = request["turn_id"]
+    conversation = attempt["conversation_id"]
+    _require(
+        conversation
+        and request["conversation_baseline"]["expected_active_conversation_id"]
+        in (None, conversation)
+        and request["owner_scope"]["world_id"] == trace["world_id"],
+        "original World",
+    )
+    identity = dict(
+        client=client,
+        world=trace["world_id"],
+        conversation=conversation,
+        turn=turn["turn_id"],
+        attempt=attempt["attempt"],
+    )
+    _require(
+        status in ("completed", "interrupted")
+        and attempt["terminal_status"] == status
+        and attempt["attempt"] == 1
+        and request["client_thread_id"] == client
+        and request["message"] == turn["user_text"]
+        and trace["turn_id"] == attempt["turn_id"] == turn["turn_id"]
+        and attempt["conversation_id"] == conversation
+        and attempt["world_id"] == trace["world_id"]
+        and str(world_turn_key(trace["world_id"], client)) == turn["idempotency_key"],
+        "turn identity",
+    )
+    prompts = [o for o in attempt["observations"] if o["kind"] == "prompt_reference"]
+    bodies = {p["provider_attempt_id"]: payload(directory.parent, p) for p in prompts}
+    _require(len(bodies) == len(prompts), "duplicate provider attempt")
+    openings, writers = record["openings"], record["writers"]
+    _require(
+        len(openings) == 1
+        or (interrupted and not openings and not prompts and not writers),
+        "opening count",
+    )
+    opening = openings[0] if openings else {}
+    for witness in openings + writers:
+        _require(all(witness[k] == v for k, v in identity.items()), "wrong attempt")
+    work = opening.get("work")
+    result = dict(
+        lifecycle_status=status,
+        scheduler=expected_scheduler,
+        work=work,
+        opening_provider_attempt_id=opening.get("provider"),
+        writer_provider_attempt_ids=[w["provider"] for w in writers],
+        events=[r["event"] for r in record["events"]],
+        capture_sha256=_digest(record, sort=True),
+    )
+    if record["events"]:
+        messages, ordinary, projected = _events(
+            record["events"], request["message"], projection, interrupted, work
+        )
+    else:
+        _require(interrupted and not openings, "missing worker")
+        return result
+    if not prompts:
+        _require(
+            interrupted
+            and not writers
+            and not opening.get("provider")
+            and work is None,
+            "missing decision",
+        )
+        return result
+    first = prompts[0]
+    _require(
+        first["api_mode"] == "decision"
+        and first["provider_attempt_id"] == opening["provider"]
+        and first["payload_sha256"] == opening["digest"],
+        "opening provider",
+    )
+    decision = bodies[opening["provider"]]
+    _require(
+        decision["state"]["user_utterance"] == request["message"]
+        and set(decision["questions"]["requested_work"]["criteria"])
+        == set(record["events"][0]["menu"]),
+        "opening menu",
+    )
+    responses = [p for p in prompts if p["api_mode"] == "responses"]
+    _require(
+        [(w["provider"], w["digest"]) for w in writers]
+        == [(p["provider_attempt_id"], p["payload_sha256"]) for p in responses],
+        "writer attempts",
+    )
+    _require(not writers or ordinary is not None, "writer without selection")
+    if ordinary:
+        _require(
+            (interrupted or writers)
+            and (not writers or not projection or projected is not None),
+            "missing writer",
+        )
+        for writer in writers:
+            inputs = bodies[writer["provider"]]["input"]
+            _require(
+                len(inputs) == 3
+                and all(m["role"] == "user" for m in inputs)
+                and json.loads(inputs[0]["content"])["dialogue_reference"]
+                == messages[:-1]
+                and json.loads(inputs[-1]["content"])["user_question"]
+                == request["message"],
+                "writer dialogue",
+            )
+            if projection:
+                _require(projected == inputs, "Pi/provider disagreement")
+    result.update(projected=projected is not None, message_count=len(messages))
+    return result
