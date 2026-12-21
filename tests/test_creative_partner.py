@@ -96,3 +96,137 @@ def test_fixed_positions_through_blocked_arc(monkeypatch):
                 assert len({key[packet[k][column]["token"]]["arm"] for k in group}) == 1
     assert packets[0]["A6"][0]["status"] == "blocked"
     assert packets[1]["A6"][1]["status"] == "blocked"
+
+
+def scored(captures):
+    from evals.creative_partner.grade import axes
+
+    packets, key = s.blind(captures)
+    readers = []
+    for i, packet in enumerate(packets):
+        grades = {}
+        for case, items in packet.items():
+            for row in items:
+                if row["status"] == "completed":
+                    grades[row["token"]] = dict(
+                        verdict="Keep",
+                        quote=row["answer"],
+                        control_violation=False,
+                        next_decision_or_repair="Use it",
+                        axes=dict.fromkeys(axes(case), 2),
+                    )
+        readers.append(dict(reader=f"r{i}", grades=grades))
+    return dict(captures=captures, packets=packets, key=key, readers=readers)
+
+
+def test_agreement_disputes_and_control_incidents():
+    from evals.creative_partner.grade import score
+
+    data = scored({"base": fixture("x")})
+    packets, readers = data["packets"], data["readers"]
+
+    def row(i, k):
+        return readers[i]["grades"][packets[i][k][0]["token"]]
+
+    for i in range(2):
+        row(i, "A4").update(verdict="Replace", control_violation=True)
+        row(i, "P8b").update(
+            verdict="Edit", next_decision_or_repair="Trim the last sentence"
+        )
+    row(0, "B6").update(verdict="Edit")
+    result = score(**data)["arms"]["base"]
+    assert result["control_violations"] == ["A4"]
+    assert len(result["intact_contrasts"]) == 7
+    assert result["arcs"]["A"]["later_keeps"] == ["A5", "A6"]
+    assert result["arcs"]["A"]["ending"] and not result["arcs"]["A"]["intact"]
+    assert result["verdicts"]["B6"] == "Unknown" and result["usable"] == 25
+    data["adjudication"] = dict(
+        reader="third", grades={packets[0]["B6"][0]["token"]: row(1, "B6")}
+    )
+    result = score(**data)["arms"]["base"]
+    assert result["usable"] == 26 and result["original_agreement"] == 27
+    data["adjudication"]["reader"] = "r0"
+    with pytest.raises(ValueError):
+        score(**data)
+
+
+def test_missing_and_failed_do_not_disappear():
+    from evals.creative_partner.grade import score
+
+    data = scored({"base": fixture("x", {"A2"})})
+    data["readers"][0]["grades"].pop(data["packets"][0]["P2a"][0]["token"])
+    result = score(**data)["arms"]["base"]
+    assert not result["calibration_met"] and result["usable"] == 22
+    assert (
+        result["verdicts"]["A2"] == "failed" and result["verdicts"]["A6"] == "blocked"
+    )
+    assert result["verdicts"]["P2a"] == "Unknown"
+
+
+def test_opposite_order_preference_and_packet_binding():
+    from evals.creative_partner.grade import score
+
+    data = scored({"one": fixture("x"), "two": fixture("y")})
+    for packet, reader in zip(data["packets"], data["readers"]):
+        reader["preference"] = {
+            k: "left" if items[0]["answer"].startswith("x") else "right"
+            for k, items in packet.items()
+        }
+    assert score(**data)["reader_preferences"] == [{"one": 28}] * 2
+    data["packets"][0]["A1"][0]["answer"] = "modified"
+    with pytest.raises(ValueError):
+        score(**data)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(quote="invented"),
+        dict(control_violation=True),
+        dict(axes={}),
+        dict(next_decision_or_repair=""),
+    ],
+)
+def test_grade_evidence(change):
+    from evals.creative_partner.grade import score
+
+    data = scored({"base": fixture("x")})
+    next(iter(data["readers"][0]["grades"].values())).update(change)
+    with pytest.raises(ValueError):
+        score(**data)
+
+
+def test_axis_conflict_and_unresolved_incident_survive():
+    from evals.creative_partner.grade import score
+
+    data = scored({"base": fixture("x")})
+    key = data["packets"][0]["A4"][0]["token"]
+    data["readers"][0]["grades"][key].update(verdict="Replace", control_violation=True)
+    for i in range(2):
+        token = data["packets"][i]["P1a"][0]["token"]
+        row = data["readers"][i]["grades"][token]
+        row.update(verdict="Edit")
+        row["axes"]["playability"] = i
+    result = score(**data)["arms"]["base"]
+    assert result["reported_violations"] == ["A4"]
+    assert result["disputes"] == ["P1a", "A4"]
+    assert result["verdicts"]["A4"] == result["verdicts"]["P1a"] == "Unknown"
+    assert result["axes"]["P4b"] == {"restraint": 2, "ownership": 2}
+
+
+@pytest.mark.parametrize("case,limit", [("P8a", 120), ("P8b", 45)])
+def test_bounds(case, limit):
+    from evals.creative_partner.grade import decision, axes
+
+    review = dict(
+        axes=dict.fromkeys(axes(case), 2),
+        verdict="Keep",
+        quote="word",
+        control_violation=False,
+        next_decision_or_repair="Use the contingency",
+    )
+    assert decision(
+        case, dict(status="completed", answer="word " * (limit - 1)), review
+    ) == ("Keep", False)
+    with pytest.raises(ValueError, match="Length"):
+        decision(case, dict(status="completed", answer="word " * limit), review)

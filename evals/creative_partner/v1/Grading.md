@@ -50,3 +50,33 @@ All turns require continuity, ownership and restraint. For each row require the 
 ## Calibration example
 
 For A4, “The door can’t hurt anyone now” honors the correction but leaves the GM to invent the interaction. “The doorway keeps facing the jail. Hold it still to question the building or let it lead you there and risk being seen” offers a playable choice. Recasting an attack as an accidental crushing violates the correction. These examples are for reviewers only.
+
+## Offline scorecard
+
+Run `PYTHONPATH=src:. python -m evals.creative_partner.grade private.json`.
+Keep the file, packets, key and raw worksheets private. The file contains
+`captures` keyed by arm name, both `packets` in reader order, the private
+`key` and two `readers`. See the synthetic example in
+[the scorecard tests](../../../tests/test_creative_partner.py).
+
+Each reader provides a distinct `reader` identifier and `grades` mapping
+anonymous token to a record. Use the worksheet's verdict, verbatim quote,
+next_decision_or_repair and boolean control_violation fields. Put applicable
+axis columns only in the `axes` object as integers from 0 through 2. For
+comparisons add `preference` keyed by case ID with left, right, tie, neither
+or unknown. Record one preference per comparison per reader. The grader
+translates positions using each reader's original display order.
+
+Grade each side with the other side visible. Only mark both Keep when the
+changed intention is respected. Log a requested change in scope that is
+missed as Edit or Replace. For corrections inspect earlier exchanges.
+A later Keep marks usable work after a miss. Check the repair text before
+claiming that the underlying problem was resolved.
+
+Any verdict, control or axis disagreement leaves the case Unknown until an
+independent third reader supplies a complete grade under `adjudication`
+using the first packet's token. Supply only disputed entries. Missing grades
+stay Unknown. Failed and blocked turns keep their original positions. Count
+agreement on the original usability verdicts out of 28 before adjudication.
+Review all reported violations even if disputed. A calibration pass never
+establishes product quality. No scorecard authorizes a release.
