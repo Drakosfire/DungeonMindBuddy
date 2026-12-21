@@ -258,7 +258,9 @@ test("World refuses escalation, repeated live evidence, and unbound reads before
     assert.equal(exchange([...first,answer(2,{...ballot,offers})],1).at(-1).event,"read");
   for (const choice of [{...select,operation:"discover_more"},{...select,selection:""},{...select,extra:true}])
     assert.equal(exchange([...first,answer(2,ballot),answer(3,choice)],1).at(-1).event,"choose");
-  assert.equal(exchange([...first,answer(2,ballot),answer(3,select),answer(4,ballot)],1).at(-1).event,"read");
+  for (const repeat of [ballot,{...ballot,offers:[...ballot.offers].reverse()},
+      {offers:ballot.offers,observation:ballot.observation}])
+    assert.equal(exchange([...first,answer(2,ballot),answer(3,select),answer(4,repeat)],1).at(-1).event,"read");
 });
 
 test("World read cancellation or failure terminates the lease and allows a clean next Send", () => {

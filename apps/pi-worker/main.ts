@@ -144,7 +144,7 @@ async function invoke(start: unknown) {
                 || new Set(offers).size !== offers.length) throw Error();
             // The host owns the durable read budget and closes an exhausted
             // ballot with no offers. Never schedule the same live ballot twice.
-            const key = digestOf(result);
+            const key = digestOf([observation, [...offers].sort()]);
             if (offers.length && seen.has(key)) throw Error();
             seen.add(key);
             return {content: [{type:"text", text:observation}], details: result};
