@@ -343,6 +343,14 @@ def test_campaign_interrupted_writer_strict_terminal():
         audit(obs, interrupted=False)
     with pytest.raises(ValueError):
         audit(obs + events("after", 5, False))
+    with pytest.raises(ValueError):
+        audit(obs[:2] + events("interleaved", 3, False) + [dict(obs[-1], sequence=7)])
+    assert (
+        audit(events("before", 0, False) + events("last", 5, True))["last"][
+            "output_tokens"
+        ]
+        == 1
+    )
     for change in (
         dict(input_tokens=None),
         dict(sequence=1),

@@ -364,8 +364,9 @@ def calls(
                 )
             ):
                 raise ValueError("Invalid usage-only call")
-    last_provider = next((e for e in reversed(row["observations"])
-                          if e["kind"] in ("provider_call","prompt_reference")), None)
+    provider_events = [
+        e for e in row["observations"] if e["kind"] in ("provider_call", "prompt_reference")
+    ]
     if (
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != ("interrupted" if interrupted else "completed")
@@ -376,7 +377,13 @@ def calls(
                 group, prompts.get(key, []),
                 failed_writer=campaign and interrupted and accounting is None
                 and group[-1]["outcome"] == "failed"
-                and group[-1] is last_provider,
+                and provider_events[-3:] == prompts[key] + group
+                and all(
+                    type(e.get("sequence")) is int
+                    and type(prompts[key][0].get("sequence")) is int
+                    and e["sequence"] < prompts[key][0]["sequence"]
+                    for e in provider_events[:-3]
+                ),
             )
             for key, group in events.items()
             if key in prompts
