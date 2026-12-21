@@ -284,3 +284,30 @@ def test_failed_snapshot_preserves_terminal_drain(tmp_path, monkeypatch):
         capture.verify_reload(session, [], {}, tmp_path, "final-effects")
     assert raised.value is failure
     assert delivery.load(tmp_path, "final-effects") == effects
+
+
+def test_completed_reload_rechecks_both_reviews(tmp_path, monkeypatch):
+    from tests.test_twm_c3 import review_series
+
+    group = fixture(tmp_path, "candidate", monkeypatch, before="Prose")
+    d = tmp_path / "B01"
+    trace = delivery.load(d, "context-trace")
+    answer = delivery.load(d, "answer-http")
+    records = answer["body"]["answer"]["trace"]["model_calls"]
+    for seq in (100, 110):
+        review = review_series(seq)
+        trace["body"]["attempts"][0]["observations"].extend(review)
+        records.append(dict(
+            provider="openai", requested_model="gpt-6-luna", response_model="gpt-6-luna",
+            runtime_api_request_id="generationengine:" + review[0]["provider_attempt_id"],
+            usage=dict(status="reported", input_tokens=43, output_tokens=5), status="ok",
+        ))
+    calls = capture.calls(
+        trace["body"], "world", "thread", "saved", accounting=lambda: records, max_reviews=2
+    )
+    for name, data in [("context-trace", trace), ("answer-http", answer), ("provider-calls", calls)]:
+        (d / (name + ".json")).write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="budget"):
+        delivery.finish_group(tmp_path, group, "candidate")
+    delivery.finish_group(tmp_path, group, "candidate", max_reviews=2)
+    assert delivery.load(tmp_path, "delivery")[0]["hard"] == []

@@ -52,13 +52,26 @@ def test_world_contract():
         capture.validate_world(r, record, "How?", history, prefer)
 
     validate(request)
-    for bad in [request,dict(request,page_key="play"),dict(request,page_key="build")]:
+    for bad in [
+        request,
+        dict(request, page_key="play"),
+        dict(request, page_key="build"),
+    ]:
         with pytest.raises(ValueError):
-            capture.validate_world(bad,record,"How?",history,b"return=saved-turn",page=True)
+            capture.validate_world(
+                bad, record, "How?", history, b"return=saved-turn", page=True
+            )
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
+
     if "page_key" in AgentTurnRequest.model_fields:
-        capture.validate_world(dict(request,page_key="plan"),record,"How?",history,
-                               b"return=saved-turn",page=True)
+        capture.validate_world(
+            dict(request, page_key="plan"),
+            record,
+            "How?",
+            history,
+            b"return=saved-turn",
+            page=True,
+        )
     validate({k: v for k, v in request.items() if k != "origin_work"})
     with pytest.raises(ValueError):
         validate(request, None)
@@ -601,3 +614,139 @@ def test_partial_opening_preserves_interrupted_writer(tmp_path):
     assert partial(tmp_path, dict(status="unknown"), [opening])["interrupted"]
     with pytest.raises(ValueError, match="Unbound interrupted"):
         partial(tmp_path, vote, [writer])
+
+
+def review_series(seq):
+    common = dict(
+        kind="provider_call",
+        provider_attempt_id=str(uuid4()),
+        provider="openai",
+        model="gpt-6-luna",
+    )
+    proof = dict(review_basis=str(uuid4()), review_request_sha256="a" * 64)
+    return [
+        dict(common, **proof, outcome="authorized", sequence=seq),
+        dict(
+            common,
+            **proof,
+            outcome="response_received",
+            sequence=seq + 1,
+            review_response_sha256="b" * 64,
+        ),
+        dict(
+            common,
+            outcome="response_received",
+            sequence=seq + 2,
+            input_tokens=43,
+            output_tokens=5,
+            duration_ms=17.3,
+        ),
+    ]
+
+
+def test_ordered_review_budget_and_projection():
+    from evals.think_with_me.world_projection import review_evidence
+
+    first, second = review_series(5), review_series(11)
+    events = first + second
+    ids = [p[0]["provider_attempt_id"] for p in (first, second)]
+    summary = dict(review_provider_attempt_ids=ids, writer_provider_attempt_ids=[])
+
+    def project(rows, interrupted=False):
+        return review_evidence(
+            rows, summary, registered_reads=True, interrupted=interrupted, max_reviews=2
+        )
+
+    assert [r["provider_attempt_id"] for r in project(events)] == ids
+    assert [r["outcome"] for r in project(first + second[:1], True)] == [
+        "response_received",
+        "authorized",
+    ]
+    assert capture._review_groups([], interrupted=False, max_reviews=0) == {}
+    for limit in (0, 1, True, -1, 2.0):
+        with pytest.raises(ValueError):
+            capture._review_groups(events, interrupted=False, max_reviews=limit)
+    with pytest.raises(ValueError):
+        capture._review_groups(events, interrupted=False)
+    for bad in (
+        second + first,
+        first + second[:1],
+        first[:1] + second,
+        first + review_series(7),
+        first + first,
+    ):
+        with pytest.raises(ValueError):
+            project(bad)
+    with pytest.raises(ValueError):
+        project(first[:1] + second, True)
+    for e in second[:2]:
+        e["review_basis"] = first[0]["review_basis"]
+    with pytest.raises(ValueError, match="repeated"):
+        project(events)
+
+
+def test_charge_review_attempts_once():
+    a, b = review_series(5), review_series(10)
+    opening = review_series(1)
+    for e in opening:
+        for k in list(e):
+            if k.startswith("review_"):
+                del e[k]
+        e.update(provider="typesafe", model="jev-1.14.0")
+    prompt = dict(opening[0], sequence=0, kind="prompt_reference")
+    attempt = dict(
+        world_id="w",
+        conversation_id="c",
+        turn_id="t",
+        attempt=1,
+        capture_status="complete",
+        terminal_status="completed",
+        observations=[prompt] + opening + a + b,
+    )
+    trace = dict(world_id="w", turn_id="t", attempts=[attempt])
+    records = [
+        dict(
+            provider=e["provider"],
+            requested_model=e["model"],
+            response_model=e["model"],
+            status="ok",
+            runtime_api_request_id="generationengine:" + e["provider_attempt_id"],
+            usage=dict(status="reported", input_tokens=43, output_tokens=5),
+        )
+        for e in (opening[0], a[0], b[0])
+    ]
+
+    def read():
+        return capture.calls(
+            trace, "w", "c", "t", accounting=lambda: records, max_reviews=2
+        )
+
+    assert len(read()) == 3
+    assert sum(r["input_tokens"] for r in read().values()) == 129
+    records[-1]["usage"]["input_tokens"] = 42
+    with pytest.raises(ValueError, match="usage"):
+        read()
+    records.pop()
+    with pytest.raises(ValueError, match="attempt IDs"):
+        read()
+
+
+def test_legacy_review_limit_is_not_inferred_from_a_trace():
+    from types import SimpleNamespace
+
+    opts = dict(registered_reads=True, max_reviews=3)
+    mount = SimpleNamespace(pi_options=opts)
+    assert capture.review_limit(mount) == 1
+    opts["single_loop"] = True
+    assert capture.review_limit(mount) == 3
+    opts["registered_reads"] = False
+    with pytest.raises(ValueError):
+        capture.review_limit(mount)
+
+
+def test_interleaving_rejected_even_with_renumbered_sequences():
+    a, b = review_series(1), review_series(10)
+    with pytest.raises(ValueError, match="Interleaved"):
+        capture._review_groups(
+            a[:1] + b + a[1:], interrupted=False, max_reviews=2
+        )

@@ -55,7 +55,7 @@ def terminal(path, turn):
         raise ValueError("Unrecognized interrupted delivery")
 
 
-def verify(path, turn):
+def verify(path, turn, *, max_reviews=1):
     from .c3_capture import calls
     from .turns import pin
 
@@ -103,7 +103,7 @@ def verify(path, turn):
         or json.loads(raw) != trace["body"]
     ):
         raise ValueError("Missing interruption trace")
-    return calls(trace["body"], world, thread, tid, interrupted=True)
+    return calls(trace["body"], world, thread, tid, interrupted=True, max_reviews=max_reviews)
 
 
 def projection(browser, turn, arm, *, world_host=False):

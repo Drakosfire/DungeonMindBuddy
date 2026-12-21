@@ -125,7 +125,7 @@ def verify_effects(path):
     return counters
 
 
-def check_binding(path, saved, turn):
+def check_binding(path, saved, turn, *, max_reviews=1):
     from .c3_capture import calls, _accounting
 
     request = load(path, "request")
@@ -158,13 +158,14 @@ def check_binding(path, saved, turn):
         world,
         thread,
         turn["turn_id"],
+        max_reviews=max_reviews,
         accounting=lambda: _accounting(terminal["body"]["answer"]["trace"], client),
     )
     if observed != load(path, "provider-calls"):
         raise ValueError("Changed provider evidence")
 
 
-def finish_group(directory, cases, arm, *, world_host=False):
+def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1):
     """Run after final reload counters are closed, before acknowledging the peer."""
     if load(directory, "final-effects") != {"complete": True, "events": []}:
         raise ValueError("Unexpected final editor state")
@@ -201,14 +202,14 @@ def finish_group(directory, cases, arm, *, world_host=False):
                 or original["active_conversation_id"] != saved["active_conversation_id"]
                 or event["hard"] != ["delivery_failure"]
                 or event["interruption"] != binding(load(path, "delivery-failure"))
-                or interrupted.verify(path, event["saved"]) != load(path, "provider-calls")
+                or interrupted.verify(path, event["saved"], max_reviews=max_reviews) != load(path, "provider-calls")
             ):
                 raise ValueError("Unbound interrupted reload")
         else:
             if (turn["lifecycle_status"] != "completed" or not turn["assistant_text"].strip()
                     or (path / "delivery-failure.json").exists()):
                 raise ValueError("Invalid completed delivery")
-            check_binding(path, saved, turn)
+            check_binding(path, saved, turn, max_reviews=max_reviews)
         counters = verify_effects(path)
         if previous is not None and previous != counters["before"]:
             raise ValueError("Discontinuous turn journal")

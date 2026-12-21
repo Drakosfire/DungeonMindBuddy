@@ -270,4 +270,5 @@ def record_group(session, group, directory):
             verify_reload(session, pending_reload, restored, directory, "final-effects")
             workflow.require_pinned_history(final_history, previous, allow_interrupted=True)
         from .reload_evidence import finish_group
-        finish_group(directory, group, arm, world_host=world_host)
+        from .c3_capture import review_limit
+        finish_group(directory, group, arm, world_host=world_host, max_reviews=review_limit(mount))

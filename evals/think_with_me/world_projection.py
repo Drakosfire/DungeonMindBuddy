@@ -98,7 +98,9 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     )
 
 
-def review_evidence(observations, summary, *, registered_reads, interrupted):
+def review_evidence(
+    observations, summary, *, registered_reads, interrupted, max_reviews=1
+):
     """Join freshly verified observer IDs to typed calls, never to writer prompts."""
     reviews = summary.get(
         "review_provider_attempt_ids", None if registered_reads else []
@@ -113,9 +115,11 @@ def review_evidence(observations, summary, *, registered_reads, interrupted):
         for e in observations
         if e["kind"] == "provider_call" and any(e.get(k) is not None for k in fields)
     ]
+    if type(max_reviews) is not int or max_reviews < 0:
+        raise ValueError("Invalid evidence review budget")
     if (
         not isinstance(reviews, list)
-        or len(reviews) > int(registered_reads)
+        or len(reviews) > (max_reviews if registered_reads else 0)
         or any(not isinstance(key, str) or not key.strip() for key in reviews + writers)
         or writers != summary.get("writer_provider_attempt_ids")
         or len(set(writers)) != len(writers)
@@ -127,6 +131,24 @@ def review_evidence(observations, summary, *, registered_reads, interrupted):
         raise ValueError("Unbound Pi review or writer")
     if not events:
         return []
+    if len(reviews) > 1:
+        from .c3_capture import _review_groups
+
+        groups = _review_groups(
+            observations, interrupted=interrupted, max_reviews=max_reviews
+        )
+        if list(groups) != reviews:
+            raise ValueError("Mismatched review order")
+    return [
+        _review_proof(
+            [e for e in events if e["provider_attempt_id"] == key],
+            interrupted=interrupted and key == reviews[-1],
+        )
+        for key in reviews
+    ]
+
+
+def _review_proof(events, *, interrupted):
     auth = events[0]
     outcomes = [e["outcome"] for e in events]
     if outcomes != ["authorized", "response_received"] and not (
@@ -154,15 +176,13 @@ def review_evidence(observations, summary, *, registered_reads, interrupted):
             )
         ):
             raise ValueError("Changed review proof")
-    return [
-        dict(
-            provider_attempt_id=reviews[0],
-            review_basis=auth["review_basis"],
-            review_request_sha256=auth["review_request_sha256"],
-            review_response_sha256=events[-1].get("review_response_sha256"),
-            outcome=outcomes[-1],
-        )
-    ]
+    return dict(
+        provider_attempt_id=auth["provider_attempt_id"],
+        review_basis=auth["review_basis"],
+        review_request_sha256=auth["review_request_sha256"],
+        review_response_sha256=events[-1].get("review_response_sha256"),
+        outcome=outcomes[-1],
+    )
 
 
 def partial(directory, vote, prompts, *, veto=False):
@@ -232,7 +252,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 )
                 projector = veto_projection.project
             if pi:
-                from . import pi_pair, veto_projection
+                from . import c3_capture, pi_pair, veto_projection
 
                 # Both Pi builds use the result-less menu of the earlier control.
                 vote = veto_projection.attach(
@@ -244,6 +264,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                         attempts[0]["observations"],
                         summary,
                         registered_reads=pi_options.get("registered_reads", False),
+                        max_reviews=c3_capture.option_limit(pi_options),
                         interrupted=turn["lifecycle_status"] == "interrupted",
                     )
             if turn["lifecycle_status"] == "interrupted":
