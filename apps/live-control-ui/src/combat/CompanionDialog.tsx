@@ -80,4 +80,3 @@ export function CompanionDialog({actor,controls,worldId,close}:{
     {error&&<p role="alert">{error}</p>}
   </dialog>,document.body);
 }
-
