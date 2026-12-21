@@ -1,4 +1,4 @@
-import {endEffect} from './effectResolution';
+import {checkpoint,endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -264,22 +264,28 @@ it('holds the outgoing actor through saves, follow-up concentration and round cl
   const next=(d:CombatEncounterDraft)=>stepCombatTurn(d,'next');
   const held=prepareTurn(draft,next(draft))!;
   expect(held).toMatchObject({round:1,active_turn_entity_id:'caster'});
-  expect(held.effects!.pending).toHaveLength(2);
+  expect(held.effects!.pending).toHaveLength(1);
   expect(prepareTurn(held,next(held))).toBe(held);
-  const [hit,reminder]=held.effects!.pending;
+  const [hit]=held.effects!.pending;
   const damaged=resolvePrompt(held,hit.id,{result:'applied',value:4});
-  const checking=resolvePrompt(damaged,reminder.id,{result:'skipped'});
+  const checking=damaged;
   expect(checking.effects!.pending[0].instruction_index).toBeNull();
   expect(prepareTurn(checking,next(checking))).toBe(checking);
   const done=resolvePrompt(checking,checking.effects!.pending[0].id,{result:'success'});
-  const restored:CombatEncounterDraft=JSON.parse(JSON.stringify(done));
+  const closing=prepareTurn(done,next(done))!;
+  const reminder=closing.effects!.pending[0];
+  expect(reminder.instruction_index).toBe(1);
+  const completed=resolvePrompt(closing,reminder.id,{result:'skipped'});
+  const restored:CombatEncounterDraft=JSON.parse(JSON.stringify(completed));
   expect(prepareTurn(restored,next(restored))).toBeNull();
   const moved=step(restored);
   expect(moved).toMatchObject({round:2,active_turn_entity_id:'wolf'});
   expect(moved.effects!.pending).toEqual([]);
   expect(moved.effects!.active[1].rounds_left).toBe(1);
   const back=step(step(moved));
-  expect(prepareTurn(back,next(back))!.effects!.pending).toHaveLength(2);
+  expect(prepareTurn(back,next(back))!.effects!.pending).toHaveLength(1);
+  expect(moved.effects!.history!.ticks.map(t=>t.kind)).toEqual([
+    'effect.applied','effect.applied','turn.end','round.end','turn.start']);
 });
 
 it('recovers a bound mechanical prompt and rejects inconsistent local history',()=>{
@@ -301,4 +307,34 @@ it('recovers a bound mechanical prompt and rejects inconsistent local history',(
   state.history.decisions[0].result='pending';
   state.history.ticks[1].id='a';
   expect(()=>withEffects(encounter(),state)).toThrow();
+});
+
+it('records empty turns and reconciles a new end step during a held exit exactly once',()=>{
+  const entered=step(encounter());
+  expect(entered.effects?.history?.ticks.map(t=>t.kind)).toEqual(['turn.end','turn.start']);
+  const save={...burn,target_ids:['wolf'],instructions:[{...damage,timing:'end' as const}]};
+  const draft=beginEffect(entered,save);
+  const next=(d:CombatEncounterDraft)=>stepCombatTurn(d,'next');
+  const held=prepareTurn(draft,next(draft))!;
+  const added=beginEffect(held,{...save,id:'second'});
+  const done=resolvePrompt(added,added.effects!.pending[0].id,{result:'skipped'});
+  const late=prepareTurn(done,next(done))!;
+  expect(late.effects!.pending.map(p=>p.effect_id)).toEqual(['second']);
+  const complete=resolvePrompt(late,late.effects!.pending[0].id,{result:'skipped'});
+  expect(prepareTurn(complete,next(complete))).toBeNull();
+  expect(step(complete).effects!.history!.ticks.filter(t=>t.kind==='turn.end')).toHaveLength(2);
+});
+
+it('can recover at the history limit without losing a pending save or reissuing it',()=>{
+  const draft=beginEffect(encounter(),{...burn,instructions:[{...damage,action:'save',timing:'end',ends_on_success:true}]});
+  const held=prepareTurn(draft,stepCombatTurn(draft,'next'))!;
+  const h=held.effects!.history!;
+  while(h.ticks.length<4096) h.ticks.push({kind:'round.end',number:null,id:String(h.ticks.length),actor:null});
+  const id=held.effects!.pending[0].id;
+  expect(()=>resolvePrompt(held,id,{result:'success'})).toThrow(/History full/);
+  const recovered=checkpoint(held);
+  expect(recovered.effects!.pending[0].id).toBe(id);
+  const failed=resolvePrompt(recovered,id,{result:'failure'});
+  expect(prepareTurn(failed,stepCombatTurn(failed,'next'))).toBeNull();
+  expect(resolvePrompt(recovered,id,{result:'success'}).effects!.active).toEqual([]);
 });

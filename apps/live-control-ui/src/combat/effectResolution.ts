@@ -1,3 +1,4 @@
+import {activate,terminate,roundNumber} from './mechanicalHistory';
 import {isEffectShape} from './validateCombatRecovery';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {adjustManualResource} from './ManualCombatState';
@@ -9,10 +10,13 @@ export const emptyEffects = (): EncounterEffects => ({
 });
 
 export function withEffects<D extends AnyCombatDraft>(draft: D, effects: EncounterEffects): D {
+  const h=effects.history;
+  if (h && (h.ticks.length>4096 || h.decisions.length>4096 || h.intervals.length>1000))
+    throw new Error('History full. Open History to export and restart recording.');
   const next = {...draft, effects};
   if (!isEffectShape(effects) || !validEffectState(next)) throw new Error('Check the effect and its linked creatures.');
   if (new TextEncoder().encode(JSON.stringify(next)).length > 700 * 1024) {
-    throw new Error('Encounter full. Resolve outstanding effects before continuing.');
+    throw new Error('Encounter full. Resolve outstanding effects before continuing. If needed, export and restart History.');
   }
   return next;
 }
@@ -36,7 +40,7 @@ function removeBranch<D extends AnyCombatDraft>(draft: D, id: string): D {
   const state = draft.effects ?? emptyEffects();
   const {ended, remaining, reviewSummons} = planEffectEnd(state.active, id);
   const ending = new Set(ended.map(effect => effect.id));
-  const next = {...state, active: remaining,
+  const next = {...state, ...terminate(state,ending,roundNumber(draft)), active: remaining,
     pending: state.pending.filter(row => !ending.has(row.effect_id)),
     review_summons: [...new Set([...state.review_summons, ...reviewSummons])]};
   const actors = new Map(draft.entities.map(actor => [actor.id, actor.name]));
@@ -56,7 +60,7 @@ export function beginEffect<D extends AnyCombatDraft>(draft: D, effect: OngoingE
   if ((previous ? previous.id : undefined) !== replaceId) throw new Error('Check concentration before replacing it.');
   const base = previous ? endEffect(draft, previous.id) : draft;
   const state = base.effects ?? emptyEffects();
-  return withEffects(base, {...state, active: [...state.active, effect]});
+  return withEffects(base, {...state, history:activate(state,effect,roundNumber(base)), active: [...state.active, effect]});
 }
 
 function positive(amount: number) {
@@ -136,7 +140,9 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
     throw new Error('Choose a valid outcome for this decision.');
   }
   const changesResource = result === 'applied' && (action === 'damage' || action === 'healing');
-  const updated = record({...state, pending: state.pending.filter(item => item.id !== id)}, {
+  const history=state.history && {...state.history,decisions:state.history.decisions.map(d=>
+    d.id===id ? {...d,result} : d)};
+  const updated = record({...state, ...(history?{history}:{}), pending: state.pending.filter(item => item.id !== id)}, {
     id, result, actor_name: actor.name, effect_name: parent.name, instruction: row.instruction,
     value: changesResource ? value ?? null : action === 'save' ? row.dc : null,
   });
@@ -169,4 +175,13 @@ export function settleExpired<D extends AnyCombatDraft>(draft: D): D {
     if (!next.effects.pending.some(row => branch.has(row.effect_id))) next = removeBranch(next, item.id);
   }
   return next;
+}
+
+/** Explicit checkpoint after exporting history. Existing effects resume using
+ * the saved pre-history format, including queued markers and pending IDs. */
+export function checkpoint<D extends AnyCombatDraft>(draft:D):D {
+  if (!draft.effects?.history) return draft;
+  const state={...draft.effects};
+  delete state.history;
+  return withEffects(draft,state);
 }
