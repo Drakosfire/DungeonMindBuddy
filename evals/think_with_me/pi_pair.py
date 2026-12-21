@@ -48,12 +48,18 @@ def check_receipt(receipt, arm):
         raise ValueError("Mismatched Pi product")
 
 
-def replay(path, arm, request, turn):
+def replay(path, arm, request, turn, *, pi_options=None):
     from . import pi_capture
     from .reload_evidence import load
 
     trace = load(path, "context-trace")["body"]
-    verified = pi_capture.verify(path, request, turn, trace, **options(arm))
+    verified = pi_capture.verify(
+        path,
+        request,
+        turn,
+        trace,
+        **(options(arm) if pi_options is None else pi_options),
+    )
     if (
         verified != load(path, "pi-verified")
         or verified["lifecycle_status"] != turn["lifecycle_status"]

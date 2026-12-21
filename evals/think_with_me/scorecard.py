@@ -259,7 +259,13 @@ def audit_saved_pages(run, captures):
                 "buddy-think-release-integration",
             }
             world_candidate = shared_family and arm == "candidate"
-            if receipt["family"] == "buddy-think-pi-writer-pair":
+            if receipt["family"].startswith("buddy-think-slices-"):
+                from evals import twm_slices
+                from . import admission
+
+                twm_slices.check_receipt(admission.policy(), receipt, arm)
+                world_candidate = True
+            elif receipt["family"] == "buddy-think-pi-writer-pair":
                 from .pi_pair import check_receipt
 
                 check_receipt(receipt, arm)
