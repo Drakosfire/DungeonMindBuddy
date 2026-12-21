@@ -85,11 +85,12 @@ export function CombatDuplicateMenu({
   actor,
   position,
   close,
-  duplicate,
+  duplicate,companion,
 }: {
   actor: CombatEntity;
   position: MenuPosition;
   close: () => void;
+  companion?:()=>void;
   duplicate: (unlinked: boolean) => string | void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -170,6 +171,9 @@ export function CombatDuplicateMenu({
       <button type="button" role="menuitem" aria-disabled={checking} onClick={() => void add()}>
         {checking ? 'Checking sheet…' : unlinked ? 'Duplicate as custom' : 'Duplicate'}
       </button>
+      {companion&&<button type="button" role="menuitem" disabled={checking} onClick={()=>{dismiss();companion();}}>
+        {actor.companion?'Manage companion':'Add companion'}
+      </button>}
       {error && <div role="alert">{error}</div>}
     </div>,
     position.trigger.closest('dialog') ?? document.body,
