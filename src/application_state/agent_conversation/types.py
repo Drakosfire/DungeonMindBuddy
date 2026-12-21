@@ -995,7 +995,25 @@ class SavedSceneReply(StrictModel):
             playable_target={"schema": "dmb_plan_playable_target_v1", "kind": "scene", "id": self.target.scene_id})
 
 
+# Append-only for replay. Use a new key for a renamed screen.
+# A registration describes where Send occurred, never what was open there.
+WORLD_PAGES = {
+    "index": "Home", "graph": "Graph", "players": "Players", "combat": "Combat Tracker",
+    "build": "Build", "plan": "Adventure", "play": "Adventure",
+    "surface": "Live Control", "ingest": "Memory Ingest", "statblock": "Statblock",
+}
+
+
+def registered_world_page(surface, key):
+    # During admission even a document route may have only the empty workspace binding.
+    if surface != "workspace" and surface != key:
+        return None
+    return WORLD_PAGES.get(key) if isinstance(key, str) else None
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    page_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
     authored_references: AuthoredReferencesV2 | None = Field(default=None, exclude_if=lambda value: value is None)
     pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
     origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1011,6 +1029,10 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     graph_write_root_turn_id: None = None
 
     @property
+    def page_at_send(self) -> str | None:
+        return registered_world_page(self.surface_id, self.page_key)
+
+    @property
     def reference_kinds(self):
         """The opening can recognize an attachment without its identity or content."""
         if self.authored_references is None:
@@ -1019,6 +1041,8 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.page_key is not None and self.page_at_send is None:
+            raise ValueError("Unknown World page registration")
         if self.authored_references is not None:
             if not self.authored_references.references:
                 raise ValueError("Omit an empty World reference selection")

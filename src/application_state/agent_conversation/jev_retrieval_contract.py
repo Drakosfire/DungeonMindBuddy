@@ -112,6 +112,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
     reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
         default=(), exclude_if=lambda values: not values)
+    result_format: Literal["chat_or_action"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    page_at_send: str | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
     history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -122,6 +124,11 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        from .types import WORLD_PAGES
+        if self.page_at_send is not None and (not self.result_format or self.page_at_send not in WORLD_PAGES.values()):
+            raise ValueError("Expected a registered page on the World opening")
+        if self.result_format and self.world_opening_version not in ("v2", "v4"):
+            raise ValueError("A result requires a current World opening")
         if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
@@ -359,12 +366,15 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             ], "user_utterance": request.question}
         elif history:
             state["prior_dialogue"] = history
+        if request.page_at_send:
+            state["page_at_send"] = request.page_at_send
         if request.reference_kinds:
             state["attached_references"] = list(request.reference_kinds)
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                           world_opening_version=request.world_opening_version,
-                                          suggestion_origin=request.suggestion_origin)
+                                          suggestion_origin=request.suggestion_origin,
+                                          result_format=request.result_format)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -596,6 +606,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         )
     world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
+    if world_opening and request.result_format:
+        expected.add("requested_result")
     if _planned_input(request):
         expected.add('post_read_plan')
     menu = {}
@@ -618,6 +630,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
                                            editable_chat=request.world_opening_version in ("v3", "v4"),
                                            accent_previews=request.world_opening_version == "v4"):
             raise ValueError("The World opening did not offer this action")
+        work = world_work(request, result)
         return RetrievalSelection(
             operation="discover_more" if work in (
                 "read_source", GRAPH_LOOKUP, DRAFT_WITH_SOURCE, SAVED_WITH_SOURCE, *SUGGESTIONS_WITH_SOURCE,
@@ -625,6 +638,31 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)
+
+
+def world_work(request, result):
+    """Narrow an incompatible action before discovery, preview or claim. Never substitute an effect."""
+    from .surface_action_catalog import WORLD_RESULTS, preview_capability, requires_action_result
+    work = result.answers["requested_work"].selected
+    if type(request) is not NativeRetrievalDecisionInputV2 or not request.result_format:
+        return work
+    outcome = result.answers["requested_result"].selected
+    if outcome not in WORLD_RESULTS:
+        raise ValueError("The World opening did not offer this result")
+    if outcome != "use_action" and (requires_action_result(work) or preview_capability(work, None)):
+        return "discuss"
+    return work
+
+
+def creative_response(request, result):
+    if (type(request) is not NativeRetrievalDecisionInputV2 or not request.result_format
+            or result.answers["requested_result"].selected != "develop_in_chat"):
+        return None
+    if request.revision_objective is not None:
+        from .native_retrieval import revision_response
+        if revision_response(request, result).relation != "new_topic":
+            return None
+    return True
 
 
 def _selected_context(request, result, origin, options):
@@ -658,7 +696,7 @@ def selected_world_action(request, result):
     if type(request) is NativeRetrievalDecisionInputV2 and (
             request.opening_menu or request.suggestion_origin or request.world_opening_version in ("v3", "v4")):
         answer = result.answers["requested_work"]
-        choice = conversation_work(answer.selected, answer.probabilities)
+        choice = conversation_work(world_work(request, result), answer.probabilities)
         recorded_cancel = request.opening_menu is True and choice == CANCEL_CONNECT
         if choice in ACCENT_PREVIEWS:
             if request.world_opening_version != "v4":

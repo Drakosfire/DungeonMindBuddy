@@ -97,7 +97,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     return ()=>{clearTimeout(deadline);request.abort();};
   },[discovering,requested,chosen,attempt,mode]);
 
-  const origin:Origin={surface:"workspace",instance:"admission-"+route};
+  const origin:Origin={surface:"workspace",instance:"admission-"+route,pageKey:route};
   const draftKey="workspace:"+origin.instance;
   const handoff=implicit && destination && pending!==empty
     ? {world:destination,pending,clear:()=>setPending(empty)} : null;

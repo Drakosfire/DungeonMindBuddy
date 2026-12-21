@@ -64,6 +64,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_origin: t.WorldDiscussionOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
     world_action: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    creative_response: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
@@ -404,6 +405,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         if (parent.candidates or parent.examined_candidates
                 or parent.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Pending World discussion requires a source decision before discovery")
+        if getattr(parent, "page_at_send", None) != execution.policy.action.intent.page_at_send:
+            raise ValueError("World opening differs from the page at Send")
         if getattr(parent, "reference_kinds", ()) != execution.policy.action.intent.reference_kinds:
             raise ValueError("World opening differs from the submitted reference selection")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
@@ -567,10 +570,13 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     selected = decode_selection(parent, result)
     from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability
-    work = result.answers.get("requested_work")
-    if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
+    from .jev_retrieval_contract import creative_response, world_work
+    work = world_work(parent, result) if "requested_work" in result.answers else None
+    if event.creative_response != creative_response(parent, result):
+        raise ValueError("Creative response differs from the World opening")
+    if event.preview_capability != preview_capability(work, event.revision_response):
         raise ValueError("Preview differs from the World opening")
-    if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
+    if event.graph_guidance != graph_guidance(work, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
     if event.saved_origin != selected_saved_origin(parent, result):
         raise ValueError("Saved read differs from the controller choice")

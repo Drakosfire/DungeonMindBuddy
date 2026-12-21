@@ -264,6 +264,11 @@ def has_graph_guidance(execution):
     return False
 
 
+def requires_action_result(choice):
+    return (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
+            or choice in (CANCEL_CONNECT, EDITABLE_CHAT))
+
+
 def conversation_work(choice, probabilities):
     """Only the selected effect can advance. A split vote stays in conversation.
 
@@ -273,8 +278,7 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
-            or choice in (CANCEL_CONNECT, EDITABLE_CHAT)):
+    if requires_action_result(choice):
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
@@ -409,10 +413,18 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
     return menu
 
 
+# A result describes what the GM wants back. It never grants access to an operation.
+WORLD_RESULTS = MappingProxyType({
+    "develop_in_chat": "Develop, correct or continue an idea, invent a possibility, draft prose or recommend a choice in conversation.",
+    "answer_in_chat": "Answer, explain, recall, check facts or acknowledge in conversation.",
+    "use_action": "The GM requests an actual operation, a dedicated preview, a change for review or an editable draft now.",
+})
+
+
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None):
-    """Build one source-blind action question from the owning surface catalog."""
+                           suggestion_origin=None, result_format=None):
+    """Build the source-blind opening in one provider request."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
@@ -433,6 +445,11 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Answer from World records or rules. Identify people, check established facts, recall "
             "what actually happened in play or ground a new idea in specific existing material."
         )
+    if surface == "world" and state.get("page_at_send"):
+        menu["discuss"] += (
+            " Use page_at_send for orientation in Buddy. It identifies the screen only. "
+            "Campaign records cannot identify the screen."
+        )
     if surface == "world" and state.get("attached_references"):
         menu["read_source"] += (
             " Use this for questions or creative work that depend on the attached references."
@@ -450,13 +467,19 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
-    return DecisionRequest(
-        provider=PROVIDER, model=MODEL, state=state,
-        questions=(ChoiceDecisionQuestion(
-            name="requested_work", options=tuple(menu), option_descriptions=menu,
-            question=question,
-        ),), max_transport_retries=0,
-    )
+    questions = [ChoiceDecisionQuestion(
+        name="requested_work", options=tuple(menu), option_descriptions=menu, question=question,
+    )]
+    if result_format:
+        if surface != "world" or result_format != "chat_or_action":
+            raise ValueError("Unknown World result format")
+        questions.append(ChoiceDecisionQuestion(
+            name="requested_result", options=tuple(WORLD_RESULTS), option_descriptions=dict(WORLD_RESULTS),
+            question="What result does the current user want? Reading for context still gives a chat reply. "
+                     "A change to an imagined idea alone stays in chat.",
+        ))
+    return DecisionRequest(provider=PROVIDER, model=MODEL, state=state,
+                           questions=tuple(questions), max_transport_retries=0)
 
 
 def validate_opening_action_wire(expected, raw: bytes) -> None:

@@ -65,6 +65,8 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
             for name, question in fields.items():
                 if name == "requested_work":
                     vote = "preview_revise_passage" if scenario.preview else "revise_passage"
+                elif name == "requested_result":
+                    vote = "use_action"
                 elif name == "response":
                     vote = scenario.answer
                 elif name == "intended_passage":
@@ -158,7 +160,7 @@ def chat(application_state_dsn, tmp_path, monkeypatch):
 def test_direct_from_anywhere(chat, surface):
     before = chat.read()
     saved = chat.post(surface)
-    assert chat.calls == [("requested_work",), ("passage1",), ("writer",)]
+    assert chat.calls == [("requested_work","requested_result"), ("passage1",), ("writer",)]
     assert saved["assistant_text"] == passage_action.SAVED + NEW
     assert saved["saved_passage"]["document_id"] == chat.doc
     assert chat.read().markdown == NEW
