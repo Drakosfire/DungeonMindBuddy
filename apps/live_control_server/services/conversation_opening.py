@@ -146,7 +146,7 @@ def selected(event, *, work=...):
     return owner
 
 
-def dispatch(adapter, event, dialogue, calls, transport, *, receipt=False):
+def dispatch(adapter, event, dialogue, calls, transport, *, receipt=False, run_action=None):
     capability = selected(event)
     admission = getattr(adapter.request, "_admission", None)
     if capability is not None and admission is not None:
@@ -154,7 +154,7 @@ def dispatch(adapter, event, dialogue, calls, transport, *, receipt=False):
         principal = adapter.native_principal
         continuation = event if type(event) is capability.reply_type else None
         if binding and binding.allows(adapter.request, principal, start=None if continuation else adapter):
-            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt)
+            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt, run_action)
         authorize = getattr(adapter, "authorize_conversation", None)
         if callable(authorize) and getattr(principal, "role", None) == "gm":
             turn = _decline_unavailable(adapter, capability, event, continuation, authorize, calls)
@@ -187,7 +187,7 @@ def _decline_unavailable(adapter, capability, event, continuation, authorize, ca
     return adapter.turn
 
 
-def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt):
+def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, receipt, run_action):
     from .agent_turn_service import _require_fresh_execution_append
 
     fence = adapter.fence
@@ -202,7 +202,8 @@ def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport, rec
             fence.stop()
             result = Resolution(turn, "declined")
         else:
-            result = binding.execute(adapter, turn, decision, transfer[2], dialogue, calls, transport)
+            options = dict(run_action=run_action) if run_action else {}
+            result = binding.execute(adapter, turn, decision, transfer[2], dialogue, calls, transport, **options)
         adapter.turn = result.turn if isinstance(result, Resolution) else result
         return result if receipt else adapter.turn
     finally:

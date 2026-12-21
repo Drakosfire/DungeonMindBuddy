@@ -20,6 +20,8 @@ SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 
 
 ADD = "Create Corvin Vale without any connections"
+SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
+COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 class Wire(httpx2.AsyncBaseTransport):
@@ -525,7 +527,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         next_message(SAVE)
         other = replace(CONNECT, key="other")
         if scenario == "supersede":
-            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+            # Add the older owner without removing the live operations offered on this Send.
+            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {**objectives.catalog.CAPABILITIES, other.key: other})
         with service._transaction() as conn:
             for table in ("capability_claim", "objective_transition"):
                 conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
@@ -974,6 +977,8 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 
 @pytest.mark.parametrize("message, choice, expected", [
+    (COMPOUND, "graph_create_and_connect", "hidden"),
+    (COMPOUND, "graph_create_and_connect", "linked"),
     (ADD, "add_person", "committed"),
     (ADD, "add_location", "rejected"),
     (ADD, "clarify", "clarify"),
@@ -995,7 +1000,12 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         return dict(action="missing_relationship")
     monkeypatch.setattr(facts, "interpret", missing)
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill" if message == COMPOUND else "Northern Watch")
+    if expected == "hidden":
+        from apps.live_control_server.services import conversation_graph_write as graph_write
+        original = graph_write.committed_reply
+        monkeypatch.setattr(graph_write, "committed_reply",
+                            lambda result, tool: original(dict(result, assertion_id=None), tool))
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
 
     def access(actor, world):
@@ -1009,6 +1019,18 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", lambda **_: pytest.fail("second Pi invocation"))
+    events, terminals = [], []
+    exchange = connect.pi_world_loop._Worker.exchange
+
+    def record(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        if event == "complete":
+            terminals.append(json.loads(args[0])["result"])
+        events.append(event)
+        return event
+
+    monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening="graph_add" if message == ADD else None)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1034,7 +1056,23 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 1 + int(message in (SAVE, ADD))
+        assert wire.calls == 1 + int(message in (SAVE, ADD, COMPOUND))
+        assert events.count("world") == events.count("action") == events.count("complete") == 1
+        assert events[0:2] == ["world", "action"] and events[-1] == "complete"
+        assert not set(events).intersection({"handoff", "write", "context"})
+        if message == COMPOUND:
+            assert terminals == [dict(owner=choice, outcome="committed")]
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            assert events.count("invoke") == len(after["edges"]) == (1 if expected == "hidden" else 2)
+            if expected == "hidden":
+                assert "couldn't verify the additional connection" in saved["assistant_text"]
+                assert not saved.get("graph_write_receipt")
+                assert attempt["observations"][-1]["stage"] == "committed_hidden"
+            else:
+                assert saved["graph_write_receipt"]["additional_assertion_id"]
+            continue
+        if expected == "committed":
+            assert "invoke" in events
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -1510,7 +1548,6 @@ def test_add_hints_are_scoped_to_matching_kinds(explorer):
     assert connect.bind_add(explicit, graph_view).shared_ending_kinds == ()
 
 
-SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
 
 
 @pytest.mark.parametrize("message", [
@@ -1617,7 +1654,6 @@ def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
     assert reply.receipt.node_id == "person" and reply.receipt.assertion_id == "saved"
 
 
-COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 @pytest.mark.parametrize("interruption", ["none", "first", "second", "stale"])

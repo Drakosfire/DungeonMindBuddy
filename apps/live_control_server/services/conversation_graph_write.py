@@ -9,7 +9,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
 
-from .conversation_opening import Binding, EffectUnverified, ReceiptUnavailable, Recovery
+from .conversation_opening import Binding, EffectUnverified, ReceiptUnavailable, Recovery, Resolution
 from .pi_world_loop import AskUser
 from . import native_graph_explorer as explorer, pi_graph_connect
 
@@ -50,7 +50,7 @@ async def resolve_question(adapter, calls, transport, pending, instruction):
     return await pi_graph_connect.classify_continuation(action, pending, turn.turn_id, turn.user_text)
 
 
-def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
+def _start_connect(adapter, turn, decision, state, dialogue, calls, transport, *, run_action=None):
     baseline = adapter.request.conversation_baseline
     answer = baseline and baseline.question_answer
     command = pi_graph_connect.ConnectRequest(
@@ -61,7 +61,7 @@ def _start_connect(adapter, turn, decision, state, dialogue, calls, transport):
     )
     return complete_claim(
         adapter.fence, command, principal=adapter.native_principal, calls=calls,
-        transport=transport, capture=adapter.context_capture,
+        transport=transport, capture=adapter.context_capture, run_action=run_action,
     )
 
 
@@ -109,7 +109,7 @@ CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_questio
 
 
 def _creation_binding(spec, command_type, parser, clarification):
-    def start(adapter, turn, decision, state, dialogue, calls, transport):
+    def start(adapter, turn, decision, state, dialogue, calls, transport, *, run_action=None):
         # Bind only the selected operation. A failed extraction never authorizes
         # a different tool or a partial save of a compound instruction.
         command = pi_graph_connect.bounded_arguments(turn.user_text, parser)
@@ -119,13 +119,14 @@ def _creation_binding(spec, command_type, parser, clarification):
             current, error = adapter.fence.stop()
             if error is not None:
                 raise ApplicationStateError("Graph turn claim expired") from error
-            return adapter.service.complete_turn(TurnResult(
+            completed = adapter.service.complete_turn(TurnResult(
                 world_id=current.world_id, conversation_id=current.conversation_id,
                 turn_id=current.turn_id, expected_revision=current.revision, assistant_text=clarification,
             ))
+            return Resolution(completed, "declined") if run_action else completed
         grant = Dispatch(capability=spec.key, turn_id=turn.turn_id, attempt=turn.attempt)
         return complete_claim(adapter.fence, replace(command, dispatch=grant), principal=adapter.native_principal,
-                              calls=calls, transport=transport, capture=adapter.context_capture)
+                              calls=calls, transport=transport, capture=adapter.context_capture, run_action=run_action)
 
     def recover(root):
         return journal_step(root, pi_graph_connect.CreationRecovery(spec.key, command_type.kind, command_type.step))
@@ -142,7 +143,7 @@ CREATION_BINDINGS = (
 )
 
 
-def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
+def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None, run_action=None):
     """One fenced execution, receipt and failure path, including resumed writes."""
     from application_state.agent_conversation.types import TurnFailure, TurnResult
     from .agent_context_trace_collector import ContextTraceCollector
@@ -155,6 +156,8 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             capture = capture or ContextTraceCollector(fence)
             context = dict(renew=fence.renewer.renew_now, trace=fence.trace, calls=calls,
                            transport=transport, observe=capture.observe)
+            if run_action:
+                context["run_action"] = run_action
             if verified_reply is not None:
                 identity = _identity(current.world_id, root, step=command.step)
                 pi_graph_connect.record_action(capture.observe, identity, "recovered", verified_reply, tool=command.tool)
@@ -185,21 +188,28 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
         assistant_text=reply.text if clarification or isinstance(reply, CommittedGraphWrite) else reply,
         graph_write_receipt=reply.receipt if isinstance(reply, CommittedGraphWrite) else None,
     )
+    def resolved(completed):
+        if not run_action:
+            return completed
+        if isinstance(reply, (HiddenCommit, CommittedGraphWrite)):
+            return Resolution(completed, "committed")
+        return Resolution(completed, "question" if clarification and reply.pending else "declined")
+
     if isinstance(command, pi_graph_connect.ConnectOperation):
         if isinstance(reply, HiddenCommit):
-            return fence.service.complete_unlinked_connect(result, outcome="committed")
+            return resolved(fence.service.complete_unlinked_connect(result, outcome="committed"))
         if isinstance(reply, pi_graph_connect.RejectedWrite):
-            return fence.service.complete_unlinked_connect(result, outcome="rejected")
+            return resolved(fence.service.complete_unlinked_connect(result, outcome="rejected"))
     if isinstance(command, pi_graph_connect.ConnectRequest) and (clarification or command.answer_to):
         outcome = ("question" if reply.pending else "cancelled") if clarification else (
             "committed" if result.graph_write_receipt else "rejected"
         )
-        return fence.service.complete_objective_turn(result, Transition(
+        return resolved(fence.service.complete_objective_turn(result, Transition(
             capability=command.tool, actor_key=actor_key(principal.subject),
             previous_question=command.answer_to,
             outcome=outcome, pending=reply.pending if clarification else None,
-        ))
-    return fence.service.complete_turn(result)
+        )))
+    return resolved(fence.service.complete_turn(result))
 
 
 class HiddenCommit(str):
@@ -270,13 +280,13 @@ def committed_reply(result, tool):
         node_id = result.get("created_node_id")
         node = next((n for n in result["graph"]["graph"]["nodes"] if n["id"] == node_id), None) if node_id else None
         if not node:
-            return "The object was committed. It isn't visible in the current Graph view."
+            return HiddenCommit("The object was committed. It isn't visible in the current Graph view.")
         return CommittedGraphWrite(f'Saved in Graph — {node["name"]}.',
             ConversationGraphWriteReceipt(node_id=node_id, assertion_id=None))
     assertion = result.get("assertion_id")
     atomic = tool == "graph_create_and_connect"
     if atomic and not (assertion and result.get("created_node_id")):
-        return "The object and connection were committed. Both records aren't visible together in Graph."
+        return HiddenCommit("The object and connection were committed. Both records aren't visible together in Graph.")
     if assertion:
         graph = result["graph"]["graph"]
         edge = next(e for e in graph["edges"] if e["id"] == assertion)

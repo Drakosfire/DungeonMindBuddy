@@ -116,6 +116,65 @@ async function invoke(start: unknown) {
   const digestOf = (value: unknown) =>
     createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+  let next: AgentTool | undefined;
+  let activeAction: {work:string|null, owner:string} | undefined;
+  function checkReceipt(receipt: unknown): asserts receipt is {owner:string, outcome:string} {
+    fields(receipt, "owner", "outcome");
+    if (!activeAction || receipt.owner !== activeAction.owner || typeof receipt.outcome !== "string"
+        || !["committed", "declined", "question"].includes(receipt.outcome)
+        || (activeAction.work === "preview_" + activeAction.owner && receipt.outcome === "committed")) throw Error();
+  }
+  // The host supplies the finite signature for this decision. Pi validates
+  // the selected aliases before the host checks the canonical call digest.
+  let continuation: AgentTool[] | undefined;
+  let evidence: unknown;
+  function offeredTool(offer: unknown): AgentTool {
+    fields(offer, "name", "description", "choices");
+    const { name, description, choices } = offer;
+    if ((!world && phase !== "decide") || typeof name !== "string" || typeof description !== "string"
+      || !choices || typeof choices !== "object" || Array.isArray(choices)) throw Error();
+    const properties = Object.entries(choices).map(([field, values]) => {
+      if (!Array.isArray(values) || !values.length || values.some(v => typeof v !== "string")) throw Error();
+      if (name === "ask_user" && field === "choices") return [field, tuple(values.map(v => lit(v)))];
+      return [field, oneOf(values)];
+    });
+    if (!properties.length) throw Error();
+    return {
+      name, label: name, description, parameters: obj(Object.fromEntries(properties)), replay: "never",
+      async execute(_, args) {
+        try {
+          const result = await ask("invoke", digestOf([name, args]));
+          if (result && typeof result === "object" && Object.hasOwn(result, "offers")) {
+            fields(result, "outcome", "observation", "offers");
+            if (result.outcome !== "observed" || !Array.isArray(result.offers)
+              || !result.offers.length || !result.observation || typeof result.observation !== "object"
+              || next) throw Error();
+            continuation = result.offers.map(offeredTool);
+            if (new Set(continuation.map(t => t.name)).size !== continuation.length) throw Error();
+            evidence = [result.observation, result.offers];
+            return { content: [{ type: "text", text: JSON.stringify(result.observation) }], details: result.observation };
+          }
+          if (world && result && typeof result === "object" && "owner" in result) {
+            checkReceipt(result);
+            return {content:[{type:"text", text:result.outcome}], details:result};
+          }
+          fields(result, "outcome", ...(next && result && typeof result === "object" && "advance" in result ? ["advance"] : []));
+          if (typeof result.outcome !== "string") throw Error();
+          if ("advance" in result) {
+            if (result.advance !== true || result.outcome !== "committed" || !next) throw Error();
+            continuation = [next];
+            next = undefined;
+          }
+          if (world && !continuation) throw Error();
+          return { content: [{ type: "text", text: result.outcome }], details: result };
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
+  }
+
   if (world) {
     const menu = start.menu;
     if (!Array.isArray(menu) || !menu.includes("discuss") || menu.some(k => typeof k !== "string" || !k)
@@ -143,7 +202,7 @@ async function invoke(start: unknown) {
     const initial = (messages: unknown) => [messages, menu, ...(registered ? [reads] : []),
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : [])];
     let binding = "";
-    let stage: "opening" | "review" | "choose" | "place" | "reply" | "transfer" | "done" = "opening";
+    let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "transfer" | "done" = "opening";
     const seen = new Set<string>();
     let reviewed = false;
     let sourceScope = false;
@@ -209,7 +268,8 @@ async function invoke(start: unknown) {
       },
     };
     const actionName = (tool: {work:string|null, owner:string}) => tool.work ?? "answer_" + tool.owner;
-    let activeAction: {work:string|null, owner:string} | undefined;
+    let offerDigest = "";
+    let activeTools: AgentTool[] = [];
     function actionTool(tool: {work:string|null, owner:string}): AgentTool {
       const name = actionName(tool);
       return {
@@ -219,10 +279,19 @@ async function invoke(start: unknown) {
           try {
             if (tool !== activeAction) throw Error();
             const receipt = await ask("action", binding);
-            fields(receipt, "owner", "outcome");
-            if (receipt.owner !== tool.owner || typeof receipt.outcome !== "string"
-                || !["committed", "declined", "question"].includes(receipt.outcome)
-                || (tool.work === "preview_" + tool.owner && receipt.outcome === "committed")) throw Error();
+            if (receipt && typeof receipt === "object" && Object.hasOwn(receipt, "offer")) {
+              fields(receipt, "owner", "offer", "nextOffer");
+              if (receipt.owner !== tool.owner) throw Error();
+              continuation = [offeredTool(receipt.offer)];
+              if (receipt.nextOffer !== null) {
+                if (tool.work === "preview_" + tool.owner) throw Error();
+                next = offeredTool(receipt.nextOffer);
+                if (next.name === continuation[0].name) throw Error();
+              }
+              offerDigest = digestOf([binding, receipt]);
+              return {content:[],details:receipt};
+            }
+            checkReceipt(receipt);
             return {content:[{type:"text",text:receipt.outcome}], details:receipt};
           } catch (error) {
             controller.abort(error);
@@ -242,6 +311,12 @@ async function invoke(start: unknown) {
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
       model, toolExecution: "sequential",
       prepareNextTurn: async ({context, toolResults}) => {
+        if (activeAction && continuation) {
+          stage = "arguments";
+          activeTools = continuation;
+          continuation = undefined;
+          return {context:{...context,tools:activeTools}};
+        }
         allowed = [];
         if (toolResults[0]?.toolName === conversation.name) {
           if (!withDialogue || stage !== "opening" || admitted) throw Error();
@@ -276,7 +351,8 @@ async function invoke(start: unknown) {
         if (message.stopReason === "toolUse") {
           if (toolResults.length !== 1 || toolResults[0].isError || !toolResults[0].details) throw Error();
           if (activeAction) {
-            if (toolResults[0].toolName !== actionName(activeAction)) throw Error();
+            if (stage !== "arguments" && toolResults[0].toolName !== actionName(activeAction)) throw Error();
+            if (continuation) return {action:"continue"};
             stage = "done";
             return {action:"end"};
           }
@@ -316,6 +392,21 @@ async function invoke(start: unknown) {
         }
         else if (!revision && work === "discuss" && withDialogue) call = conversation.name;
         else stage = !revision && work === "discuss" ? "reply" : "transfer";
+      } else if (stage === "arguments") {
+        const pairs = textEntries(context.messages).map(m => [m.role,m.content]);
+        const result = await ask("decide", evidence ? digestOf([pairs,evidence]) : offerDigest);
+        if (result && typeof result === "object" && "owner" in result) {
+          checkReceipt(result);
+          if (result.outcome !== "declined") throw Error();
+          stage = "done";
+        } else {
+          fields(result, "name", "arguments");
+          const tool = activeTools.find(t => t.name === result.name);
+          if (!tool || !result.arguments || typeof result.arguments !== "object"
+              || Array.isArray(result.arguments)) throw Error();
+          call = tool.name;
+          args = result.arguments;
+        }
       } else if (stage === "place") {
         call = placement.name;
       } else if (stage === "review") {
@@ -373,53 +464,8 @@ async function invoke(start: unknown) {
       }
     },
   };
-  // The host supplies the finite signature for this decision. Pi validates
-  // the selected aliases before the host checks the canonical call digest.
-  let continuation: AgentTool[] | undefined;
-  let evidence: unknown;
-  function offeredTool(offer: unknown): AgentTool {
-    fields(offer, "name", "description", "choices");
-    const { name, description, choices } = offer;
-    if (phase !== "decide" || typeof name !== "string" || typeof description !== "string"
-      || !choices || typeof choices !== "object" || Array.isArray(choices)) throw Error();
-    const properties = Object.entries(choices).map(([field, values]) => {
-      if (!Array.isArray(values) || !values.length || values.some(v => typeof v !== "string")) throw Error();
-      if (name === "ask_user" && field === "choices") return [field, tuple(values.map(v => lit(v)))];
-      return [field, oneOf(values)];
-    });
-    if (!properties.length) throw Error();
-    return {
-      name, label: name, description, parameters: obj(Object.fromEntries(properties)), replay: "never",
-      async execute(_, args) {
-        try {
-          const result = await ask("invoke", digestOf([name, args]));
-          if (result && typeof result === "object" && Object.hasOwn(result, "offers")) {
-            fields(result, "outcome", "observation", "offers");
-            if (result.outcome !== "observed" || !Array.isArray(result.offers)
-              || !result.offers.length || !result.observation || typeof result.observation !== "object"
-              || next) throw Error();
-            continuation = result.offers.map(offeredTool);
-            if (new Set(continuation.map(t => t.name)).size !== continuation.length) throw Error();
-            evidence = [result.observation, result.offers];
-            return { content: [{ type: "text", text: JSON.stringify(result.observation) }], details: result.observation };
-          }
-          fields(result, "outcome", ...(next && result && typeof result === "object" && "advance" in result ? ["advance"] : []));
-          if (typeof result.outcome !== "string") throw Error();
-          if ("advance" in result) {
-            if (result.advance !== true || result.outcome !== "committed" || !next) throw Error();
-            continuation = [next];
-            next = undefined;
-          }
-          return { content: [{ type: "text", text: result.outcome }], details: result };
-        } catch (error) {
-          controller.abort(error);
-          throw error;
-        }
-      },
-    };
-  }
   let tools = [named ? offeredTool(start.offer) : acquire];
-  let next = chained ? offeredTool(start.nextOffer) : undefined;
+  next = chained ? offeredTool(start.nextOffer) : undefined;
   if (next?.name === tools[0].name) throw Error();
   let written = false;
   await runAgentLoop(prompts, { messages: [], tools }, {
