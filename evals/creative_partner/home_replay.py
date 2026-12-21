@@ -22,6 +22,11 @@ def audit_wire(folder, calls, observations):
     rows = load(folder, "requests")
     if len(rows) > home_wire.LIMIT:
         raise ValueError("Excess requests")
+    expected = {"requests.json"} | {f"{i + 1}.json" for i in range(len(rows))}
+    if {f.name for f in folder.iterdir()} != expected or len(
+        {row["sha256"] for row in rows}
+    ) != len(rows):
+        raise ValueError("Different wire inventory")
     for i, row in enumerate(rows, 1):
         saved = load(folder, str(i))
         body = bytes.fromhex(saved["body_hex"])
@@ -30,6 +35,23 @@ def audit_wire(folder, calls, observations):
         ) or saved != dict(row, body_hex=body.hex()):
             raise ValueError("Changed outbound request")
     return home_wire.verify(rows, calls, observations)
+
+
+def timing(path, row, thread):
+    source = load(path, "reloaded-world")
+    first, complete = source["first"]["ms"], source["completion"]["ms"]
+    compare(
+        path,
+        "verified-display",
+        dict(
+            turn=row["turn_id"],
+            thread=thread,
+            reloadMismatch=bool(row["hard"]),
+            first_prose_ms=first,
+            visible_ms=complete,
+        ),
+    )
+    return first, complete
 
 
 def replay(root):
@@ -77,10 +99,13 @@ def replay(root):
             effects["editor"] += len(load(path, "browser-effects")["events"])
             events.update(e["kind"] for e in load(path, "session-ledger")["events"])
             if not row["hard"] or row["hard"] == ["reload_mismatch"]:
-                v = load(path, "verified-display")
-                if v["turn"] != row["turn_id"]:
-                    raise ValueError("Wrong timing record")
-                times.append([v["first_prose_ms"], v["visible_ms"]])
+                times.append(
+                    timing(
+                        path,
+                        row,
+                        load(directory, "final-history")["active_conversation_id"],
+                    )
+                )
         groups.append((load(directory, "final-history"), delivery, requests))
     records, vetoes = home.project(groups)
     compare(root, "records", records)

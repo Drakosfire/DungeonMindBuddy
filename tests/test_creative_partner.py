@@ -720,3 +720,29 @@ def test_home_wire_replay_binds_body(tmp_path):
     store(body + b" ")
     with pytest.raises(ValueError, match="outbound"):
         audit_wire(tmp_path, calls, events)
+    store(body)
+    (tmp_path / "2.json").write_text("{}")
+    with pytest.raises(ValueError, match="inventory"):
+        audit_wire(tmp_path, calls, events)
+
+
+def test_home_timing_binds_original(tmp_path):
+    from evals.creative_partner.home_replay import timing
+
+    (tmp_path / "reloaded-world.json").write_text(
+        json.dumps(dict(first=dict(ms=10), completion=dict(ms=40)))
+    )
+    record = dict(
+        turn="t", thread="c", reloadMismatch=False, first_prose_ms=10, visible_ms=40
+    )
+
+    def check(**changes):
+        (tmp_path / "verified-display.json").write_text(
+            json.dumps(dict(record, **changes))
+        )
+        return timing(tmp_path, dict(turn_id="t", hard=[]), "c")
+
+    assert check() == (10, 40)
+    for wrong in [dict(thread="d"), dict(visible_ms=42), dict(reloadMismatch=True)]:
+        with pytest.raises(ValueError, match="verified-display"):
+            check(**wrong)
