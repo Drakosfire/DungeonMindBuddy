@@ -126,3 +126,46 @@ def test_final_scheduler_error_prevents_gate_completion():
         stack.callback(mismatch)
         with pytest.raises(ValueError, match="final scheduler mismatch"):
             run.finish(SimpleNamespace(execute=lambda path: None), None, stack)
+
+
+def test_separate_proof_and_frozen_supplement():
+    import shutil
+
+    groups, fixtures = run.worlds.schedule(shutil.which("node"))
+    assert run.digest([list(groups.items()), fixtures]) == run.ORIGINAL
+    assert sum(map(len, groups.values())) == 59
+    demos, _ = run.worlds.demonstration()
+    assert not groups.keys() & demos.keys()
+    supported, absent, creative = [row for (row,) in demos.values()]
+    assert supported["message"] == absent["message"] != creative["message"]
+    assert all(row["page"] == "Adventure Prep" for row in (supported, absent, creative))
+    assert "Lysandro" in run.worlds.DEMO[supported["variant"]][1]
+    assert "Lysandro" not in run.worlds.DEMO[absent["variant"]][1]
+
+
+@pytest.mark.parametrize("series", ["proof", "supplemental"])
+def test_release_accounting(series):
+    actual = dict(
+        apps=run.PRODUCT["apps"],
+        src=run.PRODUCT["src"],
+        controller="jev-1.14.0",
+        writer="gpt-6-luna",
+        retrieval="native-gm-readonly",
+        surface="ordinary-world-navigation",
+        history="three-independent-Adventure-Sends"
+        if series == "proof"
+        else "cold-continuous-controls-memory-bridge",
+    )
+    registration, plan = run.registration(
+        SimpleNamespace(digest=lambda _: "x"), actual, dict(series=series)
+    )
+    assert (
+        plan["mode"] == "ablation"
+        and plan["baseline"] == run.pi_pair.PRODUCTS["candidate"]["revision"]
+    )
+    assert set(plan["changes"]) == (
+        {"apps", "src", "history"} if series == "proof" else {"apps", "src"}
+    )
+    for k, v in actual.items():
+        assert v in registration["construction"][k]
+        assert (k in plan["inherit"]) == (v == registration["capabilities"][k])

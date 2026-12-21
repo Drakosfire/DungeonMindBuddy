@@ -92,6 +92,42 @@ console.log(JSON.stringify({steps:recall.schedule(), fixtures:Object.fromEntries
     return groups, data["fixtures"]
 
 
+DEMO = {
+    "account": (
+        "Lysandro",
+        "Lysandro kept the Greyglass ferry. He hid the bronze key beneath the landing before he vanished.",
+    ),
+    "without": (
+        "Marin",
+        "Marin kept the Greyglass ferry. She hid a brass key in the boathouse.",
+    ),
+    "invent": (
+        "Marin",
+        "Marin kept the Greyglass ferry. She hid a brass key in the boathouse.",
+    ),
+}
+
+
+def demonstration():
+    """Three independent Adventure Sends, never part of the scored schedule."""
+    return {
+        key: [
+            dict(
+                group=key,
+                key=key + "/" + case,
+                id=case,
+                variant=key,
+                page="Adventure Prep",
+                reload=False,
+                message="Who is Lysandro?"
+                if key != "invent"
+                else "Invent trouble at the ferry. Give me a cue the players notice and a choice they can make.",
+            )
+        ]
+        for key, case in zip(DEMO, ("D01", "D02", "D03"), strict=True)
+    }, {}
+
+
 def _plan(world, title, text):
     markdown = (
         f"# {title}\n\n<!-- dmb-playable-element:v2 kind=beat id=beat:arrival -->\n## Arrival\n\n"
@@ -231,7 +267,7 @@ def verify(clone, record):
         raise ValueError("Session inventory drift")
     from application_state.play.service import get_world_play_run_aggregate
 
-    if record["variant"] not in ("bridge", "memory"):
+    if record["variant"] not in ("bridge", "memory", *DEMO):
         foreign = record["foreign"]
         if foreign["review"]["world_id"] == world:
             raise ValueError("Missing separate World")
@@ -297,7 +333,7 @@ def seed(clone, variant, fixtures):
     dsn = _database(clone)
     if list_worlds():
         raise ValueError("Expected empty disposable App")
-    if variant not in {*fixtures, "memory", "bridge"}:
+    if variant not in {*fixtures, *DEMO, "memory", "bridge"}:
         raise ValueError("Unknown fixture")
     world = create_world(name="[TEST] Waterways").record.world_id
     record = dict(world=world, variant=variant)
@@ -330,6 +366,10 @@ def seed(clone, variant, fixtures):
         )
         record["plan"] = _plan(world, "Lantern", fixture["laterPlan"])
         record["active"] = str(_start(world, record["plan"]).run_id)
+    elif variant in DEMO:
+        record["plan"] = _plan(
+            world, "Greyglass crossing", "The ferry waits at a wooden landing."
+        )
     else:
         bridge = variant == "bridge"
         record["session"] = _ended(
@@ -343,14 +383,18 @@ def seed(clone, variant, fixtures):
             [],
         )
         record["plan"] = record["session"]["plan"]
+    title, text = DEMO.get(
+        variant,
+        ("Salt Road", "The crew is taking a salt wagon to market.")
+        if variant == "bridge"
+        else ("Travel", "Travel."),
+    )
     with psycopg.connect(dsn) as connection:
         page, revision = pages.create_committed_lore_page(
             connection,
             world_id=world,
-            title="Salt Road" if variant == "bridge" else "Travel",
-            markdown="The crew is taking a salt wagon to market."
-            if variant == "bridge"
-            else "Travel.",
+            title=title,
+            markdown=text,
         )
         record["build"] = dict(
             document_id=str(page.page.work_object_id),

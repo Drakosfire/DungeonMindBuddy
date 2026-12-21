@@ -70,12 +70,11 @@ limitation alongside the results.
 
 ## Registered measurement
 
-Use the unchanged matched Slice 2 runtime from [the paired measurement](pi-writer-pair-2026-12-21.md).
-The pair has no observations on these other pages. This is a separate development
-measurement with one schedule and no paired credit. Its admission belongs to
-`buddy-pi-supplemental-world`. The launcher is evaluation-only.
+The [original measurement](pi-conversation-2026-12-21.md) used Slice 2.
+Its historical launcher and admission remain pinned to that release.
+The new launch measures the shipped Slice 3 runtime separately.
 
-1. In an isolated checkout of the candidate in `pi_pair.PRODUCTS`, overlay only
+1. In an isolated checkout of the candidate in `supplemental_run.PRODUCT`, overlay only
    the reviewed `evals/think_with_me` tree from Buddy and commit once locally.
    Copy the complete tree, including the paired report. Keep a clean worktree.
    Use the locked interpreter and Node from [the paired runbook](../twm-pi.md).
@@ -88,7 +87,7 @@ measurement with one schedule and no paired credit. Its admission belongs to
    DMB_BENCHMARK_NODE, DMB_BENCHMARK_PLAYWRIGHT and DMB_BENCHMARK_CHROMIUM
    to the absolute executable, installed playwright directory and browser.
    Keep all plans, traces, credentials and captures in private storage.
-3. Run `python -m evals.think_with_me.supplemental_run prepare --plan "$private/plan.json" --bundle "$bundle"`.
+3. Run `python -m evals.think_with_me.supplemental_run prepare --series supplemental --plan "$private/plan.json" --bundle "$bundle"`.
    Review the exact registration.json against the shared catalog. Preserve prior
    receipts. Run the same command replacing prepare with check. Neither path
    starts a browser or calls a provider. A new candidate needs a fresh reviewed
@@ -112,3 +111,23 @@ measurement with one schedule and no paired credit. Its admission belongs to
    unreached positions. Do not replay. Record the source and effect audit
    separately from independent answer review. Reapply recall.cjs, quality.py
    and the implicit creative rubric. Preserve the hosted limitation above.
+
+## Slice 3 release measurement
+
+Use the single-parent evaluation overlay on Buddy `ecf284fcc4514c92b9f5cee334446b5efd54706c`.
+The earlier Slice 2 run is preserved at its original overlay and admission.
+The launcher now requires `--series supplemental` or `--series proof` for
+each prepare, check and run operation. Each has an independent reviewed
+registration and fresh receipt. The supplemental digest must still match
+the exact 59 Send schedule from Slice 2. Score it under the same rubrics.
+Neither series permits a repeated Send or changes the promotion hold.
+
+Use three additional fresh Worlds for the proof, all mounted on Adventure
+with the same saved ferry scene. One World has a page about Lysandro. The
+second has a different person in its only saved page. Ask the identical
+question on both. Verify opened text and citation, or a specific statement of
+missing support. In the third World, request an invention. Check the cue,
+player choice and absence of retrieval. Record source reads, delivery,
+reloaded conversation, cost, original keys and effects separately. Keep the
+three examples out of the 99 scored Sends. Use the full product diff for
+both diagnostic series. Neither isolates a single mechanism.
