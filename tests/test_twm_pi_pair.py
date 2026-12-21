@@ -632,3 +632,53 @@ def test_loop_terminals_and_ordered_steps():
             world_projection.loop_evidence(
                 dict(partial, terminal_reason="written"), "interrupted"
             )
+
+
+@pytest.mark.parametrize(
+    "arm,options",
+    [
+        ("control", {"registered_reads": False}),
+        ("candidate", {"registered_reads": False}),
+        ("candidate", {}),
+        ("control", {"single_loop": True, "max_reviews": 2}),
+        ("candidate", {"single_loop": True, "max_reviews": 1}),
+        ("candidate", {"single_loop": True, "max_reviews": 3}),
+    ],
+)
+def test_release_observer_settings(arm, options):
+    from evals import twm_slices as s
+
+    spec = {
+        k: dict(revision=rev, registered_reads=True)
+        for k, rev in zip(s.ARMS, s.SLICE_FOUR)
+    }
+    spec["candidate"].update(single_loop=True, max_reviews=2)
+    s.check_release_options(spec)
+    spec[arm] = {"revision": spec[arm]["revision"], "registered_reads": True, **options}
+    with pytest.raises(ValueError):
+        s.check_release_options(spec)
+
+
+def test_release_overlay_requires_the_complete_exact_shipped_delta(monkeypatch):
+    from evals import twm_slices as s
+
+    def unchanged(*args):
+        assert args[2:5] == (s.SLICE_FOUR[1], "HEAD", "--")
+        assert args[5:] == s.SLICE_FOUR_FILES
+        return ""
+
+    monkeypatch.setattr(s.a, "git", unchanged)
+    files = s.SLICE_FOUR_FILES
+    assert len(files) == 15
+    s.check_overlay(s.SLICE_FOUR, "control", [*files, "evals/twm_slices.py"])
+    for releases, arm, paths in (
+        (s.SLICE_FOUR, "control", files[:-1]),
+        (s.SLICE_FOUR, "control", (*files, "evals/creative_partner/home_lab.py")),
+        (s.SLICE_FOUR, "candidate", files),
+        (s.SLICE_FOUR[::-1], "control", files),
+    ):
+        with pytest.raises(ValueError):
+            s.check_overlay(releases, arm, paths)
+    monkeypatch.setattr(s.a, "git", lambda *args: files[0])
+    with pytest.raises(ValueError):
+        s.check_overlay(s.SLICE_FOUR, "control", files)

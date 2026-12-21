@@ -143,29 +143,36 @@ def test_separate_proof_and_frozen_supplement():
     assert "Lysandro" not in run.worlds.DEMO[absent["variant"]][1]
 
 
-@pytest.mark.parametrize("series", ["proof", "supplemental"])
-def test_release_accounting(series):
-    actual = dict(
+def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
+    gate = SimpleNamespace(digest=lambda p: sha256(p.read_bytes()).hexdigest())
+    values = dict(
         apps=run.PRODUCT["apps"],
         src=run.PRODUCT["src"],
-        controller="jev-1.14.0",
-        writer="gpt-6-luna",
-        retrieval="native-gm-readonly",
+        controller="jev",
+        writer="luna",
+        retrieval="local",
         surface="ordinary-world-navigation",
-        history="three-independent-Adventure-Sends"
-        if series == "proof"
-        else "cold-continuous-controls-memory-bridge",
+        history="cold-continuous-controls-memory-bridge",
     )
-    registration, plan = run.registration(
-        SimpleNamespace(digest=lambda _: "x"), actual, dict(series=series)
+    frozen = dict(series="supplemental", schedule=run.ORIGINAL)
+    record, plan = run.registration(gate, values, frozen)
+    assert record["baseline"] == "ecf284fcc4514c92b9f5cee334446b5efd54706c"
+    assert record["capabilities"] == dict(
+        values, apps=run.PRIOR["apps"], src=run.PRIOR["src"]
     )
-    assert (
-        plan["mode"] == "ablation"
-        and plan["baseline"] == run.pi_pair.PRODUCTS["candidate"]["revision"]
+    assert set(plan["changes"]) == {"apps", "src"}
+    for k, v in values.items():
+        assert v in record["construction"][k]
+        assert (k in plan["inherit"]) == (v == record["capabilities"][k])
+    assert plan["mode"] == "ablation"
+    assert run.OPTIONS == dict(
+        expected_scheduler=run.PRODUCT["scheduler"],
+        projection=True,
+        registered_reads=True,
+        single_loop=True,
+        max_reviews=2,
     )
-    assert set(plan["changes"]) == (
-        {"apps", "src", "history"} if series == "proof" else {"apps", "src"}
-    )
-    for k, v in actual.items():
-        assert v in registration["construction"][k]
-        assert (k in plan["inherit"]) == (v == registration["capabilities"][k])
+    assert list(run.FAMILIES) == ["supplemental"]
+    for change in [dict(series="proof"), dict(schedule="0" * 64)]:
+        with pytest.raises(ValueError):
+            run.registration(gate, values, dict(frozen, **change))

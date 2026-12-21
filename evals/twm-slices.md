@@ -125,3 +125,17 @@ The failure prefix ends at the second review. The first provider's response
 must never stand in for the failed request. Recheck the independent journal,
 shown text and reloaded turn separately. Keep raw messages, requests, traces
 and saved outcomes private.
+
+## Slice 4 release pair
+
+Use the exact two revisions in [the release manifest](twm_slices.py).
+In the control clone also restore the 15 listed files directly from the
+candidate commit before committing the evaluator overlay. They cover Old Mill
+verification, Creative Partner and the family inventory. The two products
+differ in those files. The observer binds their exact candidate versions so
+the evaluator digest agrees without excluding any executable file. Leave
+both clones' remaining release files untouched. Do not copy later suites from
+main. Reject a changed file, missing path, additional path or a different
+pair. Set `--registered-reads` on both sides and additionally set
+`--single-loop --max-reviews 2` on the candidate. Compare against the
+[previous paired report](think_with_me/pi-slice-three-pair-2026-12-21.md).
