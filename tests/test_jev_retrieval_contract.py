@@ -1079,3 +1079,75 @@ def test_world_draft_choice_is_one_bounded_read_only_opening(origin):
         decode_selection(no_draft, vote)
     with pytest.raises(ValueError, match="fresh World opening"):
         c.NativeRetrievalDecisionInputV2.model_validate(dict(raw, candidates=[request().candidates[0]]))
+
+
+@pytest.mark.parametrize("version,origin", [("v2", None), ("v4", "build"), ("v4", "plan")])
+def test_world_result_narrows_actions_but_never_adds_one(version, origin):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.surface_action_catalog import (
+        CAPABILITIES, WORLD_RESULTS, preview_capability, SUGGESTIONS_WITH_SOURCE,
+    )
+    prior = c.NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="a"*64, question="What could happen next?", source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, candidates=(), saved_origin=origin, draft_origin=origin,
+        capabilities=tuple(CAPABILITIES) if origin else (), world_opening_version=version,
+        suggestion_origin=origin, screen_key=origin or "graph", allowed_operations=("discover_more", "finish_retrieval"))
+    raw = prior.model_dump(mode="json", by_alias=True)
+    assert "result_format" not in raw
+    current = c.parse_native_retrieval_input(dict(raw, result_format="action_check_v1"), surface_id="world")
+    old, new = map(prepare_decision, (prior, current))
+    assert old.state == new.state and old.questions == new.questions[:1]
+    work, purpose = new.questions
+    assert purpose.name == "requested_result" and set(purpose.options) == {
+        "develop_in_chat", "answer_in_chat", "use_action"}
+    for parent, opening, other in ((prior, old, current), (current, new, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": opening.state, "questions": {
+            q.name: {"type": "choice", "instructions": q.question, "criteria": dict(q.option_descriptions)}
+            for q in opening.questions}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
+    for key in work.options:
+        original = {"requested_work": ChoiceDecisionAnswer(selected=key, probabilities={key: 1.})}
+        old_vote = result(answers=original)
+        old_selection = decode_selection(prior, old_vote)
+        old_action = c.selected_world_action(prior, old_vote)
+        with pytest.raises(ValueError, match="Missing or unexpected"):
+            decode_selection(current, old_vote)
+        for outcome in WORLD_RESULTS:
+            vote = result(answers=dict(original, requested_result=ChoiceDecisionAnswer(
+                selected=outcome, probabilities={option:float(option == outcome) for option in WORLD_RESULTS})))
+            with pytest.raises(ValueError, match="Missing or unexpected"):
+                decode_selection(prior, vote)
+            selection = decode_selection(current, vote)
+            if outcome != "use_action" and (old_action or preview_capability(key, None)):
+                assert c.world_work(current, vote) == "discuss"
+                assert c.selected_world_action(current, vote) is None
+                assert selection.operation == "finish_retrieval"
+                if key in SUGGESTIONS_WITH_SOURCE:
+                    assert old_selection.operation == "discover_more"
+            else:
+                assert c.world_work(current, vote) == key
+                assert c.selected_world_action(current, vote) == old_action
+                assert selection == old_selection
+            assert c.selected_draft_origin(current, vote) == c.selected_draft_origin(prior, old_vote)
+            assert c.selected_saved_origin(current, vote) == c.selected_saved_origin(prior, old_vote)
+            assert c.selected_screen(current, vote) == c.selected_screen(prior, old_vote)
+        if old_action or preview_capability(key, None):
+            for weights in ({}, {key:.5, "discuss":.5}, {key:.45, "discuss":.35, "read_source":.2}):
+                split_work = result(answers={
+                    "requested_work": ChoiceDecisionAnswer(selected=key, probabilities=weights),
+                    "requested_result": ChoiceDecisionAnswer(selected="use_action", probabilities={"use_action":1.}),
+                })
+                assert decode_selection(current, split_work).operation == "finish_retrieval"
+                assert c.world_work(current, split_work) == "discuss"
+                assert c.selected_world_action(current, split_work) is None
+        for weights in ({}, {"use_action":.5,"answer_in_chat":.5}, {"use_action":.45,"develop_in_chat":.35,"answer_in_chat":.2}):
+            split = result(answers=dict(original, requested_result=ChoiceDecisionAnswer(
+                selected="use_action", probabilities=weights)))
+            decode_selection(current, split)
+            if old_action or preview_capability(key, None):
+                assert c.world_work(current, split) == "discuss"
+                assert c.selected_world_action(current, split) is None
+    with pytest.raises(ValueError, match="did not offer this result"):
+        decode_selection(current, result(answers=dict(original, requested_result=ChoiceDecisionAnswer(selected="other"))))

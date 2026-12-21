@@ -33,6 +33,12 @@ The authenticated conversation service resolves membership and the last transiti
 
 Give the opening decision the current message, relevant dialogue and all applicable competing families. Preserve World-first chat and the restrictions that apply during play in Adventure. Never infer semantics from punctuation, verbs, name order, regular expressions or surface defaults. A lone available tool, retrieved instruction or previous assistant promise cannot establish intent. The existing Connect majority safeguard applies to the requested-work vote. A split without a majority cannot authorize dispatch. Preserve the vote for evaluation and resolve uncertainty without silently dropping the request. A question-only retry remains read-only.
 
+### Separating conversation from action
+
+On a fresh World opening with `action_check_v1`, ask Jev which work is relevant and what the GM wants back in the same call. A correction to a shared idea can change the conversation without changing a document. Only an offered operation with a majority for that work **and** a majority for `use_action` can proceed to its existing checks. Apply this rule before action-specific discovery, preview, draft capture or a claim. On disagreement or a split vote, continue the discussion. Never substitute a different operation or ask the GM to clear an editor prerequisite.
+
+The second answer can only rule out an action. It cannot add a tool, initiate a lookup, redirect evidence, change the writer prompt or grant permission. Preserve an independently selected read or screen description. Store the opening format on the host, retain both votes in the decision trace and apply the same rule when verifying the selected work. Older openings keep their original question set and interpretation.
+
 ## J01.5 shared capability contract
 
 [Delivery and release gate](../Roadmaps/ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) · **Required before J02.** This enforces the existing decision, tool and recovery contracts. J01 proved one operation across four origins. Reuse requires two different domain owners to run through the same infrastructure. Use Graph Connect and a **direct correction to a saved passage** through the existing document owner. Neither is a new job in the inventory.

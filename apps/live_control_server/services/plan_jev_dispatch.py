@@ -282,6 +282,7 @@ class PlanJevDispatch:
                     fields["history_format"] = "completed_pairs"
                 fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
                 fields["screen_key"] = getattr(adapter.submitted_intent, "page_key", None)
+                fields["result_format"] = "action_check_v1"
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
@@ -750,9 +751,11 @@ class PlanJevDispatch:
                 from application_state.agent_conversation.native_retrieval import revision_response
                 selected_fields["revision_response"] = revision_response(self.parent, result)
                 from application_state.agent_conversation.surface_action_catalog import graph_guidance, preview_capability
-                if work := result.answers.get("requested_work"):
-                    selected_fields["preview_capability"] = preview_capability(work.selected, selected_fields["revision_response"])
-                    selected_fields["graph_guidance"] = graph_guidance(work.selected, selected_fields["revision_response"])
+                if "requested_work" in result.answers:
+                    from application_state.agent_conversation.jev_retrieval_contract import world_work
+                    work = world_work(self.parent, result)
+                    selected_fields["preview_capability"] = preview_capability(work, selected_fields["revision_response"])
+                    selected_fields["graph_guidance"] = graph_guidance(work, selected_fields["revision_response"])
                 if type(self.parent) is NativePlayIntentDecisionInputV1:
                     from application_state.agent_conversation.native_play_opening import decode_play_opening
                     from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1

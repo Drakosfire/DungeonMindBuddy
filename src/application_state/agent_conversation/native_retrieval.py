@@ -575,12 +575,14 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
             result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
-    from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_screen, selected_world_action
+    from .jev_retrieval_contract import (
+        selected_draft_origin, selected_saved_origin, selected_screen, selected_world_action, world_work,
+    )
     from .surface_action_catalog import graph_guidance, preview_capability
-    work = result.answers.get("requested_work")
-    if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
+    work = world_work(parent, result) if "requested_work" in result.answers else None
+    if event.preview_capability != preview_capability(work, event.revision_response):
         raise ValueError("Preview differs from the World opening")
-    if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
+    if event.graph_guidance != graph_guidance(work, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
     if event.screen_key != selected_screen(parent, result):
         raise ValueError("Screen selection differs from the controller choice")
