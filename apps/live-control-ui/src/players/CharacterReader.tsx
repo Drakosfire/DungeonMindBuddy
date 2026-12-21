@@ -42,7 +42,7 @@ function Reader({world,catalog,record}:Props){
   },[world,catalog,record,request]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
   if(!data)return <section>
-    <Spells raw={record.sheet.spellcasting}/>
+    {(error||data===null)&&<Spells raw={record.sheet.spellcasting}/>}
     <h3>Actions &amp; features</h3>
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
       data===null?<SheetActions world={world} record={record}/>:
