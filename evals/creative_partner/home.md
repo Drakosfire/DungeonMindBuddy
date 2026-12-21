@@ -55,3 +55,17 @@ environment settings and the pinned browser tool paths. Run
 tests/test_creative_partner.py::test_empty_home_mount under the managed
 test runner. The test removes provider keys and opens two separate groups.
 It does not admit a research run or measure answer quality.
+
+## Mounted baseline on 674202b
+
+Use a clean single-parent commit on the pinned product. Copy only the Creative Partner evaluator and the four Think With Me evaluation files from the Home capture change (#8314). Bind the complete resulting Git tree so a rebuild can use different commit metadata. Use the locked worker, Chromium and ordinary UI bundle in an isolated local operator process. Keep artifacts outside Git.
+
+```sh
+python -m evals.creative_partner.home_run prepare --bundle "$bundle" --plan "$private/plan.json"
+# Review registration.json in DungeonOverMind before proceeding.
+python -m evals.creative_partner.home_run check --bundle "$bundle" --plan "$private/plan.json"
+# Only once, after review and with fresh disposable templates
+python -m evals.creative_partner.home_run run --bundle "$bundle" --plan "$private/plan.json" --templates "$private/templates.json" --output "$private/observed"
+```
+
+Prepare and check do not send prompts. The live schedule allows up to six provider requests per original Send, at most 168 across 18 groups. Keep the private wire records, SQL history, first display, reload and effect ledger. Bind provider requests in order using their model and request digest. A singleton usage receipt without a prompt hash has only order and model corroboration. Stop on missing evidence, identity drift or budget violation. Never rerun a spent position. Simulated provider rehearsals carry no product score.
