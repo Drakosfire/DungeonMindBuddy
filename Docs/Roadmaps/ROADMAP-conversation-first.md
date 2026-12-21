@@ -2,6 +2,17 @@
 
 Delivery plan · Updated 2026-12-21 UTC · Signed-in World conversation across Home, Build, Adventure and other Buddy pages
 
+## Goal
+
+Ship and independently qualify one fast World conversation that helps the GM make playable choices, remembers what the GM decided and answers from authorized evidence across Buddy. The shared host is live. The [signed-in journey](../Reports/REPORT-conversation-first-production.md#signed-in-journey) passed on December 20. Build on that work.
+
+**Next milestone — CONVERSATION delivers a reviewed, integrated candidate.** Start with creative continuity. In the [latest comparison](../../evals/think_with_me/screen-action-pair-2026-12-20.md) all 20 candidate replies survived reload, yet only 6 of 10 continuous turns and 3 of 5 contrast pairs passed. A release hold keeps the candidate out of production. CONVERSATION continues implementation and verification. THINK WITH ME needs the candidate to run independent qualification.
+
+1. **Make the GM’s choices playable and keep them open.** Carry corrections, rejected ideas, proposals, decisions, verified facts and unresolved questions through follow-ups, navigation, reload and recap. When asked for advice, compare alternatives and recommend one. When asked to invent, offer something the players can act on and explain the consequence. Preserve the GM’s control over what becomes true.
+2. **Use the same judgment on every page.** Keep discussion in chat. Distinguish a request about the current screen from a request for World evidence or an authorized action. Request only the context needed after interpreting the turn. Give every valid submission a useful reply whenever the provider is available, even if a source, editor or tool is unavailable. Preserve one conversation owner, one Jev/Pi path, registration alone for a fourth workspace and useful conversation with zero capabilities. No wording rules, extra admission call, editor prerequisite, surface veto or irrelevant warning.
+3. **Verify the integrated behavior and hand it off.** Reuse the shipped host and existing benchmarks. Demonstrate the improvement across unfamiliar conversations, verify recovery and original targets, and compare quality, latency, calls and tokens. Check in with the candidate evidence and the [handoff](#working-agreement-with-think-with-me). Preserve existing functionality. Keep feature parity and individual capability work in the backlog. Report mandatory gate conflicts without expanding scope or changing scores.
+4. **Qualify and release.** Coordinate one independent qualification with THINK WITH ME for the agreed candidate. Require 10/10 continuous turns, 5/5 contrast pairs and zero hard failures or unanswered valid requests. Prove campaign recall from any page, meet the performance requirements and complete sealed assessment and real GM review. Deploy the qualified revision, verify signed-in desktop and mobile journeys including physical phone input, and publish evidence, regression checks and outstanding gaps. Finish only when the [definition of done](#definition-of-done) is met.
+
 ## The fourth-surface test
 
 **Can a fourth workspace get a fully functioning Buddy conversation by registering its context and capabilities, without adding conversation logic?** This is the architectural acceptance test for every change below.
@@ -18,7 +29,23 @@ Every PR must advance the shared conversation, its verification or its productio
 
 **Full mobile journey — delivery passed with two conversation failures.** [All five turns](../Reports/REPORT-conversation-first-production.md#full-mobile-journey) survived the in-flight switch, play and reload. Buddy offered to revise a saved passage when the GM corrected a chat idea. Later, it reported uncertainty where the GM wanted a creative suggestion. These are shared conversation failures. No passage was selected. Preserve direct, authorized requests when correcting the shared decision.
 
-**Next milestone — complete independent qualification.** The owner directed the production demonstration ahead of creative qualification. Keep the original scores and thresholds. Coordinate the remaining GM and sealed assessment with Think with me when eligible. Verify intent, creative continuity, recovery, target integrity and physical phone input. Keep individual feature work in the backlog.
+## From the live host to a qualified release
+
+### 1. Improve the shared reply
+
+CONVERSATION owns the next product change. Start where the [retained dialogue](../../evals/think_with_me/flood-choice.md) rules out a missing exchange. The writer saw the choice to release water, yet Buddy first omitted a way to make that choice, then assumed the water had been released. That evidence leaves the cause open. Proceed with the shared behavior change without waiting for a memory experiment.
+
+Use existing development evidence and a different situation to check the same behavior. For example, the GM reserves a decision about ringing a warning bell for the players. Buddy should offer a way to sound it and a consequence of staying silent. If the GM then asks for jobs for the party, both options must remain possible. After a correction and a page change, a recap should distinguish what the GM established from what Buddy merely suggested. If the GM later confirms that the players rang the bell, carry that decision forward. Keep this example out of production logic and frozen scoring.
+
+### 2. Integrate and verify
+
+- Assess [screen identity](https://github.com/Drakosfire/DungeonMindBuddy/pull/8199), [screen explanations](https://github.com/Drakosfire/DungeonMindBuddy/pull/8200) and [action intent](https://github.com/Drakosfire/DungeonMindBuddy/pull/8215) against the shared improvement. Keep their release hold. A screen name establishes neither a selected object nor permission to read or change it. Check orientation across Graph, Players and Combat Tracker separately from asking about a named World record from Adventure or Home.
+- Recheck the [two mobile failures](../Reports/REPORT-conversation-first-production.md#full-mobile-journey). A chat correction should stay in chat. A request for an idea should get a usable possibility. Preserve explicit authorized actions and factual questions that require discovery. Inspect actual reads and effects alongside the visible and saved reply. Distinguish controlled checks from signed-in evidence.
+- Reuse C0–C4 checks and close gaps in the [fault matrix](#fault-matrix). Prioritize the unanswered Send during a concurrent switch, original-target integrity and the next question after interruption. Keep unrelated recovery polish out of this milestone. Report first prose, completion, calls and tokens separately for chat and work requiring context. Preserve losses alongside gains.
+
+### 3. Hand off and finish
+
+CONVERSATION supplies the reviewed comparison base and candidate, configuration, focused checks, known gaps and forward recovery plan. THINK WITH ME evaluates that exact candidate under the [working agreement](#working-agreement-with-think-with-me). If it falls short, CONVERSATION takes the shared failures back into implementation. Keep the original verdict. Reserve sealed cases and the GM rehearsal for eligible work. After qualification, CONVERSATION owns coordinated deployment and [C5 verification](#c5--prove-the-shipped-experience). Measure progress by the remaining evidence for release.
 
 ## Release assessment
 
@@ -207,7 +234,7 @@ Use these pre-cutover behaviors as a regression baseline. Use the [cutover inven
 
 ## Serial delivery
 
-Start every PR from refreshed main after the preceding dependency lands. Keep tests, documentation and any migration with the behavior. Use the existing host, services and evidence. Reuse passing work where it satisfies these gates. Do not restart finished slices or build another parallel framework. C1–C3 prepare the same implementation behind tests. C4 replaces all production entry points together. C5 verifies the shipped product.
+Start every PR from refreshed main after the preceding dependency lands. Keep tests, documentation and any migration with the behavior. Use the existing host, services and evidence. Reuse passing work where it satisfies these gates. Do not restart finished slices or build another parallel framework. The [current delivery sequence](#from-the-live-host-to-a-qualified-release) builds on the shipped host. C0–C4 below remain the architectural and regression checks for affected paths. C5 verifies the qualified revision in production.
 
 ### C0 · Make ownership enforceable
 
@@ -231,7 +258,7 @@ Keep in-memory intake when persistence fails and explain loss of reload protecti
 
 ### C3 · Connect Build and Adventure through registration
 
-Deliver in this order after the host proof. Each PR proves the corresponding behavior through that host. Preserve the whole [cutover acceptance contract](../Design/DESIGN-unified-world-conversation.md#cutover-acceptance).
+Use the existing host to verify changes to either boundary. Preserve the whole [cutover acceptance contract](../Design/DESIGN-unified-world-conversation.md#cutover-acceptance).
 
 1. **One decision path.** Route ordinary discussion, source use and actions through the common opening. Remove competing preclassification from the replacement. Compare identical dialogue and offers across origins. Inspect actual calls, reads and effects. The surface name alone must never choose a different objective.
 2. **Shared registration interface.** Bind Build, the Adventure document and the active Adventure session through the same interface. Repeat the fourth-workspace test and verify all three origin registrations still work after the fixture is removed. Exercise Home with no editor or document. Verify lazy draft reads, continuation across surface changes, scope retirement and truthful limitations. Verify that history, corrections, citations and existing results retain identity across reload. Exercise ambiguous requests, quotations, negation and short follow-ups. Test capability loss during selection and before commit. Verify the next question still works.
@@ -240,7 +267,7 @@ Deliver in this order after the host proof. Each PR proves the corresponding beh
 
 ### C4 · Replace the serving paths together
 
-Switch the signed-in World dock across Buddy in one release, including Home, Build and Adventure with or without an active session. Remove the Plan-owned conversation controller, competing submission and pending owners, local language routing, surface Send vetoes, duplicate receipt matchers and direct adapter warnings. Preserve authorized domain controls. No per-surface cutover flags, shadow model calls or dual writes.
+Preserve the single signed-in World dock across Buddy, including Home, Build and Adventure with or without an active session. Remove the Plan-owned conversation controller, competing submission and pending owners, local language routing, surface Send vetoes, duplicate receipt matchers and direct adapter warnings. Preserve authorized domain controls. No per-surface cutover flags, shadow model calls or dual writes.
 
 Update the inventory and contributor map. Register focused checks in [CI contracts](../../ci/contracts.json) for the host, controller, adapters, server and routing. Enforce imports and runtime behavior. Reintroduce an editor prerequisite in a disposable verification run and show the suite fails. Repeat with an adapter that tries to own message dispatch or emit an irrelevant warning.
 
@@ -296,7 +323,7 @@ For a shared failure, record one implementation owner on the existing PR before 
 
 - [Mixed creative history #7793](https://github.com/Drakosfire/DungeonMindBuddy/pull/7793) and [repeated missing detail #7806](https://github.com/Drakosfire/DungeonMindBuddy/pull/7806) were superseded by [#7811](https://github.com/Drakosfire/DungeonMindBuddy/pull/7811) and [#7816](https://github.com/Drakosfire/DungeonMindBuddy/pull/7816). Verify rich history, the next Send and the upstream decoder guard for a repeated generic limitation in the integrated host.
 - Retain [title-only discovery](../../evals/think_with_me/authorization-2026-12-19.md#can-an-explicit-search-reopen-the-right-source), missing evidence and unsolicited edits as C3 cases. [Saved paragraph matches](https://github.com/Drakosfire/DungeonMindBuddy/pull/7832) are navigation hints only. Verify actual selection, authorized citation and no-lookup contrasts.
-- Preserve [transaction rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/7836) and [roster proposal work](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) as domain dependencies. Retain competing names and valid rows during clarification. Distinguish replay from a fresh request. Verify eight opponents, nine after revision, unchanged manual edits and no unintended session changes. These checks do not prove the shared dock.
+- Preserve [transaction rollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/7836) and [roster proposal work](https://github.com/Drakosfire/DungeonMindBuddy/pull/7839) as domain dependencies. Retain competing names and valid rows during clarification. Distinguish replay from a fresh request. Keep the eight-to-nine, manual-edit and session checks with the domain evidence. Report any rehearsal dependency under [delivery scope](#delivery-scope).
 
 Keep the three baseline failures recorded at `f0d3c743458` until the integrated path has replacement evidence.
 
