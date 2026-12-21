@@ -1,8 +1,10 @@
 # Combat Tracker
 
-**Surface roadmap · December 20, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. See [release evidence](ROADMAP-combat-ongoing-effects.md#mechanical-time-verification) for measured latency and scope.
+**Surface roadmap · December 21, 2026** · Standalone Combat, Adventure preparation and Play encounters. Use this page to decide what to build next. The [effects roadmap](ROADMAP-combat-ongoing-effects.md) owns the detailed mechanical time goal. See [release evidence](ROADMAP-combat-ongoing-effects.md#mechanical-time-verification) for measured latency and scope.
 
 **[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
+
+**Sleep and concentration** · [SL3 passed offline, SL4 remains open](#sl3-and-sl4). The live self-target bug is still open.
 
 ## Shipped baseline
 
@@ -132,7 +134,7 @@ and acknowledge missing descriptions. Use the shared Players spellbook, with
 existing summon controls inside the entry. Verify inspection and cancellation
 without changing the encounter.
 
-RB8 delivered Sleep. SL1 and SL2 investigate condition propagation before RB9 applies Hex to a target. RB10
+RB8 delivered Sleep. SL1–SL3 established an offline reference. SL4 investigates automatic recovery. RB9 applies Hex to a target. RB10
 subscribes to contextual events. RB11 carries durations across encounters.
 A second summon and another ruleset remain required for portability.
 
@@ -152,7 +154,7 @@ forward repair, since earlier readers reject new draft fields.
 
 Current defect in RB8 — a caster who fails their own first save can remain
 concentrating. The multi-target test in SummonAction.test.tsx preserves
-that behavior. Keep this open until SL3 changes Combat.
+that behavior. Keep this open until a separate runtime change verifies cleanup in Combat.
 
 [Rules Ingestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md)
 owns the offline experiment. SL1 lifts source-backed relations from separate
@@ -166,11 +168,44 @@ effect, interruption of a summon, overlapping causes, removal without
 restoring focus and referral to the GM for missing support. Preserve spent
 slots and unrelated effects. Require the same behavior after renaming concepts.
 
-SL3 needs separate review before changing encounter saves, the turn modal,
+Runtime integration needs separate review before changing saves, the turn modal,
 undo or linked summons. No runtime inference or graph admission in SL1–SL2.
 
 **SL1 and SL2 completed offline.** The [experiment results](https://github.com/Drakosfire/RulesIngestion/pull/65)
 support ending the affected actor's maintenance, including self-interruption.
 Seven scenarios passed again under renamed concepts. The grammar was fitted
 to these passages. Early removal of a condition with its own deadline remains
-unresolved. Review that lifetime and unseen wording before SL3. No live fix yet.
+unresolved in that PHB experiment. The SRD precedent below addresses this specific cast.
+
+<a id="sl3-and-sl4"></a>
+### SL3 and SL4 · Sleep execution and automatic recovery
+
+**Start with the [SRD replay handoff](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/README.md).**
+It records the exact release, archive paths, audit, reproduction commands,
+failed attempt, verified receipt and Precision L boundary. The directory
+named PHB also holds the SRD. The PHB document index is a different input.
+
+**SL3 complete offline** · [RulesIngestion #66](https://github.com/Drakosfire/RulesIngestion/pull/66)
+interprets the reviewed SRD 5.2.1 candidate graph. All 14 fixed snapshots
+matched again with anonymous concept IDs. For the original precedent see
+`rules_graph/sleep-effects-replay-cases.json`, case
+`self_target_breaks_concentration`, in `srd-gold-f262116c.zip`.
+
+A failed save grants Incapacitated to the affected creature. Its own
+concentration ends. If it maintains this cast, remove only this cast's
+grants and cancel its repeats. Preserve independent sources and residual
+Prone. A successful repeat ends the initial condition but leaves the
+remaining spell lifecycle unspecified. Automatic success takes precedence
+over voluntary failure. These are supplied-event development checks.
+
+**SL4 next** · Recover cross-entry roles from automatic 3B records, with
+the reviewed graph reserved for scoring. Keep the SL3 interpreter and
+14 cases fixed. Report link gaps and outcome differences independently.
+Precision L demonstrates retrieval of an entailed condition consequence.
+Its saved questions do not establish direct Sleep execution.
+
+**Live integration still open** · Preserve the slot already spent. Bind
+grants to actor, cast and target IDs. Resolve consequences within one
+fictional tick before advancing or asking for another save. Check remaining
+prompts, undo, independent conditions and summon review. Neither research
+milestone changes saved encounters or authorizes production execution.
