@@ -2626,6 +2626,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError, match="supporting claims"):
                 verify_focus_locked(conn, pending, missing)
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
+        if not (adventure_accept or prep_repeat):
+            from apps.live_control_server.services import pi_world_loop
+            monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("World revision opened a second loop"))
         for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             if adventure_accept and reply_relation == "accept":

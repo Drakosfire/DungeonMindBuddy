@@ -90,7 +90,10 @@ async function invoke(start: unknown) {
   const registered = world && "reads" in start;
   const proposalsOffered = registered && "proposals" in start;
   const actionsOffered = registered && "actions" in start;
-  fields(start, "phase", "messages", ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  const responsesOffered = registered && "responses" in start;
+  const revisionOffered = registered && "objective" in start;
+  fields(start, "phase", "messages", ...(responsesOffered ? ["responses"] : []),
+    ...(revisionOffered ? ["objective"] : []), ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
   if (world !== (start.phase === "world") || (world && named)) throw Error();
   let phase = start.phase;
@@ -199,10 +202,16 @@ async function invoke(start: unknown) {
           || (a.work !== a.owner && a.work !== "preview_" + a.owner)
           || a.work === "discuss" || reads.includes(a.work) || proposals.some(p => p.name === a.work)));
     }) || new Set(actions.map(a => a.work)).size !== actions.length) throw Error();
+    const responses = responsesOffered ? start.responses : [];
+    if (!Array.isArray(responses) || new Set(responses).size !== responses.length ||
+        responses.some(r => !menu.includes(r) || r === "discuss" || reads.includes(r)
+          || proposals.some(p => p.name === r) || actions.some(a => a.work === r))) throw Error();
+    if (revisionOffered && (typeof start.objective !== "string" || !/^[a-f0-9]{64}$/.test(start.objective))) throw Error();
     const initial = (messages: unknown) => [messages, menu, ...(registered ? [reads] : []),
-      ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : [])];
+      ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
+      ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : [])];
     let binding = "";
-    let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "transfer" | "done" = "opening";
+    let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
     let reviewed = false;
     let sourceScope = false;
@@ -300,8 +309,28 @@ async function invoke(start: unknown) {
         },
       };
     }
+    let revising = false;
+    const resolveRevision: AgentTool = {
+      name:"resolve_revision", label:"Resolve the retained revision", replay:"never",
+      parameters:obj({}), description:"Resolve only the original objective against its admitted evidence.",
+      async execute() {
+        try {
+          if (!revising) throw Error();
+          const resolution = await ask("revision", binding);
+          if (resolution !== "replayed") {
+            fields(resolution, "selection");
+            if (typeof resolution.selection !== "string" || !/^[a-f0-9]{64}$/.test(resolution.selection)) throw Error();
+          }
+          return {content:[],details:resolution};
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
     const withDialogue = registered && prompts.length > 1;
     const initialTools = reads.map(k => readTool(k));
+    if (revisionOffered) initialTools.push(resolveRevision);
     if (withDialogue) initialTools.push(conversation);
     if (proposals.length) initialTools.push(placement);
     initialTools.push(...actions.map(actionTool));
@@ -318,7 +347,10 @@ async function invoke(start: unknown) {
           return {context:{...context,tools:activeTools}};
         }
         allowed = [];
-        if (toolResults[0]?.toolName === conversation.name) {
+        if (toolResults[0]?.toolName === resolveRevision.name) {
+          binding = digestOf([binding, toolResults[0].details]);
+          stage = "revision_write";
+        } else if (toolResults[0]?.toolName === conversation.name) {
           if (!withDialogue || stage !== "opening" || admitted) throw Error();
           const pairs = toolResults[0].details;
           if (!Array.isArray(pairs) || pairs.length !== prompts.length - 1) throw Error();
@@ -337,7 +369,8 @@ async function invoke(start: unknown) {
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
         }
         if (stage === "reply" && pendingProposal) stage = "place";
-        const tools = stage === "place" ? [placement] : stage === "review" ? [readTool("read_source", true)]
+        if (stage === "reply" && revising) stage = "revision";
+        const tools = stage === "revision" ? [resolveRevision] : stage === "place" ? [placement] : stage === "review" ? [readTool("read_source", true)]
           : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
@@ -350,6 +383,10 @@ async function invoke(start: unknown) {
         controller.signal.throwIfAborted();
         if (message.stopReason === "toolUse") {
           if (toolResults.length !== 1 || toolResults[0].isError || !toolResults[0].details) throw Error();
+          if (toolResults[0].toolName === resolveRevision.name && toolResults[0].details === "replayed") {
+            stage = "done";
+            return {action:"end"};
+          }
           if (activeAction) {
             if (stage !== "arguments" && toolResults[0].toolName !== actionName(activeAction)) throw Error();
             if (continuation) return {action:"continue"};
@@ -359,12 +396,8 @@ async function invoke(start: unknown) {
           return {action: "continue"};
         }
         if (message.stopReason !== "stop" || toolResults.length) throw Error();
-        if (stage === "transfer") {
-          if (await ask("handoff", binding) !== "transferred") throw Error();
-          stage = "done";
-        }
         if (stage === "done") return {action: "end"};
-        if (stage !== "reply") throw Error();
+        if (stage !== "reply" && stage !== "revision" && stage !== "revision_reassess") throw Error();
         return {action: "continue"};
       },
     }, async () => {}, controller.signal, async (_, context) => {
@@ -380,8 +413,11 @@ async function invoke(start: unknown) {
         binding = digestOf([...opening, {work, revision}]);
         const proposal = !revision && proposals.find(p => p.name === work);
         activeAction = actions.find(a => a.work === work);
-        if (activeAction) {
-          if (revision) throw Error();
+        if (revision) {
+          if (!revisionOffered || (work !== "discuss" && (work !== "read_source" || !reads.includes(work)))) throw Error();
+          revising = true;
+          call = work === "read_source" ? work : resolveRevision.name;
+        } else if (activeAction) {
           call = actionName(activeAction);
         } else if (proposal) {
           pendingProposal = true;
@@ -391,7 +427,15 @@ async function invoke(start: unknown) {
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
         }
         else if (!revision && work === "discuss" && withDialogue) call = conversation.name;
-        else stage = !revision && work === "discuss" ? "reply" : "transfer";
+        else if (work === "discuss" || responses.includes(work)) stage = "reply";
+        else throw Error();
+      } else if (stage === "revision") {
+        call = resolveRevision.name;
+      } else if (stage === "revision_write" || stage === "revision_reassess") {
+        const result = await ask(stage, binding);
+        if (result === "reassess" && stage === "revision_write") stage = "revision_reassess";
+        else if (result === "written") stage = "done";
+        else throw Error();
       } else if (stage === "arguments") {
         const pairs = textEntries(context.messages).map(m => [m.role,m.content]);
         const result = await ask("decide", evidence ? digestOf([pairs,evidence]) : offerDigest);
@@ -430,7 +474,7 @@ async function invoke(start: unknown) {
         if (typeof operation !== "string" || !allowed.includes(operation)
             || typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)) throw Error();
         binding = digestOf([binding, result]);
-        if (operation === "finish_retrieval") stage = "reply";
+        if (operation === "finish_retrieval") stage = revising ? "revision" : "reply";
         else call = operation;
       } else if (stage === "reply") {
         if (await ask("write", binding, textEntries(context.messages)) !== "written") throw Error();

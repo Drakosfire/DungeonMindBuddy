@@ -386,7 +386,10 @@ class PlanJevDispatch:
         menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
         reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
         proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
-        from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+        from application_state.agent_conversation.surface_action_catalog import (
+            ACCENT_PREVIEWS, CAPABILITIES, EDITABLE_CHAT,
+        )
+        responses = tuple(k for k in menu if k in ACCENT_PREVIEWS or k == EDITABLE_CHAT)
         actions = []
         pending = getattr(getattr(self.adapter.request, "_admission", None), "question_capability", None)
         for capability in CAPABILITIES.values():
@@ -395,7 +398,7 @@ class PlanJevDispatch:
                     actions.append(dict(work=label, owner=capability.key))
             if pending == capability.key:
                 actions.append(dict(work=None, owner=capability.key))
-        return menu, reads, proposals, actions
+        return menu, reads, proposals, actions, responses
 
     def world_observation(self):
         """Expose the exact model-safe ballot, never its authority or private handles."""
@@ -840,13 +843,14 @@ class PlanJevDispatch:
                     # Retain the raw vote in the receipt. For work with no read, use
                     # the admitted action (a split effect vote stays in discussion).
                     from application_state.agent_conversation.surface_action_catalog import (
-                        SUGGESTIONS_WITH_SOURCE, opening_choice,
+                        GRAPH_LOOKUP, SUGGESTIONS_WITH_SOURCE, opening_choice,
                     )
                     if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
                         self.world_work = result.answers["requested_work"].selected
                         # Source lookup can survive a split vote on proposing an edit.
                         # Only the retained action authorizes placement.
-                        if self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action:
+                        if (self.world_work == GRAPH_LOOKUP
+                                or (self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action)):
                             self.world_work = "read_source"
                     else:
                         # A preview without a registered proposal stays in chat.

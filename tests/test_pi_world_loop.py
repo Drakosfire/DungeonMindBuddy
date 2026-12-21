@@ -151,7 +151,7 @@ def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None):
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
     opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
                               selection_event=object(), world_work=work,
-                              world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), [], []))
+                              world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), [], [], ()))
     rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
     driver = Mock(prepare_rounds=Mock(return_value=rounds))
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
@@ -180,7 +180,7 @@ def test_same_owner_cannot_exchange_direct_preview_and_pending_authority(workers
     rounds.pending_answer = True
     rounds.current.selection_event = (NativeRetrievalSelectedV1.model_construct(preview_capability=owner)
         if work == owner else NativeRetrievalSelectedV1.model_construct(world_action=owner))
-    rounds.current.world_menu = lambda: (("discuss", owner, "preview_" + owner), (), [], [dict(work=work, owner=owner)])
+    rounds.current.world_menu = lambda: (("discuss", owner, "preview_" + owner), (), [], [dict(work=work, owner=owner)], ())
     with pytest.raises(pi.PiUnavailable, match="admitted owner"):
         send()
     invoke.assert_not_called()
@@ -213,7 +213,7 @@ def test_cancellation_drains_started_owner_before_returning_lease(workers, monke
     monkeypatch.setattr(workers[0], "exchange", record)
     _, rounds, writer = _world_turn(work)
     rounds.current.selection_event = NativeRetrievalSelectedV1.model_construct(world_action=work)
-    rounds.current.world_menu = lambda: (("discuss", work), (), [], [dict(work=work, owner=work)])
+    rounds.current.world_menu = lambda: (("discuss", work), (), [], [dict(work=work, owner=work)], ())
 
     async def cancel():
         driver = Mock(prepare_rounds=Mock(return_value=rounds))
@@ -249,7 +249,7 @@ def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch,
     event = NativeRetrievalSelectedV1.model_construct(world_action=work)
     rounds.current.selection_event = event
     actions = [] if mode == "missing" else [dict(work=work, owner="revise_passage" if mode == "wrong_owner" else work)]
-    rounds.current.world_menu = lambda: (("discuss", work), (), [], actions)
+    rounds.current.world_menu = lambda: (("discuss", work), (), [], actions, ())
     pi.prestart_worker()
     exchange = workers[0].exchange
     observed = []
@@ -281,7 +281,7 @@ def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch,
     rounds.apply.assert_not_called()
 
 
-@pytest.mark.parametrize("work", ["discuss", "read_source", "prepare_combat"])
+@pytest.mark.parametrize("work", ["discuss", "read_source"])
 def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, work):
     pi.prestart_worker()
     exchange = workers[0].exchange
@@ -294,14 +294,8 @@ def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, wor
 
     monkeypatch.setattr(workers[0], "exchange", lose_terminal)
     send, rounds, writer = _world_turn(work)
-    if work in ("discuss", "read_source"):
-        assert send() == "saved"
-        writer.assert_awaited_once()
-    else:
-        with pytest.raises(pi.PiUnavailable, match="lost terminal"):
-            send()
-        rounds.apply.assert_not_called()
-        writer.assert_not_called()
+    assert send() == "saved"
+    writer.assert_awaited_once()
     rounds.decide.assert_awaited_once()
     assert pi._IDLE.empty()
     follow_up, _, next_writer = _world_turn("discuss")
@@ -504,7 +498,7 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     chat = mode == "chat"
     place = AsyncMock(return_value=mode != "missing")
     send, rounds, writer = _world_turn("discuss" if chat else name, place=place)
-    rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)], [])
+    rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)], [], ())
     rounds.current.selection_event = SimpleNamespace(
         world_action=None if chat or mode == "mismatch" else name, model_dump_json=lambda: "selected")
     if mode == "source":
