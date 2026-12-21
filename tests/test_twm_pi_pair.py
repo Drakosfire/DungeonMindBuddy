@@ -286,6 +286,8 @@ def test_release_pins_reject_drift(monkeypatch):
         with pytest.raises(ValueError, match="frozen"):
             s.products(spec)
         drift.clear()
+    drift["diff"] = "evals/plan-authoring-benchmark.md\nevals/twm_slices.py"
+    assert s.products(spec) == pair
     drift["diff"] = "evals/unrelated.py"
     with pytest.raises(ValueError, match="Unrelated"):
         s.products(spec)
@@ -325,3 +327,24 @@ def test_release_receipt_requires_exact_arm_and_registered_measurements(tmp_path
         s.check_receipt(gate, receipt, "control")
     with pytest.raises(KeyError):
         s.check_receipt(gate, dict(receipt, measurements={}), "candidate")
+
+
+def test_unrelated_local_overlay_is_rejected(monkeypatch):
+    from evals import twm_slices as s
+
+    monkeypatch.setattr(
+        s,
+        "products",
+        lambda spec: {"control": dict(revision="old", overlay=["evals/twm_slices.py"])},
+    )
+    monkeypatch.setattr(
+        s.a,
+        "git",
+        lambda cmd, *args: {
+            "show": "old",
+            "status": "",
+            "diff": "evals/other.md\nevals/twm_slices.py",
+        }[cmd],
+    )
+    with pytest.raises(ValueError, match="overlay"):
+        s.inspect_pair(None, {}, "control")

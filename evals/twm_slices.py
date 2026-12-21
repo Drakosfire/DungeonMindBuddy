@@ -81,6 +81,13 @@ def products(spec):
         paths = a.git(
             "diff", "--no-renames", "--name-only", rev, "HEAD", "--", "evals"
         ).splitlines()
+        # Only derive the shared overlay here. inspect_pair separately
+        # requires the entire local parent diff to equal this exact list.
+        paths = [
+            p
+            for p in paths
+            if not p.endswith(".md") or p.startswith((ROOT, "evals/twm"))
+        ]
         if any(not (p.startswith(ROOT) or p.startswith("evals/twm")) for p in paths):
             raise ValueError("Unrelated evaluator change")
         result[arm] = dict(
@@ -204,14 +211,18 @@ def check_receipt(gate, receipt, arm):
     gate.verify_measurements(gate.requirements(record, actual), receipt["measurements"])
 
 
-def matched(spec, arm, pair):
-    pins = spec["pins"]
+def verify_build(data, product):
     if (
-        spec["pair"]["first"] != "control"
-        or spec["pair"]["arm"] != arm
-        or pins["scheduler"] != pair[arm]["scheduler"]
-        or spec["browser_capture"]["bundle_inventory"]["sha256"] != pair[arm]["bundle"]
+        data["pins"]["scheduler"] != product["scheduler"]
+        or data["browser_capture"]["bundle_inventory"]["sha256"] != product["bundle"]
     ):
+        raise ValueError("Unregistered build")
+
+
+def matched(spec, arm, pair):
+    verify_build(spec, pair[arm])
+    pins = spec["pins"]
+    if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
     return c3.matched(dict(spec, pins=dict(pins, scheduler=pair)))
 
@@ -343,6 +354,7 @@ def main():
                     "revision"
                 ] != a.git("rev-parse", "HEAD"):
                     raise ValueError("Unrelated build")
+                verify_build(data, spec[args.arm])
                 workflow.verify_runtime(data["runtime"], folder)
                 verified_bundle(data["browser_capture"], folder)
                 data["pins"].update(
