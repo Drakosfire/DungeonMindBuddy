@@ -143,6 +143,13 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
             immutable_save(path, name, data)
         assert summary["events"].count("review") == 1
         auth = next(e for e in observed if e.get("review_basis"))
+        previous = [
+            e for e in observed[: observed.index(auth)] if e["kind"] == "provider_call"
+        ][-1]
+        with monkeypatch.context() as out_of_order:
+            out_of_order.setitem(previous, "sequence", auth["sequence"] + 1)
+            with pytest.raises(ValueError, match="review timing"):
+                pc.verify(path, *args, **options)
         auth["review_request_sha256"] = "1" * 64
         with pytest.raises(ValueError):
             pc.verify(path, *args, **options)

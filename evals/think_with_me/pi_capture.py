@@ -523,8 +523,17 @@ def _verify_reviews(record, observations, interrupted, question):
         for i, p in enumerate(prompts)
         if p["provider_attempt_id"] == previous["provider"]
     )
+    from .c3_capture import _valid_call
+
+    prior = [
+        o
+        for o in observations
+        if o["kind"] == "provider_call"
+        and o["provider_attempt_id"] == previous["provider"]
+    ]
     _require(
-        prompts[position]["sequence"] < auth["sequence"]
+        _valid_call(prior, [prompts[position]])
+        and prior[-1]["sequence"] < auth["sequence"]
         and all(
             p["sequence"] > events[-1]["sequence"] for p in prompts[position + 1 :]
         ),
