@@ -41,3 +41,10 @@ it('keys one occurrence per selected recipient and only activates the bound inst
   expect(match(apply,now)).toHaveLength(2);
   expect(match({...apply,subject_id:'other'},now)).toEqual([]);
 });
+
+it('rejects a foreign tick even when the outer stream matches',()=>{
+  const foreign = {...extra,stream_id:'elsewhere'};
+  expect(()=>contains({...interval,stop:foreign},'run',start)).toThrow(/Unrelated/);
+  expect(()=>contains({...interval,start:foreign},'run',extra)).toThrow(/Unrelated/);
+  expect(()=>contains(interval,'run',foreign)).toThrow(/Unrelated/);
+});

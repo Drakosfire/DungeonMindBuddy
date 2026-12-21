@@ -1,6 +1,7 @@
 /** Local fictional order. An insertion occupies the gap following a recorded
  * event. Its id survives a correction to its order within that gap. */
 export interface Position {
+  stream_id?: string;
   tick_id: string;
   position: number;
   insertion?: {id: string; order: number};
@@ -66,6 +67,10 @@ function compare(a: Position, b: Position) {
 export function contains(anchor: Anchor, stream: string, at: Position) {
   if (identifier(anchor.stream_id) !== identifier(stream))
     throw new Error('Unrelated fictional timelines.');
+  for (const point of [anchor.start, anchor.stop, at]) {
+    if (point?.stream_id !== undefined && point.stream_id !== stream)
+      throw new Error("Unrelated fictional timelines.");
+  }
   const delta = compare(at, anchor.start);
   if (anchor.kind === 'point') {
     if (anchor.stop) throw new Error('A point cannot have an end.');
