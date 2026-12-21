@@ -19,6 +19,7 @@ function journey(page, origin, composer, launcher, ready, ensureComposer, cleanB
     if (["Build","Adventure Prep"].includes(target.name))
       await page.waitForFunction(()=>[...document.querySelectorAll(".ProseMirror")].some(n=>n.editor),null,{timeout:12000});
     await page.waitForLoadState("networkidle");
+    if (target.name==="Combat Tracker") await checkEncounter(page, target.encounterTitle);
     const editors = await page.evaluate(() => window.__twmEffects.watchSurface());
     if (target.name==="Adventure Prep" && target.params.documentId) assert(editors>0);
     return route();
@@ -68,4 +69,9 @@ function journey(page, origin, composer, launcher, ready, ensureComposer, cleanB
   }
   return {start,arrive,mounted,evidence,sources};
 }
-module.exports={journey};
+async function checkEncounter(page, title) {
+  const field=page.locator(".combat-toolbar-scope");
+  await field.waitFor({state:"visible",timeout:10000});
+  assert.equal(await field.innerText(),title);
+}
+module.exports={journey,checkEncounter};

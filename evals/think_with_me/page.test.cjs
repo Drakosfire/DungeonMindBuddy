@@ -223,3 +223,10 @@ test("journey checks empty pages and observes changes to each mounted editor", a
   assert.equal(rows.missing.complete,false);
   assert.deepEqual(rows.detached,[]);
 });
+
+test("the distractor must actually be selected in Tracker",async()=>{
+  const {checkEncounter}=require("./journey.cjs");
+  const page={locator:()=>({waitFor:async()=>{},innerText:async()=>"Locks"})};
+  await checkEncounter(page,"Locks");
+  await assert.rejects(checkEncounter(page,"Another encounter"));
+});

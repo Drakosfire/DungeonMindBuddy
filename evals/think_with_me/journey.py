@@ -44,6 +44,9 @@ class Journey:
             name=name,
             path=path,
             params=params,
+            encounterTitle=row["other"]["review"]["title"]
+            if name == "Combat Tracker"
+            else None,
             link="Adventure" if path == "/adventure" else name,
         )
 
@@ -69,10 +72,68 @@ class Journey:
         ):
             raise ValueError("Changed journey")
 
+    def check_origin(self, page, origin):
+        direct = page == self.initial["name"]
+        if origin is None:
+            if direct and page in ("Adventure Prep", "Adventure Run", "Build"):
+                raise ValueError("Missing fixture origin")
+            return
+        if page == "Build":
+            pin = self.record["build"]
+            expected = dict(
+                work=dict(
+                    kind="build",
+                    object_id=pin["document_id"],
+                    expected_revision=pin["revision"],
+                    expected_content_sha256=pin["sha256"],
+                )
+            )
+        elif page == "Adventure Prep":
+            pin = self.record["plan"]
+            expected = dict(
+                work=dict(
+                    kind="plan",
+                    object_id=pin["document_id"],
+                    expected_revision=pin["object_revision"],
+                    expected_revision_n=pin["revision_n"],
+                    expected_content_sha256=pin["content_sha256"],
+                ),
+                scene_saved=True,
+                playable_target=dict(
+                    schema="dmb_plan_playable_target_v1",
+                    kind="scene",
+                    id=pin["scene_id"],
+                ),
+            )
+        elif page == "Adventure Run":
+            pin = self.record["plan"]
+            expected = dict(
+                work=dict(
+                    kind="run",
+                    object_id=self.record["active"],
+                    expected_revision=1,
+                    play_content_basis=dict(
+                        content_sha256=pin["content_sha256"],
+                        edition_revision=0,
+                        edition_revision_id=None,
+                    ),
+                ),
+                play_target=dict(
+                    marker_grammar_version="v2",
+                    beat_id="beat:arrival",
+                    scene_id=pin["scene_id"],
+                ),
+            )
+        else:
+            raise ValueError("Unexpected workspace origin")
+        if origin != expected:
+            raise ValueError("Unbound supplemental origin")
+
     def validate(self, raw, history, question, prefer):
         from apps.live_control_server.models.agent_turn import AgentTurnRequest
 
         parsed = AgentTurnRequest.model_validate(raw)
+        self.check_origin(self.step["page"], raw.get("origin_work"))
         world = self.record["world"]
         baseline = raw["conversation_baseline"]
         surface = PAGES[self.step["page"]][1]

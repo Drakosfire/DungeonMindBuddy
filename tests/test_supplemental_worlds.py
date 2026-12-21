@@ -98,7 +98,9 @@ def test_page_inventory_and_original_binding():
         steps[0]["page"] for key, steps in groups.items() if key.startswith("cold:")
     } == set(PAGES)
     record = dict(
-        world="test", active="session", other=dict(template=dict(encounter_id="other"))
+        world="test",
+        active="session",
+        other=dict(review=dict(title="Locks"), template=dict(encounter_id="other")),
     )
     steps = groups["cross"]
     journey = Journey(record, steps)
@@ -109,3 +111,29 @@ def test_page_inventory_and_original_binding():
     assert journey.initial["params"] == dict(world="test")
     assert journey.target("Adventure Prep", direct=False)["link"] == "Adventure"
     assert [s["reload"] for s in steps] == [False, False, False, True]
+
+
+def test_reject_unrelated_origin():
+    from evals.think_with_me.journey import Journey
+
+    groups, _ = worlds.schedule("node")
+    record = dict(world="test", build=dict(document_id="b", revision=2, sha256="c"))
+    journey = Journey(record, groups["bridge:A"])
+    saved = dict(
+        work=dict(
+            object_id="b",
+            kind="build",
+            expected_revision=2,
+            expected_content_sha256="c",
+        )
+    )
+    journey.check_origin("Build", saved)
+    for invalid in (
+        None,
+        dict(saved, text_selection=True),
+        dict(work=dict(saved["work"], expected_revision=1)),
+    ):
+        with pytest.raises(ValueError):
+            journey.check_origin("Build", invalid)
+    unbound = Journey(record, groups["cross"])
+    unbound.check_origin("Build", None)

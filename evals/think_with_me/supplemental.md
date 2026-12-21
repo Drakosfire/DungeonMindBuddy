@@ -56,8 +56,9 @@ pins the fixture World and selected object where applicable. Use the actual
 navigation links for later steps. Wait for the transcript and prior sequence
 before submitting, and retain the URL parameters, original browser request,
 screenshot, server request and independent effect counters. Keep a fresh
-effect watch per page. An editor mounting or disappearing during a turn makes
-its coverage incomplete. No editor is required on pages without one.
+effect watch per page. The watch observes changes to initially mounted editors
+and checks identity at drain. It cannot see an editor that mounts and vanishes
+entirely between observations. No editor is required on pages without one.
 
 Inside the registered operator only, supply the pinned Pi options and App
 journal before `turns.record_group`. Call `journey.retain` after final reload,
