@@ -56,3 +56,13 @@ Require ten continuous passes, five intact contrasts, zero hard failures,
 unknowns, regressions or delivery vetoes. Investigate increases above 20%.
 Keep prior scores and all exposure records. This comparison cannot authorize
 further dispatch, production changes, signed-in claims or promotion.
+
+## Supplemental creative review
+
+On each arm, both blind readers also assess the ten prompts in
+[quality.CASES](think_with_me/quality.py) using only the listed axes.
+Collect first impressions before showing the [anchors](think_with_me/quality.md).
+Keep the original answer order reversed for the second reader, bind each
+grade to the corresponding private packet and report disagreements.
+These diagnostics do not change the frozen scorecard. Cross-surface
+recall, attribution and implicit intent have separate schedules.
