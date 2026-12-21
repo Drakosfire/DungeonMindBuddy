@@ -220,7 +220,7 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
             return binding, False
 
 
-async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke, compare):
+async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke, compare, *, session):
     """Serve the authorized World menu through the original invocation to its terminal."""
     opening = rounds.current
     menu, reads, proposals, actions, responses = opening.world_menu()
@@ -240,6 +240,9 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
     if objective:
         options["objective"] = sha256(objective.model_dump_json().encode()).hexdigest()
         basis.append(options["objective"])
+    if session:
+        options["session"] = opening.session_basis
+        basis.append(options["session"])
     start = _encode(options)
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
@@ -250,6 +253,11 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         try:
             await rounds.decide()
             event = opening.selection_event
+            if session and (opening.session_basis != options["session"]
+                            or (opening.authorization is not None and (
+                                opening.authorization.parent_request_sha256 != opening.parent.digest
+                                or event.parent_request_sha256 != opening.parent.digest))):
+                raise PiUnavailable("Session changed during the opening")
             # A pending answer can resolve to an existing owner before an opening vote.
             work = opening.world_work
             if work not in menu and not (work is None and rounds.pending_answer and selected(event)):
@@ -280,7 +288,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             proposal = not choice["revision"] and placement is not None
             if not revising and work == "discuss" and len(messages) > 1:
                 binding = _bind(binding, {"conversation": messages[:-1]})
-            terminal_request = "revision" if revising else "place" if proposal else "context"
+            terminal_request = "revision" if revising else "place" if proposal else "session_write" if session else "context"
             request = "read" if work in reads or (placement and placement["source"]) else terminal_request
             worker.reply(choice, "action" if tool else request, binding)
         if tool:
@@ -327,7 +335,10 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             return receipt.turn
 
         try:
+            # Session work describes the writer's task. It never grants mutation authority.
             action = getattr(event, "world_action", None)
+            if session and work in responses:
+                action = event.requested_work
             if owner or action != (work if proposal or work in responses else None):
                 raise PiUnavailable("World selection differs from its admitted action")
             if proposal and not callable(place):
@@ -360,6 +371,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                         raise PiUnavailable("Repeated revision reassessment")
                 _acknowledge(worker, "written", measure)
                 return completed
+            if session:
+                return await _session_reply(worker, deliver, measure)
             projected = False
 
             async def resolve_target(proof):
@@ -397,6 +410,14 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         return completed
 
 
+async def _session_reply(worker, deliver, measure):
+    completed = await deliver()
+    if isinstance(completed, RevisionReassessment):
+        raise PiUnavailable("Discussion cannot reopen a revision")
+    _acknowledge(worker, "written", measure)
+    return completed
+
+
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None,
                            reviewer=None, place=None, invoke=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
@@ -429,20 +450,15 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
 
     try:
         parent = getattr(getattr(rounds, "current", None), "parent", None)
-        if getattr(parent, "world_opening_version", None):
+        session = getattr(getattr(rounds, "current", None), "session_opening", False) is True
+        if session or getattr(parent, "world_opening_version", None) or getattr(parent, "opening_menu", None):
             async def compare_pending():
                 if target := pending(adapter):
                     await resolve(target)
             return await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke,
-                                        compare_pending)
-        elif rounds is not None and (getattr(rounds, "pending_answer", False)
-                                     or getattr(parent, "capabilities", ())):
-            # Unmigrated specialist openings retain their existing owner.
-            await rounds.decide()
-            event = rounds.current.selection_event
-            if selected(event):
-                return event
-            rounds.apply()
+                                        compare_pending, session=session)
+        if rounds is not None and getattr(rounds, "pending_answer", False):
+            raise PiUnavailable("Pending answer has no registered opening")
         return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
                               write=deliver, trace=getattr(adapter, "trace", None),
                               revision=lambda: pending(adapter), resolve=resolve)

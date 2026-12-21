@@ -91,19 +91,20 @@ async function invoke(start: unknown) {
   const proposalsOffered = registered && "proposals" in start;
   const actionsOffered = registered && "actions" in start;
   const responsesOffered = registered && "responses" in start;
+  const bound = registered && "session" in start;
   const revisionOffered = registered && "objective" in start;
   const resumed = !!start && typeof start === "object" && "resume" in start;
-  fields(start, "phase", "messages", ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
+  fields(start, "phase", "messages", ...(bound ? ["session"] : []), ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
     ...(revisionOffered ? ["objective"] : []), ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (Number(world) + Number(resumed) + Number(named) !== 1
       || start.phase !== (world ? "world" : resumed ? "resume" : "decide")) throw Error();
-  if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !(start.messages.length % 2))) throw Error();
+  if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !bound && !(start.messages.length % 2))) throw Error();
   const last = start.messages.length - 1;
   const prompts: Message[] = start.messages.map((entry, index) => {
     fields(entry, "role", "content");
     // Historical grants may retain an incomplete exchange. Bind the exact speaker
     // sequence without synthesizing a partner or weakening a fresh opening.
-    if (typeof entry.content !== "string" || (resumed
+    if (typeof entry.content !== "string" || (resumed || bound
         ? entry.role !== "user" && (entry.role !== "assistant" || index === last)
         : entry.role !== (index % 2 ? "assistant" : "user"))) throw Error();
     return entry.role === "user" ? { role: "user", content: entry.content, timestamp: 0 }
@@ -211,10 +212,11 @@ async function invoke(start: unknown) {
     if (!Array.isArray(responses) || new Set(responses).size !== responses.length ||
         responses.some(r => !menu.includes(r) || r === "discuss" || reads.includes(r)
           || proposals.some(p => p.name === r) || actions.some(a => a.work === r))) throw Error();
+    if (bound && (proposalsOffered || typeof start.session !== "string" || !/^[a-f0-9]{64}$/.test(start.session))) throw Error();
     if (revisionOffered && (typeof start.objective !== "string" || !/^[a-f0-9]{64}$/.test(start.objective))) throw Error();
     const initial = (messages: unknown) => [messages, menu, ...(registered ? [reads] : []),
       ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : []),
-      ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : [])];
+      ...(responsesOffered ? [responses] : []), ...(revisionOffered ? [start.objective] : []), ...(bound ? [start.session] : [])];
     let binding = "";
     let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
@@ -252,7 +254,7 @@ async function invoke(start: unknown) {
         },
       };
     }
-    // Discussion can consult only the speaker pairs already admitted by
+    // Discussion can consult only the speaker history already admitted by
     // this Send. No origin, source, editor or second host request is involved.
     const conversation: AgentTool = {
       name: "read_conversation", label: "Conversation", replay: "never",
@@ -260,7 +262,7 @@ async function invoke(start: unknown) {
       parameters: obj({}),
       async execute() {
         const history = prompts.slice(0, -1);
-        if (!history.length || history.length % 2) throw Error();
+        if (!history.length || (!bound && history.length % 2)) throw Error();
         const pairs = textEntries(history);
         return {content:[{type:"text",text:JSON.stringify(pairs)}], details:pairs};
       },
@@ -416,7 +418,7 @@ async function invoke(start: unknown) {
       // Pi retains tool results. Only the admission-checked projection goes
       // to the final provider. A source never becomes a speaker.
       transformContext: async messages => messages.filter(m => m.role !== "system").slice(0, prompts.length),
-      convertToLlm: async messages => stage === "reply"
+      convertToLlm: async messages => stage === "reply" && !bound
         ? writerMessages(messages, await ask("context", binding), admitted) : messages,
       finishTurn: async ({message, toolResults}) => {
         controller.signal.throwIfAborted();
@@ -520,7 +522,10 @@ async function invoke(start: unknown) {
           call = operation;
         }
       } else if (stage === "reply") {
-        if (await ask("write", binding, textEntries(context.messages)) !== "written") throw Error();
+        // Immutable session packets have their own frozen source and speaker layout.
+        const result = bound ? await ask("session_write", binding)
+          : await ask("write", binding, textEntries(context.messages));
+        if (result !== "written") throw Error();
         stage = "done";
       } else throw Error();
       const stream = createAssistantMessageEventStream();

@@ -16,7 +16,7 @@ BOUNDARIES = {
     ),
     "services/pi_world_loop._lease": "_Worker _Worker",
     "services/pi_world_loop.prestart_worker": "_lease",
-    "services/pi_world_loop.run_conversation": "prepare_rounds _world_opening run_loop rounds.decide rounds.apply",
+    "services/pi_world_loop.run_conversation": "prepare_rounds _world_opening run_loop",
     "services/pi_world_loop._world_opening": "_lease rounds.decide _serve_reads rounds.apply",
     "services/pi_world_loop._serve_reads": "rounds.decide reviewer.decide rounds.apply rounds.apply",
     "services/conversation_opening.dispatch": "_claim_and_dispatch",

@@ -77,17 +77,13 @@ class _Discussion(GovernedConversationRuntime):
             else:
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
             from .pi_evidence_review import EvidenceReview
-            result = asyncio.run(run_conversation(
+            return asyncio.run(run_conversation(
                 driver, adapter=adapter, dialogue=dialogue, write=write,
                 transport=self.decision_transport, api_key=self.decision_api_key,
                 reviewer=EvidenceReview(driver, self.writer_transport, self.writer_api_key)
                 if driver and adapter.request.world_question else None,
                 place=place if driver and adapter.request.world_question else None, invoke=invoke,
             ))
-            from .conversation_opening import selected
-            if selected(result):
-                return invoke(result)
-            return result
         except BaseException:
             failed = True
             raise
