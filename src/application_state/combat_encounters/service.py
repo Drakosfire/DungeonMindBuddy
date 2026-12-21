@@ -232,7 +232,9 @@ def save_encounter(
         if authorize is not None:
             authorize()
         if not manual and before.draft.pools != request.draft.pools:
-            if not verify_pool or scope is not None:
+            if not verify_pool or scope is not None or conn.execute(
+                "SELECT 1 FROM combat.scene_template WHERE encounter_id=%s", (canonical_encounter_id,)
+            ).fetchone():
                 raise ApplicationStateValidationError("Use the saved player sheet to change resources")
             verify_pool(conn, before.draft, request.draft)
         saved = repo.cas_replace_draft(

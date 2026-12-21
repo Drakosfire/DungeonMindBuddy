@@ -93,4 +93,27 @@ def verify(request, world, conn, old, new):
     pin = storage.Pin(world_id=world, native_world_id=change.native, pc_id=change.pc,
                       revision=sheet.revision, owner_id=owner)
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", ("players:"+world,))
-    validate_change(lookup(conn, pin, sheet.operation_id), change)
+    card = lookup(conn, pin, sheet.operation_id)
+    validate_change(card, change)
+    if change.operation == "cast":
+        verify_cast(card, actor.id, old.effects, new.effects)
+
+
+def verify_cast(card, caster, old, new):
+    if not new or not new.pending or (old and old.pending):
+        raise Conflict("A cast needs its initial saves")
+    prior = {e.id for e in old.active} if old else set()
+    fresh = {e.id: e for e in new.active if e.id not in prior}
+    roots = [e for e in fresh.values() if e.concentration and e.source_id == caster
+             and e.name == card["name"] and e.rounds_left == card["rounds"] and not e.owner_id]
+    if len(roots) != 1 or len(fresh) != len(new.pending)+1:
+        raise Conflict("Check the new concentration effect")
+    seen = set()
+    for prompt in new.pending:
+        child = fresh.get(prompt.effect_id)
+        if (not child or child.owner_id != roots[0].id or child.source_id != caster
+                or child.target_ids != [prompt.actor_id] or prompt.actor_id in seen
+                or prompt.instruction_index != 0 or prompt.dc != card["dc"]
+                or child.instructions[0].action != "save" or prompt.instruction != card["save"]):
+            raise Conflict("Check the initial save for each target")
+        seen.add(prompt.actor_id)

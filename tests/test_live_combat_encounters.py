@@ -622,7 +622,7 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
                   sheet=sheets.Sheet(name="Caster", level=6, extraction="manual"), pdf=b"%PDF-test")
     monkeypatch.setattr(graph, "_resolve_binding", lambda world: {"native_world_id": "native"})
     monkeypatch.setattr(pools.storage, "_history", lambda *a: True)
-    monkeypatch.setattr(pools, "bind", lambda pair: dict(version="a"*64, pool=dict(id="pool", capacity=2)))
+    monkeypatch.setattr(pools, "bind", lambda pair: dict(version="a"*64, name="Test", save="Will", dc=15, rounds=10, pool=dict(id="pool", capacity=2)))
 
     def save(record, draft):
         return http.put("/api/live/combat/encounters/"+record["encounter_id"], params={"world_id":"elderwyld"},
@@ -640,9 +640,18 @@ def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
     first, other = opened(), opened()
     receipt = dict(native="native", pc="pc", pool="pool", actor="x", reading="a"*64,
                    sequence=1, starting=2, remaining=1, operation="cast")
-    saved = save(first, dict(first["draft"], pools=[receipt]))
+    assert save(first, dict(first["draft"], pools=[receipt])).status_code == 409
+    root = dict(id="r", name="Test", source_id="x", target_ids=[], summon_ids=[], owner_id=None,
+                concentration=True, rounds_left=10, notes="", instructions=[])
+    step = dict(action="save", timing="end", whose="target", instruction="Will", amount="", dc=15,
+                ends_on_success=True)
+    child = dict(root, id="c", owner_id="r", concentration=False, target_ids=["x"], instructions=[step])
+    prompt = dict(id="p", effect_id="c", actor_id="x", instruction_index=0, damage=None,
+                  dc=15, amount="", instruction="Will")
+    effects = dict(active=[root, child], pending=[prompt], recent=[], review_summons=[], cursor=0, processed=0)
+    saved = save(first, dict(first["draft"], pools=[receipt], effects=effects))
     assert saved.status_code == 200, saved.text
-    assert save(other, dict(other["draft"], pools=[receipt])).status_code == 409
+    assert save(other, dict(other["draft"], pools=[receipt], effects=effects)).status_code == 409
     restored = dict(receipt, operation="rest", sequence=2, starting=1, remaining=2)
     assert save(other, dict(other["draft"], pools=[restored])).status_code == 200
     assert save(saved.json(), dict(saved.json()["draft"], title="After rest")).status_code == 200
