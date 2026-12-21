@@ -85,3 +85,18 @@ Expect attack +7, DC 15, proficiency +3, supported slot 3 and three unselected
 moods. Exercise another rules vocabulary through the same path. Reject ambiguous
 matches, stale revisions and conflicting evidence. RB4 owns preview, RB5 the
 button, confirmation and encounter changes. No graph admission or spending.
+
+### RB4 and RB5 · Summon from the pinned sheet
+
+Deliver and deploy together. Reuse the document icon for pinned PCs. Open
+the Players sheet beside the encounter or in its existing dialog. Summon Fey
+opens name and mood controls directly with an optional statblock disclosure.
+Use a replaceable provider pinned to reviewed RulesIngestion data until
+graph admission. RB4 constructs the companion without a model. RB5 confirms
+once into the existing draft, preserves turn selection and groups the ally
+after the caster. Persist its reference and track concentration, duration,
+zero HP and ending through existing effect and GM dismissal controls.
+
+Verify a named summon, all moods, save and reload, turn order, end handling,
+source drift and cancel. Preserve ordinary creature sheets. No automatic
+slot spending, permanent World writes or generated statblock publication.
