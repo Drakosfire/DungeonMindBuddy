@@ -1629,7 +1629,7 @@ describe("CombatRosterModule", () => {
   it('removes one recipient or ends the entire effect from the caster row',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage'},{...entity,id:'ally',name:'Knight'}],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
-        id:'fog',name:'Fog',source_id:entity.id,target_ids:[entity.id,'ally'],owner_id:null,summon_ids:[],
+        id:'fog',name:'Fog',source_id:entity.id,target_ids:[entity.id,'ally'],owner_id:null,summon_ids:['ally'],
         concentration:false,notes:'',rounds_left:2,instructions:[],
       }]}}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);

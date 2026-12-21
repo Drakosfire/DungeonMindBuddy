@@ -362,12 +362,13 @@ it('reconciles only recorded turns and separates assumptions from current decisi
 });
 
 it('preserves the other targets, their checks and concentration through a partial end',()=>{
-  const shared={...focus,target_ids:['wolf','target','caster'],summon_ids:[],rounds_left:3,
+  const shared={...focus,target_ids:['wolf','target','caster'],summon_ids:['wolf'],rounds_left:3,
     instructions:[{...damage,whose:'source' as const,timing:'end' as const}]};
   const cast=beginEffect(encounter(),shared);
   const held=prepareTurn(cast,stepCombatTurn(cast,'next'))!;
   expect(held.effects!.pending).toHaveLength(3);
   const released=endFromRow(held,shared.id,'wolf');
+  expect(()=>endFromRow(released,shared.id,'wolf')).toThrow(/no longer affected/);
   expect(held.effects!.active[0].target_ids).toHaveLength(3);
   expect(released.effects!.active[0]).toEqual({...held.effects!.active[0],target_ids:['target','caster']});
   expect(released.effects!.pending).toEqual(held.effects!.pending.filter(p=>p.actor_id!=='wolf'));
