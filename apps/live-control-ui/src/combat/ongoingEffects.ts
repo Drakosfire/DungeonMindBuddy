@@ -77,6 +77,7 @@ export interface EffectInstruction {
 }
 
 export interface OngoingEffect extends EffectLinks {
+  stages?: {phase:"first"|"repeat"|"final";initial:string;final:string;ends_on_damage:boolean};
   end_queued_for?: string;
   round_queued?: boolean;
   notes: string;
@@ -183,6 +184,8 @@ export function validEffectState(draft: {effects?: EncounterEffects | null; enti
   if (state.cursor > state.processed || new Set(state.review_summons).size !== state.review_summons.length
       || state.review_summons.some(id => !actors.has(id))) return false;
   for (const effect of state.active) {
+    if(effect.stages&&(!effect.owner_id||effect.target_ids.length!==1||effect.instructions.length!==1||
+      effect.instructions[0].action!=="save"||!state.active.some(owner=>owner.id===effect.owner_id&&owner.concentration)))return false;
     if (effect.instructions.length && !effect.target_ids.length) return false;
     if (effect.instructions.some(step => (step.timing === 'round') !== (step.whose === 'round')
         || (step.ends_on_success && step.action !== 'save'))) return false;

@@ -1,3 +1,6 @@
+import {StagedCast} from '../combat/StagedCast';
+import type {SaveCard,Spend} from '../combat/stagedSave';
+import {stagedOffer} from './api';
 import {Spells} from './Spells';
 import {companion,readCharacter,type Capability,type SavedReading} from './api';
 import {SummonAction,type ActionProps} from "../combat/SummonAction";
@@ -8,7 +11,7 @@ import {SheetView} from "./SheetView";
 import "./players.css";
 
 type Pin=NonNullable<CombatEntity["player_sheet"]>;
-type Props={world:string;pin:Pin}&ActionProps;
+type Props={spend?:Spend;world:string;pin:Pin}&ActionProps;
 export function CombatPlayerSheet(props:Props){
   return <Pinned key={JSON.stringify([props.world,props.pin,props.actor.id])} {...props}/>;
 }
@@ -29,10 +32,12 @@ function Pinned({world,pin,...action}:Props){
     </SheetView></div>;
 }
 
-function CombatSpells(props:ActionProps&{world:string;catalog:Catalog;record:Snapshot}){
+function CombatSpells(props:ActionProps&{spend?:Spend;world:string;catalog:Catalog;record:Snapshot}){
   const {world,catalog,record}=props;
   const [saved,set]=useState<SavedReading|null>();
   const [result,offer]=useState<Capability>();
+  const [card,update]=useState<SaveCard|null>(null);
+  const supported=!!props.spend;
   const [failed,fail]=useState(false);
   useEffect(()=>{
     const controller=new AbortController();
@@ -40,17 +45,24 @@ function CombatSpells(props:ActionProps&{world:string;catalog:Catalog;record:Sna
     void readCharacter(world,catalog,record,false,signal).then(data=>{
       if(!signal.aborted)set(data);
     }).catch(()=>{if(!signal.aborted){set(null);fail(true);}});
+    if(supported)void stagedOffer(world,catalog,record,signal).then(value=>{
+      if(!signal.aborted)update(value);
+    }).catch(()=>{if(!signal.aborted)fail(true);});
     void companion(world,catalog,record,signal).then(data=>{
       if(!signal.aborted)offer(data);
     }).catch(()=>{if(!signal.aborted)fail(true);});
     return ()=>controller.abort();
-  },[world,catalog,record]);
+  },[world,catalog,record,supported]);
   const reading=saved?.reading;
   const bound=result&&'occurrence' in result&&reading?.interpretation.review==='accepted'&&
     reading.interpretation.version===result.version?result:null;
+  const live=reading?.interpretation.review==='accepted'&&card?.version===reading.interpretation.version?card:null;
   return <>
+    {live&&<div className="pc-line">{live.pool.label} · Level {live.pool.level} <b>{live.remaining??'?'}/{live.pool.capacity} slots</b></div>}
     {saved!==undefined&&<Spells reading={reading} raw={record.sheet.spellcasting}
-      action={id=>bound&&bound.occurrence===id?dismiss=>'gaps' in bound?
+      description={id=>live?.occurrence===id?live.description:undefined}
+      action={id=>live&&live.occurrence===id&&props.spend?dismiss=>
+        <StagedCast {...props} spend={props.spend!} card={live} dismiss={dismiss}/>:bound&&bound.occurrence===id?dismiss=>'gaps' in bound?
         <p>Check {Object.keys(bound.gaps).join(', ')} in Players.</p>:
         <SummonAction {...props} offer={bound} dismiss={dismiss}/>:undefined}/>}
     {failed?<p role="alert">Sheet actions unavailable. Reopen to retry.</p>:

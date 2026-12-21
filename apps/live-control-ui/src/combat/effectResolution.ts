@@ -33,7 +33,11 @@ export function canEndDirectly(draft: AnyCombatDraft, item: OngoingEffect) {
 }
 
 export function endEffect<D extends AnyCombatDraft>(draft: D, id: string): D {
-  return settleExpired(removeBranch(draft, id));
+  const item=draft.effects?.active.find(e=>e.id===id);
+  const next=removeBranch(draft,id);
+  if(item?.stages && item.owner_id && !next.effects?.active.some(e=>e.owner_id===item.owner_id))
+    return settleExpired(removeBranch(next,item.owner_id));
+  return settleExpired(next);
 }
 
 function removeBranch<D extends AnyCombatDraft>(draft: D, id: string): D {
@@ -71,6 +75,12 @@ function positive(amount: number) {
 
 /** Called only for an explicit damage event, never for an HP field correction. */
 export function damageCheck<D extends AnyCombatDraft>(draft: D, actorId: string, amount: number): D {
+  for(const item of draft.effects?.active??[]){
+    if(item.stages?.ends_on_damage&&item.target_ids.includes(actorId)){
+      positive(amount);
+      draft=endEffect(draft,item.id);
+    }
+  }
   const state = draft.effects;
   const focus = state?.active.find(item => item.concentration && item.source_id === actorId);
   if (!state || !focus || expiredIds(state.active).has(focus.id)) return draft;
@@ -151,6 +161,18 @@ export function resolvePrompt<D extends AnyCombatDraft>(draft: D, id: string, de
     return settleExpired(action === 'damage' ? damageCheck(changed, actor.id, value!) : changed);
   }
   const base = withEffects(draft, updated);
+  if(parent.stages){
+    if(result==='skipped')throw Error('Resolve the saving throw or end this effect.');
+    if(result==='success')return endEffect(base,parent.id);
+    const first=parent.stages.phase==='first';
+    const active=updated.active.map((e):OngoingEffect=>e.id!==parent.id?e:{
+      ...e,name:first?parent.stages!.initial:parent.stages!.final,
+      stages:{...parent.stages!,phase:first?'repeat':'final'},
+      ...(first&&base.schema==='dmb_combat_encounter_draft_v1'&&base.active_turn_entity_id===row.actor_id?
+        {end_queued_for:row.actor_id}:{})
+    });
+    return settleExpired(withEffects(base,{...updated,active}));
+  }
   const ends = row.instruction_index === null ? result === 'failure'
     : result === 'success' && parent.instructions[row.instruction_index].ends_on_success;
   return settleExpired(ends ? endEffect(base, parent.id) : base);

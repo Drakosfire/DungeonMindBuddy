@@ -609,3 +609,53 @@ def test_effect_check_survives_save_conflict_and_reopen(client):
     reopened = api.get(path, params=scope).json()["draft"]
     assert reopened["effects"] == effects
     assert reopened["entities"][0]["hp"] == 16
+
+
+def test_shared_pool_atomic_save_and_stale_spend(client, monkeypatch):
+    from uuid import uuid4
+    from application_state import player_sheets as sheets
+    from apps.live_control_server.services import live_pool as pools, native_graph_explorer as graph
+    http, _ = client
+    operation = uuid4()
+    scope = sheets.Scope(world_id="elderwyld", native_world_id="native")
+    sheets.append(scope, pc_id="pc", expected=0, operation_id=operation,
+                  sheet=sheets.Sheet(name="Caster", level=6, extraction="manual"), pdf=b"%PDF-test")
+    monkeypatch.setattr(graph, "_resolve_binding", lambda world: {"native_world_id": "native"})
+    monkeypatch.setattr(pools.storage, "_history", lambda *a: True)
+    monkeypatch.setattr(pools, "bind", lambda pair: dict(version="a"*64, name="Test", save="Will", dc=15, rounds=10, initial="A", final="B", ends_on_damage=True, pool=dict(id="pool", capacity=2)))
+
+    def save(record, draft):
+        return http.put("/api/live/combat/encounters/"+record["encounter_id"], params={"world_id":"elderwyld"},
+                        json=dict(expected_revision=record["revision"], draft=draft))
+
+    def opened():
+        encounter = _create(http)
+        actor = dict(id="x", name="Caster", order=1, team="pc", source="manual",
+                     player_sheet=dict(native_world_id="native", pc_id="pc", revision=1,
+                                       operation_id=str(operation), initiative_bonus=None))
+        result = save(encounter, dict(encounter["draft"], entities=[actor]))
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    first, other = opened(), opened()
+    receipt = dict(native="native", pc="pc", pool="pool", actor="x", reading="a"*64,
+                   sequence=1, starting=2, remaining=1, operation="cast")
+    assert save(first, dict(first["draft"], pools=[receipt])).status_code == 409
+    root = dict(id="r", name="Test", source_id="x", target_ids=[], summon_ids=[], owner_id=None,
+                concentration=True, rounds_left=10, notes="", instructions=[])
+    step = dict(action="save", timing="end", whose="target", instruction="Will", amount="", dc=15,
+                ends_on_success=True)
+    child = dict(root, id="c", owner_id="r", concentration=False, target_ids=["x"], instructions=[step],
+                 stages=dict(phase="first", initial="A", final="B", ends_on_damage=True))
+    prompt = dict(id="p", effect_id="c", actor_id="x", instruction_index=0, damage=None,
+                  dc=15, amount="", instruction="Will")
+    effects = dict(active=[root, child], pending=[prompt], recent=[], review_summons=[], cursor=0, processed=0)
+    saved = save(first, dict(first["draft"], pools=[receipt], effects=effects))
+    assert saved.status_code == 200, saved.text
+    assert save(other, dict(other["draft"], pools=[receipt], effects=effects)).status_code == 409
+    restored = dict(receipt, operation="rest", sequence=2, starting=1, remaining=2)
+    assert save(other, dict(other["draft"], pools=[restored])).status_code == 200
+    assert save(saved.json(), dict(saved.json()["draft"], title="After rest")).status_code == 200
+    pin = pools.storage.Pin(world_id="elderwyld", native_world_id="native", pc_id="pc",
+                            revision=1, owner_id="owner")
+    assert pools.inspect_pool(pin, operation)["remaining"] == 2

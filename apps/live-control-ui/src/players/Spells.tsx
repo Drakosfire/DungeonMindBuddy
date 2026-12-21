@@ -30,7 +30,8 @@ export function occurrences(spans:Reading['evidence']['spans']):Row[]{
   });
 }
 
-export function Spells({reading,raw,action}:{reading?:Reading;raw:string;
+export function Spells({reading,raw,action,description}:{reading?:Reading;raw:string;
+  description?:(id:string)=>string|undefined;
   action?:(id:string)=>((dismiss:()=>void)=>ReactNode)|undefined}){
   const rows=occurrences(reading?.evidence.spans??[]);
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
@@ -40,7 +41,7 @@ export function Spells({reading,raw,action}:{reading?:Reading;raw:string;
     <h3>Spells</h3>
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map(spell=>
-      <SpellRow key={spell.id} spell={spell} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
+      <SpellRow key={spell.id} spell={{...spell,rules:description?.(spell.id)}} action={spell.ambiguous?undefined:action?.(spell.id)}/>):
       lines.filter(line=>!header(line)).map((name,i)=><SpellRow key={i} spell={{name}}/>)}
     {!!rows.length&&raw&&<details><summary>Recorded spellcasting</summary><div className="pc-lines">{raw}</div></details>}
   </section>;

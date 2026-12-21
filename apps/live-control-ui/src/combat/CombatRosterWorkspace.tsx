@@ -18,9 +18,10 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({playerWorld, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+export function CombatRosterWorkspace({playerWorld, spend, commit, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
   playerWorld?: string;
   commit?: Commit;
+  spend?: import('./stagedSave').Spend;
   visibilityKey?: string;
   undo?: ReactNode;
   footer?: ReactNode;
@@ -100,7 +101,7 @@ export function CombatRosterWorkspace({playerWorld, commit, draft, renderRow, co
       <div><strong>{selected.name}</strong><p>{card ? card.kind+' · '+card.source : pin ? 'Player sheet v'+pin.revision : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
       {!snapshot && controls}
     </header>
-    {pin && playerWorld ? <CombatPlayerSheet key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
+    {pin && playerWorld ? <CombatPlayerSheet spend={spend} key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin} actor={selected} draft={draft} commit={commit} close={close}/>
       : card ? <Lines lines={card.lines}/>
       : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>

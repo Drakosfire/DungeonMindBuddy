@@ -312,7 +312,24 @@ class CombatGroup(BaseModel):
     collapsed: bool = False
 
 
+class PoolReceipt(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    native: str = Field(min_length=1, max_length=256)
+    pc: str = Field(min_length=1, max_length=256)
+    pool: str = Field(min_length=1, max_length=80)
+    actor: str = Field(min_length=1, max_length=128)
+    reading: str = Field(pattern="^[0-9a-f]{64}$")
+    sequence: int = Field(ge=1, le=2147483647)
+    remaining: int = Field(ge=0, le=999)
+    operation: Literal["cast", "rest", "set"]
+    starting: int = Field(ge=0, le=999)
+
+    def key(self):
+        return self.native, self.pc, self.pool
+
+
 class CombatEncounterDraft(BaseModel):
+    pools: list[PoolReceipt] = Field(default_factory=list, max_length=256, exclude_if=lambda v: not v)
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     schema_: Literal["dmb_combat_encounter_draft_v1"] = Field(
@@ -337,6 +354,8 @@ class CombatEncounterDraft(BaseModel):
 
     @model_validator(mode="after")
     def _references_resolve(self) -> CombatEncounterDraft:
+        if len({r.key() for r in self.pools}) != len(self.pools):
+            raise ValueError("Duplicate pool receipt")
         ids = [entity.id for entity in self.entities]
         if len(ids) != len(set(ids)):
             raise ValueError("combatant IDs must be unique")

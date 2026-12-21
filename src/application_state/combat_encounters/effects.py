@@ -33,7 +33,15 @@ class EffectInstruction(_State):
         return self
 
 
+class SaveStages(_State):
+    phase: Literal["first", "repeat", "final"]
+    initial: Label
+    final: Label
+    ends_on_damage: bool
+
+
 class OngoingEffect(_State):
+    stages: SaveStages | None = Field(default=None, exclude_if=lambda value: value is None)
     id: Identity
     name: Label
     source_id: Identity
@@ -204,6 +212,11 @@ class EncounterEffects(_State):
                 seen.add(owner)
                 owner = effects[owner].owner_id
 
+        for effect in self.active:
+            if effect.stages and (not effect.owner_id or len(effect.target_ids) != 1
+                                  or len(effect.instructions) != 1 or effect.instructions[0].action != "save"
+                                  or not effects[effect.owner_id].concentration):
+                raise ValueError("Invalid staged save")
         if self.cursor > self.processed:
             raise ValueError("Unprocessed turn cursor")
         ids = [row.id for row in (*self.pending, *self.recent)]

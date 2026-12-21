@@ -361,7 +361,8 @@ def _result(pair):
 def reading(request: Request, response: Response, world_id: str, pc_id: str,
             revision: int, native_world_id: str, binding_version: int,
             version: Digest | None = None, base: Digest | None = None,
-            companion_operation: UUID | None = None, expected_reading: Digest | None = None):
+            companion_operation: UUID | None = None, expected_reading: Digest | None = None,
+            pool_operation: UUID | None = None):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (principal, scope, current):
         try:
@@ -370,6 +371,9 @@ def reading(request: Request, response: Response, world_id: str, pc_id: str,
         except ValidationError:
             raise HTTPException(422, "Invalid reading identity.") from None
         pin = _pin(scope, principal, current, body)
+        if pool_operation is not None:
+            from apps.live_control_server.services.live_pool import inspect_pool
+            return inspect_pool(pin, pool_operation)
         if companion_operation is not None:
             from apps.live_control_server.services.character_binding import load_binding
             from apps.live_control_server.services.companion_provider import construct
