@@ -1,5 +1,54 @@
 # Buddy benchmark families
 
+## Find a score or choose a benchmark
+
+From the Buddy root, run `python -m evals.families.scorecard` for the nine
+families and their suite names. Append a family code to print a JSON card.
+For example, `python -m evals.families.scorecard B01` reports creative
+judgments, related families, protocols, evidence, historical cases and
+registrations. This command validates the catalog offline. It starts no jobs.
+
+Each of the [41 suite entries](suites.psv) gives the primary family, key,
+unit of assessment, fixture or definition, entry point, grading reference
+and acceptance check. Paths start in evals. A protocol or supporting module
+can be the entry point for a workflow requiring a reviewed launcher. Use the
+original pinned checkout for historical work. The date on a score identifies
+a report, never a qualification of the current checkout. Scores are manually
+transcribed from hash-checked reports. The command cannot regrade private
+evidence. A missing comparable baseline remains an explicit gap.
+
+### Measurement boundaries · 21 December 2026
+
+- [Creative Partner](../creative_partner/v1/baseline-2026-12-21.md) measures
+  supplied context. Keep, Edit and Replace partition 28 responses. Pairs
+  and arc endings reuse those replies. Human preference is unmeasured.
+- [Paired](../think_with_me/pi-slice-three-pair-2026-12-21.md) covers 20
+  original Sends on each release. The ten diagnostic readings per arm and
+  five contrasts per arm reuse the same answers. Retain the unknown grade.
+- [Supplemental](../think_with_me/pi-read-loop-2026-12-21.md) adds 52 recall,
+  four attribution and three bridge Sends on Slice 3 only. Together with the
+  paired schedule this preserves 99 original Sends. Reuse failed eight
+  positions directly and two through sequence vetoes. Three Adventure demos
+  sit outside this schedule. Earlier fixture notes saying unmeasured predate
+  this report. Local operator evidence cannot qualify hosted access.
+- B03–B09 have no common new release baseline here. Keep historical reports,
+  including incomplete and failed attempts. Never average across suites.
+
+### Retirement review
+
+Use the cards instead of choosing an experiment by launcher filename.
+Keep the old entry points for replay. No deletion passed dependency review.
+
+| Retain | Reason |
+|---|---|
+| twm_integrated, twm_pi, twm_world and twm_veto | The frozen products and their activation boundaries differ. twm_slices still imports schema validation from twm_integrated. |
+| twm_slice_build and twm_slices | Creative Partner baseline imports the inventory helper. The registered paired harness owns original Send accounting. |
+| twm_action, twm_addition, twm_wire and twm_screen | Action comparison still depends on opening construction and wire checks. |
+| twm_memory, twm_advice and twm_roles | Distinct interventions with historical evidence and no permission to repeat. |
+| Earlier MPNet and mounted variants | Retired from routine selection. Keep raw settings, unmatched rows and original thresholds. |
+| Recovery and permission controls | Preserve stopped comparisons and worker-loss controls even when newer runs completed. |
+
+
 Choose a product question first. Run `python -m evals.families.inventory`
 from the repository root to list the nine families. Append a code such as
 `B03` for a JSON inventory with provenance and original denominators.

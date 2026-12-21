@@ -49,3 +49,45 @@ def test_registration_identity_and_provenance():
     )
     assert sorted(map(len, records.values())) == [1, 4]
     assert {k for k, _ in records} == {"buddy-demo"}
+
+
+def test_complete_family_scorecards():
+    from evals.families.scorecard import cards
+
+    reports = cards()
+    assert len(reports) == 9
+    assert sum(len(card["history"]) for card in reports.values()) == 153
+    assert sum(len(card["registrations"]) for card in reports.values()) == 50
+    suites = {row["id"]: row for card in reports.values() for row in card["suites"]}
+    assert len(suites) == 41
+    assert {key for key, row in suites.items() if "metrics" in row} == {
+        "partner",
+        "paired",
+        "bridge",
+        "recall",
+        "attribution",
+        "adventure-demo",
+    }
+    assert suites["paired"]["metrics"]["slice3_creative_unknown"] == dict(
+        count=1, out_of=10
+    )
+    assert suites["recall"]["metrics"]["strict_reuse"] == dict(count=0, out_of=10)
+    assert suites["partner"]["metrics"]["intact_pairs"] == dict(count=3, out_of=8)
+
+
+def test_drift_and_missing_evidence(monkeypatch):
+    from copy import deepcopy
+    from evals.families import scorecard as sc
+
+    for key, metric, bad in (
+        ("recall", "passed", (30, 53)),
+        ("bridge", "passed", (4, 3)),
+        ("partner", "edit", (6, 28)),
+    ):
+        measures = deepcopy(sc.MEASURES)
+        measures[key][1][metric] = bad
+        with pytest.raises(ValueError):
+            sc.validate(measures)
+    monkeypatch.setitem(sc.PINS, sc.PAIRED, "bad")
+    with pytest.raises(ValueError, match="changed evidence"):
+        sc.cards()
