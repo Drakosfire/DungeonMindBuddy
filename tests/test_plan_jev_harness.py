@@ -2106,6 +2106,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
     assert work.get("requested_result") == ("develop_in_chat" if creative_work else None)
+    if evidence == "direct" and surface == "workspace":
+        from application_state.agent_conversation.native_writer import _input_frames
+        packet = json.loads(wire.calls[0].content)
+        for value in ([None, "use_action"] if creative_work else ["develop_in_chat"]):
+            altered = dict(work, requested_result=value)
+            if value is None:
+                del altered["requested_result"]
+            packet["input"][0]["content"] = json.dumps(altered)
+            with pytest.raises(ValueError, match="World discussion (result differs|requires its exact)"):
+                _input_frames(packet, turn.graph_context_execution, "dmb_world_discussion_v1")
     if not wants_draft:
         assert work.get("current_draft") == draft
     else:
@@ -3063,6 +3073,17 @@ def test_world_revision_uses_shared_source_and_reply_votes():
         suggestion_vote = typed_result(answers={**vote.answers, "requested_work":ChoiceDecisionAnswer(
             selected=ADVENTURE_EDIT, probabilities={ADVENTURE_EDIT:1.})})
         assert selected_world_action(suggestion, suggestion_vote) == (ADVENTURE_EDIT if relation == "new_topic" else None)
+        from application_state.agent_conversation.jev_retrieval_contract import creative_response
+        current = suggestion.model_copy(update={"result_format": "chat_or_action", "world_opening_version": "v4"})
+        assert {q.name for q in prepare_decision(current).questions} == {
+            "requested_work", "requested_result", "revision_reply", "revision_source"}
+        for outcome in ("use_action", "develop_in_chat"):
+            combined = typed_result(answers={**suggestion_vote.answers,
+                "requested_result":ChoiceDecisionAnswer(selected=outcome)})
+            decode_selection(current, combined)
+            fresh = relation == "new_topic"
+            assert selected_world_action(current, combined) == (ADVENTURE_EDIT if fresh and outcome == "use_action" else None)
+            assert bool(creative_response(current, combined)) == (fresh and outcome == "develop_in_chat")
         from application_state.agent_conversation.jev_retrieval_contract import selected_saved_origin
         saved_vote = typed_result(answers={**vote.answers,
             "requested_work":ChoiceDecisionAnswer(selected="read_saved_work")})
