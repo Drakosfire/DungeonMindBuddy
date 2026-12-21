@@ -1,0 +1,9 @@
+.spell-entry button.spell-name[type=button] {
+  display:flex; align-items:baseline; gap:.4em; justify-content:flex-start;
+  text-align:left; width:100%; padding:.23em .35em; background:transparent;
+  border:0; border-radius:4px; color:inherit; font:inherit; cursor:pointer;
+}
+.spell-entry button.spell-name:hover,.spell-entry button.spell-name[aria-expanded=true] {background:color-mix(in srgb,currentColor 9%,transparent)}
+.spell-name span {color:var(--accent,#dca74a)}
+.spell-name small {margin-left:auto;opacity:.8;text-align:right}
+.spell-inspection {margin:.15em .35em .6em;padding:.3em .7em;border-left:2px solid currentColor;overflow-wrap:anywhere}

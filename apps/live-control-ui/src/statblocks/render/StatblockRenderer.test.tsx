@@ -156,6 +156,11 @@ describe("StatblockRenderer", () => {
     expect(screen.getByText(/Group L3/)).toBeTruthy();
     expect(screen.getByText(/Fear/)).toBeTruthy();
     expect(screen.getByText(/1× spell_charge/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"Fear"}));
+    expect(screen.getByText("Checking citation…")).toBeTruthy();
+    cleanup();
+    render(<StatblockRenderer candidate={withDefinition({}, [spellcasting])} chrome="campaign" />);
+    expect(screen.getByRole("button",{name:"Fear"})).toBeTruthy();
   });
 
   it("renders legendary/lair structured regions", () => {
@@ -388,4 +393,18 @@ it("links usage-only resources without assuming an amount",async()=>{
     ruleElements:[{...rule,costs:[],usage:{...rule.usage,resourceKey:"heat"}}]});
   expect(model.interpretation.links).toMatchObject([{kind:"uses",to:"pool/heat",facts:[]}]);
   expect(model.evidence.spans.find(s=>s.id==="pool/heat")?.text).toContain("Clear on docking.");
+});
+
+import {reference} from '../../spells/reference';
+it('pins exact citations and keeps same-name references separate',async()=>{
+  const spell={name:'Hex',source:'PHB-2024 285'};
+  const result=await reference(spell);
+  expect(result.status).toContain('PHB 2024');
+  expect(result.excerpt?.primary).toBe(false);
+  expect((await reference({name:'Hex'})).status).toContain('Multiple');
+  expect((await reference({...spell,source:'PHB-2014 285'})).status).toContain('unverified');
+  expect((await reference({...spell,source:'PHB-2024 280'})).status).toContain('unverified');
+  expect((await reference({...spell,ambiguous:true})).status).toContain('Conflicting');
+  expect((await reference({...spell,source:'SRD 5.2.1'})).excerpt?.primary).toBe(true);
+  expect((await reference({name:'Unknown'})).excerpt).toBeUndefined();
 });

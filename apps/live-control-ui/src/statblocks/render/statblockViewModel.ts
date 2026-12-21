@@ -1,3 +1,4 @@
+import type {Spell} from '../../spells/reference';
 import { homebrewTrait, manualBonus } from "../homebrew";
 import type {
   AbilityScores,
@@ -76,6 +77,7 @@ export type FormattedCost = {
 };
 
 export type FormattedMechanicDetail = {
+  spellGroups?: {label:string;spells:Spell[]}[];
   kind: string;
   lines: string[];
 };
@@ -301,14 +303,14 @@ function formatMechanicDetails(mechanic: RuleElement_Output["mechanic"]): Format
       if (casting.save_dc != null) lines.push(`Save DC: ${casting.save_dc}`);
       if (casting.attack_bonus != null) lines.push(`Spell attack: ${formatModifier(casting.attack_bonus)}`);
       if (casting.caster_level != null) lines.push(`Caster level: ${casting.caster_level}`);
-      for (const group of casting.groups ?? []) {
+      return {kind, lines, spellGroups: (casting.groups ?? []).map(group => {
         const usage = formatUsage(group.usage).summary;
         const level = group.level != null ? `L${group.level}` : "cantrip/special";
         const slots = group.slots != null ? `${group.slots} slots` : "no slot count";
-        const spells = group.spells.map((spell) => spell.name).join(", ") || "(no spells)";
-        lines.push(`Group ${level} · ${slots} · ${usage}: ${spells}`);
-      }
-      break;
+        return {label: `Group ${level} · ${slots} · ${usage}`, spells: group.spells.map(spell => ({
+          name: spell.name, source: spell.source_id, rules: spell.rules_text, context: spell.school ?? undefined
+        }))};
+      })};
     }
     case "passive":
     case "composite": {
