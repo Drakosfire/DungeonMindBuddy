@@ -181,6 +181,48 @@ def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(key, grounded
             NativeRetrievalSelectedV1.model_validate(raw | patch)
 
 
+@pytest.mark.parametrize("origin,proposal", [("plan", "propose_adventure_edit"), ("build", "propose_build_edit")])
+def test_proposal_needs_agreement_before_placement(origin, proposal):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+                question="Which ending fits?", source_authority_status="unavailable", candidates=(),
+                source_revision=None, graph_revision=None, saved_origin=origin, draft_origin=origin,
+                world_opening_version="v4", allowed_operations=("discover_more", "finish_retrieval"))
+    with pytest.raises(ValidationError):
+        c.NativeRetrievalDecisionInputV2(**args, result_format="proposal_v1")
+    old = c.NativeRetrievalDecisionInputV2(**args, suggestion_origin=origin)
+    current = c.NativeRetrievalDecisionInputV2(**args, suggestion_origin=origin, result_format="proposal_v1")
+    assert old.digest != current.digest and "result_format" not in old.model_dump()
+    before, after = map(prepare_decision, (old, current))
+    assert before.state == after.state and before.questions == after.questions[:1]
+    assert [q.name for q in after.questions] == ["requested_work", "requested_result"]
+
+    def vote(work, outcome, work_share=1., action_share=1.):
+        answers = dict(requested_work=ChoiceDecisionAnswer(selected=work, probabilities={work: work_share}))
+        if outcome:
+            answers["requested_result"] = ChoiceDecisionAnswer(selected=outcome, probabilities={
+                "use_action":action_share, "develop_in_chat":1-action_share})
+        return result(answers=answers)
+
+    original = vote(proposal, None)
+    assert c.selected_world_action(old, original) == proposal
+    for parent, bad in [(current, original), (old, vote(proposal, "use_action")), (current, vote(proposal, "other"))]:
+        with pytest.raises(ValueError):
+            decode_selection(parent, bad)
+    for key in (proposal, proposal + "_with_source"):
+        for works, acts, outcome in [(1.,1.,"use_action"), (.5,1.,"use_action"), (1.,.5,"use_action"),
+                                      (1.,0.,"develop_in_chat"), (1.,0.,"answer_in_chat")]:
+            decision = vote(key, outcome, works, acts)
+            assert decode_selection(current, decision).operation == (
+                "finish_retrieval" if key == proposal else "discover_more")
+            assert c.selected_world_action(current, decision) == (key if works > .5 and acts > .5 else None)
+    for key in ("discuss", "read_source", "read_saved_work"):
+        decision = vote(key, "use_action")
+        assert c.selected_world_action(current, decision) is None
+        assert c.selected_saved_origin(current, decision) == (origin if key == "read_saved_work" else None)
+
+
 def request():
     return RetrievalDecisionInput(request_id=uuid4(), parent_attempt_id=uuid4(),
         scope_sha256="a" * 64, revision="graph:1", question="Ground an image of the swamp road near Edge.",

@@ -409,10 +409,18 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
     return menu
 
 
+# Only a second answer in the same opening. It cannot request a read or confer authority.
+WORLD_RESULTS = MappingProxyType({
+    "develop_in_chat": "Develop, correct or continue an idea, invent a possibility, draft prose or recommend a choice in conversation.",
+    "answer_in_chat": "Answer, explain, recall, check facts or acknowledge in conversation.",
+    "use_action": "The GM requests an actual operation, a dedicated preview, a change for review or an editable draft now.",
+})
+
+
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None):
-    """Build one source-blind action question from the owning surface catalog."""
+                           suggestion_origin=None, result_format=None):
+    """Ask about the requested work and, when offering a proposal, its intended result together."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
@@ -450,13 +458,19 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
             "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
             "Use records for actual events. Choose editing or editable drafts only when requested now."
         )
-    return DecisionRequest(
-        provider=PROVIDER, model=MODEL, state=state,
-        questions=(ChoiceDecisionQuestion(
-            name="requested_work", options=tuple(menu), option_descriptions=menu,
-            question=question,
-        ),), max_transport_retries=0,
-    )
+    questions = [ChoiceDecisionQuestion(
+        name="requested_work", options=tuple(menu), option_descriptions=menu, question=question,
+    )]
+    if result_format is not None:
+        if not suggestion_origin or result_format != "proposal_v1":
+            raise ValueError("Result checks require a registered suggestion")
+        questions.append(ChoiceDecisionQuestion(
+            name="requested_result", options=tuple(WORLD_RESULTS), option_descriptions=dict(WORLD_RESULTS),
+            question="What result does the current user want? Reading for context still gives a chat reply. "
+                     "A change to an imagined idea alone stays in chat.",
+        ))
+    return DecisionRequest(provider=PROVIDER, model=MODEL, state=state,
+                           questions=tuple(questions), max_transport_retries=0)
 
 
 def validate_opening_action_wire(expected, raw: bytes) -> None:

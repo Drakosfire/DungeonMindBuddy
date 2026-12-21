@@ -109,6 +109,14 @@ def test_duplicate_workflow_vote_even_if_both_agree():
     proposal = dict(call, provider="openai", provider_attempt_id="proposal", connect_resolution="connect")
     attempt["observations"].append(proposal)
     assert check_run(result, state, audit, ["open"]) == 2
+    menu = offers["one"][0]
+    menu["requested_result"] = ["answer_in_chat", "develop_in_chat", "use_action"]
+    with pytest.raises(AssertionError):
+        check_run(result, state, audit, ["open"])
+    menu["requested_work"].append("propose_build_edit")
+    assert check_run(result, state, audit, ["open"]) == 2
+    menu["requested_work"].pop()
+    del menu["requested_result"]
     attempt["observations"].pop()
     offers["one"][0]["predicate"] = ["patron_of", "captain"]
     with pytest.raises(AssertionError, match="opening election"):
