@@ -92,15 +92,20 @@ async function invoke(start: unknown) {
   const actionsOffered = registered && "actions" in start;
   const responsesOffered = registered && "responses" in start;
   const revisionOffered = registered && "objective" in start;
-  fields(start, "phase", "messages", ...(responsesOffered ? ["responses"] : []),
+  const resumed = !!start && typeof start === "object" && "resume" in start;
+  fields(start, "phase", "messages", ...(resumed ? ["resume"] : []), ...(responsesOffered ? ["responses"] : []),
     ...(revisionOffered ? ["objective"] : []), ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
-  if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
-  if (world !== (start.phase === "world") || (world && named)) throw Error();
-  let phase = start.phase;
-  if (!Array.isArray(start.messages) || !(start.messages.length % 2)) throw Error();
+  if (Number(world) + Number(resumed) + Number(named) !== 1
+      || start.phase !== (world ? "world" : resumed ? "resume" : "decide")) throw Error();
+  if (!Array.isArray(start.messages) || !start.messages.length || (!resumed && !(start.messages.length % 2))) throw Error();
+  const last = start.messages.length - 1;
   const prompts: Message[] = start.messages.map((entry, index) => {
     fields(entry, "role", "content");
-    if (entry.role !== (index % 2 ? "assistant" : "user") || typeof entry.content !== "string") throw Error();
+    // Historical grants may retain an incomplete exchange. Bind the exact speaker
+    // sequence without synthesizing a partner or weakening a fresh opening.
+    if (typeof entry.content !== "string" || (resumed
+        ? entry.role !== "user" && (entry.role !== "assistant" || index === last)
+        : entry.role !== (index % 2 ? "assistant" : "user"))) throw Error();
     return entry.role === "user" ? { role: "user", content: entry.content, timestamp: 0 }
       : assistant([{ type: "text", text: entry.content }], "stop");
   });
@@ -134,7 +139,7 @@ async function invoke(start: unknown) {
   function offeredTool(offer: unknown): AgentTool {
     fields(offer, "name", "description", "choices");
     const { name, description, choices } = offer;
-    if ((!world && phase !== "decide") || typeof name !== "string" || typeof description !== "string"
+    if (typeof name !== "string" || typeof description !== "string"
       || !choices || typeof choices !== "object" || Array.isArray(choices)) throw Error();
     const properties = Object.entries(choices).map(([field, values]) => {
       if (!Array.isArray(values) || !values.length || values.some(v => typeof v !== "string")) throw Error();
@@ -178,8 +183,8 @@ async function invoke(start: unknown) {
     };
   }
 
-  if (world) {
-    const menu = start.menu;
+  {
+    const menu = world ? start.menu : ["discuss"];
     if (!Array.isArray(menu) || !menu.includes("discuss") || menu.some(k => typeof k !== "string" || !k)
         || new Set(menu).size !== menu.length) throw Error();
     const reads = registered ? start.reads : [];
@@ -225,6 +230,7 @@ async function invoke(start: unknown) {
         async execute() {
           try {
             const result = await ask("read", binding);
+            if (resumed) return {content:[],details:result};
             fields(result, "observation", "offers");
             const {observation, offers} = result;
             if (typeof observation !== "string" || !observation || !Array.isArray(offers)) throw Error();
@@ -331,18 +337,46 @@ async function invoke(start: unknown) {
       },
     };
     const withDialogue = registered && prompts.length > 1;
-    const initialTools = reads.map(k => readTool(k));
+    // A frozen attempt exposes only its outstanding ballot or revision.
+    // A closed grant cannot supply a replacement opening or fresh permissions.
+    let allowed: string[] = [];
+    function resumeTools(result: unknown): AgentTool[] {
+      fields(result, "offers", "basis", "objective");
+      const {offers, basis, objective} = result;
+      const valid = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+      if (!Array.isArray(offers) || offers.some(o => !["select_candidates","discover_more","finish_retrieval"].includes(o))
+          || new Set(offers).size !== offers.length || (objective !== null && !valid(objective))
+          || (offers.length ? (!valid(basis) || objective !== null) : basis !== null)) throw Error();
+      if (basis !== null) {
+        if (seen.has(basis as string)) throw Error();
+        seen.add(basis as string);
+      }
+      allowed = offers;
+      revising = objective !== null;
+      stage = revising ? "revision" : offers.length ? "choose" : "revision_write";
+      return revising ? [resolveRevision] : offers.map(k => readTool(k));
+    }
+    const pairs = textEntries(prompts).map(m => [m.role, m.content]);
+    const initialTools = resumed ? resumeTools(start.resume) : reads.map(k => readTool(k));
+    if (resumed) binding = digestOf([pairs, start.resume]);
+    if (named) {
+      activeTools = [offeredTool(start.offer)];
+      next = chained ? offeredTool(start.nextOffer) : undefined;
+      if (next?.name === activeTools[0].name) throw Error();
+      offerDigest = digestOf(pairs);
+      stage = "arguments";
+      initialTools.push(...activeTools);
+    }
     if (revisionOffered) initialTools.push(resolveRevision);
     if (withDialogue) initialTools.push(conversation);
     if (proposals.length) initialTools.push(placement);
     initialTools.push(...actions.map(actionTool));
     if (new Set(initialTools.map(t => t.name)).size !== initialTools.length) throw Error();
     let admitted: ReturnType<typeof textEntries> | undefined;
-    let allowed: string[] = [];
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
       model, toolExecution: "sequential",
       prepareNextTurn: async ({context, toolResults}) => {
-        if (activeAction && continuation) {
+        if ((named || activeAction) && continuation) {
           stage = "arguments";
           activeTools = continuation;
           continuation = undefined;
@@ -367,6 +401,7 @@ async function invoke(start: unknown) {
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
+          if (resumed) return {context:{...context, tools:resumeTools(result)}};
           allowed = result.offers;
           settledBatch = false;
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
@@ -390,8 +425,8 @@ async function invoke(start: unknown) {
             stage = "done";
             return {action:"end"};
           }
-          if (activeAction) {
-            if (stage !== "arguments" && toolResults[0].toolName !== actionName(activeAction)) throw Error();
+          if (named || activeAction) {
+            if (!named && activeAction && stage !== "arguments" && toolResults[0].toolName !== actionName(activeAction)) throw Error();
             if (continuation) return {action:"continue"};
             stage = "done";
             return {action:"end"};
@@ -442,7 +477,8 @@ async function invoke(start: unknown) {
       } else if (stage === "arguments") {
         const pairs = textEntries(context.messages).map(m => [m.role,m.content]);
         const result = await ask("decide", evidence ? digestOf([pairs,evidence]) : offerDigest);
-        if (result && typeof result === "object" && "owner" in result) {
+        if (named && result === "declined") stage = "done";
+        else if (result && typeof result === "object" && "owner" in result) {
           checkReceipt(result);
           if (result.outcome !== "declined") throw Error();
           stage = "done";
@@ -477,7 +513,7 @@ async function invoke(start: unknown) {
         if (typeof operation !== "string" || !allowed.includes(operation)
             || typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)) throw Error();
         binding = digestOf([binding, result]);
-        if (operation === "finish_retrieval") stage = revising ? "revision" : "reply";
+        if (!resumed && operation === "finish_retrieval") stage = revising ? "revision" : "reply";
         else {
           settledBatch = operation === "select_candidates";
           call = operation;
@@ -496,84 +532,7 @@ async function invoke(start: unknown) {
     return;
   }
 
-  let reassessing = false;
-  const acquire: AgentTool = {
-    name: "apply_selection", label: "Apply selection", description: "Apply the last authorized decision",
-    parameters: obj({}), replay: "never",
-    async execute() {
-      try {
-        const next = await ask("apply");
-        if (next !== "decide" && next !== "write") throw Error();
-        if (reassessing && next !== "write") throw Error();
-        phase = next;
-        return { content: [], details: undefined };
-      } catch (error) {
-        // Pi normally turns tool errors into a new model turn. Fence it out.
-        controller.abort(error);
-        throw error;
-      }
-    },
-  };
-  let tools = [named ? offeredTool(start.offer) : acquire];
-  next = chained ? offeredTool(start.nextOffer) : undefined;
-  if (next?.name === tools[0].name) throw Error();
-  let written = false;
-  await runAgentLoop(prompts, { messages: [], tools }, {
-    model, toolExecution: "sequential",
-    // The host holds evidence and the authorized candidate set. Keep Pi's
-    // synthetic tool declarations, local calls and results out of that dialogue.
-    transformContext: async messages => named ? messages.filter(m => m.role !== "system") : messages.filter(m => m.role === "user"
-      || (m.role === "assistant" && m.stopReason === "stop")),
-    convertToLlm: messages => messages,
-    finishTurn: async ({ toolResults }) => {
-      controller.signal.throwIfAborted();
-      if (toolResults.some(t => t.isError)) throw Error();
-      if (named && !continuation) {
-        written = true;
-        return { action: "end" };
-      }
-    },
-    prepareNextTurn: async ({context}) => {
-      if (!continuation) return;
-      tools = continuation;
-      continuation = undefined;
-      return {context: {...context, tools}};
-    },
-  }, async () => {}, controller.signal, async (_, context) => {
-    if (written) throw Error();
-    const stream = createAssistantMessageEventStream();
-    // Only the original dialogue crosses the host boundary. Prior local
-    // calls and tool results are carried by Pi, never serialized as user text.
-    const dialogue = (named ? prompts : context.messages).map(m => {
-      if (m.role === "user" && typeof m.content === "string") return [m.role, m.content];
-      if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
-        return [m.role, m.content[0].text];
-      throw Error();
-    });
-    const digest = digestOf(evidence ? [dialogue, evidence] : dialogue);
-    const result = await ask(phase, digest);
-    let tool = tools[0];
-    let args = {};
-    if (named && result !== "declined") {
-      fields(result, "name", "arguments");
-      const selected = tools.find(t => t.name === result.name);
-      if (!selected || !result.arguments || typeof result.arguments !== "object"
-        || Array.isArray(result.arguments)) throw Error();
-      tool = selected;
-      args = result.arguments;
-    } else if (named) {
-      written = true;
-    } else if (phase === "write" && result === "reassess" && !reassessing) {
-      reassessing = true;
-    } else if (result !== (phase === "decide" ? "selected" : "written")) throw Error();
-    written ||= result === "written";
-    const reason = written ? "stop" : "toolUse";
-    const message = assistant(written ? [] :
-      [{ type: "toolCall", id: String(sequence), name: tool.name, arguments: args }], reason);
-    stream.push({ type: "done", reason, message });
-    return stream;
-  });
-  if (!written) throw Error();
+
 }
 
 async function serve() {

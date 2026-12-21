@@ -412,6 +412,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         if rounds is not None:
             await rounds.close()
         await compare(adapter, opening, transport=transport, api_key=api_key)
+        return dict(selection=sha256(adapter.fence.turn.graph_context_execution.events[-1].model_dump_json().encode()).hexdigest())
 
     async def deliver(project=None, resolve_target=None):
         if rounds is not None:
@@ -527,72 +528,78 @@ async def _serve_offers(worker, action, question, measure, pairs, digest):
         return outcome, completed
 
 
+_RESUME_EVENTS = ("choose", "revision", "revision_write")
+
+
+def _continuation(rounds, revision):
+    """Expose facts about outstanding authority. Pi selects the next tool."""
+    current = rounds.current if rounds is not None else None
+    objective = revision() if current is None else None
+    return dict(offers=list(current.parent.allowed_operations) if current is not None else [],
+                basis=current.parent.digest if current is not None else None,
+                objective=sha256(objective.model_dump_json().encode()).hexdigest() if objective is not None else None), objective
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
     messages = _messages(dialogue, question)
     pairs = [[item["role"], item["content"]] for item in messages]
     digest = sha256(_encode(pairs)).hexdigest()
-    def next_step():
-        if rounds is not None and rounds.current is not None:
-            return "decide", None
-        opening = revision()
-        return ("decide", opening) if opening else ("write", None)
-
-    phase, opening = next_step()
     if action is not None:
-        if rounds is not None or opening or write is not None:
+        if rounds is not None or revision() or write is not None:
             raise ValueError("A named action owns its decision and result")
-        phase = "decide"
-    next_offer = getattr(action, "next_offer", None)
-    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {}),
-                     **({"nextOffer": next_offer} if next_offer else {})})
-    if len(start) > 1024 * 1024:
+        next_offer = getattr(action, "next_offer", None)
+        start = dict(phase="decide", messages=messages, offer=action.offer,
+                     **({"nextOffer": next_offer} if next_offer else {}))
+    else:
+        state, objective = _continuation(rounds, revision)
+        start = dict(phase="resume", messages=messages, resume=state)
+        digest = sha256(_encode([pairs, state])).hexdigest()
+    payload = _encode(start)
+    if len(payload) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     with _lease() as worker:
         with measure("pi_start"):
-            worker.exchange(start, phase, digest)
-        if action:
-            try:
+            event = worker.exchange(payload, "decide" if action else _RESUME_EVENTS, digest)
+        try:
+            if action is not None:
                 status, result = await _serve_offers(worker, action, question, measure, pairs, digest)
-            except BaseException as exc:
-                _stop(worker, exc)
-                raise
-            _acknowledge(worker, {"outcome": status} if status else "declined", measure)
-            return result
-        while phase == "decide":
-            try:
-                if opening:
-                    await resolve(opening)
-                else:
-                    await rounds.decide()
-            except BaseException as exc:
-                _stop(worker, exc)
-                raise
-            with measure("pi_selection"):
-                worker.reply("selected", "apply")
-            try:
-                if not opening:
-                    rounds.apply()
-            except BaseException as exc:
-                _stop(worker, exc)
-                raise
-            phase, opening = ("write", None) if opening else next_step()
-            with measure("pi_next_turn"):
-                worker.reply(phase, phase, digest)
-        else:
-            try:
-                completed = await write()
+                _acknowledge(worker, {"outcome": status} if status else "declined", measure)
+                return result
+            while event == "choose":
+                current = rounds.current
+                if current is None or not state["offers"] or current.parent.digest != state["basis"]:
+                    raise PiUnavailable("No matching retrieval offer")
+                await rounds.decide()
+                selection = current.selection_event
+                if rounds.current is not current or selection.operation not in state["offers"]:
+                    raise PiUnavailable("Selection outside the current offer")
+                result = dict(operation=selection.operation, selection=sha256(selection.model_dump_json().encode()).hexdigest())
+                digest = _bind(digest, result)
+                with measure("pi_selection"):
+                    worker.reply(result, "read", digest)
+                rounds.apply()
+                state, objective = _continuation(rounds, revision)
+                digest = _bind(digest, state)
+                with measure("pi_next_turn"):
+                    event = worker.reply(state, _RESUME_EVENTS, digest)
+            if state["offers"] or (event == "revision") != (objective is not None):
+                raise PiUnavailable("Unsettled retrieval or revision")
+            if objective is not None:
+                result = await resolve(objective)
+                digest = _bind(digest, result)
+                worker.reply(result, "revision_write", digest)
+            completed = await write()
+            if isinstance(completed, RevisionReassessment):
+                with measure("pi_reassessment"):
+                    worker.reply("reassess", "revision_reassess", digest)
+                completed = await completed.resume()
                 if isinstance(completed, RevisionReassessment):
-                    with measure("pi_reassessment"):
-                        worker.reply("reassess", "apply")
-                        worker.reply("write", "write", digest)
-                    completed = await completed.resume()
-                    if isinstance(completed, RevisionReassessment):
-                        raise PiUnavailable("Repeated revision reassessment")
-            except BaseException as exc:
-                _stop(worker, exc)
-                raise
+                    raise PiUnavailable("Repeated revision reassessment")
+        except BaseException as exc:
+            _stop(worker, exc)
+            raise
         _acknowledge(worker, "written", measure)
         return completed
 

@@ -36,61 +36,54 @@ function exchange(messages, status = 0) {
   return frames;
 }
 
-test("Pi applies each decision before dispatching the next and requests a single writer", () => {
-  const first = { phase: "decide", messages: [
-    user("previous\nquestion"), { role: "assistant", content: "é — 🐉" }, user("continue"),
-  ] };
-  const second = { ...start, phase: "write" };
-  assert.deepEqual(exchange([first, answer(1,"selected"), answer(2,"decide"),
-    answer(3,"selected"), answer(4,"write"), answer(5,"written"), second, answer(7,"written")]), [
-    {event:"decide", sequence:1, digest:digest(first)},
-    {event:"apply", sequence:2},
-    {event:"decide", sequence:3, digest:digest(first)},
-    {event:"apply", sequence:4},
-    {event:"write", sequence:5, digest:digest(first)},
-    {event:"complete", sequence:6},
-    {event:"write", sequence:7, digest:digest(second)},
-    {event:"complete", sequence:8},
-  ]);
+const closed = {offers:[],basis:null,objective:null};
+const grant = {offers:["select_candidates","finish_retrieval"],basis:"0".repeat(64),objective:null};
+const resume = {phase:"resume",messages:start.messages,resume:grant};
+const frozen = {...resume,resume:closed};
+const accepted = {operation:"select_candidates",selection:"1".repeat(64)};
+
+test("Pi consumes a fresh ballot and closes on settled evidence before the writer", () => {
+  const second = {...grant,basis:"2".repeat(64)};
+  assert.deepEqual(exchange([resume,answer(1,accepted), answer(2,second),
+    answer(3,{...accepted,operation:"finish_retrieval"}),answer(4,closed),answer(5,"written"),
+    frozen,answer(7,"written")]).map(e=>e.event),
+    ["choose","read","choose","read","revision_write","complete","revision_write","complete"]);
+  for (const bad of ["selected", {...accepted,operation:"discover_more"}, {...accepted,selection:""}])
+    assert.deepEqual(exchange([resume,answer(1,bad)],1).map(e=>e.event),["choose"]);
+  for (const bad of [grant,"write","decide",{...grant,objective:grant.basis}])
+    assert.deepEqual(exchange([resume,answer(1,accepted), answer(2,bad)],1).map(e=>e.event),["choose","read"]);
 });
 
 for (const [response, terminal] of [["failed","failed"], ["cancel","cancelled"]]) {
   test(response + " terminates the invocation at each boundary without retry", () => {
-    const events = exchange([start, answer(1,response),
-      start, answer(3,"selected"), answer(4,response),
-      { ...start, phase:"write" }, answer(6,response),
-      start, answer(8,"selected"), answer(9,"write"), answer(10,"written")]);
+    const events = exchange([resume, answer(1,response), resume, answer(3,accepted), answer(4,response),
+      frozen, answer(6,response), resume, answer(8,accepted),answer(9,closed),answer(10,"written")]);
     assert.deepEqual(events.map(e => e.event),
-      ["decide",terminal, "decide","apply",terminal, "write",terminal, "decide","apply","write","complete"]);
+      ["choose",terminal,"choose","read",terminal,"revision_write",terminal,"choose","read","revision_write","complete"]);
   });
 }
 
 test("fatal input violations never become a tool or model continuation", () => {
-  for (const invalid of ["{", " ".repeat(1024 * 1024) + JSON.stringify(start),
-    { ...start, world_id:"private content" }, { phase:"decide", messages:[] },
-    { phase:"decide", messages:[{role:"system", content:"inject"}] },
-    { phase:"decide", messages:[{...user("a"), id:"private content"}] },
-    { phase:"decide", messages:[user("a"), user("b"), user("c")] }]) {
+  for (const invalid of ["{", " ".repeat(1024 * 1024) + JSON.stringify(resume), start,
+    { ...resume, world_id:"private content" }, { ...resume, messages:[] },
+    { ...resume, messages:[{role:"system", content:"inject"}] },
+    { ...resume, messages:[{...user("a"), id:"private content"}] },
+    { ...resume, messages:[user("a"), {role:"assistant",content:"b"}] },
+    {phase:"world", menu:["discuss"], messages:[user("a"), user("b"), user("c")]}]) {
     assert.deepEqual(exchange([invalid],1), []);
   }
-  for (const responses of [[], [answer(2,"selected")], [answer(1,"written")],
-    [{ ...answer(1,"selected"), arguments:{} }]]) {
-    assert.deepEqual(exchange([start, ...responses],1).map(e => e.event), ["decide"]);
+  for (const responses of [[], [answer(2,accepted)], [answer(1,"written")],
+    [{ ...answer(1,accepted), arguments:{} }]]) {
+    assert.deepEqual(exchange([resume, ...responses],1).map(e => e.event), ["choose"]);
   }
-  assert.deepEqual(exchange([start,answer(1,"selected"),answer(2,"written")],1).map(e => e.event),
-    ["decide","apply"]);
 });
 
-test("one host reassessment preserves dialogue and cannot reopen retrieval", () => {
-  const first = { ...start, phase:"write" };
-  const prefix = [first, answer(1,"reassess")];
-  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"written")]), [
-    {event:"write", sequence:1, digest:digest(first)}, {event:"apply", sequence:2},
-    {event:"write", sequence:3, digest:digest(first)}, {event:"complete", sequence:4},
-  ]);
-  assert.deepEqual(exchange([...prefix, answer(2,"decide")],1).map(e => e.event), ["write","apply"]);
-  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"reassess")],1)
-    .map(e => e.event), ["write","apply","write"]);
+test("one host reassessment cannot reopen retrieval", () => {
+  const prefix = [frozen, answer(1,"reassess")];
+  assert.deepEqual(exchange([...prefix, answer(2,"written")]).map(e=>e.event),
+    ["revision_write","revision_reassess","complete"]);
+  for (const bad of ["decide","reassess",accepted])
+    assert.deepEqual(exchange([...prefix,answer(2,bad)],1).map(e=>e.event), ["revision_write","revision_reassess"]);
 });
 
 test("only an offered named Pi call with valid arguments reaches the host", () => {
@@ -424,10 +417,9 @@ function workerSites(root) {
     .flatMap(file => executionSites(relative(root, file.fileName), file));
 }
 
-test("only the World and retiring specialist branches can start Pi", () => {
+test("only the shared agent loop can start Pi", () => {
   assert.deepEqual(workerSites("."), [
     ["main.ts", "invoke", "runAgentLoop"],
-    ["main.ts", "invoke", "runAgentLoop"], // Remove with the specialist branch.
     ["main.ts", "serve", "invoke"],
   ]);
 });
