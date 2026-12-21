@@ -357,7 +357,7 @@ def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
     from evals.think_with_me import veto_projection
     from evals.think_with_me import world_projection as w
 
-    rows = [("decision", "open"), ("responses", "review"), ("decision", "next")]
+    rows = [("decision", "open"), ("decision", "next")]
     if not interrupted:
         rows.append(("responses", "writer"))
     prompts = [
@@ -369,6 +369,7 @@ def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
         )
         for m, k in rows
     ]
+    prompts[1:1] = review_events()
     turn = dict(
         turn_id="turn",
         user_text="question",
@@ -413,51 +414,110 @@ def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
     output = json.loads((tmp_path / "A04/opening-evidence.json").read_bytes())
     if interrupted:
         assert output["interrupted"] and "writers" not in output
-        assert output["requests"][1]["response_role"] == "review"
-        assert "requested_work" not in output["requests"][1]
-        assert output["requests"][2]["provider_attempt_id"] == "next"
+        assert [r["provider_attempt_id"] for r in output["requests"]] == [
+            "open",
+            "next",
+        ]
     else:
         assert output["writers"] == [{"kind": "writer"}]
-        assert [(r["role"], r["payload_sha256"]) for r in output["response_roles"]] == [
-            ("review", "review-hash"),
-            ("writer", "writer-hash"),
-        ]
+    assert output["evidence_reviews"] == [
+        dict(
+            provider_attempt_id="review",
+            review_basis="batch",
+            review_request_sha256="a" * 64,
+            review_response_sha256="b" * 64,
+            outcome="response_received",
+        )
+    ]
+
+
+def review_events():
+    auth = dict(
+        kind="provider_call",
+        provider="openai",
+        provider_attempt_id="review",
+        outcome="authorized",
+        review_basis="batch",
+        review_request_sha256="a" * 64,
+    )
+    return [
+        auth,
+        dict(auth, outcome="response_received", review_response_sha256="b" * 64),
+        dict(
+            kind="provider_call",
+            provider="openai",
+            provider_attempt_id="review",
+            outcome="response_received",
+            input_tokens=42,
+        ),
+    ]
+
+
+def audit_review(events, *, interrupted=False, reads=True, ids=("review",)):
+    return world_projection.review_evidence(
+        events,
+        dict(review_provider_attempt_ids=list(ids), writer_provider_attempt_ids=[]),
+        registered_reads=reads,
+        interrupted=interrupted,
+    )
 
 
 @pytest.mark.parametrize(
-    "reviews,writers",
+    "field,value",
     [
-        (["r"], ["r"]),
-        (["r"], []),
-        (["w"], ["r"]),
-        (["r", "w"], []),
-        (["r"], ["x"]),
-        (None, ["w"]),
+        ("review_basis", "foreign"),
+        ("provider_attempt_id", "foreign"),
+        ("review_request_sha256", "c" * 64),
+        ("review_response_sha256", None),
+        ("provider", "other"),
     ],
 )
-def test_unbound_response_roles(reviews, writers):
-    prompts = [dict(api_mode="responses", provider_attempt_id=k) for k in ("r", "w")]
+def test_mismatched_review(field, value):
+    events = review_events()
+    events[1][field] = value
     with pytest.raises(ValueError):
-        world_projection.response_roles(
-            prompts,
-            dict(
-                review_provider_attempt_ids=reviews, writer_provider_attempt_ids=writers
-            ),
-            registered_reads=True,
+        audit_review(events)
+
+
+def test_review_interruption_and_role_conflicts():
+    auth, receipt, usage = review_events()
+    for prefix in ([auth], [auth, dict(auth, outcome="failed")]):
+        assert (
+            audit_review(prefix, interrupted=True)[0]["review_response_sha256"] is None
         )
+        with pytest.raises(ValueError):
+            audit_review(prefix)
+    prompt = dict(
+        kind="prompt_reference", api_mode="decision", provider_attempt_id="review"
+    )
+    for events in (
+        [],
+        [receipt, auth],
+        [auth, receipt, receipt],
+        [auth, auth],
+        [auth, receipt, prompt],
+    ):
+        with pytest.raises(ValueError):
+            audit_review(events)
+    for opts in (dict(reads=False), dict(ids=()), dict(ids=("review", "extra"))):
+        with pytest.raises(ValueError):
+            audit_review([auth, receipt, usage], **opts)
 
 
 def test_legacy_response_roles():
-    prompts = [dict(api_mode="responses", provider_attempt_id="w")]
+    prompts = [
+        dict(kind="prompt_reference", api_mode="responses", provider_attempt_id="w")
+    ]
     summary = dict(writer_provider_attempt_ids=["w"])
-    assert world_projection.response_roles(
-        prompts, summary, registered_reads=False
-    ) == {"w": "writer"}
-    with pytest.raises(ValueError):
-        world_projection.response_roles(prompts, summary, registered_reads=True)
-    with pytest.raises(ValueError):
-        world_projection.response_roles(
-            prompts,
-            dict(review_provider_attempt_ids=["w"], writer_provider_attempt_ids=[]),
-            registered_reads=False,
+    assert (
+        world_projection.review_evidence(
+            prompts, summary, registered_reads=False, interrupted=False
         )
+        == []
+    )
+    with pytest.raises(ValueError):
+        world_projection.review_evidence(
+            prompts, summary, registered_reads=True, interrupted=False
+        )
+    with pytest.raises(ValueError):
+        audit_review(prompts, ids=())

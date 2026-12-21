@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 import os
+import re
 from uuid import UUID
 
 from evals.buddy_benchmark import workflow
@@ -97,30 +98,74 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     )
 
 
-def response_roles(prompts, summary, *, registered_reads):
-    """Partition only after fresh Pi replay has verified schemas, bytes and offers."""
+def review_evidence(observations, summary, *, registered_reads, interrupted):
+    """Join freshly verified observer IDs to typed calls, never to writer prompts."""
     reviews = summary.get(
         "review_provider_attempt_ids", None if registered_reads else []
     )
-    writers = summary.get("writer_provider_attempt_ids")
+    prompts = [e for e in observations if e["kind"] == "prompt_reference"]
+    writers = [
+        p["provider_attempt_id"] for p in prompts if p["api_mode"] == "responses"
+    ]
+    fields = ("review_basis", "review_request_sha256", "review_response_sha256")
+    events = [
+        e
+        for e in observations
+        if e["kind"] == "provider_call" and any(e.get(k) is not None for k in fields)
+    ]
     if (
         not isinstance(reviews, list)
         or len(reviews) > int(registered_reads)
-        or not isinstance(writers, list)
+        or any(not isinstance(key, str) or not key.strip() for key in reviews + writers)
+        or writers != summary.get("writer_provider_attempt_ids")
+        or len(set(writers)) != len(writers)
+        or any(p["provider_attempt_id"] in reviews for p in prompts)
+        or [e["provider_attempt_id"] for e in events if e["outcome"] == "authorized"]
+        != reviews
+        or any(e["provider_attempt_id"] not in reviews for e in events)
     ):
-        raise ValueError("Missing or unexpected Pi response roles")
-    ids = reviews + writers
-    seen = [p["provider_attempt_id"] for p in prompts if p["api_mode"] == "responses"]
-    if (
-        any(not isinstance(key, str) or not key.strip() for key in ids)
-        or len(set(ids)) != len(ids)
-        or ids != seen
+        raise ValueError("Unbound Pi review or writer")
+    if not events:
+        return []
+    auth = events[0]
+    outcomes = [e["outcome"] for e in events]
+    if outcomes != ["authorized", "response_received"] and not (
+        interrupted and outcomes in (["authorized"], ["authorized", "failed"])
     ):
-        raise ValueError("Unbound or out-of-order Pi responses")
-    return {key: "review" if key in reviews else "writer" for key in ids}
+        raise ValueError("Invalid review lifecycle")
+    for event in events:
+        if (
+            event["provider"] != "openai"
+            or not event.get("review_basis")
+            or event["review_basis"] != auth["review_basis"]
+            or event.get("review_request_sha256") != auth.get("review_request_sha256")
+            or not re.fullmatch(
+                "[0-9a-f]{64}", event.get("review_request_sha256") or ""
+            )
+            or (
+                event["outcome"] == "response_received"
+                and not re.fullmatch(
+                    "[0-9a-f]{64}", event.get("review_response_sha256") or ""
+                )
+            )
+            or (
+                event["outcome"] != "response_received"
+                and event.get("review_response_sha256") is not None
+            )
+        ):
+            raise ValueError("Changed review proof")
+    return [
+        dict(
+            provider_attempt_id=reviews[0],
+            review_basis=auth["review_basis"],
+            review_request_sha256=auth["review_request_sha256"],
+            review_response_sha256=events[-1].get("review_response_sha256"),
+            outcome=outcomes[-1],
+        )
+    ]
 
 
-def partial(directory, vote, prompts, *, veto=False, roles=None):
+def partial(directory, vote, prompts, *, veto=False):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
     for prompt in prompts:
@@ -129,11 +174,6 @@ def partial(directory, vote, prompts, *, veto=False, roles=None):
             k: prompt[k] for k in ("api_mode", "provider_attempt_id", "payload_sha256")
         }
         if prompt["api_mode"] == "responses":
-            if roles is not None:
-                row["response_role"] = roles[prompt["provider_attempt_id"]]
-                if row["response_role"] == "review":
-                    requests.append(row)
-                    continue
             frame = json.loads(body["input"][0]["content"])
             if veto:
                 row["writer_context"] = {
@@ -182,7 +222,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
-            roles = None
+            evidence = {}
             projector = project
             if veto:
                 from . import veto_projection
@@ -200,10 +240,11 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 )
                 summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
                 if pi_options is not None:
-                    roles = response_roles(
-                        prompts,
+                    evidence["evidence_reviews"] = review_evidence(
+                        attempts[0]["observations"],
                         summary,
                         registered_reads=pi_options.get("registered_reads", False),
+                        interrupted=turn["lifecycle_status"] == "interrupted",
                     )
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
@@ -212,7 +253,8 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                     dict(
                         arm=arm,
                         turn_id=tid,
-                        **partial(directory, vote, prompts, veto=veto, roles=roles),
+                        **evidence,
+                        **partial(directory, vote, prompts, veto=veto),
                     ),
                 )
                 continue
@@ -225,10 +267,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 and p["api_mode"] == "decision"
             ]
             writers = [
-                payload(directory, p)
-                for p in prompts
-                if p["api_mode"] == "responses"
-                and (roles is None or roles[p["provider_attempt_id"]] == "writer")
+                payload(directory, p) for p in prompts if p["api_mode"] == "responses"
             ]
             (row,) = conn.execute(
                 """
@@ -246,16 +285,8 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 writers,
                 **({"pi_summary": summary} if pi else {}),
             )
-            if roles is not None:
-                result["response_roles"] = [
-                    dict(
-                        role=roles[p["provider_attempt_id"]],
-                        provider_attempt_id=p["provider_attempt_id"],
-                        payload_sha256=p["payload_sha256"],
-                    )
-                    for p in prompts
-                    if p["api_mode"] == "responses"
-                ]
             if pi:
                 pi_pair.check_revision(path, summary, result["revision_relation"])
-            immutable_save(path, "opening-evidence", dict(result, turn_id=tid))
+            immutable_save(
+                path, "opening-evidence", dict(result, turn_id=tid, **evidence)
+            )
