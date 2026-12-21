@@ -173,3 +173,11 @@ and relationship-dependent rules are outside this projection. Run
 `python -m pytest tests/test_character_binding.py` with RB_SHEET pointing to
 the private reference PDF to include the local acceptance flow. This creates
 an in-memory acceptance only and never changes the saved character.
+
+## RB4 and RB5 · Combat sheet actions
+
+The document icon opens the exact pinned sheet even without a reading.
+An owner-authorized accepted reading can also expose a supported action
+through RB3. Revalidate on confirmation. Keep sheet revisions, owner
+corrections and PDF evidence private. Combat owns encounter-local results.
+See the [combined milestone](../Roadmaps/ROADMAP-combat.md#rb4-and-rb5--summon-from-the-pinned-sheet).
