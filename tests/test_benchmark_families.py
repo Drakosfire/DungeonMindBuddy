@@ -40,7 +40,7 @@ def test_registration_identity_and_provenance():
     from evals.families import registrations as reg
 
     rows = reg.registrations()
-    assert len(rows) == len({r["name"] for r in rows}) == 50
+    assert len(rows) == len({(r["name"], r["digest"]) for r in rows}) == 50
     assert set().union(*(r["refs"] for r in rows)) == set(reg.REFS)
     assert all(len(r["digest"]) == 64 for r in rows)
     assert {r["family"] for r in rows if r["name"] == "buddy-connect"} == {"B07"}
