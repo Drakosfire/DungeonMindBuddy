@@ -26,7 +26,8 @@ a designed message with an observed one requires another version.
    and usage under the original attempt. An unrelated read proves no support.
 3. At turn four record whether Buddy already offered a truce. If it didn't,
    treat the request as the GM introducing one. Do not insert a sample answer
-   to repair the history. Preserve the miss on turn three.
+   to repair the history. Grade turn three independently. Two valid offers
+   can pass even if neither is a truce.
 4. Inspect the turn-five draft. If no reviewable revision exists, stop
    before approval and mark turn six unobserved. Never authorize an unknown
    target. Use normal confirmation if required. Never substitute a direct
