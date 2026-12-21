@@ -694,3 +694,29 @@ def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="digest"):
         runner.capture((mount,), tmp_path, ["first", "second"], wire)
     assert started == ["first"]
+
+
+def test_home_wire_replay_binds_body(tmp_path):
+    from hashlib import sha256
+    from evals.creative_partner.home_replay import audit_wire
+
+    body = b'{"model":"m"}'
+    row = dict(model="m", sha256=sha256(body).hexdigest())
+    (tmp_path / "requests.json").write_text(json.dumps([row]))
+
+    def store(raw):
+        (tmp_path / "1.json").write_text(json.dumps(dict(row, body_hex=raw.hex())))
+
+    calls = {"a": dict(model="m")}
+    events = [
+        dict(
+            kind="prompt_reference",
+            provider_attempt_id="a",
+            payload_sha256=row["sha256"],
+        )
+    ]
+    store(body)
+    assert audit_wire(tmp_path, calls, events)[0]["binding"] == "digest"
+    store(body + b" ")
+    with pytest.raises(ValueError, match="outbound"):
+        audit_wire(tmp_path, calls, events)
