@@ -68,14 +68,14 @@ function withField(parts: unknown, name: string, value: unknown) {
   return "{" + Object.keys(all).sort().map(k => JSON.stringify(k) + ":" + all[k]).join(",") + "}";
 }
 
-function writerMessages(messages: Message[], material: unknown): Message[] {
+function writerMessages(messages: Message[], material: unknown, historyRead?: ReturnType<typeof textEntries>): Message[] {
   fields(material, "work", "rules", "evidence");
   if (typeof material.rules !== "string") throw Error();
   const dialogue = textEntries(messages);
   const question = dialogue.pop();
   if (question?.role !== "user") throw Error();
   // Preserve the existing World provider schema and attribution.
-  const history = dialogue.map(({role, content}) => ({content, role}));
+  const history = (historyRead ?? dialogue).map(({role, content}) => ({content, role}));
   return [
     withField(material.work, "dialogue_reference", history),
     material.rules,
@@ -159,12 +159,36 @@ async function invoke(start: unknown) {
         },
       };
     }
+    // Discussion can consult only the speaker pairs already admitted by
+    // this Send. No origin, source, editor or second host request is involved.
+    const conversation: AgentTool = {
+      name: "read_conversation", label: "Conversation", replay: "never",
+      description: "Read the admitted earlier exchanges with their original speakers.",
+      parameters: obj({}),
+      async execute() {
+        const history = prompts.slice(0, -1);
+        if (!history.length || history.length % 2) throw Error();
+        const pairs = textEntries(history);
+        return {content:[{type:"text",text:JSON.stringify(pairs)}], details:pairs};
+      },
+    };
+    const withDialogue = registered && prompts.length > 1;
+    const initialTools = reads.map(k => readTool(k));
+    if (withDialogue) initialTools.push(conversation);
+    let admitted: ReturnType<typeof textEntries> | undefined;
     let allowed: string[] = [];
-    await runAgentLoop(prompts, { messages: [], tools: reads.map(k => readTool(k)) }, {
+    await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
       model, toolExecution: "sequential",
       prepareNextTurn: async ({context, toolResults}) => {
         allowed = [];
-        if (toolResults.length) {
+        if (toolResults[0]?.toolName === conversation.name) {
+          if (!withDialogue || stage !== "opening" || admitted) throw Error();
+          const pairs = toolResults[0].details;
+          if (!Array.isArray(pairs) || pairs.length !== prompts.length - 1) throw Error();
+          admitted = pairs as ReturnType<typeof textEntries>;
+          binding = digestOf([binding, {conversation:admitted}]);
+          stage = "reply";
+        } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
           allowed = result.offers;
@@ -178,7 +202,7 @@ async function invoke(start: unknown) {
       // to the final provider. A source never becomes a speaker.
       transformContext: async messages => messages.filter(m => m.role !== "system").slice(0, prompts.length),
       convertToLlm: async messages => stage === "reply"
-        ? writerMessages(messages, await ask("context", binding)) : messages,
+        ? writerMessages(messages, await ask("context", binding), admitted) : messages,
       finishTurn: async ({message, toolResults}) => {
         controller.signal.throwIfAborted();
         if (message.stopReason === "toolUse") {
@@ -209,6 +233,7 @@ async function invoke(start: unknown) {
           call = work;
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
         }
+        else if (!revision && work === "discuss" && withDialogue) call = conversation.name;
         else stage = !revision && work === "discuss" ? "reply" : "transfer";
       } else if (stage === "review") {
         if (reviewed || !sourceScope) throw Error();

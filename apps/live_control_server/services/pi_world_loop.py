@@ -244,6 +244,8 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
         with measure("pi_world_selection"):
             binding = sha256(_encode([messages, menu, reads, choice])).hexdigest()
             ordinary = not choice["revision"] and (work == "discuss" or work in reads)
+            if ordinary and work == "discuss" and len(messages) > 1:
+                binding = _bind(binding, {"conversation": messages[:-1]})
             request = "read" if work in reads else "context"
             worker.reply(choice, request if ordinary else "handoff", binding)
         if not ordinary:

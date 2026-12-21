@@ -372,3 +372,21 @@ def test_ballot_provenance():
     bodies["id"]["state"]["candidates"].append("changed")
     with pytest.raises(ValueError, match="read input"):
         pc._verify_ballots(record, prompts, bodies, False)
+
+
+def test_registered_history_result(tmp_path):
+    args, record = receipt(tmp_path)
+    first, context, write, _ = record["events"]
+    first["reads"] = ["read_source"]
+    opening = [first["messages"], first["menu"], first["reads"]]
+    first["digest"] = pc._digest(opening)
+    binding = pc._digest([*opening, context["result"]])
+    context["digest"] = write["digest"] = binding
+    store(args, record)
+    with pytest.raises(ValueError, match="selection binding"):
+        pc.verify(**args)
+    context["digest"] = write["digest"] = pc._digest(
+        [binding, dict(conversation=first["messages"][:-1])]
+    )
+    store(args, record)
+    assert pc.verify(**args)["projected"]
