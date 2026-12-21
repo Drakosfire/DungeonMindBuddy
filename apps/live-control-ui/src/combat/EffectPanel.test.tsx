@@ -167,3 +167,19 @@ it('previews a save and applies a separate source without moving the recipient',
   expect(state.active[0]).toMatchObject({source_id:other.id,target_ids:[recipient.id]});
   expect(state.pending[0].actor_id).toBe(recipient.id);
 });
+
+it('previews only the remaining round closes for a backdated duration',()=>{
+  const {draft}=sideCombatRecord();
+  const actor=draft.entities[0].id;
+  const current={...draft,turn:{...draft.turn,active_actor_id:actor}};
+  let timed=effectBoundary(draft,current);
+  for(let i=0;i<3;i++)timed=effectBoundary(timed,timed,'round');
+  render(<EffectPanel draft={timed} source={actor} close={()=>{}} commit={()=>true}/>);
+  fill('Rounds','4');
+  click('Began now');
+  fill('Began',timed.effects!.history!.ticks.find(t=>t.kind==='turn.start')!.id);
+  expect(screen.getByText(/Expires after 1 round close,/)).toBeTruthy();
+  fill('Rounds','3');
+  expect(screen.queryByText(/Expires after/)).toBeNull();
+  expect(screen.getByText(/Already expired/)).toBeTruthy();
+});

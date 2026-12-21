@@ -129,7 +129,7 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
       return <small key={i}>First {step.action} · {immediate?'Now':expires?'Expires before next start':step.timing==='round'?'Round close':
         step.timing==='end'&&latest&&own?'End of this turn':(step.timing==='start'?'Start':'End')+' of next matching turn'}</small>;
     })}
-    {item.rounds_left!==null&&<small>Expires after {item.rounds_left} round close(s), including this round.</small>}
+    {history.remaining!==null&&!history.expired&&(assume||stop<0)&&<small>Expires after {history.remaining} round {history.remaining===1?"close":"closes"}, including this round.</small>}
     {began===null&&item.instructions.length>0&&<label><input type="checkbox" checked={immediate}
       onChange={e=>setImmediate(e.target.checked)}/> Also check immediately</label>}
     <details><summary>{began===null?'Began now':'Began '+position(began)}</summary>
