@@ -1,5 +1,6 @@
 """Synthetic World RPC receipts, independent of the selected release."""
 
+import asyncio
 from hashlib import sha256
 import json
 from uuid import uuid4
@@ -253,3 +254,29 @@ def test_bind_before_prestart(tmp_path, monkeypatch):
                 worker.process = object()
                 worker.exchange(b"{}", "world")
         assert (tmp_path / "pi-capture.json").stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+def test_preclaim_failure_preserves_cause(tmp_path, monkeypatch, error):
+    from types import SimpleNamespace
+    from apps.live_control_server.services import pi_world_loop as pi
+    from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+    async def fail(self):
+        raise error("before claim")
+
+    monkeypatch.setattr(PlanJevDispatch, "run", fail)
+    file = tmp_path / "worker.mjs"
+    file.write_bytes(b"stub")
+    monkeypatch.setattr(pi, "_BUNDLE", file)
+    expected = sha256(b"stub").hexdigest()
+    owner = SimpleNamespace(
+        _world_request=object(), adapter=SimpleNamespace(fence=None)
+    )
+    with pc.bind_workers(expected_scheduler=expected):
+        with (
+            pytest.raises(error, match="before claim"),
+            pc.observe(tmp_path, {}, expected_scheduler=expected, projection=True),
+        ):
+            asyncio.run(PlanJevDispatch.run(owner))
+    assert json.loads((tmp_path / "pi-capture.json").read_bytes())["openings"] == []

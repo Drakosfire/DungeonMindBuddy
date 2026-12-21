@@ -142,7 +142,7 @@ def observe(directory, request, *, expected_scheduler, projection):
         try:
             return await decide(owner, *args, **kwargs)
         finally:
-            if owner._world_request is not None:
+            if owner._world_request is not None and owner.adapter.fence is not None:
                 record["openings"].append(dict(_witness(owner), work=owner.world_work))
 
     def writer(owner, prepared):
