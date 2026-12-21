@@ -1,3 +1,10 @@
+import {SpellRow} from '../../spells/SpellRow';
+function SpellGroups({element}:{element:FormattedRuleElement}){
+  return <>{element.mechanicDetails.spellGroups?.map(({label,spells},i)=>
+    <div key={i}><small>{label}</small>
+      {spells.length?spells.map((spell,j)=><SpellRow key={j+spell.name} spell={spell}/>):' (no spells)'}
+    </div>)}</>;
+}
 import {CreatureReference} from "./CreatureReference";
 import { useState, type ReactNode } from "react";
 
@@ -189,6 +196,7 @@ function RuleElementBlock({ element }: { element: FormattedRuleElement }) {
           <li key={`${element.key}-${line}`}>{line}</li>
         ))}
       </ul>
+      <SpellGroups element={element}/>
       <p className="statblock-rule-element-text">{element.rulesText}</p>
     </div>
   );
@@ -269,7 +277,7 @@ function formatDamageKindLabel(kind: string): string {
 function CampaignRuleElement({ element, editor }: { element: FormattedRuleElement; editor?: ReactNode }) {
   const metaBits = [
     element.usage.summary && element.usage.summary !== "at will" ? element.usage.summary : null,
-    ...element.mechanicDetails.lines.slice(0, 2),
+    ...element.mechanicDetails.lines.slice(0, element.mechanicDetails.spellGroups ? undefined : 2),
   ].filter(Boolean);
 
   return (
@@ -282,6 +290,7 @@ function CampaignRuleElement({ element, editor }: { element: FormattedRuleElemen
       {metaBits.length ? (
         <p className="statblock-campaign-rule__meta">{metaBits.join(" · ")}</p>
       ) : null}
+      <SpellGroups element={element}/>
       {element.rulesText ? (
         <p className="statblock-campaign-rule__text">{element.rulesText}</p>
       ) : element.summary ? (
