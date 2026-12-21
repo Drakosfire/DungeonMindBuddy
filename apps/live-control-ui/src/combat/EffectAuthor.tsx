@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
-import {applyTimed,preview,type Outcome} from './effectCorrection';
+import {applyTimed,preview,reviewRows,type Outcome} from './effectCorrection';
 import {expiredIds} from './effectResolution';
 import {planEffectEnd,type EffectInstruction,type OngoingEffect} from './ongoingEffects';
 
@@ -33,7 +33,7 @@ function Instruction({step,set,remove}:{step:EffectInstruction;set:(step:EffectI
   const patch=(value:Partial<EffectInstruction>)=>set({...step,...value});
   return <fieldset>
     <select aria-label="Action" value={step.action} onChange={e=>patch({
-      action:e.target.value as EffectInstruction['action'],ends_on_success:false,dc:null,amount:''})}>
+      action:e.target.value as EffectInstruction['action'],ends_on_success:e.target.value==='save'?'recipient':false,dc:null,amount:''})}>
       <option value="damage">Damage</option><option value="healing">Healing</option>
       <option value="save">Check or save</option><option value="reminder">Reminder</option>
     </select>
@@ -48,8 +48,14 @@ function Instruction({step,set,remove}:{step:EffectInstruction;set:(step:EffectI
     {step.action==='save'?<>
       <input type="number" aria-label="DC" placeholder="DC" min={0} max={9999} value={step.dc??''}
         onChange={e=>patch({dc:e.target.value?Number(e.target.value):null})}/>
-      <label><input type="checkbox" checked={step.ends_on_success}
-        onChange={e=>patch({ends_on_success:e.target.checked})}/>Success ends entire effect</label>
+      <label><input type="checkbox" checked={!!step.ends_on_success}
+        onChange={e=>patch({ends_on_success:e.target.checked?'recipient':false})}/>
+        {step.ends_on_success===true?'Success ends entire effect':'Success ends for this entity'}</label>
+      {!!step.ends_on_success&&<details open={step.ends_on_success===true||undefined}>
+        <summary>Save options</summary>
+        <label><input type="checkbox" checked={step.ends_on_success===true}
+          onChange={e=>patch({ends_on_success:e.target.checked?true:'recipient'})}/>End for everyone on success</label>
+      </details>}
     </>:step.action!=='reminder'&&<input aria-label="Amount or dice" placeholder="6 or 2d6" maxLength={40}
       value={step.amount} onChange={e=>patch({amount:e.target.value})}/>}
     <button type="button" onClick={remove}>Remove step</button>
@@ -115,8 +121,8 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
     const t=ticks[i];
     return t?(t.number===null?'':'R'+t.number+' · ')+(t.actor?actorLabel(draft,t.actor)??'Removed actor':'Round close')+' · #'+(i+1):'Unknown';
   };
-  const historical=history.rows.filter(r=>!r.current);
-  const stop=historical.findIndex(r=>answers[r.key]==='success'&&item.instructions[r.step].ends_on_success);
+  const {relevant,ended}=reviewRows(history.rows,{...item,target_ids:targets},assume?{}:answers);
+  const historical=relevant.filter(r=>!r.current);
   const timing=<div className="effect-timing">
     <label>Source <select aria-label="Effect source" value={item.source_id} onChange={e=>patch({source_id:e.target.value})}>
       {draft.entities.map(a=><option key={a.id} value={a.id}>{actorLabel(draft,a.id)}</option>)}
@@ -129,7 +135,7 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
       return <small key={i}>First {step.action} · {immediate?'Now':expires?'Expires before next start':step.timing==='round'?'Round close':
         step.timing==='end'&&latest&&own?'End of this turn':(step.timing==='start'?'Start':'End')+' of next matching turn'}</small>;
     })}
-    {history.remaining!==null&&!history.expired&&(assume||stop<0)&&<small>Expires after {history.remaining} round {history.remaining===1?"close":"closes"}, including this round.</small>}
+    {history.remaining!==null&&!history.expired&&!ended&&<small>Expires after {history.remaining} round {history.remaining===1?"close":"closes"}, including this round.</small>}
     {began===null&&item.instructions.length>0&&<label><input type="checkbox" checked={immediate}
       onChange={e=>setImmediate(e.target.checked)}/> Also check immediately</label>}
     <details><summary>{began===null?'Began now':'Began '+position(began)}</summary>
@@ -142,17 +148,17 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
       <small>{starts.length?'Only recorded turn starts are available.':'No recorded turns yet. Use Now for an existing effect.'}</small>
     </details>
     {began!==null&&<>
-      <strong>{history.rows.length>500?'Too many checks. Choose a later start.':history.rows.length+' missed · '+(history.expired?'Already expired':!assume&&stop>=0?'Ended earlier':history.rows.length-historical.length+' due this turn')}</strong>
+      <strong>{history.rows.length>500?'Too many checks. Choose a later start.':relevant.length+' missed · '+(history.expired?'Already expired':ended?'Ended earlier':relevant.length-historical.length+' due this turn')}</strong>
       {!!historical.length&&<>
         <label><input type="checkbox" checked={assume} onChange={e=>setAssume(e.target.checked)}/> Assume still active</label>
         {!assume&&<details><summary>Review {historical.length} earlier</summary>
-          {historical.map((r,i)=>stop>=0&&i>stop?null:<label key={r.key}>{position(r.at)} · {actorLabel(draft,r.actor)} · {item.instructions[r.step].action}
+          {historical.map(r=><label key={r.key}>{position(r.at)} · {actorLabel(draft,r.actor)} · {item.instructions[r.step].action}
             <select value={answers[r.key]??''} onChange={e=>answer({...answers,[r.key]:e.target.value as Outcome})}>
               <option value="">Choose outcome</option>
               {item.instructions[r.step].action==='save'&&<><option value="success">Success</option><option value="failure">Failure</option></>}
               <option value="skipped">Skip</option>
             </select></label>)}
-          {stop>=0&&<small>Success ends this effect. Later checks are cancelled.</small>}
+          {ended&&<small>Success ends this effect. Later checks are cancelled.</small>}
         </details>}
       </>}
     </>}

@@ -40,7 +40,7 @@ export function match(h:MechanicalHistory, at:number, effect:OngoingEffect, inde
   const sub:Subscription={
     kind:step.timing==='round'?'round.end':'turn.'+step.timing,
     selector:step.whose==='target'?'affected':step.whose==='source'?'source':'all',
-    step_id:String(index),first:'next_match',mode:'required',termination:step.ends_on_success?'instance':'none',
+    step_id:String(index),first:'next_match',mode:'required',termination:step.ends_on_success==='recipient'?'recipient':step.ends_on_success?'instance':'none',
   };
   return occurrences({stream_id:h.stream,tick_id:t.id,cause_id:t.id,kind:t.kind,position:at+1,
     subject_id:t.actor??undefined}, {kind:'interval',stream_id:h.stream,

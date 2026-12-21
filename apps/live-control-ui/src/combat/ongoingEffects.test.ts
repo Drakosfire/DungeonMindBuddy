@@ -388,3 +388,36 @@ it('releases targets without history and cleans up the last recipient',()=>{
   expect(one.effects!.active[0].target_ids).toEqual(['target']);
   expect(endFromRow(one,shared.id,'target').effects!.active).toHaveLength(0);
 });
+
+it('releases only the successful creature even if it is the caster',()=>{
+  const effect={...focus,summon_ids:[],target_ids:['caster','wolf','target'],
+    instructions:[{...damage,action:'save' as const,ends_on_success:'recipient' as const}]};
+  const cast=applyTimed(encounter(),effect,undefined,null,true,{},false);
+  const checked=damageCheck(cast,'caster',5);
+  const saved=resolvePrompt(checked,checked.effects!.pending[0].id,{result:'success'});
+  expect(saved.effects!.active[0].target_ids).toEqual(['wolf','target']);
+  expect(saved.effects!.pending.map(p=>p.actor_id)).toEqual(['wolf','target','caster']);
+  expect(saved.effects!.history!.decisions[0].result).toBe('success');
+  const failed=resolvePrompt(saved,saved.effects!.pending[0].id,{result:'failure'});
+  expect(failed.effects!.active[0].target_ids).toEqual(['wolf','target']);
+  const global=applyTimed(encounter(),{...effect,instructions:[{...effect.instructions[0],ends_on_success:true}]},
+    undefined,null,true,{},false);
+  expect(resolvePrompt(global,global.effects!.pending[0].id,{result:'success'}).effects!.active).toEqual([]);
+});
+
+it('keeps later checks for other recipients during backdated saves',()=>{
+  let draft=encounter();
+  for(let n=0;n<9;n++) draft=step(draft);
+  const item={...burn,target_ids:['wolf','caster'],instructions:[
+    {...damage,action:'save' as const,ends_on_success:'recipient' as const}]};
+  const rows=preview(draft,item,1).rows;
+  const first=rows.find(r=>r.actor==='wolf')!;
+  const answers:Record<string,'success'|'failure'>={[first.key]:'success'};
+  for(const r of rows)if(r.actor==='caster'&&!r.current)answers[r.key]='failure';
+  const next=applyTimed(draft,item,undefined,1,false,answers,false);
+  expect(next.effects!.active[0].target_ids).toEqual(['caster']);
+  expect(next.effects!.pending.map(p=>p.actor_id)).toEqual(['caster']);
+  expect(next.effects!.history!.intervals[1].stop_after).toBe(first.at);
+  expect(next.effects!.history!.decisions.filter(d=>d.actor==='wolf')).toHaveLength(1);
+  expect(resolvePrompt(next,next.effects!.pending[0].id,{result:'success'}).effects!.active).toEqual([]);
+});
