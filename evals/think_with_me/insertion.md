@@ -1,7 +1,7 @@
 # Can the editor preserve an addition without asking the writer to copy the card?
 
 **Offline feasibility only.** On the [held B10 response](world-page-result-2026-12-20.md)
-the writer was asked to return the complete card and supplied one arrival
+the writer was asked for the complete card. The terminal proposal and saved reply contained one arrival
 sentence. For this counterfactual assume an approved insertion at the end
 of this one plain paragraph. Use the exact same sentence. The host constructs
 the complete review body. Never treat a short reply as permission to append.
