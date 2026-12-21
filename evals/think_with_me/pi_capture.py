@@ -118,7 +118,8 @@ def _review_capture(record, enabled):
             return accept(owner, prepared, raw, answer, call)
         finally:
             if any(
-                getattr(o, "review_response_sha256", None)
+                str(getattr(o, "provider_attempt_id", None)) == str(prepared.attempt_id)
+                and getattr(o, "review_response_sha256", None)
                 for o in owner.adapter.context_capture.trace.observations
             ):
                 record["reviews"][-1]["response"] = raw
@@ -132,7 +133,14 @@ def _review_capture(record, enabled):
 
 @contextmanager
 def observe(
-    directory, request, *, expected_scheduler, projection, registered_reads=None
+    directory,
+    request,
+    *,
+    expected_scheduler,
+    projection,
+    registered_reads=None,
+    single_loop=False,
+    max_reviews=1,
 ):
     """One original Send in an isolated worker process, including its async callbacks."""
     from apps.live_control_server.services.pi_world_loop import _Worker
@@ -151,6 +159,15 @@ def observe(
         openings=[],
         writers=[],
     )
+    _require(
+        type(single_loop) is bool
+        and type(max_reviews) is int
+        and max_reviews == (2 if single_loop else 1)
+        and (not single_loop or (projection and registered_reads is True)),
+        "unregistered arm",
+    )
+    if single_loop:
+        record.update(starts=[], max_reviews=max_reviews)
     exchange, decide, authorize = (
         _Worker.exchange,
         PlanJevDispatch.run,
@@ -163,6 +180,14 @@ def observe(
             "unverified worker",
         )
         frame = json.loads(payload)
+        if single_loop and "phase" in frame:
+            record["starts"].append(
+                dict(
+                    pid=worker.process.pid,
+                    phase=frame["phase"],
+                    sequence=worker.sequence + 1,
+                )
+            )
         result = exchange(worker, payload, expected, digest, **kwargs)
         if frame.get("phase") == "world" or (
             record["events"]
@@ -182,6 +207,10 @@ def observe(
                 row["input"] = json.loads(json.dumps(result))
             else:
                 row["result"] = frame["result"]
+            if single_loop:
+                row["wire"] = payload.decode()
+                if "result" in frame:
+                    row["result"] = frame["result"]
             record["events"].append(row)
         return result
 
@@ -223,12 +252,12 @@ def observe(
         immutable_save(directory, "pi-capture", record)
 
 
-def _check_reads(active, bound, interrupted):
+def _check_reads(active, bound, interrupted, *, target="context", max_reviews=1):
     """Verify every edge before the common context/write/complete suffix."""
     expected = "read"
     offers = []
     seen = set()
-    reviewed = False
+    reviewed = 0
     for i, row in enumerate(active[1:], 1):
         if i > 1:
             result = row["result"]
@@ -254,7 +283,7 @@ def _check_reads(active, bound, interrupted):
                 bound = _digest(
                     [bound, dict(operation=operation, selection=result["selection"])]
                 )
-                expected = "context" if operation == "finish_retrieval" else "read"
+                expected = target if operation == "finish_retrieval" else "read"
             else:
                 _require(set(result) == {"observation", "offers"}, "tool result")
                 offers, text = result["offers"], result["observation"]
@@ -265,7 +294,8 @@ def _check_reads(active, bound, interrupted):
                 review = offers == ["read_source", "clarify", "finish"]
                 if review:
                     _require(
-                        not reviewed
+                        reviewed < max_reviews
+                        and target == "context"
                         and active[1]["result"]["work"]
                         in (
                             "read_source",
@@ -277,7 +307,7 @@ def _check_reads(active, bound, interrupted):
                         == "select_candidates",
                         "review scope",
                     )
-                    reviewed = True
+                    reviewed += 1
                 _require(
                     not offers
                     or review
@@ -294,12 +324,308 @@ def _check_reads(active, bound, interrupted):
                 _require(not offers or key not in seen, "repeated read offer")
                 seen.add(key)
                 bound = _digest([bound, dict(observation=text, offers=offers)])
-                expected = "review" if review else "choose" if offers else "context"
+                expected = "review" if review else "choose" if offers else target
         _require(row["event"] == expected and row["digest"] == bound, "read binding")
-        if expected == "context":
+        if expected == target:
             return i, bound
     _require(interrupted, "unfinished read")
     return len(active), bound
+
+
+def _loop_action(rows, owner, work, bound, messages, interrupted):
+    _require(
+        rows[1]["event"] == "action" and rows[1]["digest"] == bound, "action selection"
+    )
+    preview = work == "preview_" + owner
+    offers, following, original = {}, None, None
+    prior = "action"
+    for i, row in enumerate(rows[2:], 2):
+        event, value = row["event"], row["result"]
+        if event == "complete":
+            _require(
+                i == len(rows) - 1
+                and row["digest"] is None
+                and value.get("owner") == owner
+                and set(value) == {"owner", "outcome"}
+                and value["outcome"] in ("question", "declined", "committed")
+                and not (preview and value["outcome"] == "committed")
+                and not interrupted,
+                "action receipt",
+            )
+            return value["outcome"]
+        if event == "invoke":
+            _require(
+                prior == "decide"
+                and set(value) == {"name", "arguments"}
+                and value["name"] in offers,
+                "action offer",
+            )
+            args, allowed = value["arguments"], offers[value["name"]]["choices"]
+            _require(
+                set(args) == set(allowed)
+                and all(
+                    v == allowed[k]
+                    if k == "choices" and value["name"] == "ask_user"
+                    else v in allowed[k]
+                    for k, v in args.items()
+                )
+                and row["digest"] == _digest([value["name"], args]),
+                "action arguments",
+            )
+        else:
+            _require(
+                event == "decide" and prior in ("action", "invoke"), "action order"
+            )
+            if prior == "action":
+                _require(
+                    set(value) == {"owner", "offer", "nextOffer"}
+                    and value["owner"] == owner,
+                    "wrong action owner",
+                )
+                following = value["nextOffer"]
+                _require(not preview or following is None, "preview transfer")
+                original = digest = _digest([bound, value])
+                batch = [value["offer"]]
+            elif value.get("advance"):
+                _require(
+                    following and value == dict(outcome="committed", advance=True),
+                    "dependent offer",
+                )
+                digest, batch, following = original, [following], None
+            else:
+                _require(
+                    following is None
+                    and value["outcome"] == "observed"
+                    and set(value) == {"outcome", "offers", "observation"},
+                    "action observation",
+                )
+                batch = value["offers"]
+                digest = _digest(
+                    [
+                        [[m["role"], m["content"]] for m in messages],
+                        [value["observation"], batch],
+                    ]
+                )
+            offers = {o["name"]: o for o in batch}
+            _require(
+                row["digest"] == digest and offers and len(offers) == len(batch),
+                "action grant",
+            )
+        prior = event
+    _require(interrupted, "missing receipt")
+
+
+def _loop_events(record, question, work, interrupted, max_reviews):
+    """Replay the sole World invocation against the exact ordered IPC inputs."""
+    rows = record["events"]
+    count = len(record["starts"])
+    _require(count == 1 or (not count and interrupted and not rows), "invocation count")
+    summary = dict(
+        invocation_count=count, terminal_reason="interrupted", steps=[], revision=False
+    )
+    if not rows:
+        _require(interrupted, "missing worker")
+        return summary, [], None, None
+    first = rows[0]
+    _require(
+        record["starts"]
+        == [dict(pid=first["pid"], phase="world", sequence=first["sequence"])],
+        "unregistered invocation",
+    )
+    for i, row in enumerate(rows):
+        _require(
+            row["pid"] == first["pid"]
+            and row["sequence"] == first["sequence"] + i
+            and row["sequence"] > 0,
+            "worker continuity",
+        )
+        frame = json.loads(row["wire"])
+        if i:
+            _require(
+                frame["sequence"] == row["sequence"] - 1
+                and set(frame) == {"sequence", "result"},
+                "host sequence",
+            )
+            _require(frame["result"] == row["result"], "changed host input")
+            row["result"] = frame["result"]
+        step = dict(
+            event=row["event"], sequence=row["sequence"], digest=_digest(row, sort=True)
+        )
+        result = row.get("result")
+        if isinstance(result, dict):
+            name = (
+                result.get("operation")
+                or result.get("work")
+                or result.get("move")
+                or result.get("name")
+            )
+            if isinstance(name, str) and name:
+                step["operation"] = name
+        summary["steps"].append(step)
+    start = json.loads(first["wire"])
+    messages, menu, reads = start["messages"], start["menu"], start["reads"]
+    _require(
+        start["phase"] == first["event"] == "world"
+        and messages == first["messages"]
+        and messages[-1] == dict(role="user", content=question)
+        and menu == first["menu"]
+        and reads == first["reads"]
+        and len(menu) == len(set(menu)),
+        "opening frame",
+    )
+    from application_state.agent_conversation.surface_action_catalog import (
+        ACCENT_PREVIEWS,
+        CAPABILITIES,
+        EDITABLE_CHAT,
+        SUGGESTIONS_WITH_SOURCE,
+        WORLD_SUGGESTIONS,
+    )
+
+    _require(
+        reads
+        == [
+            w
+            for w in menu
+            if w
+            in {
+                "read_source",
+                "read_saved_work",
+                "read_saved_work_and_source",
+                "read_current_draft",
+                "read_draft_and_source",
+            }
+        ],
+        "registered reads",
+    )
+    proposals = [
+        dict(name=w, source=w in SUGGESTIONS_WITH_SOURCE)
+        for w in menu
+        if w in WORLD_SUGGESTIONS
+    ]
+    responses = [w for w in menu if w in ACCENT_PREVIEWS or w == EDITABLE_CHAT]
+    actions = start.get("actions", [])
+    registered = [
+        dict(work=w, owner=c.key)
+        for c in CAPABILITIES.values()
+        for w in (c.key, c.preview_key if c.proposal_type else None)
+        if w and w in menu
+    ]
+    _require(
+        start.get("proposals", []) == proposals
+        and start.get("responses", []) == responses
+        and [a for a in actions if a["work"] is not None] == registered
+        and len({a["work"] for a in actions}) == len(actions)
+        and all(a["owner"] in {c.key for c in CAPABILITIES.values()} for a in actions),
+        "registered owner",
+    )
+    keys = (
+        "messages",
+        "menu",
+        "reads",
+        "proposals",
+        "actions",
+        "responses",
+        "objective",
+    )
+    opening = [start[k] for k in keys if k in start]
+    _require(
+        set(start) <= {"phase", *keys} and _digest(opening) == first["digest"],
+        "opening digest",
+    )
+    active = rows
+    if interrupted and rows[-1]["event"] in ("failed", "cancelled"):
+        _require(
+            rows[-1]["result"]
+            == ("cancel" if rows[-1]["event"] == "cancelled" else "failed")
+            and rows[-1]["digest"] is None,
+            "interruption",
+        )
+        active = rows[:-1]
+    if len(active) < 2:
+        _require(interrupted, "missing selection")
+        return summary, messages, None, None
+    choice = active[1]["result"]
+    revision = choice["revision"]
+    summary["revision"] = revision
+    _require(
+        type(revision) is bool
+        and choice == dict(work=work, revision=revision)
+        and (work in menu or work is None)
+        and (
+            not revision
+            or ("objective" in start and work in ("discuss", "read_source"))
+        ),
+        "selected work",
+    )
+    bound = _digest([*opening, choice])
+    if not revision and work == "discuss" and len(messages) > 1:
+        bound = _digest([bound, dict(conversation=messages[:-1])])
+    owner = next((a["owner"] for a in actions if a["work"] == work), None)
+    proposal = next((p for p in proposals if p["name"] == work), None)
+    if owner:
+        _require(not revision, "new operation during revision")
+        outcome = _loop_action(active, owner, work, bound, messages, interrupted)
+        if not interrupted:
+            summary["terminal_reason"] = outcome
+        return summary, messages, False, None
+    _require(
+        work == "discuss" or work in reads or work in responses or proposal,
+        "unknown tool",
+    )
+    target = "revision" if revision else "place" if proposal else "context"
+    i = 1
+    if work in reads or (proposal and proposal["source"]):
+        i, bound = _check_reads(
+            active, bound, interrupted, target=target, max_reviews=max_reviews
+        )
+
+    def expect(event):
+        nonlocal i
+        if i == len(active) and interrupted:
+            return False
+        _require(
+            i < len(active)
+            and active[i]["event"] == event
+            and active[i]["digest"] == (None if event == "complete" else bound),
+            "invalid " + event,
+        )
+        i += 1
+        return True
+
+    projected = None
+    terminal = "written"
+    if target != "context" and expect(target) and i < len(active):
+        value = active[i]["result"]
+        if revision and value == "replayed":
+            terminal = "replayed"
+        else:
+            if revision:
+                _require(set(value) == {"selection"}, "revision basis")
+                _pin(value["selection"])
+            else:
+                _require(
+                    set(value) == {"bound"} and type(value["bound"]) is bool,
+                    "placement basis",
+                )
+            bound = _digest([bound, value])
+            if (
+                revision
+                and expect("revision_write")
+                and i < len(active)
+                and active[i]["result"] == "reassess"
+            ):
+                expect("revision_reassess")
+    if not revision and expect("context") and expect("write"):
+        projected = active[i - 1]["input"]
+    if expect("complete"):
+        _require(
+            active[-1]["result"] == terminal and i == len(active) and not interrupted,
+            "unexpected terminal",
+        )
+        summary["terminal_reason"] = (
+            "committed" if terminal == "replayed" else "written"
+        )
+    return summary, messages, not revision, projected
 
 
 def _events(rows, question, projection, interrupted, work):
@@ -461,21 +787,38 @@ def _verify_ballots(record, prompts, bodies, interrupted):
         )
 
 
-def _verify_reviews(record, observations, interrupted, question):
+def _verify_reviews(record, observations, interrupted, question, *, max_reviews=1):
     from .c3_capture import _review_groups
 
     reviews = record.get("reviews", [])
     rows = record["events"]
     indexes = [i for i, r in enumerate(rows) if r["event"] == "review"]
-    groups = _review_groups(observations, interrupted=interrupted)
+    groups = _review_groups(
+        observations, interrupted=interrupted, max_reviews=max_reviews
+    )
     _require(
-        len(reviews) <= len(indexes) <= 1
+        len(reviews) <= len(indexes) <= max_reviews
         and [r["provider"] for r in reviews] == list(groups),
         "review count",
     )
     if not indexes:
         return
-    (index,) = indexes
+    for n, index in enumerate(indexes):
+        _verify_review(
+            record,
+            observations,
+            interrupted,
+            question,
+            groups,
+            rows,
+            index,
+            reviews[n : n + 1],
+        )
+
+
+def _verify_review(
+    record, observations, interrupted, question, groups, rows, index, reviews
+):
     following = [
         r for r in rows[index + 1 :] if r["event"] not in ("failed", "cancelled")
     ]
@@ -571,6 +914,8 @@ def verify(
     expected_scheduler,
     projection,
     registered_reads=None,
+    single_loop=False,
+    max_reviews=1,
 ):
     """Recheck from files only. Interruptions attest observed prefixes, never success."""
     from application_state.agent_conversation.types import world_turn_key
@@ -646,8 +991,28 @@ def verify(
     _require(registered_reads is None or type(registered_reads) is bool, "invalid arm")
     if record["events"] and registered_reads is not None:
         _require(("reads" in record["events"][0]) == registered_reads, "registered arm")
-    _verify_reviews(record, attempt["observations"], interrupted, request["message"])
-    if record["events"]:
+    _require(
+        type(single_loop) is bool
+        and type(max_reviews) is int
+        and max_reviews == (2 if single_loop else 1)
+        and single_loop == ("starts" in record)
+        and record.get("max_reviews", 1) == max_reviews
+        and (not single_loop or (projection and registered_reads is True)),
+        "registered arm",
+    )
+    _verify_reviews(
+        record,
+        attempt["observations"],
+        interrupted,
+        request["message"],
+        max_reviews=max_reviews,
+    )
+    if single_loop:
+        details, messages, ordinary, projected = _loop_events(
+            record, request["message"], work, interrupted, max_reviews
+        )
+        result.update(details, **identity)
+    elif record["events"]:
         messages, ordinary, projected = _events(
             record["events"], request["message"], projection, interrupted, work
         )

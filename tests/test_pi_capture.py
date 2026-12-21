@@ -390,3 +390,70 @@ def test_registered_history_result(tmp_path):
     )
     store(args, record)
     assert pc.verify(**args)["projected"]
+
+
+def test_single_invocation_receipt_chain():
+    def row(event, wire, digest=None):
+        rows.append(
+            dict(
+                event=event,
+                pid=7,
+                sequence=len(rows) + 1,
+                digest=digest,
+                wire=json.dumps(wire),
+                **{k: v for k, v in wire.items() if k != "phase" and k != "sequence"},
+            )
+        )
+
+    rows = []
+    messages = [dict(role="user", content="What next?")]
+    menu, reads = ["discuss"], []
+    start = dict(phase="world", messages=messages, menu=menu, reads=reads)
+    record = dict(events=rows, starts=[dict(pid=7, phase="world", sequence=1)])
+    row("world", start, pc._digest([messages, menu, reads]))
+    vote = dict(work="discuss", revision=False)
+    digest = pc._digest([messages, menu, reads, vote])
+    row("context", dict(sequence=1, result=vote), digest)
+    row("write", dict(sequence=2, result={}), digest)
+    rows[-1]["input"] = []
+    row("complete", dict(sequence=3, result="written"))
+
+    def verify():
+        return pc._loop_events(record, "What next?", "discuss", False, 2)[0]
+
+    assert verify()["terminal_reason"] == "written"
+    record["starts"].append(record["starts"][0])
+    with pytest.raises(ValueError, match="invocation count"):
+        verify()
+    record["starts"].pop()
+    rows[1]["result"] = dict(vote, work="read_source")
+    with pytest.raises(ValueError, match="changed host input"):
+        verify()
+    rows[1]["result"] = vote
+    rows[1]["event"] = "place"
+    with pytest.raises(ValueError, match="invalid context"):
+        verify()
+
+
+@pytest.mark.parametrize("outcome", ["committed", "declined", "question"])
+def test_registered_receipt_needs_the_original_owner(outcome):
+    rows = [
+        dict(event="world"),
+        dict(event="action", digest="a" * 64),
+        dict(
+            event="complete",
+            digest=None,
+            result=dict(owner="prepare_combat", outcome=outcome),
+        ),
+    ]
+
+    def verify(work):
+        return pc._loop_action(rows, "prepare_combat", work, "a" * 64, [], False)
+
+    assert verify("prepare_combat") == outcome
+    if outcome == "committed":
+        with pytest.raises(ValueError, match="action receipt"):
+            verify("preview_prepare_combat")
+    rows[-1]["result"]["owner"] = "another_owner"
+    with pytest.raises(ValueError, match="action receipt"):
+        verify("prepare_combat")

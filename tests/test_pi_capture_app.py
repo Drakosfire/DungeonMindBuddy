@@ -19,7 +19,20 @@ from tests.test_plan_jev_harness import (
 
 
 @pytest.mark.parametrize(
-    "evidence", ["direct", "unavailable", "finish", "clarify", "read_source", "invalid"]
+    "evidence",
+    [
+        "direct",
+        "unavailable",
+        "finish",
+        "clarify",
+        "read_source",
+        "invalid",
+        "second",
+        "third_read",
+        "timeout",
+        "propose",
+        "correct",
+    ],
 )
 def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request):
     monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path / "artifacts"))
@@ -27,13 +40,54 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     path = tmp_path / "Send"
     digest = sha256(pi._BUNDLE.read_bytes()).hexdigest()
 
-    options = dict(expected_scheduler=digest, projection=True, registered_reads=True)
-    review = evidence not in ("direct", "unavailable")
-    interrupted = evidence == "invalid"
+    options = dict(
+        expected_scheduler=digest,
+        projection=True,
+        registered_reads=True,
+        single_loop=True,
+        max_reviews=2,
+    )
+    placement = evidence in ("propose", "correct")
+    review = evidence not in ("direct", "unavailable") and not placement
+    second = evidence in ("second", "third_read", "timeout")
+    interrupted = evidence in ("invalid", "timeout")
+    offered = {}
+    if placement:
+        from application_state.content.service import create_world_plan, commit_plan
+
+        obj = create_world_plan(title="Harbor", world_id="managed")
+        key = str(obj.work_object_id)
+        obj, rev = commit_plan(
+            key,
+            "The pier is quiet.",
+            expected_revision=obj.object_revision,
+            expected_world_id="managed",
+        )
+        offered = dict(
+            saved_origin=dict(
+                work=dict(
+                    kind="plan",
+                    object_id=key,
+                    expected_revision=obj.object_revision,
+                    expected_revision_n=rev.revision_n,
+                    expected_content_sha256=rev.content_sha256,
+                )
+            ),
+            placement=evidence,
+            writer_segments=[
+                dict(
+                    kind="proposal",
+                    label="invented_idea",
+                    text="A drowned bell rings in the harbor.",
+                )
+            ],
+        )
     if review:
         from tests.page_fixtures import create_page_fixture, save_page
 
         for title, text in [
+            *([("Highway", "Unused road.")] if evidence == "third_read" else []),
+            *([("Meadow", "Unused evidence.")] if second else []),
             (
                 "Canals",
                 "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).",
@@ -103,6 +157,7 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
             turn["turn_id"],
             interrupted=interrupted,
             accounting=None if interrupted else accounting,
+            max_reviews=2,
         )
         assert inventory
         return raw, turn, trace
@@ -115,33 +170,52 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
                 application_state_dsn,
                 monkeypatch,
                 tmp_path,
-                "plan" if review else "workspace",
-                "world_page" if review else evidence,
+                "plan" if review or placement else "workspace",
+                "world_page" if review else "placement" if placement else evidence,
                 request,
                 retry_probe=check,
                 review_move=evidence if review else None,
-                message_override="What did Névé hide?" if review else None,
+                message_override=(
+                    "What did Névé hide?"
+                    if review
+                    else "Rewrite the selection."
+                    if evidence == "propose"
+                    else "Make that a warning instead."
+                    if placement
+                    else None
+                ),
+                **offered,
             )
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, **options)
-    assert len(summary["review_provider_attempt_ids"]) == int(review)
+    assert summary["invocation_count"] == 1
+    assert summary["terminal_reason"] == ("interrupted" if interrupted else "written")
+    assert len(summary["review_provider_attempt_ids"]) == int(review) + int(second)
+    from evals.think_with_me.world_projection import loop_evidence
+
+    loop_evidence(summary, "interrupted" if interrupted else "completed")
     from evals.think_with_me.world_projection import review_evidence
 
     observed = args[-1]["attempts"][0]["observations"]
     assert len(
         review_evidence(
-            observed, summary, registered_reads=True, interrupted=interrupted
+            observed,
+            summary,
+            registered_reads=True,
+            interrupted=interrupted,
+            max_reviews=2,
         )
-    ) == int(review)
+    ) == int(review) + int(second)
     with pytest.raises(ValueError, match="registered arm"):
         pc.verify(path, *args, **dict(options, registered_reads=False))
-    if review:
+    if placement or review:
         from evals.buddy_benchmark.artifacts import immutable_save
 
         for name, data in zip(("request", "turn", "trace"), args):
             immutable_save(path, name, data)
-        assert summary["events"].count("review") == 1
+    if review:
+        assert summary["events"].count("review") == 1 + int(second)
         auth = next(e for e in observed if e.get("review_basis"))
         previous = [
             e for e in observed[: observed.index(auth)] if e["kind"] == "provider_call"
@@ -158,7 +232,12 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         return
     events = summary["events"]
     assert events[-3:] == ["context", "write", "complete"]
-    if evidence == "direct":
+    if placement:
+        assert ("place" in events) == (evidence == "propose")
+        assert summary["work"] == (
+            "propose_adventure_edit" if evidence == "propose" else "discuss"
+        )
+    elif evidence == "direct":
         assert events == ["world", "context", "write", "complete"]
     else:
         assert events[:3] == ["world", "read", "choose"]
