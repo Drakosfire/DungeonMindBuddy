@@ -1,6 +1,6 @@
 """GM-only scoped encounter commands. APP verifies complete Run ownership."""
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from application_state.play import session_encounters as sessions
 from application_state.play.session_encounter_types import (
     RunEncounterScope, AnyMaterializeSceneEncounterRequest,
@@ -78,3 +78,14 @@ def inspect_adoption(http_request: Request, run_id: UUID, scene_id: str, encount
 @router.get('/encounters/{encounter_id}/mechanics-adoptions',response_model=AdoptionHistoryPage)
 def adoption_history(http_request: Request, run_id:UUID,scene_id:str,encounter_id:UUID,world_id:str=Query(min_length=1,max_length=63),before_operation_id:UUID|None=None,limit:int=Query(default=20,ge=1,le=100)):
     return call(http_request, adoption.history, world_id=world_id,encounter_id=encounter_id,before_operation_id=before_operation_id,limit=limit,scope=RunEncounterScope(run_id=run_id,scene_id=scene_id))
+
+
+@router.get('/encounters/{encounter_id}/effect-history')
+def saved_effect_history(http_request: Request, response: Response, run_id: UUID, scene_id: str,
+                         encounter_id: UUID, world_id: str = Query(min_length=1,max_length=63)):
+    from apps.live_control_server.services.combat_time_projection import project
+    record = get(http_request, run_id, scene_id, encounter_id, world_id)
+    result = _adoption_call(lambda: project(record))
+    require_combat_encounter_access(http_request, world_id)
+    response.headers["Cache-Control"] = "no-store"
+    return result

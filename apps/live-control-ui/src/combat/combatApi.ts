@@ -220,3 +220,19 @@ export async function previewConversationVariantMechanics(
     method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(selection),
   }));
 }
+
+interface EffectProjection {
+  world_id:string; encounter_id:string; revision:number; visibility:string; local:number;
+  edges:{id:string; source_label:string; target_label:string; name:string;
+    temporal_scope:{payload:import('../fictionalTime/mechanical').Anchor}}[];
+}
+
+export async function savedEffectProjection(record:AnyCombatRecord,scope?:RunEncounterScope) {
+  const path=scopedPath(record.world_id,'/'+encodeURIComponent(record.encounter_id)+'/effect-history',scope);
+  const result=await readJson<EffectProjection>(await fetchCombat(path));
+  if(result.world_id!==record.world_id||result.encounter_id!==record.encounter_id||
+    result.revision!==record.revision||result.visibility!=='dungeonbuddy.visibility:gm'||
+    result.edges.some(e=>e.temporal_scope.payload.stream_id!==record.draft.effects?.history?.stream))
+    throw new Error('Encounter changed. Reload and try again.');
+  return result;
+}

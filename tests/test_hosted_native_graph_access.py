@@ -530,6 +530,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/cancel"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/inspect"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}"): access.resolve_hosted_combat_encounter,
+            ("GET", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/effect-history"): access.resolve_hosted_combat_encounter,
             ("PUT", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/run-encounters/{run_id}/scenes/{scene_id}/encounters/{encounter_id}/mechanics-adoptions:cancel"): access.resolve_hosted_combat_encounter,
@@ -660,6 +661,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/combat/encounters/accepted-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/world-mechanics/preview"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/encounters/{encounter_id}"): access.resolve_hosted_combat_encounter,
+            ("GET", "/api/live/combat/encounters/{encounter_id}/effect-history"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/{encounter_id}/mechanics-adoptions"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/{encounter_id}/mechanics-adoptions:cancel"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/encounters/{encounter_id}/mechanics-adoptions/{operation_id}"): access.resolve_hosted_combat_encounter,
@@ -9321,3 +9323,44 @@ def test_owner_deletion_review_confirm_and_recovery(interrupt, hosted, applicati
     assert post("POST", path, json=recovery).json() == {"managed": "complete"}
     assert post("POST", path, json=recovery, session="other-session").json() == {"managed": "unavailable"}
     assert calls == expected
+
+
+def test_combat_effect_history_requires_owner_and_rechecks_binding(hosted, monkeypatch):
+    from types import SimpleNamespace as Row
+    from uuid import uuid4
+    from apps.live_control_server.routes import combat_encounters as routes
+    from apps.live_control_server.services import world_creature_selection as creatures
+    from application_state.world_mechanics.types import WorldMechanicsTarget
+    from graph_memory.vnext.domain_runtime import mechanical_domain
+
+    assert mechanical_domain().domain_revision == "3"
+    encounter = uuid4()
+    path = f"/api/live/combat/encounters/{encounter}/effect-history?world_id=managed"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "&world_id=other").status_code == 403
+    monkeypatch.setattr(routes, "_verified_world", lambda world_id: world_id)
+    def target(key):
+        return WorldMechanicsTarget(managed_world_id="managed", native_world_id="native", binding_version=1,
+            graph_revision_id="r1", node_id=key, label=key, kind="npc", role="npc", campaign_scope="camp")
+    targets = (target("hybrid"), target("caelynn"))
+    view = creatures.CreatureCatalog("managed", "native", 1, "r1", "r1", targets, "complete")
+    monkeypatch.setattr(creatures, "catalog", lambda _: view)
+    monkeypatch.setattr(creatures.native, "binding", lambda _: dict(native_world_id="native", binding_version=1))
+    span = Row(effect="g", name="Grappled", source="hybrid", targets=["caelynn","custom"],
+               began=0, applied=2, ended=None, stop_after=None)
+    history = Row(stream="run", ticks=[Row(id=str(i), number=i+4) for i in range(4)], intervals=[span])
+    draft = Row(entities=[Row(id=t.node_id,world_identity=t) for t in targets], effects=Row(history=history))
+    record = Row(encounter_id=encounter, world_id="managed", revision=4, draft=draft)
+    monkeypatch.setattr(routes.combat_encounters, "get_world_combat_encounter", lambda **kw: record)
+    result = hosted.client.request("GET",path)
+    assert result.status_code == 200, result.text
+    before = result.json()
+    assert before["local"] == 1 and len(before["edges"]) == 1
+    assert before == hosted.client.request("GET",path).json()
+    span.ended, span.stop_after, record.revision = 3, 1, 5
+    edge, = hosted.client.request("GET",path).json()["edges"]
+    assert edge["id"] == before["edges"][0]["id"]
+    assert edge["temporal_scope"]["payload"]["stop"]["position"] == 2
+    assert edge["recorded"]["position"] == 3
+    monkeypatch.setattr(creatures.native, "binding", lambda _: dict(native_world_id="native", binding_version=2))
+    assert hosted.client.request("GET",path).status_code == 409

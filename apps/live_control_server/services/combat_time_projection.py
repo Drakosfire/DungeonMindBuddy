@@ -1,0 +1,60 @@
+"""GM-only derived graph over the selected encounter revision.
+
+No writes to World heads. Rebuild from the current authoritative snapshot on
+each explicit request. Bind endpoints only against the current World catalog.
+"""
+from dungeonmind.domain.canonical import canonical_sha256
+from graph_memory.vnext.domain_runtime import MECHANICAL_SCHEMA, mechanical_domain
+from . import world_creature_selection as creatures
+
+
+def project(record):
+    domain = mechanical_domain()
+    draft = record.draft
+    h = draft.effects.history if draft.effects else None
+    result = dict(world_id=record.world_id, encounter_id=str(record.encounter_id),
+                  revision=record.revision, domain_revision=domain.domain_revision,
+                  visibility="dungeonbuddy.visibility:gm", edges=[], local=0)
+    if not h:
+        return result
+    actors = {a.id: a.world_identity for a in draft.entities if a.world_identity}
+    catalog = None
+    verified = {}
+
+    def bind(key):
+        nonlocal catalog
+        identity = actors.get(key)
+        if not identity or identity.managed_world_id != record.world_id:
+            return None
+        if key not in verified:
+            if catalog is None:
+                catalog = creatures.catalog(record.world_id)
+            verified[key] = creatures.match_target(identity, catalog, head=True)
+        return verified[key]
+
+    def point(index):
+        tick = h.ticks[index]
+        return dict(tick_id=tick.id, position=index + 1, round=tick.number)
+
+    for span in h.intervals:
+        source = bind(span.source)
+        for actor in span.targets or [span.source]:
+            target = bind(actor)
+            if not source or not target or source.campaign_scope != target.campaign_scope:
+                result["local"] += 1
+                continue
+            payload = dict(stream_id=h.stream, kind="interval", start=point(span.began))
+            if span.stop_after is not None:
+                payload["stop"] = dict(point(span.stop_after), insertion=dict(id=span.effect, order=span.applied + 1))
+            elif span.ended is not None:
+                payload["stop"] = point(span.ended)
+            identity = [str(record.encounter_id), h.stream, span.effect, actor]
+            result["edges"].append(dict(
+                id=canonical_sha256(identity), source=source.node_id, target=target.node_id,
+                source_label=source.label, target_label=target.label,
+                graph_revision_id=source.graph_revision_id, campaign=source.campaign_scope,
+                name=span.name, recorded=point(span.applied),
+                temporal_scope=dict(kind="domain_ref", schema=MECHANICAL_SCHEMA, payload=payload)))
+    if catalog is not None:
+        creatures.require_binding(catalog)
+    return result

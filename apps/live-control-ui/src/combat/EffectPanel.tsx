@@ -41,7 +41,8 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
   </fieldset>;
 }
 
-export function EffectPanel({draft,source,commit,close,editor,turn}:{
+export function EffectPanel({draft,source,commit,close,editor,turn,savedHistory}:{
+  savedHistory?:React.ReactNode;
   turn?:boolean;
   editor?:{condition?:string};
   draft:AnyCombatDraft;source:string|null;commit:(next:AnyCombatDraft)=>boolean;close:()=>void;
@@ -101,6 +102,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn}:{
         <button onClick={()=>confirm('')}>Cancel</button></>:<button onClick={()=>canEndDirectly(draft,item)
           ?change(()=>endEffect(draft,item.id)):confirm(item.id)}>End {item.name}</button>}
     </article>)}
+    {!source&&savedHistory}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}
     </>}

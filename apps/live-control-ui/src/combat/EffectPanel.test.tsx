@@ -183,3 +183,26 @@ it('previews only the remaining round closes for a backdated duration',()=>{
   expect(screen.queryByText(/Expires after/)).toBeNull();
   expect(screen.getByText(/Already expired/)).toBeTruthy();
 });
+
+import {SavedEffectHistory} from './SavedEffectHistory';
+import * as combatApi from './combatApi';
+it('reads saved World edges on demand, retries and excludes the escape tick', async()=>{
+  const record=sideCombatRecord();
+  const ticks=['begin','stop'].map(id=>({id,number:1,actor:'a',kind:'turn.start' as const}));
+  record.draft.effects={active:[],pending:[],review_summons:[],recent:[],cursor:0,processed:0,
+    history:{stream:'run',version:1,ticks,decisions:[],intervals:[
+      {effect:'g',source:'a',targets:['b'],name:'Grappled',applied:0,began:0,ended:1}]}};
+  const read=vi.spyOn(combatApi,'savedEffectProjection').mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({world_id:record.world_id,encounter_id:record.encounter_id,revision:record.revision,
+      visibility:'dungeonbuddy.visibility:gm',local:0,edges:[{id:'g',source_label:'Hybrid',target_label:'Caelynn',
+        name:'Grappled',temporal_scope:{payload:{kind:'interval',stream_id:'run',
+          start:{tick_id:'begin',position:1},stop:{tick_id:'stop',position:2}}}}]});
+  render(<SavedEffectHistory record={record}/>);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(/World history/));
+  fireEvent.click(await screen.findByText('Retry'));
+  expect(await screen.findByText(/Hybrid → Caelynn/)).toBeTruthy();
+  fill('Show effects at','2');
+  expect(screen.queryByText(/Hybrid → Caelynn/)).toBeNull();
+  read.mockRestore();
+});

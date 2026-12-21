@@ -11,7 +11,7 @@ export function guardLinks(next:AnyCombatDraft) {
 }
 
 export function useEffectControls<D extends AnyCombatDraft>(
-  draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,
+  draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,savedHistory?:React.ReactNode,
 ) {
   const undo=useRef<{before:D;after:D}|null>(null);
   const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;editor?:{condition?:string}}|null>(null);
@@ -104,7 +104,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     </button>;
   }
   const rail=draft&&<>
-    {(!!active.length||!!review||!!state?.recent.length)&&<button type="button" disabled={disabled} aria-haspopup="dialog"
+    {(!!active.length||!!review||!!state?.recent.length||!!state?.history?.intervals.length)&&<button type="button" disabled={disabled} aria-haspopup="dialog"
       className={pending?"combat-decisions-due":undefined} title={pending?"Resolve before advancing":undefined}
       onClick={e=>open({source:null,anchor:e.currentTarget})}>{pending?pending+' due':review?'Review summons':'Effects '+active.length}</button>}
     {!!active.length&&roundNumber(draft)===null&&<button type="button" disabled={disabled||!!pending} onClick={()=>{
@@ -130,7 +130,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
       const last=undo.current;
       if(last?.after===draft)write(draft,last.before);
     }}>Undo effect</button>}
-    {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} turn={panel.turn} editor={panel.editor} close={close}
+    {panel&&!disabled&&<EffectPanel savedHistory={savedHistory} draft={draft} source={panel.source} turn={panel.turn} editor={panel.editor} close={close}
       commit={next=>{
         if(next.schema!==draft.schema||!write(draft,next as D))return false;
         if(panel.turn&&!next.effects?.pending.length)close();
