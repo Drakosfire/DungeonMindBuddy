@@ -127,6 +127,6 @@ it('never offers the action on another occurrence or on Hex',async()=>{
   render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft} commit={()=>true} close={()=>{}}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Summon Fey'}));
   fireEvent.click(screen.getByRole('button',{name:'Hex'}));
-  expect(await screen.findByText(/Multiple editions/)).toBeTruthy();
+  expect(await screen.findByText(/^Rules .*Multiple editions/)).toBeTruthy();
   expect(screen.queryByText('Summon')).toBeNull();
 });
