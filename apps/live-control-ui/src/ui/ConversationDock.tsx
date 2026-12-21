@@ -251,7 +251,8 @@ export function ConversationDock({
   }
 
   function fullscreenKeys(event: KeyboardEvent<HTMLElement>) {
-    if (!fullscreen) return;
+    // Portal events bubble through React. Native dialogs own Escape and Tab.
+    if (!fullscreen || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
     if (event.key === "Escape") {
       event.preventDefault(); setFullscreen(false); fullscreenButton.current?.focus({ preventScroll: true });
     } else if (event.key === "Tab") {
@@ -330,7 +331,7 @@ export function ConversationDock({
         {collapsedPreview !== undefined && <div className="conversation-dock__preview" hidden={expanded}>{collapsedPreview}</div>}
         <div ref={composerRegion} className="conversation-dock__composer">{composer}</div>
       </section>
-      {collapseMode === "launcher" && <div ref={launcherRegion} className="conversation-dock__launcher" hidden={expanded} onClickCapture={() => changeExpanded(true)}>{launcher ?? <button type="button" aria-label="Open conversation" aria-expanded={expanded} aria-controls={`${id}-conversation`} onClick={() => changeExpanded(true)}>Conversation</button>}</div>}
+      {collapseMode === "launcher" && <div ref={launcherRegion} className="conversation-dock__launcher" hidden={expanded || launcher===false} onClickCapture={() => changeExpanded(true)}>{launcher ?? <button type="button" aria-label="Open conversation" aria-expanded={expanded} aria-controls={`${id}-conversation`} onClick={() => changeExpanded(true)}>Conversation</button>}</div>}
     </div>
   );
 }

@@ -179,7 +179,7 @@ it('accepts semantic initial input only for fresh Build, preserving old receipt 
 });
 
 
-it.each(['valid','foreign','build-draft','play'])('keeps saved authored-page claims distinct on Plan: %s',mutation=>{
+it.each(['valid','foreign','build-draft','play','world','foreign-world'])('validates saved authored-page claims against their World and origin: %s',mutation=>{
   const c=context();const world=c.receipt.work_context.plan_basis.world_id;
   const segment={kind:'related_page_claim' as const,text:'The saved Edge page describes the old bath house.',
     read_id:'00000000-0000-4000-8000-000000000001',page:{world_id:world,
@@ -189,7 +189,12 @@ it.each(['valid','foreign','build-draft','play'])('keeps saved authored-page cla
   if(mutation==='foreign')segment.page.world_id='foreign';
   if(mutation==='build-draft')Object.assign(segment,{kind:'draft_reference_claim',draft_record_id:segment.read_id});
   if(mutation==='play')Object.assign(answer,{surface_id:'play'});
-  expect(isSurfaceNativeCompletion(answer,c.receipt as SurfaceNativeContextReceiptV1)).toBe(mutation==='valid');
+  if(mutation==='world'||mutation==='foreign-world') {
+    Object.assign(answer,{surface_id:'workspace'});
+    Object.assign(c.receipt,{work_context:{surface_id:'world',origin_surface_id:'workspace',world_id:world}});
+    if(mutation==='foreign-world')segment.page.world_id='foreign';
+  }
+  expect(isSurfaceNativeCompletion(answer,c.receipt as SurfaceNativeContextReceiptV1)).toBe(mutation==='valid'||mutation==='world');
 });
 
 
@@ -677,6 +682,13 @@ it('accepts scene dialogue with a bound excerpt only for a Plan follow-up', () =
   expect(valid([{...excerpt,revision:'foreign'},discussion])).toBe(false);
   expect(valid([excerpt,{...discussion,kind:'source_passage_claim'}])).toBe(false);
   expect(valid([excerpt,{...discussion,document_id:'foreign'}])).toBe(false);
+  const idea={kind:'proposal',label:'invented_idea',text:'The lantern could be a lure.'};
+  expect(valid([excerpt,discussion,idea])).toBe(true);
+  expect(valid([excerpt,discussion,{...idea,label:'unrecognized'}])).toBe(false);
+  expect(valid([excerpt,discussion,{...idea,label:['invented_idea']}])).toBe(false);
+  expect(valid([excerpt,discussion,{...idea,document_id:'foreign'}])).toBe(false);
+  expect(valid([excerpt,discussion,idea],false)).toBe(true);
   receipt.assembled_input.dialogue_sha256='4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945';
   expect(valid([excerpt,discussion])).toBe(false);
+  expect(valid([excerpt,discussion,idea])).toBe(false);
 });

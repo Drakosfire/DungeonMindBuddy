@@ -56,10 +56,11 @@ it('refuses completion changing only a turn, even with unchanged summary',async(
 const reference:BuddyTracePromptReference={kind:'prompt_reference',sequence:0,elapsed_ms:0,evidence_id:'evidence',provider_attempt_id:'call',provider:'jev',model:'writer',api_mode:'chat',serializer_version:'1',payload_sha256:'a'.repeat(64),payload_utf8_bytes:2};
 const trace=():BuddyTurnContextTrace=>({schema:'dmb_turn_context_trace_v1',trace_id:'trace',world_id:world,conversation_id:id,turn_id:uuid(1),attempt:1,execution_start_sequence:0,started_at:'2026-10-25T00:00:00Z',closed_at:null,terminal_status:null,capture_status:'incomplete',capture_failure_code:'capture_gap',observations:[reference]});
 it('diagnostics includes exact bound prompts and labels unavailable traces',async()=>{
- pages([turn(1),turn(2)]);vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce({schema:'dmb_agent_turn_context_trace_response_v1',world_id:world,turn_id:uuid(1),attempts:[trace()]}).mockRejectedValueOnce(new Error('No trace retained'));
+ pages([turn(1),turn(2)]);vi.mocked(getWorldAgentTurnContextTrace).mockResolvedValueOnce({schema:'dmb_agent_turn_context_trace_response_v1',world_id:world,turn_id:uuid(1),attempts:[trace()]}).mockRejectedValueOnce(new Error('Private trace read failure'));
  vi.mocked(getWorldAgentTurnPrompt).mockResolvedValue({schema:'dmb_agent_prompt_evidence_v1',world_id:world,conversation_id:id,turn_id:uuid(1),trace_id:'trace',attempt:1,reference,payload_json:'{}'});
  const data=JSON.parse((await collectConversationExport(world,id,'diagnostic',()=>{})).content);
- expect(data.turns).toHaveLength(2);expect(data.diagnostics[0].prompts[0].evidence.payload_json).toBe('{}');expect(data.diagnostics[0].trace.attempts[0].capture_failure_code).toBe('capture_gap');expect(data.diagnostics[1].unavailable).toBe('No trace retained');
+ expect(data.turns).toHaveLength(2);expect(data.diagnostics[0].prompts[0].evidence.payload_json).toBe('{}');expect(data.diagnostics[0].trace.attempts[0].capture_failure_code).toBe('capture_gap');expect(data.diagnostics[1].unavailable).toBe('Retained material is unavailable.');
+ expect(JSON.stringify(data)).not.toContain('Private trace read failure');
  expect(getWorldAgentTurnPrompt).toHaveBeenCalledWith(world,uuid(1),'trace','call',undefined);
 });
 it('does not export prompt bytes belonging to another conversation',async()=>{
@@ -136,5 +137,7 @@ it.each([404, 403])('only falls back to individual prompt reads on batch status 
  vi.mocked(getWorldAgentTurnPrompt).mockRejectedValue(new Error('Prompt unavailable'));
  const result = await collectConversationExport(world,id,'diagnostic',()=>{});
  expect(JSON.parse(result.content).diagnostics[0].prompts).toHaveLength(2);
+ expect(result.content).not.toContain('Batch unavailable');
+ expect(result.content).not.toContain('Prompt unavailable');
  expect(getWorldAgentTurnPrompt).toHaveBeenCalledTimes(status === 404 ? 2 : 0);
 });

@@ -48,12 +48,13 @@ export function observeRecovery(read: () => Promise<number|undefined> | void, pa
   window.addEventListener('offline',resume);
   window.addEventListener('focus',resume);
   document.addEventListener('visibilitychange',resume);
-  return () => {
+  function stop() {
     active = false;
     window.clearTimeout(timer);
     window.removeEventListener('online',resume);
     window.removeEventListener('offline',resume);
     window.removeEventListener('focus',resume);
     document.removeEventListener('visibilitychange',resume);
-  };
+  }
+  return Object.assign(stop,{resume});
 }

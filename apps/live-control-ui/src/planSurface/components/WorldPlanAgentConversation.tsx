@@ -1,10 +1,13 @@
+import {worldTurnIdempotencyKey} from "../../shared/worldTurnIdempotencyKey";
+import {canonicalJson, commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
+export {commandCanonicalDigest, newConversationRequestFingerprint, confirmedNewConversationStatus} from "../../agentInteraction/conversationSelection";
 import { SavedAction } from "../../agentInteraction/SavedAction";
 import { conversationSubmission, isConversationBaseline } from "../../agentInteraction/conversationAdmission";
 import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
 import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
-import {conversationAccount} from "../../agentInteraction/workingTarget";
+import {conversationAccount} from "../../agentInteraction/conversationRequestStorage";
 import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useConversationRecovery} from "../../agentInteraction/useConversationRecovery";
@@ -37,7 +40,7 @@ import {isNativeStatementContext,nativeStatementDigestsBound,nativeAnswerText} f
 import {NativeStatementAnswer} from "./NativeStatementAnswer";
 import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour';
 import {PlanPageProposal} from '../agentEdit/PlanPageProposal';
-import {isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
+import {planThreadNamespace,isPlanOpeningCapture,isPlanAuthoredProposal,matchesComposedPlanProposal,planProposalDigestsBound} from '../../api/planAuthoringReviewApi';
 import {SurfaceGraphReferenceInput} from '../../surface/SurfaceGraphReferenceInput';
 import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences,readComposerReferenceRecoveries,type ComposerReferenceDraft} from '../../agentInteraction/authoredGraphReferences';
 import type {AuthoredReference} from '../../api/types';
@@ -1197,10 +1200,6 @@ function isDurableReceiptReplayTrace(value: unknown, turnId: string): boolean {
     && value.warnings.includes("durable_turn_replay_no_provider_dispatch");
 }
 
-function planThreadNamespace(worldId: string, documentId: string): string {
-  return `world-plan-agent:world:${encodeURIComponent(worldId)}:document:${encodeURIComponent(documentId)}`;
-}
-
 function isWorldPlanContextPolicy(value: unknown): value is NonNullable<WorldPlanAgentTurnRequestV1['plan_context_policy']> {
   return (hasExactKeys(value,["schema","policy"]) && value.schema==='dmb_plan_context_policy_v1' && value.policy==='auto_plan_world')
     || (hasExactKeys(value,["schema","policy","graph_source"]) && value.schema==='dmb_plan_context_policy_v2'
@@ -1628,7 +1627,7 @@ function isRulesUnclaimedContext(value: unknown, worldId: string,
   const receipt = value.receipt;
   if(receipt.schema==='dmb_surface_native_context_receipt_v1'||receipt.schema==='dmb_build_pending_context_receipt_v1') {
     if (!request && isRecord(provenance) && provenance.surface_resolution === "resolved"
-        && (provenance.surface_id === "build" || provenance.surface_id === "plan")
+        && (provenance.surface_id === "build" || provenance.surface_id === "plan" || provenance.surface_id === "play")
         && isRecord(provenance.primary_work) && provenance.primary_work.resolution === "absent"
         && isSurfaceNativeReceipt(receipt, worldDiscussionWork(worldId, provenance.surface_id))) {
       const query = receipt.native_query;
@@ -1850,7 +1849,7 @@ function isLoreSaveReviewReference(value: unknown): value is import("../../api/t
 function isWorldDiscussionHistory(context: unknown, owner: unknown, world: string, question: unknown):
   context is import("../../api/types").AgentSurfaceNativeContextResponseV1 {
   if (!isRecord(owner) || owner.world_id !== world || owner.surface_resolution !== "resolved"
-      || (owner.surface_id !== "build" && owner.surface_id !== "plan")
+      || (owner.surface_id !== "build" && owner.surface_id !== "plan" && owner.surface_id !== "play")
       || !isRecord(owner.primary_work) || owner.primary_work.resolution !== "absent"
       || !isSurfaceNativeContext(context, worldDiscussionWork(world, owner.surface_id), isWorldPlanGraphExecution, true)) return false;
   const query = context.receipt.native_query;
@@ -2098,7 +2097,7 @@ function messagePresentation(page: ActiveConversationMessages): WorldAgentConver
     schema: 'dmb_agent_conversation_history_v3', world_id: page.world_id, conversation_state: page.conversation_state,
     conversation_id: page.conversation_id, active_conversation_id: page.active_conversation_id, pointer_revision: page.pointer_revision,
     next_before_sequence: page.next_before_sequence, turns: page.messages.map(message => {
-      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
+      const { status, revision, citation_preview, authored_references, reply_object, plan_review_state: _planReviewState, plan_suggestion_id: _planSuggestion, author_interaction, retry_lineage: _retryLineage, saved_statblocks: _savedStatblocks, user_question: _userQuestion, ...row } = message;
       // Keep question choices and statblock links on the saved message for display.
       return { ...row, ...(authored_references ? {authored_references} : {}), lifecycle_status: status as import('../../api/types').AgentConversationTurnLifecycleV1 };
     })
@@ -2161,31 +2160,9 @@ function isWorldConversationHistory(value: unknown): value is WorldAgentConversa
       : typeof value.conversation_id === "string" && value.active_conversation_id === value.conversation_id);
 }
 
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (isRecord(value)) {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
-  }
-  const encoded = JSON.stringify(value);
-  if (encoded === undefined) throw new Error("Unsupported value in canonical JSON payload.");
-  return encoded;
-}
-
-export async function commandCanonicalDigest(value: unknown): Promise<string> {
-  const bytes = canonicalJson(value).replace(/[\u007f-\uffff]/g,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bytes));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
 async function textSha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-export async function newConversationRequestFingerprint(worldId: string, request: WorldAgentNewConversationRequestV1): Promise<string> {
-  return commandCanonicalDigest({ world_id: worldId, expected_pointer_revision: request.expected_pointer_revision,
-    expected_active_conversation_id: request.expected_active_conversation_id });
 }
 
 function commandUuid(value: unknown): value is string {
@@ -2238,27 +2215,6 @@ export async function verifiedCommandResolution(value: unknown, request: WorldCo
       || typeof receipt.recorded_at !== "string" || !Number.isFinite(Date.parse(receipt.recorded_at))) return null;
   } else return null;
   return record as unknown as WorldCommandResolutionRecordV1;
-}
-
-export async function confirmedNewConversationStatus(value: unknown, worldId: string,
-  request: WorldAgentNewConversationRequestV1): Promise<boolean> {
-  if (!hasExactKeys(value, ["schema", "world_id", "command_id", "command_kind", "expected_pointer_revision",
-    "expected_active_conversation_id", "request_fingerprint", "status", "receipt"])
-    || value.schema !== "dmb_agent_new_conversation_status_v1" || value.world_id !== worldId
-    || value.command_id !== request.command_id || value.command_kind !== "new"
-    || value.expected_pointer_revision !== request.expected_pointer_revision
-    || value.expected_active_conversation_id !== request.expected_active_conversation_id
-    || value.request_fingerprint !== await newConversationRequestFingerprint(worldId, request)
-    || value.status !== "confirmed") return false;
-  const receipt = value.receipt;
-  return hasExactKeys(receipt, ["schema", "conversation_id", "active_conversation_id", "pointer_revision", "recorded_at"])
-    && receipt.schema === "dmb_agent_new_conversation_receipt_v1"
-    && typeof receipt.conversation_id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.conversation_id)
-    && receipt.conversation_id !== request.expected_active_conversation_id
-    && receipt.active_conversation_id === receipt.conversation_id
-    && Number.isSafeInteger(receipt.pointer_revision) && typeof receipt.pointer_revision === "number"
-    && receipt.pointer_revision > request.expected_pointer_revision
-    && typeof receipt.recorded_at === "string" && Number.isFinite(Date.parse(receipt.recorded_at));
 }
 
 async function isReceiptDigestBound(receipt: PlanSourceContextReceiptV1 | PlanNativeContextReceiptV1 | WorldPlanGraphContextReceiptV1 | WorldBuildGraphReceiptV1 | WorldPlayGraphContextReceiptV1 | import('../../api/types').SurfaceNativeContextReceiptV1 | import('../../api/types').BuildPendingContextReceiptV1): Promise<boolean> {
@@ -2347,12 +2303,6 @@ function historyPageMatchesPendingAskConversation(
     && page.pointer_revision === origin.pointerRevision + 1;
 }
 
-const URL_NAMESPACE_UUID = "6ba7b811-9dad-11d1-80b4-00c04fd430c8";
-
-function uuidBytes(value: string): Uint8Array {
-  return Uint8Array.from(value.replaceAll("-", "").match(/.{2}/g) ?? [], (pair) => Number.parseInt(pair, 16));
-}
-
 async function pendingPlanAskIdempotencyKey(stored: StoredPendingAsk): Promise<string | null> {
   const envelope = stored.envelope;
   if (!envelope) return null;
@@ -2360,24 +2310,6 @@ async function pendingPlanAskIdempotencyKey(stored: StoredPendingAsk): Promise<s
   const turnId = envelope.request.turn_id;
   if (!worldId || !turnId) return null;
   return worldTurnIdempotencyKey(worldId, turnId);
-}
-
-async function worldTurnIdempotencyKey(worldId: string, turnId: string, kind: "turn" | "new" = "turn"): Promise<string | null> {
-  try {
-    const namespace = uuidBytes(URL_NAMESPACE_UUID);
-    if (namespace.length !== 16) return null;
-    const name = new TextEncoder().encode(`dmb-agent-${kind}:${worldId}:${turnId}`);
-    const input = new Uint8Array(namespace.length + name.length);
-    input.set(namespace);
-    input.set(name, namespace.length);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
-    digest[6] = (digest[6]! & 0x0f) | 0x50;
-    digest[8] = (digest[8]! & 0x3f) | 0x80;
-    const hex = Array.from(digest.slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  } catch {
-    return null;
-  }
 }
 
 // A claimed action releases retrieval, retaining the exact immutable Run basis.

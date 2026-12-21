@@ -90,10 +90,13 @@ def test_authoring_admission_requires_explicit_reply_for_every_principal(world_c
     for method in ("local_operator", "hosted_guest", "hosted_owner"):
         principal = SimpleNamespace(role="gm", subject="fixture", auth_method=method)
         monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
-        for surface in ("build", "plan", "index"):
+        for surface in ("build", "plan", "index", "play"):
+            graph = ({"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
+                      "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+                     if surface == "play" else chat.payload["graph_request"])
             for baseline in (None, {"expected_active_conversation_id": None, "expected_pointer_revision": 0}):
                 response = chat.client.post(TURN_URL, json={
-                    **chat.payload, "conversation_baseline": baseline,
+                    **chat.payload, "conversation_baseline": baseline, "graph_request": graph,
                     "surface": {"surface_id": surface, "instance_id": "test"},
                 })
                 assert response.status_code == 422, response.text[:200]
@@ -127,6 +130,46 @@ def test_duplicate_replays_winner_after_switch_between_reconciliation_and_admiss
     assert not chat.service.list_turns(chat.world, chat.service.get_world_pointer(chat.world).active_conversation_id)
 
 
+def test_selection_proves_only_the_active_unused_first_send_reservation(world_chat):
+    from application_state.agent_conversation.types import ConversationBaseline
+
+    chat = world_chat
+    key = chat.payload["turn_id"]
+    baseline = ConversationBaseline.model_validate(chat.payload["conversation_baseline"])
+    url = f"{_conversation_url(chat.world)}/active/messages?view=selection"
+
+    def selection(turn):
+        result = chat.client.get(url + "&first_turn_id=" + turn)
+        assert result.status_code == 200, result.text
+        assert result.headers["cache-control"] == "no-store"
+        return result.json()
+
+    assert selection(key)["active_conversation_id"] is None
+    for invalid in ("", "x&first_turn_id=y", "a" * 129, "%20"):
+        assert chat.client.get(url + "&first_turn_id=" + invalid).status_code == 422
+    assert chat.client.get(url.split("?")[0] + "?first_turn_id=x").status_code == 422
+    # Lose the process after the new-thread receipt commits, before accepting a turn.
+    created = chat.service.new_conversation(baseline.first_send_command(chat.world, key))
+    assert _outcome(chat.client, chat.world, key).json() == {"status": "unseen"}
+    current = chat.client.get(url).json()
+    assert current["active_conversation_id"] == str(created.conversation_id)
+    assert current["pointer_revision"] == 1
+    assert "reserved_by" not in current
+    assert selection(str(uuid4())) == current
+    assert selection(key) == {**current, "reserved_by": key}
+    assert chat.runtime.invocations == []
+    assert not chat.service.list_turns(chat.world, created.conversation_id)
+
+    next_message = {**chat.payload, "turn_id": str(uuid4()), "message": "What about the crossing?",
+                    "conversation_baseline": {"expected_active_conversation_id": str(created.conversation_id),
+                                              "expected_pointer_revision": 1, "observed_reply_id": None}}
+    result = chat.client.post(TURN_URL, json=next_message, headers=PREFER_SAVED)
+    assert result.status_code == 200, result.text
+    assert result.json()["saved_turn"]["conversation_id"] == str(created.conversation_id)
+    assert "reserved_by" not in selection(key)
+    assert len(chat.runtime.invocations) == 1
+
+
 def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch(world_chat):
     chat = world_chat
     key = chat.payload["turn_id"]
@@ -153,6 +196,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert saved["world_id"] == chat.world
     assert saved["conversation_id"] == str(original.active_conversation_id)
     assert saved["client_turn_id"] == key
+    assert saved["client_thread_id"] == chat.payload["client_thread_id"]
     assert saved["user_text"] == chat.payload["message"]
     assert saved["assistant_text"] == "A simple answer."
     assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
@@ -213,6 +257,75 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert stale_outcome.json()["status"] == "unseen"
     assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
     assert len(chat.runtime.invocations) == 1
+
+
+def test_first_send_race_never_silently_redirects_a_second_tab(world_chat, monkeypatch):
+    from threading import Barrier
+
+    chat = world_chat
+    start = Barrier(2, timeout=15)
+    reserve = chat.service.new_conversation
+
+    def together(command):
+        start.wait()
+        return reserve(command)
+
+    monkeypatch.setattr(chat.service, "new_conversation", together)
+    messages = [chat.payload, {**chat.payload, "turn_id": str(uuid4()), "message": "What about the alley?"}]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda data: chat.client.post(TURN_URL, json=data, headers=PREFER_SAVED), messages))
+    assert sorted(r.status_code for r in results) == [200, 409], [r.text[:300] for r in results]
+    winner = next(r.json()["saved_turn"] for r in results if r.status_code == 200)
+    loser = next(data for data, r in zip(messages, results) if r.status_code == 409)
+    conflict = next(r.json()["detail"] for r in results if r.status_code == 409)
+    assert conflict["code"] == "conversation_changed"
+    assert "refresh" not in conflict["message"].lower()
+    assert _outcome(chat.client, chat.world, loser["turn_id"]).json() == {"status": "unseen"}
+    assert _saved_history(chat.client, chat.world, winner["conversation_id"]) == [winner]
+    assert len(chat.runtime.invocations) == 1
+
+
+def test_distinct_sends_while_running_keep_admission_order_on_late_completion(world_chat, monkeypatch):
+    chat = world_chat
+    entered, release = Event(), Event()
+    run = chat.runtime.run
+
+    def hold_first(invocation):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(timeout=15)
+        return run(invocation)
+
+    monkeypatch.setattr(chat.runtime, "run", hold_first)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(chat.client.post, TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+        try:
+            assert entered.wait(timeout=15)
+            pointer = chat.service.get_world_pointer(chat.world)
+            scope = {"expected_active_conversation_id": str(pointer.active_conversation_id),
+                     "expected_pointer_revision": pointer.revision, "observed_reply_id": None}
+            correction = {**chat.payload, "turn_id": str(uuid4()), "conversation_baseline": scope,
+                          "message": "Correction. The water rises only when the players choose."}
+            second = chat.client.post(TURN_URL, json=correction, headers=PREFER_SAVED)
+            assert second.status_code == 200, second.text
+            repeated = {**correction, "turn_id": str(uuid4())}
+            third = chat.client.post(TURN_URL, json=repeated, headers=PREFER_SAVED)
+            assert third.status_code == 200, third.text
+            assert _status(chat.client, chat.world, chat.payload["turn_id"]).json()["status"] == "running"
+        finally:
+            release.set()
+        first = pending.result(timeout=15)
+    assert first.status_code == 200, first.text
+    rows = _saved_history(chat.client, chat.world, pointer.active_conversation_id)
+    assert [r["client_turn_id"] for r in rows] == [chat.payload["turn_id"], correction["turn_id"], repeated["turn_id"]]
+    assert [r["sequence"] for r in rows] == [1, 2, 3]
+    assert all(r["status"] == "completed" for r in rows)
+    assert len({r["turn_id"] for r in rows}) == 3
+    for data, saved in zip((chat.payload, correction, repeated), rows):
+        assert _outcome(chat.client, chat.world, data["turn_id"]).json()["saved_turn"] == saved
+    replay = chat.client.post(TURN_URL, json=correction, headers=PREFER_SAVED)
+    assert replay.json()["saved_turn"] == rows[1]
+    assert len(chat.runtime.invocations) == 3
 
 
 def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, monkeypatch, application_state_dsn):
@@ -342,6 +455,7 @@ def test_historical_turn_preserves_fingerprint_and_reads_without_raw_client_id(
 
         saved, = _saved_history(chat.client, chat.world, conversation_id)
         assert saved["client_turn_id"] is None
+        assert "client_thread_id" not in saved
         assert saved["turn_id"] == str(turn_id)
         assert saved["user_text"] == "A historically saved question."
         assert saved["failure_code"] == "legacy_unanswered"
@@ -498,9 +612,67 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
     assert len(runtime.invocations) == 1
 
 
+@pytest.mark.parametrize("selected,message", [
+    ("graph_add", "Create a person named Witness and connect it to Tower as located in."),
+    ("graph_create_and_connect", "Create Corvin Vale without any connections"),
+])
+def test_wrong_creation_shape_clarifies_once_and_keeps_chat_open(world_chat, monkeypatch, selected, message):
+    import json
+    from apps.live_control_server.services import conversation_graph_write as commands
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    from tests.test_pi_graph_connect import Wire
+    from tests.test_plan_jev_writer import WriterWire
+
+    chat = world_chat
+    key = str(uuid4())
+    payload = {
+        **chat.payload, "turn_id": key, "client_thread_id": key, "message": message,
+        "surface": {"surface_id": "build", "instance_id": key}, "client_work_state": "none",
+        "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+    }
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="gm", subject="fixture", auth_method="hosted_owner"))
+    def forbidden(*args, **kwargs):
+        pytest.fail("No legacy command, substitute tool or Graph action is authorized")
+    monkeypatch.setattr(commands, "command_for_turn", forbidden)
+    monkeypatch.setattr(commands, "execute", forbidden)
+    wire = Wire(opening=selected)
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic")
+    for _ in range(2):
+        response = chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+        assert response.status_code == 200, response.text[:300]
+        saved = response.json()["saved_turn"]
+        assert saved == _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert saved["assistant_text"].endswith("? Nothing changed.")
+        assert saved["provenance"]["capability_reply"] and not saved.get("graph_write_receipt")
+        assert wire.calls == 1
+
+    pointer = chat.service.get_world_pointer(chat.world)
+    conversation = pointer.active_conversation_id
+    first, = chat.service.list_turns(chat.world, conversation)
+    assert chat.service.effect_owner(chat.world, first.turn_id).capability == selected
+    idea = "The ferryman trades in secrets."
+    writer = WriterWire(SimpleNamespace(world_id=chat.world, turn=first), json.dumps(dict(
+        schema="dmb_surface_evidence_answer_v8", limitations=[], requested_detail_gaps=[],
+        answer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])), phase="final_answer")
+    wire.opening = "discuss"
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic",
+        writer_transport=writer, writer_api_key="synthetic")
+    next_key = str(uuid4())
+    followup = dict(payload, turn_id=next_key, client_thread_id=next_key, message="Imagine a ferryman.",
+        conversation_baseline=dict(expected_pointer_revision=pointer.revision,
+            expected_active_conversation_id=str(conversation), observed_reply_id=str(first.turn_id)))
+    response = chat.client.post(TURN_URL, json=followup, headers=PREFER_SAVED)
+    assert response.status_code == 200, response.text[:300]
+    previous, latest = chat.service.list_turns(chat.world, conversation)
+    assert previous.turn_id == first.turn_id and latest.assistant_text == idea
+    assert not latest.provenance.owner_reply and wire.calls == 2 and len(writer.calls) == 1
+
+
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("interrupted", [False, True])
-def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted):
+@pytest.mark.parametrize("interrupted", [False, True, "legacy"])
+def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted, application_state_dsn):
     import json
     from apps.live_control_server.services import conversation_graph_write as commands
 
@@ -516,9 +688,24 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         "message": "Create a person named Witness and connect it to Tower as located in.",
     }
     writes = []
+    import psycopg
+    from tests.test_pi_graph_connect import Wire
+    from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    wire = Wire("graph_create_and_connect")
+    chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire, decision_api_key="synthetic")
 
     def execute(command, *, principal, world_id, turn_id, **context):
         assert command.name == "Witness" and world_id == chat.world
+        if interrupted == "legacy":
+            assert not wire.calls and command.dispatch is None
+            writes.append(turn_id)
+            raise commands.GraphWriteUnverified("Legacy commit reply interrupted")
+        assert wire.calls == 1 and command.dispatch.capability == command.tool
+        # Model the owner's journal transaction. Worker loss tests use the real store.
+        with psycopg.connect(application_state_dsn) as conn:
+            command.dispatch.authorize(conn, world_id, principal.subject)
+            conn.execute("INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
+                         (turn_id, turn_id))
         writes.append(turn_id)
         if interrupted and len(writes) == 1:
             raise commands.GraphWriteUnverified("Commit reply interrupted")
@@ -526,12 +713,20 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
             node_id="witness", assertion_id="witness-at-tower"))
 
     monkeypatch.setattr(commands, "execute", execute)
-    assert chat.client.post(TURN_URL, json=payload).status_code == 403
-    assert not writes
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="player", subject="fixture", auth_method="hosted_owner"))
+    denied = chat.client.post(TURN_URL, json=payload)
+    assert denied.status_code == 403, denied.text[:300]
+    assert not writes and not wire.calls
+    assert _status(chat.client, chat.world, key).json() == {"status": "unseen"}
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
         role="gm", subject="fixture", auth_method="hosted_owner"))
     if interrupted:
-        first = chat.client.post(TURN_URL, json=payload)
+        # The old direct path dropped the editor and Graph context before
+        # accepting v1. Resume that same key using today's World envelope.
+        original = ({**payload, "working_text": None, "graph_request": {"mode": "none"}}
+                    if interrupted == "legacy" else payload)
+        first = chat.client.post(TURN_URL, json=original)
         assert first.status_code == 503, first.text[:300]
         failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert failed["status"] == "unconfirmed" and failed["provenance"]["direct_graph_write"]
@@ -544,8 +739,10 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                    "continuation": {k: uncertain[k] for k in ("conversation_id", "turn_id", "revision")}}
         lookups = []
 
-        def lookup(identity, principal, *, receipt_only):
+        def lookup(identity, principal, *, receipt_only, resume=False, expected_kind=None):
             assert receipt_only
+            if interrupted != "legacy":
+                assert resume and expected_kind == "create_and_connect"
             lookups.append(identity)
             if len(lookups) == 1:
                 raise commands.explorer.NativeGraphExplorerError("binding_unavailable", "Busy", 503)
@@ -574,7 +771,7 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     replay = chat.client.post(TURN_URL, json=payload)
     assert replay.status_code == 200, replay.text[:300]
     assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
-    assert writes == [saved["turn_id"]]
+    assert writes == [saved["turn_id"]] and wire.calls == int(interrupted != "legacy")
     if interrupted:
         assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]

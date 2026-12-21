@@ -15,6 +15,30 @@ def _connect_binding():
     return binding
 
 
+@pytest.mark.parametrize("condition", ["owner", "guest", "hosted_guest", "foreign", "wrong_owner",
+                                        "retry", "unadmitted", "dirty", "no_card", "lost_access", "away"])
+def test_roster_offer_is_optional_and_an_answer_can_return_without_a_new_offer(condition):
+    from application_state.agent_conversation.surface_action_catalog import PREPARE, conversation_work
+
+    adapter = _adapter("workspace" if condition == "away" else "plan", condition)
+    req = adapter.request
+    req.world_question, req.working_text, req.client_work_state = True, None, "none"
+    req.origin_work = None if condition in ("no_card", "away") else SimpleNamespace(scene_saved=condition != "dirty")
+    if condition == "hosted_guest":
+        adapter.native_principal.auth_method = "hosted_guest"
+    if condition == "wrong_owner":
+        adapter.native_principal.managed_world_id = "foreign"
+    if condition != "lost_access":
+        adapter.authorize_saved_context = lambda _: None
+    assert (PREPARE.key in opening.available(adapter)) == (condition == "owner")
+    assert conversation_work(PREPARE.key, {PREPARE.key: .5}) == "discuss"
+    assert conversation_work(PREPARE.preview_key, {PREPARE.preview_key: 1.}) == "discuss"
+    if condition == "away":
+        req._admission = SimpleNamespace(question_turn=uuid4(), question_capability=PREPARE.key)
+        assert opening.Opening(adapter, []).pending()
+        assert PREPARE.key not in opening.available(adapter)
+
+
 def test_production_registration_has_one_owner_per_choice_and_answer():
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
 
@@ -24,6 +48,8 @@ def test_production_registration_has_one_owner_per_choice_and_answer():
         assert binding.capability is CAPABILITIES[binding.capability.key]
     choices = [key for capability in CAPABILITIES.values() for key in capability.choices()]
     assert len(choices) == len(set(choices))
+    fields = [c.atomic.history_field for c in CAPABILITIES.values() if c.atomic]
+    assert len(fields) == len(set(fields))
     for attr in ("reply_type", "pending_type", "proposal_type"):
         types = [getattr(c, attr) for c in CAPABILITIES.values() if getattr(c, attr)]
         assert len(types) == len(set(types))
@@ -90,6 +116,56 @@ def test_preparation_never_sends_a_redundant_opening(monkeypatch, claimed, outco
     )
 
 
+@pytest.mark.parametrize("bound", [True, False])
+@pytest.mark.parametrize("loss", ["removed", "check_failed"])
+def test_lost_owner_keeps_only_unbound_conversation(monkeypatch, bound, loss):
+    from dataclasses import replace
+    from application_state.agent_conversation.conversation_objective import actor_key
+    from application_state.errors import ApplicationStateConflictError
+
+    adapter = _adapter("plan", "owner")
+    adapter.native_principal.subject = "owner"
+    question = uuid4()
+    turn = SimpleNamespace(world_id="mill", conversation_id=uuid4())
+    adapter.request._admission = SimpleNamespace(question_turn=question, actor=actor_key("owner"),
+        world_id="mill", conversation=turn, question_capability=_connect_binding().capability.key)
+    adapter.request.conversation_baseline = SimpleNamespace(
+        question_answer=SimpleNamespace(action="apply", question_turn=question) if bound else None)
+    adapter.fence = SimpleNamespace(turn=turn)
+    checks = []
+
+    def eligible(*args):
+        if checks:
+            raise RuntimeError("private owner failure")
+        checks.append(True)
+        return True
+
+    binding = replace(_connect_binding(), eligible=eligible)
+    monkeypatch.setattr(opening, "bindings", lambda: (binding,))
+    if bound:
+        assert binding.allows(adapter.request, adapter.native_principal)  # Explicit admission.
+    opening_turn = opening.Opening(adapter, [])
+    assert opening_turn.pending()
+    if loss == "removed":
+        monkeypatch.setattr(opening, "bindings", lambda: ())
+
+    async def discuss(request):
+        assert not bound
+        return "ordinary answer"
+
+    client = opening.PendingOpening(opening_turn, None, None, None)
+    client.client = SimpleNamespace(decide=discuss)
+    if bound:
+        assert opening_turn.pending()
+        with pytest.raises(ApplicationStateConflictError, match="owner of this question"):
+            asyncio.run(client.decide("apply"))
+    else:
+        assert asyncio.run(client.decide("new topic")) == "ordinary answer"
+        turn.world_id = "other"
+        with pytest.raises(ApplicationStateConflictError, match="claimed turn"):
+            asyncio.run(opening.resolve_question(adapter, [], None))
+
+
 def test_preparation_error_propagates_without_a_continuation():
     async def failed(request):
         raise RuntimeError("SDK preparation failed")
@@ -115,7 +191,7 @@ def _adapter(surface, access):
 
 
 @pytest.mark.parametrize("surface,origin", [("build", "build"), ("plan", "plan"), ("index", "world")])
-@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "withheld", "unadmitted"])
+@pytest.mark.parametrize("access", ["owner", "guest", "foreign", "retry", "discussion_retry", "withheld", "unadmitted"])
 def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, origin, access):
     from dataclasses import replace
     from application_state.agent_conversation.surface_action_catalog import CONNECT, opening_action_menu
@@ -124,6 +200,8 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
     from apps.live_control_server.services.pi_graph_connect import GraphConnect
 
     adapter = _adapter(surface, access)
+    if access == "discussion_retry":
+        adapter.request.conversation_baseline = SimpleNamespace(retry_discussion=object())
     binding = _connect_binding()
     executed = []
     monkeypatch.setattr(opening, "_claim_and_dispatch", lambda *args: executed.append(args))
@@ -149,6 +227,46 @@ def test_authorized_catalog_is_the_only_route_to_effects(monkeypatch, surface, o
         with pytest.raises(AgentTurnServiceError):
             opening.dispatch(adapter, observation, [], [], None)
         assert not executed
+
+
+@pytest.mark.parametrize("failure", ["eligible", "can_start"])
+def test_failed_offer_is_local_and_cannot_be_claimed(monkeypatch, failure, caplog):
+    from dataclasses import replace
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from application_state.agent_conversation.surface_action_catalog import CONNECT, PREPARE
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    adapter = _adapter("plan", "owner")
+    checks = []
+
+    def broken(*args):
+        checks.append(failure)
+        raise RuntimeError("private registration detail")
+
+    changes = dict(eligible=lambda *_: True, can_start=lambda _: True)
+    changes[failure] = broken
+    bindings = tuple(replace(b, **changes) if b.capability is PREPARE else b for b in opening.bindings())
+    monkeypatch.setattr(opening, "bindings", lambda: bindings)
+    claimed = []
+    monkeypatch.setattr(opening, "_claim_and_dispatch", lambda b, *_: claimed.append(b.capability.key))
+    from application_state.agent_conversation.surface_action_catalog import ADD, CREATE_CONNECTED
+    assert opening.available(adapter) == (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
+    assert PREPARE.key in caplog.text and "private registration detail" not in caplog.text
+    opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=CONNECT.key), [], [], None)
+    with pytest.raises(AgentTurnServiceError):
+        opening.dispatch(adapter, NativeRetrievalSelectedV1.model_construct(world_action=PREPARE.key), [], [], None)
+    assert claimed == [CONNECT.key]
+    assert checks == [failure, failure]  # Offer and its own claim only.
+
+
+@pytest.mark.parametrize("withheld", ["graph_add", "graph_create_and_connect", "graph_connect"])
+def test_saved_build_preserves_other_offers_if_one_is_withheld(monkeypatch, withheld):
+    from application_state.agent_conversation.surface_action_catalog import SAVED_BUILD_OFFER, opening_action_menu
+
+    enabled = tuple(b for b in opening.bindings() if b.capability.key != withheld)
+    monkeypatch.setattr(opening, "bindings", lambda: enabled)
+    menu = opening_action_menu("build", capabilities=opening.available(_adapter("build", "owner")))
+    assert set(menu).intersection(SAVED_BUILD_OFFER) == set(SAVED_BUILD_OFFER) - {withheld}
 
 
 def test_preview_never_grants_an_effect_and_run_has_no_connect():
@@ -228,8 +346,11 @@ def test_two_owners_keep_independent_menus_and_question_authority(monkeypatch):
         if second in enabled:
             assert asyncio.run(opening.resolve_question(adapter, [], None)) == "sample answer"
         else:
+            assert asyncio.run(opening.resolve_question(adapter, [], None)) is None
+            adapter.request.conversation_baseline.question_answer = SimpleNamespace(question_turn=admission.question_turn)
             with pytest.raises(ApplicationStateConflictError):
                 asyncio.run(opening.resolve_question(adapter, [], None))
+            adapter.request.conversation_baseline.question_answer = None
 
 
 def test_ask_user_projects_one_gap_without_exposing_host_keys():
@@ -423,39 +544,104 @@ def test_run_opening_honors_the_captured_offer_and_shared_claim(monkeypatch):
                            graph_context_receipt=SimpleNamespace(native_query=NativePlayWorldPendingV1.model_construct()),
                            provenance=SimpleNamespace(direct_graph_write=False))
     assert catalog.require_selection(turn, event.event_id, spec) == spec.key
-    assert opening.selected(event) is second
+    assert opening.selected(event) is spec
     policy.action = NativeWorldActionV1.model_construct()
     with pytest.raises(ApplicationStateValidationError):
         catalog.require_selection(turn, event.event_id, spec)
     monkeypatch.setattr(opening, "bindings", lambda: (first,))
-    assert not opening.available(adapter) and opening.selected(event) is None
+    assert not opening.available(adapter) and opening.selected(event) is spec
+
+
+def _check_registered_dispatch(source, *, registry=False):
+    """Exercise the actual production registrations, including newly added owners."""
+    import ast
+    from application_state.agent_conversation import surface_action_catalog as catalog
+
+    keys = {choice for spec in catalog.CAPABILITIES.values() for choice in spec.choices()}
+    registrations = {name for name, obj in vars(catalog).items() if isinstance(obj, catalog.Capability)}
+    owners = {"pi_graph_connect", "revision_commit", "direct_passage", "passage_wording",
+              "conversation_roster", "roster_selection"}
+    for binding in opening.bindings():
+        spec = binding.capability
+        entries = (binding.execute, binding.resolve, binding.recover, binding.undo,
+                   spec.pending_type, spec.reply_type, spec.proposal_type, spec.verified_change)
+        if spec.atomic:
+            entries += (spec.atomic.commit, spec.atomic.read_receipts)
+        owners.update(item.__module__.split(".")[-1] for item in entries if item is not None)
+
+    tree = ast.parse(source)
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    if registry:
+        tree.body = [node for node in tree.body if not isinstance(node, ast.FunctionDef) or node.name != "bindings"]
+    else:
+        dispatch = [name.asname or name.name for node in imports
+                    if (node.module or "").split(".")[-1] == "conversation_opening"
+                    for name in node.names if name.name == "dispatch"]
+        assert len(dispatch) == 1, "Expected one shared dispatcher import"
+        references = [node for node in ast.walk(tree) if isinstance(node, ast.Name) and node.id == dispatch[0]]
+        calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and node.func in references]
+        assert len(references) == len(calls) == 1, "Expected one shared dispatch call"
+    modules = {"conversation_opening"}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            modules.update(name.asname or name.name for name in node.names
+                           if name.name.split(".")[-1] == "conversation_opening")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            assert node.value not in keys, "Capability-specific routing key"
+        if isinstance(node, ast.ImportFrom):
+            module = (node.module or "").split(".")
+            assert not owners.intersection(module), "Direct owner import"
+            if module[-1] == "surface_action_catalog":
+                assert not registrations.intersection(name.name for name in node.names), "Direct capability import"
+        if isinstance(node, (ast.ImportFrom, ast.Import)):
+            assert not any(owners.intersection(name.name.split(".")) for name in node.names), "Direct owner import"
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in registrations, "Direct capability reference"
+            if node.attr == "dispatch":
+                parent = node.value
+                module = parent.id if isinstance(parent, ast.Name) else getattr(parent, "attr", None)
+                assert module not in modules, "Additional direct dispatch"
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play"])
 def test_surface_harness_delegates_to_one_registered_dispatch(surface):
-    """The World and Prep origins share the Plan harness. Inspect executable calls only."""
-    import ast
     from pathlib import Path
 
-    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
-
-    keys = {choice for contract in CAPABILITIES.values() for choice in contract.choices()}
     path = Path(opening.__file__).with_name(f"{surface}_jev_harness.py")
-    tree = ast.parse(path.read_text())
-    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
-    dispatch = [name.asname or name.name for node in imports if node.module == "conversation_opening"
-                for name in node.names if name.name == "dispatch"]
-    assert len(dispatch) == 1
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    assert sum(isinstance(call.func, ast.Name) and call.func.id == dispatch[0] for call in calls) == 1
-    owners = {"pi_graph_connect", "conversation_graph_write", "connect_objective", "revision_commit"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            assert node.value not in keys
-        if isinstance(node, ast.ImportFrom):
-            assert not owners.intersection((node.module or "").split("."))
-        if isinstance(node, (ast.ImportFrom, ast.Import)):
-            assert not any(owners.intersection(name.name.split(".")) for name in node.names)
+    _check_registered_dispatch(path.read_text())
+
+
+def test_dispatcher_keeps_owners_inside_registration():
+    from pathlib import Path
+
+    source = Path(opening.__file__).read_text()
+    _check_registered_dispatch(source, registry=True)
+    with pytest.raises(AssertionError, match="Capability-specific routing key"):
+        _check_registered_dispatch(source + "\nif key == 'prepare_combat': return_to_owner()", registry=True)
+
+
+@pytest.mark.parametrize("bypass,reason", [
+    ("from .conversation_passage import _execute as save", "Direct owner import"),
+    ("from . import conversation_roster_action as sheets", "Direct owner import"),
+    ("import apps.live_control_server.services.conversation_graph_write as graph", "Direct owner import"),
+    ("from application_state.agent_conversation.surface_action_catalog import PASSAGE as edit",
+     "Direct capability import"),
+    ("if selected is catalog.CONNECT: execute()", "Direct capability reference"),
+    ("if answer == 'preview_revise_passage': preview()", "Capability-specific routing key"),
+    ("dispatch_capability(adapter, event, dialogue, calls, transport)", "Expected one shared dispatch call"),
+    ("extra = dispatch_capability\nextra()", "Expected one shared dispatch call"),
+    ("from apps.live_control_server.services.conversation_opening import dispatch as extra\nextra()",
+     "Expected one shared dispatcher import"),
+    ("from . import conversation_opening as extra\nextra.dispatch(adapter, event, dialogue, calls, transport)",
+     "Additional direct dispatch"),
+])
+def test_shared_dispatch_guard_detects_bypass(bypass, reason):
+    from pathlib import Path
+
+    source = Path(opening.__file__).with_name("play_jev_harness.py").read_text()
+    with pytest.raises(AssertionError, match=reason):
+        _check_registered_dispatch(source + "\n" + bypass)
 
 
 def test_shared_loop_and_evaluator_have_no_domain_imports_or_dispatch_keys():

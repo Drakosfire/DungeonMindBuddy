@@ -2,7 +2,7 @@
 
 from functools import partial
 from uuid import UUID
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from application_state.build_proposal.graph_reference_review import (
     BuildGraphReferenceAuthorizeSave,
     BuildGraphReferenceCommand,
@@ -40,6 +40,31 @@ def scope(world_id, request):
     if request.query_params:
         raise HTTPException(422, detail="Review accepts no query selectors")
     return verified
+
+
+@router.get("/worlds/{world_id}/build-proposals/{action_id}/suggestion")
+def get_build_suggestion(world_id: str, action_id: UUID, request: Request, response: Response,
+                         conversation_id: UUID, turn_id: UUID, document_id: str = Query(min_length=1),
+                         revision: int = Query(gt=0), pointer_revision: int = Query(gt=0)):
+    from .agent import _guest_proposal_options, _verified_world_id
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    selectors = {"conversation_id", "turn_id", "document_id", "revision", "pointer_revision"}
+    if set(request.query_params) != selectors or len(request.query_params.multi_items()) != len(selectors):
+        raise HTTPException(422, detail="Unexpected suggestion selectors")
+    world = _verified_world_id(world_id)
+    try:
+        service = BuildProposalReviewService(**_guest_proposal_options(request))
+        record, state = service.read_suggestion(
+            world, action_id, conversation_id=conversation_id, turn_id=turn_id,
+            document_id=document_id, revision=revision, pointer_revision=pointer_revision,
+        )
+    except ApplicationStateError as exc:
+        raise HTTPException(exc.status_code, detail={"code": "suggestion_unavailable"}) from exc
+    require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+    response.headers["Cache-Control"] = "no-store"
+    return {"record": record.model_dump(mode="json", exclude={"raw_response", "observation"}), "review_state": state}
 
 
 @router.get("/worlds/{world_id}/build-proposals/{action_id}/review")

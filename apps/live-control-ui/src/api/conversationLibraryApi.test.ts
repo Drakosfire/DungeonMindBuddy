@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
+import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages,validateMessageLinks} from './conversationLibraryApi';
 import {authenticatedApiFetch} from './liveApi';
 import type {BrowserHistoryStep, ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
@@ -98,6 +98,24 @@ it('admits only scoped active-message metadata without execution or action grant
  const v={schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:4,
   messages:[{turn_id:tid,idempotency_key:tid,revision:2,sequence:3,status:'completed',user_text:'Question',assistant_text:'Answer',citation_preview:null,reply_object:null,authored_references:null,provenance:{world_id:'world',surface_id:'build'}}],next_before_sequence:3};
  response(v);expect((await readActiveConversationMessages('world')).messages[0].assistant_text).toBe('Answer');
+ const pending={...v.messages[0],plan_suggestion_id:tid,provenance:{world_id:'world',surface_id:'plan',
+   primary_work:{kind:'plan',resolution:'resolved',object_id:cid,object_revision:3}}};
+ const v5={...v,schema:'dmb_active_conversation_messages_v5'};
+ response({...v5,messages:[pending]});
+ expect((await readActiveConversationMessages('world')).messages[0].plan_suggestion_id).toBe(tid);
+ for(const patch of [{plan_review_state:'discarded'},{plan_suggestion_id:'bad'},{status:'failed'},
+   {provenance:{...pending.provenance,surface_id:'play'}},{provenance:{...pending.provenance,primary_work:{resolution:'absent'}}}]) {
+   response({...v5,messages:[{...pending,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
+ const shared={...pending,provenance:{...pending.provenance,primary_work:{kind:null,resolution:"absent"}},
+   plan_suggestion_basis:{world_id:"world",document_id:cid,work_revision_id:tid,object_revision:3,revision_n:2,content_sha256:"f".repeat(64)}};
+ response({...v5,messages:[shared]});
+ expect((await readActiveConversationMessages('world')).messages[0].plan_suggestion_basis).toEqual(shared.plan_suggestion_basis);
+ for(const change of [{world_id:"foreign"},{object_revision:0},{work_revision_id:"bad"},{editor_json:"private"}]){
+   response({...v5,messages:[{...shared,plan_suggestion_basis:{...shared.plan_suggestion_basis,...change}}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
  const plan = {...v.messages[0], provenance:{world_id:'world',surface_id:'plan'}, plan_review_state:'discarded'};
  response({...v,messages:[plan]});
  expect((await readActiveConversationMessages('world')).messages[0].plan_review_state).toBe('discarded');
@@ -253,18 +271,98 @@ it.each([422, 403])('negotiates legacy export only for the selector rejection (s
  }
 });
 
+it('binds a Build suggestion to a completed Build page in shared history',async()=>{
+ const work={resolution:'resolved',kind:'build',object_id:'gate'};
+ const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'Ready',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'build',surface_resolution:'resolved',primary_work:work},build_suggestion_id:tid};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].build_suggestion_id).toBe(tid);
+ for (const patch of [{status:'failed'},{build_suggestion_id:'bad'},{provenance:{...row.provenance,surface_id:'plan'}},
+     {provenance:{...row.provenance,primary_work:{...work,object_id:null}}}]) {
+   response({...v,messages:[{...row,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
+});
+
+it('keeps answers readable when a World Build review link cannot be verified',async()=>{
+ const basis={kind:'build',object_id:'gate',expected_revision:3,expected_content_sha256:'a'.repeat(64)};
+ const row={turn_id:cid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'Ready',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'build',surface_resolution:'resolved',primary_work:{resolution:'absent'}},
+   build_suggestion_id:tid,build_suggestion_basis:basis};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].build_suggestion_basis).toEqual(basis);
+ const {build_suggestion_basis:_,...incomplete}=row;
+ response({...v,messages:[incomplete]});
+ const [answer]=(await readActiveConversationMessages('world')).messages;
+ expect(answer.assistant_text).toBe('Ready');
+ expect(answer.build_suggestion_id).toBeUndefined();
+ for(const patch of [{build_suggestion_id:cid},{build_suggestion_basis:{...basis,expected_revision:0}},
+   {build_suggestion_basis:{...basis,unexpected:true}},{provenance:{...row.provenance,surface_id:'plan'}}]){
+   response({...v,messages:[{...row,...patch}]});
+   const [delivered]=(await readActiveConversationMessages('world')).messages;
+   expect(delivered.assistant_text).toBe('Ready');
+   expect(delivered.build_suggestion_id).toBeUndefined();
+   expect(delivered.build_suggestion_basis).toBeUndefined();
+ }
+});
+
+it('accepts bounded draft counts only on completed World replies', async()=>{
+ const row={turn_id:tid,idempotency_key:tid,revision:3,sequence:1,status:'completed',user_text:'Write',
+   assistant_text:'One and two',citation_preview:null,reply_object:null,authored_references:null,
+   provenance:{world_id:'world',surface_id:'plan',primary_work:{resolution:'absent'}},conversation_draft_count:2};
+ const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',
+   conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
+ response(v);
+ expect((await readActiveConversationMessages('world')).messages[0].conversation_draft_count).toBe(2);
+ for (const patch of [{status:'failed'},{conversation_draft_count:129},{conversation_draft_count:0},
+     {conversation_draft_count:1.5},{conversation_draft_available:true},
+     {provenance:{...row.provenance,primary_work:{resolution:'resolved'}}}]) {
+   response({...v,messages:[{...row,...patch}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+ }
+});
+
 it('accepts only bounded display lineage in the versioned active-message projection',async()=>{
  const next='33333333-3333-4333-8333-333333333333';
  const lineage={root_id:tid,predecessor_id:null,successor_id:next,ordinal:0};
  const row={turn_id:tid,idempotency_key:tid,revision:2,sequence:1,status:'interrupted',user_text:'Question',assistant_text:null,citation_preview:null,reply_object:null,authored_references:null,provenance:{world_id:'world',surface_id:'build',primary_work:{kind:'build'}},retry_lineage:lineage};
  const v={schema:'dmb_active_conversation_messages_v5',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:1,messages:[row],next_before_sequence:null};
  response(v);expect((await readActiveConversationMessages('world')).messages[0].retry_lineage).toEqual(lineage);
+ for(const surface_id of ['workspace','build','play','plan']){
+  const provenance={world_id:'world',surface_id,surface_instance_id:'origin',primary_work:{resolution:'absent',kind:null}};
+  response({...v,messages:[{...row,provenance}]});
+  expect((await readActiveConversationMessages('world')).messages[0].retry_lineage).toEqual(lineage);
+  for(const denied of [{surface_id:'unknown'},{surface_instance_id:''},{capability_reply:true},{direct_graph_write:true}]){
+   response({...v,messages:[{...row,provenance:{...provenance,...denied}}]});
+   await expect(readActiveConversationMessages('world')).rejects.toThrow();
+  }
+ }
  for(const bad of [{...lineage,eligible:true},{...lineage,root_id:next},{...lineage,successor_id:tid},{...lineage,ordinal:-1},{...lineage,successor_id:null}]){
   response({...v,messages:[{...row,retry_lineage:bad}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  }
  response({...v,schema:'dmb_active_conversation_messages_v4'});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  response({...v,messages:[{...row,provenance:{...row.provenance,world_id:'foreign'}}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();
  const child={...row,turn_id:next,idempotency_key:next,sequence:2,retry_lineage:{root_id:tid,predecessor_id:tid,successor_id:null,ordinal:1}};
+ const origin={world_id:'world',surface_id:'build',surface_instance_id:'original',primary_work:{resolution:'absent',kind:null}};
+ const parent={...row,provenance:origin};
+ response({...v,messages:[parent,{...child,provenance:origin}]});
+ expect((await readActiveConversationMessages('world')).messages).toHaveLength(2);
+ for(const provenance of [child.provenance,{...origin,surface_id:'plan'},{...origin,surface_instance_id:'other'}]){
+  const other={...child,provenance};
+  response({...v,messages:[parent,other]});
+  await expect(readActiveConversationMessages('world')).rejects.toThrow('retry origin');
+  response({...v,messages:[other],next_before_sequence:2});
+  const newest=await readActiveConversationMessages('world');
+  response({...v,messages:[parent]});
+  const earlier=await readActiveConversationMessages('world',2);
+  expect(()=>validateMessageLinks([...earlier.messages,...newest.messages])).toThrow('retry origin');
+ }
  response({...v,messages:[row,child]});expect((await readActiveConversationMessages('world')).messages).toHaveLength(2);
  response({...v,messages:[{...row,retry_lineage:{...lineage,successor_id:'44444444-4444-4444-8444-444444444444'}},child]});await expect(readActiveConversationMessages('world')).rejects.toThrow('predecessor');
  response({...v,messages:[row,{...child,retry_lineage:{...child.retry_lineage,root_id:next}}]});await expect(readActiveConversationMessages('world')).rejects.toThrow();
@@ -332,7 +430,17 @@ it('accepts only distinct choices attached to the saved question', async () => {
     conversation_id:cid,active_conversation_id:cid,pointer_revision:4,messages:[message],next_before_sequence:null}
   response(page)
   expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(question)
-  for (const patch of [{surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
+  const first = {...choice, view:{path:'/build',parameter:'documentId',id:'one'}, kind:'excerpt'}
+  const second = {...first, key:cid, detail:'Ferryman'}
+  const shared = {...question, choices:[first, second]}
+  response({...page, messages:[{...message,user_question:shared}]})
+  expect((await readActiveConversationMessages('world')).messages[0]?.user_question).toEqual(shared)
+  const key = 'ab123456-2222-4222-8222-222222222222'
+  for (const patch of [{choices:[first, {...second, key:tid}]},
+      {choices:[{...first,key}, {...second,key:key.toUpperCase()}]},
+      {choices:[{...first,view:{...first.view,id:key}}, {...second,detail:first.detail,view:{...second.view,id:key.toUpperCase()}}]},
+      {choices:[first, {...second, detail:'  Keeps  the FLOCK '}]},
+      {choices:[first, {...second, detail:' '}]}, {surfaces:[]}, {surfaces:["other"]}, {question_turn:cid}, {choices:[choice, choice]}, {choices:[choice, {...other, view: {path:'/graph', parameter:'node', id:'one'}}]},
       {choices:[choice, {...other, href:'bad'}]}]) {
     response({...page, messages:[{...message, user_question:{...question,...patch}}]})
     await expect(readActiveConversationMessages('world')).rejects.toThrow()

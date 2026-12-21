@@ -9,6 +9,37 @@ afterEach(() => {
   vi.resetModules();
 });
 
+it("accepts a new review after a sibling edit and rejects stale or malformed receipts", async () => {
+  vi.stubEnv("VITE_LIVE_API_BASE_URL", "");
+  const api = await import("./conversationDraftApi");
+  const receipt = { revision: 4, review_id: "new" };
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "test-csrf" }))
+    .mockImplementation(async () => Response.json(receipt));
+  const correct = () => api.correctVariantReview(scope, id, 1, []);
+  await expect(correct()).resolves.toEqual(receipt);
+  for (const invalid of [{revision:1}, {revision:0}, {revision:1.5}, {revision:5,review_id:id}]) {
+    Object.assign(receipt,invalid);
+    await expect(correct()).rejects.toThrow("could not be verified");
+  }
+});
+
+it("never defaults invalid alternative positions to the first draft or accepts a stale receipt",async()=>{
+  vi.stubEnv("VITE_LIVE_API_BASE_URL", "");
+  const api=await import("./conversationDraftApi");
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockResolvedValueOnce(Response.json({status:"active",csrf_token:"test-csrf"}))
+    .mockResolvedValueOnce(Response.json({revision:2,markdown:"same"}))
+    .mockResolvedValueOnce(Response.json({revision:4,markdown:"other"}));
+  for (const draftNumber of [0,129,1.5,NaN]) {
+    await expect(api.openConversationDraft({...scope,draftNumber})).rejects.toThrow("Invalid draft number");
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  for(let i=0;i<2;i++){
+    await expect(api.saveConversationDraft({...scope,draftNumber:2},2,"same")).rejects.toThrow("verify");
+  }
+});
+
 it("saves and reopens a portrait by the same exact operation key", async () => {
   vi.stubEnv("VITE_LIVE_API_BASE_URL", "");
   const api = await import("./conversationDraftApi");

@@ -337,6 +337,51 @@ def test_unclaimed_mixed_rules_library_keeps_prose_without_reply_object(applicat
     assert row["reply_object"] is None
 
 
+def test_active_selection_is_independent_of_message_projection(application_state_dsn, monkeypatch):
+    service = AgentConversationService()
+    empty = {
+        "schema": "dmb_active_conversation_selection_v1", "world_id": "world-one",
+        "active_conversation_id": None, "pointer_revision": 0, "next_turn_sequence": 1,
+    }
+    assert library.read_active_selection("world-one") == empty
+    cid = archive(service, 3, keep_active=True)
+    pointer = service.get_world_pointer("world-one")
+
+    def broken(*args, **kwargs):
+        raise AssertionError("Message projection failed")
+
+    monkeypatch.setattr(library, "_message_page", broken)
+    with pytest.raises(AssertionError, match="Message projection failed"):
+        library.read_active_messages("world-one")
+    assert library.read_active_selection("world-one") == {
+        **empty, "active_conversation_id": str(cid),
+        "pointer_revision": pointer.revision, "next_turn_sequence": 4,
+    }
+
+
+def test_shared_history_isolates_a_foreign_reference(application_state_dsn, monkeypatch, caplog):
+    from application_state.agent_conversation import authored_reference_preview as preview
+    from application_state.errors import ApplicationStateIntegrityError
+
+    archive(AgentConversationService(), 2, keep_active=True)
+    before = library.read_active_messages("world-one", retry_lineage=True)
+    original = preview.project
+
+    def invalid_capture(inputs, world):
+        return original([{"schema": "dmb_authored_references_v2", "references": [{
+            "schema": "dmb_authored_graph_reference_v1", "managed_world_id": "other",
+            "native_world_id": "native", "binding_version": 1, "graph_revision": "pin",
+            "node_id": "gate", "label": "Private foreign label",
+        }]}], world)
+
+    monkeypatch.setattr(preview, "project", invalid_capture)
+    assert library.read_active_messages("world-one", retry_lineage=True) == before
+    assert "Invalid message reference preview omitted" in caplog.text
+    assert "Private foreign label" not in caplog.text
+    with pytest.raises(ApplicationStateIntegrityError):
+        library.read_active_messages("world-one")
+
+
 def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
     application_state_dsn, monkeypatch
 ):
@@ -372,6 +417,12 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
                 assert projection.count("graph_context_execution") == 1
                 assert projections.count(projection) == 1
                 projections = projections.replace(library._VARIANT_APPROVAL_PREVIEW_SELECT, "")
+            if "AS opening_action" in projections:
+                projection = library._OPENING_ACTION_SELECT
+                assert projection.count("graph_context_execution") == 1
+                assert "jsonb_path_query_first(t.graph_context_execution," in projection
+                assert ")->>'world_action' END AS opening_action" in projection
+                projections = projections.replace(projection, "", 1)
             # Delivery reads only the opening surface discriminator, never the ledger.
             delivery = repo.delivery_status_sql()
             assert delivery.count("graph_context_execution") == 1

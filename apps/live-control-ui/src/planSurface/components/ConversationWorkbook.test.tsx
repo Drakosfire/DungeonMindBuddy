@@ -119,9 +119,10 @@ it('saves both typed actions and the author’s deferred choice without executio
 
 it('keeps inspection separate from selecting, answering or cancelling the exact Graph question',()=>{
   const send=vi.fn()
-  const choices=['Ferry','Flock'].map(detail=>({name:'Shepherd',detail,kind:'person',key:detail,node_id:'ent:'+detail}))
-  const question={question_turn:'pending',choices,missing:'target',fixed:'Watch',predicate:'reports_to'}
-  mount(vi.fn(),{connect:{question,world:'my world',send}})
+  const choices=['Ferry','Flock'].map(detail=>({name:'Shepherd',detail,kind:'person',key:detail,view:{path:'/graph',parameter:'node',id:'ent:'+detail}}))
+  const question={question_turn:'pending',choices,surfaces:['plan','build','index'],mode:'choose',
+    prompt:'Which Shepherd do you mean?',preview:'Watch → reports to → …',consequence:'Choose a match to save this connection.'}
+  mount(vi.fn(),{askUser:{question,world:'my world',send}})
   expect(screen.getByRole('group',{name:'Which Shepherd do you mean?'})).toHaveTextContent('Watch → reports to → …')
   const field=screen.getByLabelText('Your answer')
   fireEvent.change(field,{target:{value:'  A third person  '}})
@@ -139,8 +140,9 @@ it('keeps inspection separate from selecting, answering or cancelling the exact 
 
 it('asks for a new hint after rejecting all choices or finding no verified matches',()=>{
   const send=vi.fn()
-  const question={question_turn:'new',choices:[],missing:'source',fixed:'Watch',predicate:'leads',no_match:true}
-  mount(vi.fn(),{connect:{question,world:'world',send}})
+  const question={question_turn:'new',choices:[],surfaces:['plan','build','index'],mode:'search',
+    prompt:'Who leads the Watch?',preview:'… → leads → Watch',consequence:'',no_match:true}
+  mount(vi.fn(),{askUser:{question,world:'world',send}})
   expect(screen.getByText(/couldn’t verify a new match/)).toBeInTheDocument()
   expect(screen.queryByText('None of these')).toBeNull()
   const search=screen.getByRole('button',{name:'Search again'})

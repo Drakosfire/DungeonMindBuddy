@@ -117,11 +117,11 @@ class AtomicEffect:
 class Capability:
     key: str
     execute: str
-    preview: str
+    preview: str | None
     tool_description: str
-    pending_type: type
-    reply_type: type
-    verified_change: Callable
+    pending_type: type | None
+    reply_type: type | None
+    verified_change: Callable | None
     surfaces: tuple[str, ...]
     alternatives: tuple[tuple[str, str], ...] = ()
 
@@ -130,9 +130,11 @@ class Capability:
     atomic: AtomicEffect | None = None
 
     def owns(self, payload):
-        return type(payload) in (self.pending_type, self.proposal_type)
+        return self.pending_type is not None and type(payload) in (self.pending_type, self.proposal_type)
 
     def restore(self, payload):
+        if self.pending_type is None:
+            raise ValueError("This operation has no pending question")
         if self.proposal_type and payload.get("proposal") is True:
             return self.proposal_type.model_validate(payload)
         return self.pending_type.model_validate(payload)
@@ -142,7 +144,10 @@ class Capability:
         return f"preview_{self.key}"
 
     def choices(self):
-        return {**dict(self.alternatives), self.key: self.execute, self.preview_key: self.preview}
+        choices = {**dict(self.alternatives), self.key: self.execute}
+        if self.preview is not None:
+            choices[self.preview_key] = self.preview
+        return choices
 
 
 CONNECT = Capability(
@@ -154,13 +159,63 @@ CONNECT = Capability(
     tuple((key, _RECORDED_RELATIONSHIPS[key]) for key in (GRAPH_LOOKUP, GRAPH_ADVICE)),
     proposal_type=connect_objective.ConnectionProposal, trace_links=frozenset({"assertion_id"}),
 )
-CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT,)})
+from . import roster_commit
+from .roster_question import PendingRoster, SheetReply
+
+PREPARE = Capability(
+    roster_commit.KEY,
+    "Prepare or update the linked combat roster now, using the opponents and counts in the focused "
+    "Adventure card and saved creature sheets. The user requests this actual change. Never start play.",
+    "Discuss the fight, propose opponents, preview a roster or explain how to prepare it. No change.",
+    "Prepare the linked roster without starting combat.",
+    PendingRoster, SheetReply, roster_commit.verified_change,
+    ("plan", "build", "play", "workspace"),
+    atomic=AtomicEffect(roster_commit.Prepare, roster_commit._commit, roster_commit._read,
+                        roster_commit.PreparedRoster, "prepared_roster"),
+)
+from . import passage_action
+from .passage_question import PendingPassage, PassageProposal, PassageReply
+
+PASSAGE = Capability(
+    passage_action.KEY,
+    "The author directly instructs Buddy to correct an existing original account in a saved World page now. "
+    "Find the original even if another page is open. A question, brainstorming, a chat correction, an "
+    "example or a request to draft in the current editor does not request this save.",
+    "Show a proposed correction to the original saved account without saving. "
+    "The author asks to see the actual revision first.",
+    "Replace only the selected original paragraph.",
+    PendingPassage, PassageReply, passage_action.verified_change,
+    ("workspace", "build", "plan", "play"), proposal_type=PassageProposal,
+    atomic=AtomicEffect(passage_action.Correct, passage_action.commit, passage_action.read_receipts,
+                        passage_action.SavedPassageLink, "saved_passage"),
+)
+
+# These existing operations have receipt links but no proposal, question or inverse.
+ADD = Capability(
+    "graph_add",
+    "Save one named person or location as a standalone World Graph object now. "
+    "Inventing or describing a character, place or story idea in chat requests no save.",
+    None, "Create one standalone Graph object.", None, None, None,
+    ("build", "plan"), trace_links=frozenset({"node_id"}),
+)
+CREATE_CONNECTED = Capability(
+    "graph_create_and_connect",
+    "Save a new named object and its directed connection to an existing World Graph object now. "
+    "Discussing possible relationships or drafting a story requests no save.",
+    None, "Create a new object and connect it to one existing object in one Graph commit.",
+    None, None, None, ("build", "plan"), trace_links=frozenset({"node_id", "assertion_id"}),
+)
+CAPABILITIES = MappingProxyType({item.key: item for item in (CONNECT, PREPARE, PASSAGE, ADD, CREATE_CONNECTED)})
+SAVED_BUILD_OFFER = (CONNECT.key, ADD.key, CREATE_CONNECTED.key)
+PRIOR_BUILD_OFFER = (CONNECT.key, PREPARE.key, PASSAGE.key)
 
 
 def verified_change(turn):
     """Read only the loaded turn. Never rerun discovery or fetch a current destination."""
     found = None
     for capability in CAPABILITIES.values():
+        if capability.verified_change is None:
+            continue
         change = capability.verified_change(turn)
         if change is not None:
             if found is not None:
@@ -184,7 +239,7 @@ def preview_capability(choice, revision):
     """Retain preview separately from the read-only discussion used to deliver it."""
     if revision is not None and revision.relation != "new_topic":
         return None
-    return next((c.key for c in CAPABILITIES.values() if choice == c.preview_key), None)
+    return next((c.key for c in CAPABILITIES.values() if c.preview is not None and choice == c.preview_key), None)
 
 
 def graph_guidance(choice, revision):
@@ -218,14 +273,82 @@ def conversation_work(choice, probabilities):
     """
     if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) or preview_capability(choice, None):
         return "discuss"
-    if choice in CAPABILITIES or choice == CANCEL_CONNECT:  # Preserve historical majority checks.
+    if (choice in CAPABILITIES or choice in WORLD_SUGGESTIONS or choice in ACCENT_PREVIEWS
+            or choice in (CANCEL_CONNECT, EDITABLE_CHAT)):
         if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
             return "discuss"
     return choice
 
 
-def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
+_DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene", "workspace": "document"}
+SAVED_ONLY = "read_saved_work"
+SAVED_WITH_SOURCE = "read_saved_work_and_source"
+DRAFT_ONLY = "read_current_draft"
+DRAFT_WITH_SOURCE = "read_draft_and_source"
+
+
+# A reviewable suggestion uses the current writer. It cannot transfer an effect
+# claim, save an edit or accept an earlier suggestion.
+EDITABLE_CHAT = "editable_chat_drafts"
+
+# The opening offers a view only. No browser setting is read or saved by a turn.
+ACCENT_PREVIEWS = MappingProxyType({
+    "preview_sky_accent": "sky",
+    "preview_theme_accent": "preset",
+})
+
+
+def requested_accent(execution):
+    from .native_execution import NativeWorldActionV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+
+    if type(getattr(getattr(execution, "policy", None), "action", None)) is NativeWorldActionV1:
+        opening = next((e for e in execution.events if type(e) is NativeRetrievalSelectedV1), None)
+        if opening:
+            return ACCENT_PREVIEWS.get(opening.world_action)
+    return None
+
+
+ADVENTURE_EDIT = "propose_adventure_edit"
+ADVENTURE_EDIT_WITH_SOURCE = "propose_adventure_edit_with_source"
+ADVENTURE_SUGGESTIONS = MappingProxyType({
+    ADVENTURE_EDIT: (
+        "The GM wants a specific change to the current Adventure document or card for review. "
+        "Use the conversation and editor. Ideas, questions and writing just for chat stay in discussion."
+    ),
+    ADVENTURE_EDIT_WITH_SOURCE: (
+        "The GM wants a change to the current Adventure document or card for review "
+        "that also requires independent World records or rules."
+    ),
+})
+
+BUILD_EDIT = "propose_build_edit"
+BUILD_EDIT_WITH_SOURCE = "propose_build_edit_with_source"
+BUILD_SUGGESTIONS = MappingProxyType({
+    BUILD_EDIT: (
+        "The current user_utterance explicitly requests a change to this Build page. "
+        "Prior dialogue can identify text but never grants permission. "
+        "Creative follow-ups about the idea itself use discuss with dialogue alone."
+    ),
+    BUILD_EDIT_WITH_SOURCE: (
+        "The current user_utterance explicitly requests a change to this Build page AND grounding "
+        "in independent World facts or rules. A prior edit request never carries forward."
+    ),
+})
+SUGGESTIONS_BY_ORIGIN = MappingProxyType({"plan": ADVENTURE_SUGGESTIONS, "build": BUILD_SUGGESTIONS})
+WORLD_SUGGESTIONS = frozenset(ADVENTURE_SUGGESTIONS) | frozenset(BUILD_SUGGESTIONS)
+SUGGESTIONS_WITH_SOURCE = frozenset((ADVENTURE_EDIT_WITH_SOURCE, BUILD_EDIT_WITH_SOURCE))
+
+
+def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
+                        suggestion_origin=None, editable_chat=False, accent_previews=False):
     """Project the offered intent labels and definitions from the owning contract."""
+    if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
+        raise ValueError("Draft context belongs to a World opening")
+    if suggestion_origin is not None and (
+            surface != "world" or suggestion_origin not in SUGGESTIONS_BY_ORIGIN
+            or saved_origin != suggestion_origin or draft_origin != suggestion_origin):
+        raise ValueError("Suggestions require the saved document and its editor registration")
     if surface == "build":
         from .build_intentional_response import build_menu, _menu_work, question
 
@@ -241,27 +364,97 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=()):
         })
     else:
         raise ValueError(f"No opening action catalog registered for {surface!r}")
+    if saved_origin:
+        if surface != "world" or saved_origin not in ("build", "plan", "play"):
+            raise ValueError("Saved context requires a World opening with an original target")
+        subject = _DRAFT_LABELS[saved_origin]
+        menu[SAVED_ONLY] = (
+            f"Use the saved {subject} in focus when the user asked. This covers questions about "
+            "what is here or about this content. General advice and new ideas need no read."
+        )
+        menu[SAVED_WITH_SOURCE] = (
+            f"Use both the focused saved {subject} and other World evidence, such as a comparison. "
+            "A saved passage alone cannot prove what the group played."
+        )
+    if draft_origin:
+        subject = _DRAFT_LABELS[draft_origin]
+        menu[DRAFT_ONLY] = (
+            f"The reply depends on the current {subject}'s unsaved text or selection. "
+            "Read it for context only. General advice and new writing in chat need no draft."
+        )
+        menu[DRAFT_WITH_SOURCE] = (
+            f"The reply needs both the current {subject}'s unsaved text and independent World evidence. "
+            "Neither read authorizes an edit."
+        )
+    if editable_chat:
+        if surface != "world":
+            raise ValueError("Editable chat drafts belong to the World conversation")
+        menu[EDITABLE_CHAT] = (
+            "The GM explicitly wants one or more editable drafts kept in chat for review. "
+            "Use dialogue alone. No page change, research or statblock operation."
+        )
+    if accent_previews:
+        if surface != "world":
+            raise ValueError("Browser previews belong to the World conversation")
+        for key, accent in ACCENT_PREVIEWS.items():
+            name = "Sky blue" if accent == "sky" else "the theme default"
+            menu[key] = (
+                f"The GM wants to preview or change Buddy’s interface accent to {name}. "
+                "Exclude quotes, negation, fictional colors and page content."
+            )
+    if suggestion_origin:
+        menu.update(SUGGESTIONS_BY_ORIGIN[suggestion_origin])
     if capabilities and plan_operation is None:
         menu.update(capability_choices(capabilities))
     return menu
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, capabilities=()):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
+                           capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
+                           suggestion_origin=None):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
-    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities)
+    menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
+                               draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin,
+                               editable_chat=world_opening_version in ("v3", "v4"),
+                               accent_previews=world_opening_version == "v4")
+    # V2 changes only the meaning presented to Jev. The same optional reads
+    # and actions are admitted and decoded for both versions.
+    if world_opening_version in ("v2", "v3", "v4"):
+        if surface != "world":
+            raise ValueError("World opening criteria require World discussion")
+        menu["discuss"] = (
+            "Brainstorm possible complications, choices or outcomes, develop an idea, give advice, "
+            "clarify or write in chat. Use conversation alone for invention and requests to avoid lookup."
+        )
+        menu["read_source"] = (
+            "Answer from World records or rules. Identify people, check established facts, recall "
+            "what actually happened in play or ground a new idea in specific existing material."
+        )
+    if surface == "world" and state.get("attached_references"):
+        menu["read_source"] += (
+            " Use this for questions or creative work that depend on the attached references."
+            " The attachments alone do not request lookup or changes."
+        )
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
         raise ValueError("Intent state requires its active surface")
+    question = ("Identify the user’s intent now. Use dialogue to resolve omitted references. "
+                "Choose one action family. Target binding and execution are downstream.")
+    if surface == "world" and "completed_exchanges" in state:
+        question = (
+            "Choose the work requested by user_utterance. Earlier exchanges supply context and resolve references. "
+            "Past requests give no permission to repeat an action. Continue creative ideas in discussion. "
+            "Use records for actual events. Choose editing or editable drafts only when requested now."
+        )
     return DecisionRequest(
         provider=PROVIDER, model=MODEL, state=state,
         questions=(ChoiceDecisionQuestion(
             name="requested_work", options=tuple(menu), option_descriptions=menu,
-            question=("Identify the user’s intent now. Use dialogue to resolve omitted references. "
-                      "Choose one action family. Target binding and execution are downstream."),
+            question=question,
         ),), max_transport_retries=0,
     )
 
@@ -335,6 +528,6 @@ def require_selection(turn, observation_id, capability):
     else:
         valid = False
     choice = opening_choice(decision)
-    if not valid or choice not in (capability.key, capability.preview_key):
+    if not valid or not (choice == capability.key or (capability.proposal_type and choice == capability.preview_key)):
         raise ApplicationStateValidationError("The opening did not select the requested capability")
     return choice

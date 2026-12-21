@@ -249,7 +249,8 @@ def test_bound_selected_rewrite_requires_an_actual_selection(selected):
     capture, catalog = captured_catalog(selected=selected)
     observation = NativePlanAuthorScopeObservationV1(
         relation="replace_explicit_selection", selected_alias="none", scope=UnscopedLocation())
-    request = SimpleNamespace(original_capture=capture, placement_catalog=catalog,
+    request = SimpleNamespace(captured_selection_version=None,
+        original_capture=capture, placement_catalog=catalog,
         author_scope_binding=SimpleNamespace(observation=observation), page_title="A page",
         question="Rewrite this to emphasize the three lanterns.")
     questions = {question.name: question for question in target_questions(request)}
@@ -474,7 +475,8 @@ def test_explicit_unsupported_scope_cannot_be_dropped_by_agreeing_models(scope):
     capture, catalog = captured_catalog()
     observation = NativePlanAuthorScopeObservationV1(
         relation='after_paragraph', selected_alias='none', scope=UnscopedLocation())
-    request = SimpleNamespace(question=f'Add a warning after the Alpha paragraph in {scope}.',
+    request = SimpleNamespace(captured_selection_version=None,
+        question=f'Add a warning after the Alpha paragraph in {scope}.',
         original_capture=capture, placement_catalog=catalog, page_title='Notes',
         author_scope_binding=SimpleNamespace(observation=observation))
     answers = {question.name: question.options[-1] for question in target_questions(request)}
@@ -501,7 +503,8 @@ def test_explicit_paragraph_locator_requires_direct_passage_nomination():
         prose('Pack two lanterns.')])
     observation = NativePlanAuthorScopeObservationV1(relation='before_paragraph', selected_alias='scope0',
         scope=literal_reference('Preparation', path=False))
-    request = SimpleNamespace(question='Add a warning before the Preparation paragraph about the locked gate.',
+    request = SimpleNamespace(captured_selection_version=None,
+        question='Add a warning before the Preparation paragraph about the locked gate.',
         original_capture=capture, placement_catalog=catalog, page_title='Notes',
         author_scope_binding=SimpleNamespace(observation=observation))
     assert paragraph_locator(request) == 'the locked gate'
@@ -526,7 +529,8 @@ def test_quoted_locator_preserves_all_frozen_matching_occurrences_and_refuses_ne
         prose('Before sunset, Check the dial. Then record the reading.')])
     observation = NativePlanAuthorScopeObservationV1(
         relation='after_paragraph', selected_alias='none', scope=UnscopedLocation())
-    request = SimpleNamespace(question='After the paragraph containing “Check the dial.”, add a note.',
+    request = SimpleNamespace(captured_selection_version=None,
+        question='After the paragraph containing “Check the dial.”, add a note.',
         original_capture=capture, placement_catalog=catalog, page_title='Notes',
         author_scope_binding=SimpleNamespace(observation=observation))
     answers = {question.name: question.options[-1] for question in target_questions(request)}
@@ -952,8 +956,8 @@ def test_actual_model_multiple_nominations_clarify_without_reservation_or_factua
         lane.bound.managed_world_id = plan_adapter.world_id
         admit(lane, body="# Park visit\n\nThe park has a walkway.\n")
         def prepare(world, principal, **pins):
-            context = prepare_native_source_context(managed_world_id=world, principal=principal,
-                repository=lane.repo, resolve_identity=lambda _: lane.bound, **pins)
+            pins.update(repository=lane.repo, resolve_identity=lambda _: lane.bound)
+            context = prepare_native_source_context(managed_world_id=world, principal=principal, **pins)
             return context, context.authority
 
         monkeypatch.setattr(plan_source_turn, "prepare", prepare)
@@ -985,7 +989,7 @@ def test_actual_model_multiple_nominations_clarify_without_reservation_or_factua
 
 
     _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, 'place1', 'base', routing='clarify',
-        dsn=application_state_dsn, placement_factory=two_native_locations,
+        dsn=application_state_dsn, placement_factory=two_native_locations, source_needed=corpus_mode != "unavailable",
         semantic_intent='write_current_page', semantic_compatible=('place1', 'place2'))
     service = AgentConversationService()
     pointer = service.get_world_pointer('world:one')
@@ -1065,7 +1069,8 @@ def test_request_discovery_can_follow_only_settled_author_scope():
     action = NativePlanActionV3.model_construct(intent=SimpleNamespace(message=message))
     policy = SimpleNamespace(action=action, source_authority_sha256=t.canonical_sha256(source))
     scope_attempt = NativePlanAuthorScopeAuthorizedV1.model_construct(provider_attempt_id=uuid4())
-    observed = NativePlanAuthorScopeObservedV1.model_construct(controller_attempt_id=scope_attempt.provider_attempt_id)
+    observed = NativePlanAuthorScopeObservedV1.model_construct(controller_attempt_id=scope_attempt.provider_attempt_id,
+        scope_observation=SimpleNamespace(source_use="source_needed"))
 
     def validate(prefix):
         execution = SimpleNamespace(events=prefix, policy=policy,
@@ -1079,6 +1084,9 @@ def test_request_discovery_can_follow_only_settled_author_scope():
 
     validate(())
     validate((scope_attempt, observed))
+    with pytest.raises(ValueError, match="Conversation-only"):
+        validate((scope_attempt, observed.model_copy(update={
+            "scope_observation": SimpleNamespace(source_use="conversation_only")})))
     with pytest.raises(ValueError, match="actual first admitted Plan request"):
         validate((scope_attempt,))
 

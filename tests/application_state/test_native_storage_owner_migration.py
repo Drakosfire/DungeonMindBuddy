@@ -593,6 +593,12 @@ def test_shared_turn_guard_preserves_installed_checks_and_triggers(
         command.upgrade(cli.alembic_config(), "20261218_0257")
         with psycopg.connect(dsn) as conn:
             assert snapshot(conn, "agent.validate_turn_row(text,anyelement,anyelement)") == before
+        command.upgrade(cli.alembic_config(), "20261219_0258")
+        with psycopg.connect(dsn) as conn:
+            assert snapshot(conn, "agent.validate_turn_row(text,anyelement,anyelement)") == before
+        command.upgrade(cli.alembic_config(), "20261219_0263")
+        with psycopg.connect(dsn) as conn:
+            assert snapshot(conn, "agent.validate_turn_row(text,anyelement,anyelement)") == before
             with pytest.raises(psycopg.errors.CheckViolation):
                 with conn.transaction():
                     conn.execute("UPDATE agent.turn SET status='completed', completion=NULL")

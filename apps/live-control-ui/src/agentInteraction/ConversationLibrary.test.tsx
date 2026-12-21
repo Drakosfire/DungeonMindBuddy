@@ -17,6 +17,25 @@ beforeAll(()=>{
 });
 beforeEach(()=>{vi.clearAllMocks();vi.mocked(api.listConversations).mockImplementation(async(world,status)=>({schema:'dmb_conversation_library_v1',world_id:world,status,items:[meta(current,world),meta(old,world)],next_before:null}));vi.mocked(api.readConversationName).mockImplementation(async(world,id)=>meta(id,world));vi.mocked(api.readConversationTurns).mockImplementation(async(world,id)=>page(id,world));vi.mocked(api.readConversationMessages).mockImplementation(async(world,id)=>messages(id,world));});
 afterEach(()=>cleanup());
+it("keeps private failures out of the library and logs while allowing a retry",async()=>{
+ const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+ try {
+  vi.mocked(api.listConversations).mockRejectedValueOnce(new LiveApiError("private draft bytes",503));
+  render(<><textarea aria-label="Current composer" defaultValue="Unsent work"/><ConversationLibrary worldId="world-one" onClose={()=>{}}/></>);
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t load the conversation list");
+  expect(screen.queryByText(/private draft bytes/)).toBeNull();
+  expect(warn).toHaveBeenCalledWith("Conversation library operation failed",{action:"list",status:503});
+  expect(JSON.stringify(warn.mock.calls)).not.toContain("private draft bytes");
+  fireEvent.click(screen.getByRole("button",{name:"Retry list"}));
+  await screen.findByText("Current question");
+  vi.mocked(api.readConversationMessages).mockRejectedValueOnce(new Error("private server response"));
+  fireEvent.click(screen.getByRole("button",{name:/Archived piece/}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t open this conversation");
+  expect(screen.queryByText(/private server response/)).toBeNull();
+  expect(screen.getByLabelText("Current composer")).toHaveValue("Unsent work");
+ } finally { warn.mockRestore(); }
+});
+
 it('reads and names archived work without touching the current composer',async()=>{
  render(<><textarea aria-label="Current composer" defaultValue="Unsent work"/><ConversationLibrary worldId="world-one" onClose={()=>{}}/></>);
  await screen.findByText('Current question');fireEvent.click(screen.getByRole('button',{name:/Archived piece/}));await screen.findByText('Archived question');
@@ -32,7 +51,9 @@ it('reads and names archived work without touching the current composer',async()
 it('keeps an uncertain typed name and retries its exact revision',async()=>{
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);await screen.findByText('Current question');fireEvent.click(screen.getByText('•••'));fireEvent.click(screen.getByRole('button',{name:'Rename conversation'}));fireEvent.change(screen.getByLabelText('Conversation name'),{target:{value:'Keep name'}});
  vi.mocked(api.renameConversation).mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce({...meta(),title:'Keep name',name_revision:1});
- fireEvent.click(screen.getByRole('button',{name:'Save name'}));await screen.findByRole('alert');expect(screen.getByLabelText('Conversation name')).toHaveValue('Keep name');
+ fireEvent.click(screen.getByRole('button',{name:'Save name'}));
+ expect(await screen.findByRole('alert')).toHaveTextContent("couldn’t confirm the name change");
+ expect(screen.queryByText(/Connection lost/)).toBeNull();expect(screen.getByLabelText('Conversation name')).toHaveValue('Keep name');
  fireEvent.click(screen.getByRole('button',{name:'Save name'}));await screen.findByText('Name saved.');expect(vi.mocked(api.renameConversation).mock.calls).toEqual([['world-one',current,'Keep name',0],['world-one',current,'Keep name',0]]);
 });
 it('reuses the initial list summary and refreshes an explicitly selected row',async()=>{
@@ -273,6 +294,8 @@ it('stops bulk writes on a stale pointer or departed World and skips a missing t
  const change=vi.fn().mockRejectedValueOnce(new LiveApiError('Different pointer',409));
  const stale=await runBulkConversationLifecycle(batch,()=>true,change);
  expect(stale.failed.map(f=>f.target)).toEqual([batch.targets[0]]);
+ expect(stale.failed[0].reason).toContain("conversation changed");
+ expect(stale.failed[0].reason).not.toContain("Different pointer");
  expect(stale.stopped).toEqual([batch.targets[1]]);
  expect(change).toHaveBeenCalledTimes(1);
  change.mockClear().mockRejectedValueOnce(new LiveApiError('Missing',404)).mockResolvedValueOnce({pointer_revision:9,active_conversation_id:current});

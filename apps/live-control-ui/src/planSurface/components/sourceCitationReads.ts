@@ -1,7 +1,8 @@
 import { assertionPdfCitationId, parseAssertionPdfCitationId, parseSavedTextCitationId } from "../../tiptap/references/runbookReferences";
 import {getNativeRelatedRecaps, readNativeRecapPage} from "../../api/liveApi";
 import {sameInspectionPin, type InspectionPin} from "../../api/nativeGraphInspection";
-import {getAgentSavedSection} from '../../api/liveApi';
+import {sessionSources,type SessionPreview} from "../../shared/sessionRecordClaim";
+import {apiFetch,getAgentSavedSection} from '../../api/liveApi';
 import {readSavedSourcePage, savedSourceSections} from './savedSourceSections';
 import {isSavedSectionTargets} from './BuildSavedSectionEvidence';
 import {getAgentNativeAssertionSource,getAgentNativeSourceClause,getAgentSourcePassage,getAgentNativeSourceSection,getAgentNativeBodyExcerpt,getAgentRelatedPage} from '../../api/liveApi';
@@ -112,6 +113,21 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
   return [...passages,...pages];
 }
 /** Shared saved-page reader; lightweight presentation never grants read authority. */
+export function sessionRecordChoice(segment:SessionPreview,turn:string,index:number):CitationChoice {
+  const {world_id:world,read_id:read,source,ended_at:ended}=segment;
+  const title=`${sessionSources[source]} · ${segment.title} · ${ended.slice(0,10)}`;
+  return {key:`session:${read}:${index}`,title,label:`Read ${title}`,number:index+1,segmentIndex:index,
+    kind:"passage",load:async()=>{
+      const result=await apiFetch<unknown>(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversation/turns/${encodeURIComponent(turn)}/session-records/${index}/${encodeURIComponent(read)}`);
+      if(!exact(result,["world_id","turn_id","segment_index","read_id","source","title","ended_at","quote","record_sha256"])
+        ||result.world_id!==world||result.turn_id!==turn||result.segment_index!==index||result.read_id!==read
+        ||result.source!==source||result.title!==segment.title||result.ended_at!==ended
+        ||result.record_sha256!==segment.record_sha256||typeof result.quote!=="string"||!result.quote.trim()
+        ||await hash(result.quote)!==segment.quote_sha256)throw new Error("Session quotation differs");
+      return result.quote;
+    }};
+}
+
 export function relatedPageChoice(segment:Extract<import('../../api/types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>,worldId:string,turnId:string,index:number):CitationChoice {
     const page=segment.page;
     const title=`${page.title} · saved revision ${page.registry_revision}`;

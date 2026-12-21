@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { WorldDockControls } from "../../agentInteraction/WorldDockControls";
+import { useContext, useCallback, useRef, useState, type ReactNode } from "react";
 import { ConversationDock } from "../../ui/ConversationDock";
 import { useAskPluginSlotOptional, useOwnedAskHostRef } from "../../agentInteraction/AskPluginSlot";
 import { useAgentInteraction } from "../../agentInteraction/useAgentInteraction";
@@ -21,7 +22,8 @@ type AdapterProps = {
 const absentHosts:PlanConversationPresentationHosts={header:null,newConversation:null,context:null,messages:null,composer:null};
 export function DocumentConversationDock(props:AdapterProps) {
   const slot=useAskPluginSlotOptional();
-  if (!slot) return <>{props.reader}{props.children(absentHosts)}</>;
+  const dock=useContext(WorldDockControls);
+  if (dock || !slot) return <>{props.reader}{props.children(absentHosts)}</>;
   return <MountedPlanDock {...props} slot={slot}/>;
 }
 export const PlanConversationDockAdapter = DocumentConversationDock;

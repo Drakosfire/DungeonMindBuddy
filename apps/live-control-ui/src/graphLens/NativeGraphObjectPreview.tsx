@@ -19,11 +19,13 @@ type PreviewProps = {
  | { reference?: never; current: { worldId: string; nodeId: string; label: string } }
 );
 
+class ReferenceMismatch extends Error {}
+
 async function readPinned(ref: AuthoredGraphReferenceV1, signal: AbortSignal) {
  const pin:InspectionPin={managed_world_id:ref.managed_world_id,native_world_id:ref.native_world_id,binding_version:ref.binding_version,revision_id:ref.graph_revision,scope_mode:'world',campaign_id:null};
  const detail = await inspectNativeGraph(pin, {kind:'entity',entity_id:ref.node_id}, signal);
  if (detail.schema !== 'dmb_native_graph_entity_v1' || !sameInspectionPin(detail.scope, pin))
-   throw new Error('The object read did not match this reference.');
+   throw new ReferenceMismatch('The object read did not match this reference.');
  return { reference: ref, detail };
 }
 
@@ -43,9 +45,15 @@ export function NativeGraphObjectPreview({reference,current,onClose,inlineHost}:
   read.then(value => {
    if (!abort.signal.aborted) setResult(value);
   }).catch(cause => {
-   if (!abort.signal.aborted) setError(!reference && cause?.code === 'native_inspection_entity_unavailable'
-     ? 'This object is unavailable in the current reviewed Graph.'
-     : cause instanceof Error ? cause.message : 'This object could not be opened.');
+   if (abort.signal.aborted) return;
+   if (cause instanceof ReferenceMismatch) setError(cause.message);
+   else if (cause?.code === 'native_inspection_entity_unavailable') {
+     setError(reference ? 'This object is unavailable in the selected revision.'
+       : 'This object is unavailable in the current reviewed Graph.');
+   } else {
+     setError(reference ? 'Buddy couldn’t open this version of the object.'
+       : cause instanceof Error ? cause.message : 'This object could not be opened.');
+   }
   });
   return () => abort.abort();
  },[reference,current?.worldId,current?.nodeId,retry]);

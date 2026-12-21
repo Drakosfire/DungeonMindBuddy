@@ -81,11 +81,29 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
+export type SavedDiscussionOrigin =
+  | {work:import("./types").WorldBuildAgentTurnRequestV1["primary_work"]}
+  | {work:import("./types").WorldPlanAgentTurnRequestV1["primary_work"];
+      playable_target?:import("./types").WorldPlanSelectedPlayableTargetV1; scene_saved?:true; text_selection?:true}
+  | {work:import("./types").WorldPlayAgentTurnRequestV1["primary_work"];play_target:import("./types").WorldPlayTarget};
+
+export type PendingScene = Readonly<{document_id:string; scene_id:string; generation:number}>;
+export type SavedSceneReply = Readonly<{target:PendingScene; revision:number; revision_n:number;
+  work_revision_id:string; content_sha256:string}>;
+
+export type DiscussionRequest = Omit<import("./types").WorldQuestionRequest, "surface" | "working_text" | "client_work_state"> & {
+  authored_references?: import("./types").AuthoredReferencesV2;
+  origin_work?: SavedDiscussionOrigin;
+  pending_scene?: PendingScene;
+  surface: {surface_id:import("./types").DiscussionSurface; instance_id:string};
+  client_work_state:"none";
+};
+
 export type StreamedWorldTurn = import("./types").WorldQuestionRequest | WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
 export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
 
 /** Verify delivery identity without interpreting the reply's domain details. */
-export function matchesTerminalReply(request: StreamedWorldTurn, response: unknown) {
+export function matchesTerminalReply(request: StreamedWorldTurn | DiscussionRequest, response: unknown) {
   if (response === null || typeof response !== "object") return false;
   const value = response as {
     turn_id?: unknown; client_thread_id?: unknown;
@@ -99,10 +117,11 @@ export function matchesTerminalReply(request: StreamedWorldTurn, response: unkno
 }
 
 /** One POST, one terminal. Missing transport output is uncertainty, never a retry. */
-export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn,
+export async function readBuildConstructionStream(response:Response, request:StreamedWorldTurn | DiscussionRequest,
   onProgress:(progress:BuildObjectConstructionProgress)=>void, assertCurrent:()=>void=()=>undefined,
   onReply?:(event:BuildReplyEvent)=>void,
-  onRetrieval?:RetrievalObserver, onTerminal?:()=>void):Promise<WorldPlanAgentTurnResponse> {
+  onRetrieval?:RetrievalObserver, onTerminal?:()=>void,
+  onDraft?:(event:Record<string,unknown>,open:()=>boolean)=>void):Promise<WorldPlanAgentTurnResponse> {
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -112,6 +131,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
   let retrievalSequence = 0;
   let activityAvailable = false;
   let replyReady = false;
+  let draftOpen = !!onDraft;
   let replySequence = 0;
   let replyLength = 0;
   let replyInvalid = false;
@@ -216,6 +236,16 @@ export async function readBuildConstructionStream(response:Response, request:Str
         const event=JSON.parse(data) as Record<string,unknown>;
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
           throw new Error('The reply stream belongs to another request. Check its saved outcome.');
+        // Even malformed reply output closes the earlier private read window.
+        if (event.kind === "reply_context_ready" || event.kind === "reply_text") draftOpen = false;
+        if(event.kind==='draft_requested'){
+          if (draftOpen && onDraft) {
+            const read = onDraft;
+            onDraft = undefined;
+            read(event, () => draftOpen);
+          }
+          continue;
+        }
         if(event.kind==='construction'){progress(event.progress);continue;}
         if(event.kind==='activity_available'||event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
         if (event.kind === 'retrieval_trail') {
@@ -252,6 +282,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
       if(chunk.done)throw new Error('The reply stream stopped. Check the saved request before retrying.');
     }
   }finally{
+    draftOpen = false;
     try{await reader.cancel();}catch{/* Cleanup cannot replace an already observed outcome. */}
     reader.releaseLock();
   }

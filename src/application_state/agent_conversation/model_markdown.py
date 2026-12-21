@@ -61,7 +61,7 @@ def project_model_markdown(markdown: str) -> str:
     return "".join(lines)
 
 
-def _buddy_navigation(destination):
+def _buddy_navigation(destination, *, saved_citations=False):
     """Recognize owned editor/citation controls, not arbitrary external links."""
     from urllib.parse import parse_qs, urlsplit
     from uuid import UUID
@@ -72,13 +72,27 @@ def _buddy_navigation(destination):
         if (url.scheme not in {'', 'http', 'https'}
                 or url.hostname not in {None, 'buddy.dungeonmind.net', 'localhost', '127.0.0.1'}):
             return False
-        if url.path == '/build':
+        if url.path == '/play':
+            query = parse_qs(url.query)
+            runs = query.get('run', [])
+            revisions = query.get('evidence_revision', [])
+            if len(runs) != 1 or len(revisions) != 1 or not revisions[0].isdecimal():
+                return False
+            UUID(runs[0])
+            return True
+        if url.path == '/build' or (saved_citations and url.path == '/adventure'):
             values = parse_qs(url.query).get('documentId', [])
             if len(values) != 1:
                 return False
             UUID(values[0])
             return True
         parts = url.path.strip('/').split('/')
+        # Every resource under an authenticated Buddy turn contains host
+        # identity, including newer citation families and nested trace links.
+        if (saved_citations and len(parts) >= 8 and parts[:4] == ['api', 'live', 'agent', 'worlds']
+                and parts[4] and parts[5:7] == ['conversation', 'turns']):
+            UUID(parts[7])
+            return True
         if (len(parts) == 10 and parts[:4] == ['api', 'live', 'agent', 'worlds']
                 and parts[5:7] == ['conversation', 'turns']
                 and parts[8] in {'native-body-excerpts', 'source-sections'}
@@ -99,7 +113,7 @@ def _pdf_identity_field(children):
         and children[2].type == 'text' and children[2].content.strip() == '.')
 
 
-def _retained_parser():
+def _retained_parser(navigation, *, saved_citations):
     from markdown_it.rules_inline.link import link
     from markdown_it.rules_inline.autolink import autolink
     from markdown_it.rules_inline.image import image
@@ -116,7 +130,7 @@ def _retained_parser():
                                if state.tokens[i].type == 'link_open'), None)
                 if opened is not None:
                     token = state.tokens[opened]
-                    if _buddy_navigation(token.attrGet('href')):
+                    if navigation(token.attrGet('href')):
                         token.meta['retained_navigation'] = dict(start=start, end=state.pos,
                             label_start=None if automatic else start + 1, label_end=label_end,
                             visible=_visible_inline(state.tokens[opened + 1:-1]),
@@ -133,7 +147,8 @@ def _retained_parser():
             token = next(item for item in state.tokens[count:] if item.type == 'image')
             token.meta['retained_image'] = dict(start=start, end=state.pos,
                 label_start=start + 2, label_end=label_end,
-                managed=_managed(token.attrGet('src')), title=token.attrGet('title'),
+                managed=_managed(token.attrGet('src')) or (saved_citations and navigation(token.attrGet('src'))),
+                title=token.attrGet('title'),
                 visible=_visible_inline(token.children or ()))
         return accepted
 
@@ -172,17 +187,19 @@ def _origin_wrapper(children):
     return bool(separator and dash and revision.isdecimal() and start.isdecimal() and end.isdecimal())
 
 
-def _project_retained_source(markdown):
+def _project_retained_source(markdown, *, replacements=None, saved_citations=False):
+    from functools import partial
+    navigation_target = partial(_buddy_navigation, saved_citations=saved_citations)
     # Preserve surrounding source exactly. Only owned controls/provenance become
     # visible labels; read hashes/ranges continue to use the original bytes.
     environment = {}
-    tokens = _retained_parser().parse(markdown, environment)
+    tokens = _retained_parser(navigation_target, saved_citations=saved_citations).parse(markdown, environment)
     source_lines = markdown.splitlines(keepends=True)
     nodes = []
     definitions = [*environment.get('references', {}).values(),
                    *environment.get('duplicate_refs', [])]
     for definition in definitions:
-        if _buddy_navigation(definition['href']) or _managed(definition['href']):
+        if navigation_target(definition['href']) or _managed(definition['href']):
             start, end = definition['map']
             nodes.append(dict(start=sum(map(len, source_lines[:start])),
                 end=sum(map(len, source_lines[:end])), kind='blank'))
@@ -217,7 +234,7 @@ def _project_retained_source(markdown):
                     collect(child.children or (), base + picture['label_start'])
         collect(children)
 
-    def render(start, end):
+    def render(start, end, *, outer=False):
         result, cursor = [], start
         for node in sorted(nodes, key=lambda item: (item['start'], -item['end'])):
             left, right = node['start'], node['end']
@@ -230,22 +247,51 @@ def _project_retained_source(markdown):
             result.append(markdown[cursor:left])
             if node['kind'] == 'blank':
                 value = ''
-            elif node['kind'] == 'link' and (node['label_start'] is None or _buddy_navigation(node['visible'])):
+            elif node['kind'] == 'link' and (node['label_start'] is None or navigation_target(node['visible'])):
                 value = node['fallback']
             else:
                 value = render(node['label_start'], node['label_end'])
                 if node['kind'] == 'image':
                     value = '[Image: ' + value + ']' if value and not _managed(node['visible']) else '[Image]'
                 title = node['title']
-                if title and not _buddy_navigation(title) and not _managed(title):
+                if title and not navigation_target(title) and not _managed(title):
                     value += ' (' + title.replace('\n', ' ') + ')'
             original_ends = re.findall(r'\r\n|\r|\n', markdown[left:right])
             projected_ends = re.findall(r'\r\n|\r|\n', value)
             value += ''.join(original_ends[len(projected_ends):])
+            if outer and replacements is not None:
+                replacements.append((left, right, len(value)))
             result.append(value)
             cursor = right
         return ''.join(result) + markdown[cursor:end]
-    return render(0, len(markdown))
+    return render(0, len(markdown), outer=True)
+
+
+def retained_quote_locator(markdown, *, saved_citations=False):
+    """Only new callers opt into newer citation controls. Keep old replay coordinates stable."""
+    from .source_quote_binding import unique_quote_span
+
+    replacements = []
+    visible = _project_retained_source(markdown, replacements=replacements, saved_citations=saved_citations)
+
+    def boundary(position, *, end):
+        shift = 0
+        for left, right, size in replacements:
+            start = left + shift
+            if position < start or (position == start and end):
+                break
+            if position < start + size:
+                return right if end else left
+            shift += size - (right - left)
+        return position - shift
+
+    def locate(quote):
+        span = unique_quote_span(visible, quote)
+        if span is None:
+            return None
+        return boundary(span[0], end=False), boundary(span[1], end=True)
+
+    return visible, locate
 
 
 # Pure immutable text projection, never access/receipt/permission caching. Match

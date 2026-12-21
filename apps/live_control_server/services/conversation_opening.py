@@ -1,6 +1,7 @@
 """Offer a new objective only after resolving the admitted World question."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
@@ -13,13 +14,26 @@ from application_state.agent_conversation.surface_action_catalog import Capabili
 class Binding:
     capability: Capability
     eligible: Callable
-    resolve: Callable
+    resolve: Callable | None
     execute: Callable
     recover: Callable
-    undo: Callable
+    undo: Callable | None
+    can_start: Callable | None = None
 
-    def allows(self, request, principal):
-        return request.surface.surface_id in self.capability.surfaces and self.eligible(request, principal)
+    def allows(self, request, principal, *, start=None):
+        """Only new operations require a start check. Every path needs eligibility."""
+        baseline = getattr(request, "conversation_baseline", None)
+        if (getattr(baseline, "retry_discussion", None)
+                or request.surface.surface_id not in self.capability.surfaces):
+            return False
+        try:
+            return (self.eligible(request, principal)
+                    and (start is None or self.can_start is None or self.can_start(start)))
+        except Exception as exc:
+            # Eligibility may inspect private state. Never include the exception message.
+            logging.getLogger(__name__).warning("World action check failed for %s (%s)",
+                                                self.capability.key, type(exc).__name__)
+            return False
 
 
 class ReceiptUnavailable(RuntimeError):
@@ -65,6 +79,8 @@ def undo_action(world, conversation, turn, principal):
             raise ApplicationStateConflictError("The original saved turn is unavailable")
         owner = effect_owner(conn, world, turn)
         binding = _registered_owner(owner, principal)
+        if binding.undo is None:
+            raise ApplicationStateConflictError("This operation has no inverse")
         key = uuid5(owner.root, f"undo:{owner.capability}")
         receipt = binding.undo(conn, world, turn, owner.root, principal, key)
         if receipt.operation_id != key:
@@ -86,9 +102,12 @@ def recovery(owner, request, principal):
 
 
 def bindings():
-    from .conversation_graph_write import CONNECT_BINDING
+    from .conversation_graph_write import CONNECT_BINDING, CREATION_BINDINGS
+    from .conversation_roster_action import PREPARE_BINDING
 
-    return (CONNECT_BINDING,)
+    from .conversation_passage import PASSAGE_BINDING
+
+    return (CONNECT_BINDING, PREPARE_BINDING, PASSAGE_BINDING, *CREATION_BINDINGS)
 
 
 def available(adapter):
@@ -96,7 +115,7 @@ def available(adapter):
         return ()
     principal = getattr(adapter, "native_principal", None)
     return tuple(binding.capability.key for binding in bindings()
-                 if binding.allows(adapter.request, principal))
+                 if binding.allows(adapter.request, principal, start=adapter))
 
 
 def pending_offer(adapter, candidates, examined_candidates):
@@ -109,22 +128,52 @@ def pending_offer(adapter, candidates, examined_candidates):
 
 
 def selected(event):
-    """Only a retained opening observation or an admitted continuation can dispatch."""
-    from application_state.agent_conversation.surface_action_catalog import opening_choice
+    """A recorded choice remains an action even if its runtime binding disappears."""
+    from application_state.agent_conversation.surface_action_catalog import CAPABILITIES, opening_choice
 
     choice = opening_choice(event)
-    return next((b for b in bindings() if type(event) is b.capability.reply_type
-                 or choice == b.capability.key
-                 or (b.capability.proposal_type and choice == b.capability.preview_key)), None)
+    return next((c for c in CAPABILITIES.values() if type(event) is c.reply_type
+                 or choice == c.key or (c.proposal_type and choice == c.preview_key)), None)
 
 
 def dispatch(adapter, event, dialogue, calls, transport):
-    binding = selected(event)
-    if binding is None or binding.capability.key not in available(adapter):
-        from .agent_turn_service import AgentTurnServiceError
-        raise AgentTurnServiceError("This operation is unavailable.",
-                                    code="conversation_action_denied", status_code=403)
-    return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+    capability = selected(event)
+    admission = getattr(adapter.request, "_admission", None)
+    if capability is not None and admission is not None:
+        binding = next((b for b in bindings() if b.capability is capability), None)
+        principal = adapter.native_principal
+        continuation = event if type(event) is capability.reply_type else None
+        if binding and binding.allows(adapter.request, principal, start=None if continuation else adapter):
+            return _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport)
+        authorize = getattr(adapter, "authorize_conversation", None)
+        if callable(authorize) and getattr(principal, "role", None) == "gm":
+            return _decline_unavailable(adapter, capability, event, continuation, authorize, calls)
+
+    from .agent_turn_service import AgentTurnServiceError
+    raise AgentTurnServiceError("This operation is unavailable.",
+                                code="conversation_action_denied", status_code=403)
+
+
+def _decline_unavailable(adapter, capability, event, continuation, authorize, calls):
+    from fastapi import HTTPException
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+
+    admission = adapter.request._admission
+    try:
+        if authorize(admission.world_id) is not None:
+            raise HTTPException(status_code=403)
+    except HTTPException as exc:
+        raise AgentTurnServiceError("Conversation access is unavailable.",
+            code="conversation_access_unavailable", status_code=exc.status_code, provider_dispatched=bool(calls)) from exc
+
+    # Record the decision and its rejection together. No owner gets a live claim.
+    transfer = adapter.fence.commit("claim_capability", capability_key=capability.key,
+        observation_id=None if continuation else event.event_id, continuation=continuation,
+        actor=actor_key(adapter.native_principal.subject), admission=admission, unavailable=True)
+    adapter.turn = _require_fresh_execution_append(transfer[:2])
+    adapter.fence.stop()
+    adapter.fence = None
+    return adapter.turn
 
 
 def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
@@ -151,10 +200,6 @@ def _claim_and_dispatch(binding, adapter, event, dialogue, calls, transport):
 async def resolve_question(adapter, calls, transport):
     from application_state.errors import ApplicationStateConflictError
 
-    key = adapter.request._admission.question_capability
-    owner = next((b for b in bindings() if b.capability.key == key), None)
-    if owner is None or not owner.allows(adapter.request, adapter.native_principal):
-        raise ApplicationStateConflictError("The owner of this question is unavailable")
     request = adapter.request
     admission = request._admission
     fence = adapter.fence
@@ -162,12 +207,17 @@ async def resolve_question(adapter, calls, transport):
     if (turn.world_id != admission.world_id or turn.conversation_id != admission.conversation.conversation_id
             or actor_key(adapter.native_principal.subject) != admission.actor):
         raise ApplicationStateConflictError("The claimed turn does not own this question")
+    answer = request.conversation_baseline.question_answer
+    owner = next((b for b in bindings() if b.capability.key == admission.question_capability), None)
+    if owner is None or not owner.allows(request, adapter.native_principal):
+        if answer is None:
+            return None
+        raise ApplicationStateConflictError("The owner of this question is unavailable")
     pending, instruction = adapter.service.pending_objective(turn, admission.actor)
     if pending is None or pending.question_turn != admission.question_turn:
         raise ApplicationStateConflictError("The pending question changed before classification")
     if not owner.capability.owns(pending):
         raise ApplicationStateConflictError("Wrong question owner")
-    answer = request.conversation_baseline.question_answer
     reply = owner.capability.reply_type
     if answer:
         if answer.question_turn != pending.question_turn:
@@ -195,8 +245,14 @@ class Opening:
     def pending(self):
         request = self.adapter.request
         admission = getattr(request, "_admission", None)
-        return (admission is not None and admission.question_turn is not None and not request.retry_of
-                and admission.question_capability in available(self.adapter))
+        if admission is None or admission.question_turn is None or request.retry_of:
+            return False
+        # An explicit control must go through resolve_question even if its owner
+        # disappeared after admission. It must never become a new instruction.
+        if getattr(getattr(request, "conversation_baseline", None), "question_answer", None):
+            return True
+        return any(b.capability.key == admission.question_capability and b.allows(
+            request, self.adapter.native_principal) for b in bindings())
 
 
 class PendingOpening:

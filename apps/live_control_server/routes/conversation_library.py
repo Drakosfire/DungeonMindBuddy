@@ -9,6 +9,7 @@ from threading import Lock
 from time import monotonic
 from typing import Literal
 from uuid import UUID
+from fastapi.responses import JSONResponse
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from application_state.agent_conversation import library
 from application_state.agent_conversation.offer_lineage import BUILD_HISTORY_LIMIT, WORLD_HISTORY_LIMIT
@@ -177,12 +178,19 @@ def active_messages(
     warm_conversation: UUID | None = Query(None),
     warm_revision: int | None = Query(None, ge=0),
     warm_surface: Literal["build", "adventure"] | None = Query(None),
+    view: Literal["selection"] | None = Query(None),
+    first_turn_id: str | None = Query(None, pattern=r"^[a-zA-Z0-9_-]{1,128}$"),
 ):
     timing = getattr(request.state, "agent_read_http_timing", None)
     measure = timing.measure_storage if timing is not None else nullcontext
     # Separate transactions on one session. Release before background work.
     with turn_connection(request, history=True):
         with measure("route_scope"):
+            if view == "selection":
+                world = _saved_turn_scope(request, world_id, {"view", "first_turn_id"})
+                selectors = {"first_turn_id": first_turn_id} if first_turn_id is not None else {}
+                return JSONResponse(call(library.read_active_selection, world, **selectors),
+                                    headers={"Cache-Control": "no-store"})
             if warm_conversation is not None or warm_revision is not None or warm_surface is not None:
                 world = _saved_turn_scope(request, world_id, {"warm_conversation", "warm_revision", "warm_surface"})
                 if warm_conversation is None or warm_revision is None:

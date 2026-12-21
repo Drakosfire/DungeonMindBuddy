@@ -12,6 +12,7 @@ import {
   appRouteFromLocationSnapshot,
   interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
+import { WorldConversationHost } from "./agentInteraction/WorldConversationHost";
 import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
 import { workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -192,6 +193,10 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
     .some(param => routeParams.has(param));
   const worldPicker = auth.status === "authenticated" && selectedWorld.kind === "legacy"
     && route !== "index" && route !== "surface" && !buildDraftWithoutWorld;
+  const admission=useSelectedWorldAdmission();
+  const pageAdmitted=selectedWorld.kind==="managed" && admission.kind==="managed"
+    && selectedWorld.worldId===admission.worldId;
+  const page=<BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />;
   return (
     <WorkspacePrimaryNavigation route={route}
       localOnly={worldPicker || guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
@@ -200,7 +205,9 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : <BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+      ) : !guestBuild && (auth.status === "authenticated" || auth.status === "local_operator") ? (
+        <WorldConversationHost route={route} pageAdmitted={pageAdmitted}>{page}</WorldConversationHost>
+      ) : page}
     </WorkspacePrimaryNavigation>
   );
 }

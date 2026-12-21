@@ -14,6 +14,57 @@ it('uses session CSRF for naming and refuses remote dispatch',async()=>{
  let {library}=await modules();const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(Response.json({status:'active',csrf_token:'synthetic-csrf'})).mockResolvedValueOnce(Response.json(meta));await library.renameConversation('world-one',id,'Work',0);expect(new Headers(fetch.mock.calls[1][1]?.headers).get('X-DMB-Graph-CSRF')).toBe('synthetic-csrf');
  vi.restoreAllMocks();const foreign=await modules('https://outside.invalid');foreign.live.setNativeGraphAccessToken('synthetic-library-token');const untouched=vi.spyOn(globalThis,'fetch');await expect(foreign.library.listConversations('world-one','all')).rejects.toThrow(/loopback/);expect(untouched).not.toHaveBeenCalled();
 });
+it('does not turn a local session outage into a New command on the next session',async()=>{
+  const {live}=await modules();
+  const {selectThread}=await import('../agentInteraction/conversationSelection');
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockResolvedValueOnce(new Response(null,{status:503}))
+    .mockResolvedValueOnce(Response.json({status:"active",csrf_token:"test-csrf"}))
+    .mockImplementation(async()=>Response.json({}));
+  const command=selectThread('world-one',{expected_pointer_revision:3,expected_active_conversation_id:id});
+  await expect(command.verify(new AbortController().signal)).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await live.ensureNativeGraphSession();
+  await expect(command.verify(new AbortController().signal)).rejects.toThrow();
+  expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([
+    '/api/live/agent/local-session','/api/live/agent/local-session',
+  ]);
+});
+
+it.each([401,403])('never creates a thread while local session recovery is waiting for HTTP %i details',async status=>{
+  const {live}=await modules();
+  const {selectThread}=await import('../agentInteraction/conversationSelection');
+  let release!:()=>void;
+  const waiting=new Promise<void>(resolve=>{release=resolve;});
+  const denied=Response.json({},{status});
+  const stalled=vi.spyOn(denied,"clone").mockImplementation(()=>{
+    const response=Response.json({},{status});
+    vi.spyOn(response,"json").mockImplementation(async()=>{await waiting;return {};});
+    return response;
+  });
+  const fetch=vi.spyOn(globalThis,"fetch")
+    .mockResolvedValueOnce(Response.json({status:"active",csrf_token:"test-csrf"}))
+    .mockResolvedValueOnce(denied)
+    .mockImplementation(async()=>Response.json({}));
+  await live.ensureNativeGraphSession();
+  vi.useFakeTimers();
+  try {
+    const command=selectThread('world-one',{expected_pointer_revision:3,expected_active_conversation_id:id});
+    const observed=command.verify(new AbortController().signal).catch(()=>undefined);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(stalled).toHaveBeenCalled();
+    expect(fetch.mock.calls.map(([url])=>String(url))).toEqual([
+      '/api/live/agent/local-session',
+      '/api/live/agent/worlds/world-one/conversations/active/messages?view=selection',
+    ]);
+    release();
+    await observed;
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    release();
+    vi.useRealTimers();
+  }
+});
 it('does not attach credentials to near-miss library paths',async()=>{
  const {live}=await modules();live.setNativeGraphAccessToken('synthetic-library-token');const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json({}));for(const path of ['/api/live/agent/worlds/world-one/conversations-extra','/api/live/agent/worlds/world-one/conversations/not-id/name','/api/live/agent/worlds/world-one/conversations/'+id+'/name-extra'])await live.authenticatedApiFetch(path);fetch.mock.calls.forEach(call=>expect(new Headers(call[1]?.headers).has('Authorization')).toBe(false));
 });
@@ -141,4 +192,19 @@ it('allows only exact hosted World question readback, with or without an active 
   }
   await expect(live.authenticatedApiFetch(path,{method:'POST'})).rejects.toThrow(/exact same-origin HTTPS route/);
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it('allows the exact hosted draft reply only by same-origin POST', async () => {
+  vi.stubGlobal('window', { location: { href: 'https://buddy.example/build' }, dispatchEvent: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const {live} = await modules();
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async () => new Response(null,{status:204}));
+  const path = '/api/live/agent/worlds/world-one/conversation/draft-reply';
+  const init = {method:'POST',body:JSON.stringify({draft:null})};
+  await live.authenticatedApiFetch(path,init);
+  expect(fetch.mock.lastCall?.[1]).toMatchObject({credentials:'same-origin',redirect:'error'});
+  for (const invalid of [path+'?debug=1',path+'/other',path+'-extra']) {
+    await expect(live.authenticatedApiFetch(invalid,init)).rejects.toThrow(/exact same-origin HTTPS route/);
+  }
+  await expect(live.authenticatedApiFetch(path)).rejects.toThrow(/exact same-origin HTTPS route/);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

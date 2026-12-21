@@ -93,7 +93,7 @@ def store_review(conn, *, world_id, conversation_id, turn_id, revision, review_i
         SELECT %s, draft.turn_id, draft.revision, %s, %s
         FROM agent.conversation_draft_revision AS draft
         WHERE draft.world_id = %s AND draft.conversation_id = %s
-          AND draft.turn_id = %s AND draft.revision = %s
+          AND draft.turn_id = %s AND draft.revision = %s AND draft.draft_number = 1
         RETURNING review_id
         """,
         (review_id, Jsonb(definition), Jsonb(base_locator), world_id, conversation_id, turn_id, revision),
@@ -187,7 +187,7 @@ def approval_handoff(conn, *, world_id, conversation_id, prior_to, accepted_at, 
                 SELECT revision FROM agent.conversation_draft_revision AS draft
                 WHERE draft.world_id = producer.world_id
                   AND draft.conversation_id = producer.conversation_id
-                  AND draft.turn_id = producer.turn_id
+                  AND draft.turn_id = producer.turn_id AND draft.draft_number = 1
                 ORDER BY revision DESC LIMIT 1
             ) AS current_draft ON true
             WHERE producer.world_id = %s AND producer.conversation_id = %s
@@ -201,7 +201,8 @@ def approval_handoff(conn, *, world_id, conversation_id, prior_to, accepted_at, 
                   JOIN agent.conversation_variant_review AS reviewed_at_approval
                     ON reviewed_at_approval.turn_id = at_approval.turn_id
                    AND reviewed_at_approval.revision = at_approval.revision
-                  WHERE at_approval.turn_id = producer.turn_id AND at_approval.created_at <= %s
+                  WHERE at_approval.turn_id = producer.turn_id AND at_approval.draft_number = 1
+                    AND at_approval.created_at <= %s
               )
             LIMIT 2
             """,

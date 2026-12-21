@@ -1,6 +1,6 @@
 """Execute an explicit, bounded Graph command from the current user message."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import NAMESPACE_URL, uuid5
 
 from application_state.agent_conversation.conversation_objective import Dispatch, Transition, actor_key
@@ -108,6 +108,40 @@ CONNECT_BINDING = Binding(pi_graph_connect.CONNECT, can_connect, resolve_questio
                           lambda root: journal_step(root, pi_graph_connect.ConnectRecovery()), undo_connection)
 
 
+def _creation_binding(spec, command_type, parser, clarification):
+    def start(adapter, turn, decision, state, dialogue, calls, transport):
+        # Bind only the selected operation. A failed extraction never authorizes
+        # a different tool or a partial save of a compound instruction.
+        command = pi_graph_connect.bounded_arguments(turn.user_text, parser)
+        if command is None:
+            from application_state.agent_conversation.types import TurnResult
+            from application_state.errors import ApplicationStateError
+            current, error = adapter.fence.stop()
+            if error is not None:
+                raise ApplicationStateError("Graph turn claim expired") from error
+            return adapter.service.complete_turn(TurnResult(
+                world_id=current.world_id, conversation_id=current.conversation_id,
+                turn_id=current.turn_id, expected_revision=current.revision, assistant_text=clarification,
+            ))
+        grant = Dispatch(capability=spec.key, turn_id=turn.turn_id, attempt=turn.attempt)
+        return complete_claim(adapter.fence, replace(command, dispatch=grant), principal=adapter.native_principal,
+                              calls=calls, transport=transport, capture=adapter.context_capture)
+
+    def recover(root):
+        return journal_step(root, pi_graph_connect.CreationRecovery(spec.key, command_type.kind, command_type.step))
+
+    return Binding(spec, can_connect, None, start, recover, None,
+                   can_start=lambda adapter: adapter.request.retry_of is None)
+
+
+CREATION_BINDINGS = (
+    _creation_binding(pi_graph_connect.ADD, pi_graph_connect.AddRequest, pi_graph_connect.standalone,
+                      pi_graph_connect.GraphAdd.declined),
+    _creation_binding(pi_graph_connect.CREATE_CONNECTED, pi_graph_connect.ConnectedRequest,
+                      pi_graph_connect.connected_offer, pi_graph_connect.GraphCreateConnected.declined),
+)
+
+
 def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
     """One fenced execution, receipt and failure path, including resumed writes."""
     from application_state.agent_conversation.types import TurnFailure, TurnResult
@@ -124,7 +158,7 @@ def complete_claim(fence, command, *, principal, calls, transport, capture=None,
             if verified_reply is not None:
                 identity = _identity(current.world_id, root, step=command.step)
                 pi_graph_connect.record_action(capture.observe, identity, "recovered", verified_reply, tool=command.tool)
-                if getattr(command, "link", None):
+                if getattr(command, "link", None) or getattr(verified_reply, "has_dependent_connection", False):
                     context["verified"] = verified_reply
                     verified_reply = None
             reply = verified_reply if verified_reply is not None else execute(
@@ -184,15 +218,16 @@ class GraphWriteUnverified(EffectUnverified):
 class CommittedGraphWrite:
     text: str
     receipt: ConversationGraphWriteReceipt
+    has_dependent_connection: bool = False
 
 
 def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
     identity = _identity(world_id, turn_id, step=command.step)
-    if isinstance(command, pi_graph_connect.ConnectRequest) and command.dispatch:
-        dispatch = command.dispatch
-        if (dispatch.capability != command.tool or command.turn_id != dispatch.turn_id
+    dispatch = getattr(command, "dispatch", None)
+    if dispatch:
+        if (dispatch.capability != command.tool or getattr(command, "turn_id", dispatch.turn_id) != dispatch.turn_id
                 or str(dispatch.turn_id) != turn_id):
-            raise ValueError("Connect authorization belongs to a different operation")
+            raise ValueError("Graph authorization belongs to a different operation")
     try:
         return pi_graph_connect.execute(command, identity, principal, **context)
     except explorer.NativeGraphExplorerError as exc:
@@ -214,7 +249,7 @@ def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
         identity = _identity(world_id, turn_id, step=command.step)
-        recovering = isinstance(command, pi_graph_connect.ConnectRecovery)
+        recovering = isinstance(command, (pi_graph_connect.ConnectRecovery, pi_graph_connect.CreationRecovery))
         checks = {"resume": True, "expected_kind": command.kind} if recovering else {}
         result = explorer.operation(identity, principal, receipt_only=True, **checks)
         if recovering and (result["status"] in {"prepared", "rejected"} or result.get("recovery_action") in {
@@ -258,5 +293,6 @@ def committed_reply(result, tool):
         change = VerifiedChange(before=None, after=fact) if tool == pi_graph_connect.CONNECT.key else None
         return CommittedGraphWrite(
             f'{label} — {fact}.',
-            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion, change=change))
+            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=assertion, change=change),
+            has_dependent_connection=atomic and result.get("has_dependent_connection") is True)
     return HiddenCommit("The connection was committed. It isn't visible in the current Graph view.")

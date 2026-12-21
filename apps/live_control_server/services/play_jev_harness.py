@@ -19,6 +19,14 @@ class _Discussion(GovernedConversationRuntime):
 
         from .pi_world_loop import run_conversation
 
+        from .discussion_draft import draft_sink
+        channel = draft_sink.get()
+        if (channel is not None and adapter.request.world_question
+                and not (adapter.request.conversation_baseline and adapter.request.conversation_baseline.retry_discussion)
+                and channel.subject == adapter.native_principal.subject
+                and channel.client_turn_id == adapter.request.turn_id):
+            adapter.draft_reader = channel
+
         self.calls = []
         rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
         driver = writer = None
@@ -29,6 +37,29 @@ class _Discussion(GovernedConversationRuntime):
             if driver is None:
                 from .plan_source_turn import native_writer_work_proof
                 proof = native_writer_work_proof(adapter, dialogue)
+                last = adapter.fence.turn.graph_context_execution.events[-1]
+                if getattr(last, "build_suggestion", None) is not None:
+                    proof["build_suggestion"] = last.build_suggestion.placement
+                if getattr(last, "adventure", None) is not None:
+                    from application_state.errors import ApplicationStateConflictError
+                    turn = adapter.fence.turn
+                    _, target = last.adventure.resolve(turn.graph_context_execution)
+
+                    def access(conn, current):
+                        check = getattr(adapter, "authorize_saved_context", None)
+                        return callable(check) and check(current.world_id) is None
+
+                    action, fresh = adapter.service.reserve_plan_authoring_action(
+                        capture=target, turn_id=turn.turn_id, expected_revision=turn.revision,
+                        adventure=last.adventure, authorize_current_access=access)
+                    if fresh:
+                        raise ApplicationStateConflictError("An unstarted writer requires its original reservation")
+                    rules.authoring = (action, target)
+                    proof["adventure"] = last.adventure
+            elif adapter.request.world_question:
+                from .conversation_placement import prepare
+                await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
+                              api_key=self.decision_api_key)
             writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
@@ -83,7 +114,7 @@ class PlayPiRuntime(_Discussion):
 
     def configured_budget(self, request):
         from .agent_turn_service import _governed_graph_turn
-        if request.surface.surface_id != "play" or not _governed_graph_turn(request):
+        if request.surface.surface_id != "play" or request.world_question or not _governed_graph_turn(request):
             raise ValueError("Play Pi requires the actual governed Run question")
         return request_budget()
 

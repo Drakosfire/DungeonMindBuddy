@@ -123,7 +123,7 @@ it.each(['text','index','duplicate','surface','execution','missing'])('shows tex
 });
 
 
-async function relatedFixture(surface:'build'|'plan'='plan') {
+async function relatedFixture(surface:'build'|'plan'|'play'|'workspace'='plan') {
   const {preview}=await savedCitationPreviewFixture(surface);
   const body='Edge contains the old bath house.',answer='The saved Edge page describes the bath house.';
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body));
@@ -135,7 +135,7 @@ async function relatedFixture(surface:'build'|'plan'='plan') {
   return {preview,answer,body,claim,result};
 }
 
-it.each(['build','plan'] as const)('opens a saved authored citation on %s without Details',async surface=>{
+it.each(['build','plan','play','workspace'] as const)('opens a saved authored citation on %s without Details',async surface=>{
   const {preview,answer,body,claim,result}=await relatedFixture(surface);
   const parsed=readSavedCitationPreview(preview,'world',surface,answer);
   expect(parsed?.status).toBe('ready');
@@ -261,7 +261,7 @@ it.each(['world','surface','read','digest','extra'])('rejects malformed saved-pa
   if(change==='read')claim.read_id='invalid';
   if(change==='digest')claim.page.content_sha256='invalid';
   if(change==='extra')Object.assign(claim,{execution:{}});
-  expect(readSavedCitationPreview(preview,'world',preview.surface_id,answer)?.status).toBe('details_required');
+  expect(readSavedCitationPreview(preview,'world','plan',answer)?.status).toBe('details_required');
 });
 
 

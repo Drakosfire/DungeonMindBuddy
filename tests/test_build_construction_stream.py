@@ -826,3 +826,152 @@ def test_normalized_preview_never_replays_partial_prose_or_breaks_delivery():
     observer.normalized("Selected")
     observer.normalized("Selected")
     assert seen == ["Partial", "Selected"]
+
+
+@pytest.mark.parametrize("outcome", ["read", "missing", "disconnect", "placement", "no_editor", "composed", "build", "no_build"])
+def test_bound_draft_reply(monkeypatch, outcome):
+    from concurrent.futures import Future
+    from types import SimpleNamespace
+    from uuid import uuid4
+    import httpx
+    from fastapi import FastAPI, Request
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services.discussion_draft import draft_sink
+    from tests.test_agent_turn_route import _payload
+
+    app = FastAPI()
+    app.include_router(agent.router, prefix="/api/live")
+    actor = SimpleNamespace(subject="owner", role="gm", auth_method="local_operator")
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda request: actor)
+    turn = uuid4()
+    received = Future()
+    placement = outcome in ("placement", "no_editor", "composed")
+    from apps.live_control_server.services.discussion_draft import AdventureTarget, BuildTarget
+    build = outcome in ("build", "no_build")
+    surface = "build" if build else "plan"
+    target = (BuildTarget if build else AdventureTarget)(conversation_id=uuid4(), pointer_revision=4, document_id=str(uuid4()),
+                             revision=3, content_sha256="a"*64)
+
+    def execute(body, request):
+        reply = Future()
+        draft_sink.get().call_soon_threadsafe(reply, "world-a", turn, 1, surface, "original",
+            **({"purpose": f"{surface}_authoring", "target": target} if placement or build else {}))
+        received.set_result(reply)
+        return {"answer": "saved" if reply.result(timeout=3) else "continued"}
+
+    monkeypatch.setattr(agent, "_execute_agent_turn", execute)
+    body = agent.AgentTurnRequest.model_validate({
+        **_payload(), "surface": {"surface_id": surface, "instance_id": "original"},
+        "owner_scope": {"kind": "world", "world_id": "world-a"},
+        "graph_request": {"mode": "world", "world_id": "world-a", "campaign_id": None, "revision_pin": None,
+                          "focus": {"kind": "none", "campaign_id": None, "session_id": None}},
+    })
+    headers = [(b"accept", b"text/event-stream"), (b"x-buddy-retrieval-stream", b"1"),
+               (b"x-buddy-draft-stream", b"1")]
+    request = Request({"type": "http", "headers": headers, "app": app, "method": "POST",
+                       "path": "/api/live/agent/turn", "query_string": b""})
+
+    async def run():
+        response = await asyncio.to_thread(agent.post_agent_turn, body, request)
+        events = response.body_iterator
+        frame = json.loads((await anext(events)).removeprefix("data: "))
+        assert frame.pop("kind") == "draft_requested"
+        assert frame.pop("world_id") == "world-a"
+        assert frame.pop("schema") == "dmb_build_turn_stream_v1"
+        assert frame["turn_id"] == str(turn) and frame["client_turn_id"] == body.turn_id
+        frame["draft"] = None if outcome == "missing" else dict(
+            title="Private", text="Only this writer", selection="", truncated=False)
+        if placement:
+            from application_state.agent_conversation.types import world_turn_key
+            from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1
+            from tests.application_state.test_plan_authoring import capture_payload
+            from tests.application_state.test_plan_contextual_targets import composed_snapshot
+            from tests.application_state.test_plan_placement import complete_paragraph_only_catalog
+
+            assert frame.pop("target") == target.model_dump(mode="json")
+            assert frame.pop("idempotency_key") == str(world_turn_key("world-a", body.turn_id))
+            assert frame["purpose"] == "plan_authoring"
+            assert "draft_markdown" not in frame
+            frame["draft"] = None
+
+            def payload(**changes):
+                capture = (composed_snapshot(selected=True) if outcome == "composed"
+                           else PlanAuthoringCaptureV1.model_validate(capture_payload()))
+                capture = capture.model_copy(update=dict(world_id="world-a", document_id=target.document_id,
+                    expected_pointer_revision=4, conversation_id=target.conversation_id,
+                    idempotency_key=world_turn_key("world-a", body.turn_id)) | changes)
+                catalog = None if outcome == "composed" else complete_paragraph_only_catalog(capture)
+                return {"capture": capture.model_dump(mode="json", by_alias=True),
+                        "catalog": catalog.model_dump(mode="json", by_alias=True) if catalog else None}
+
+            frame["authoring"] = None if outcome == "no_editor" else payload()
+        if build:
+            from hashlib import sha256
+            from application_state.agent_conversation.types import world_turn_key
+
+            assert frame.pop("target") == target.model_dump(mode="json")
+            assert frame["purpose"] == "build_authoring"
+            key = frame.pop("idempotency_key")
+            assert key == str(world_turn_key("world-a", body.turn_id))
+            text = "A copper lamp."
+            basis = dict(world_id="world-a", document_id=target.document_id, registry_revision=target.revision,
+                         content_sha256=target.content_sha256, draft_sha256=sha256(text.encode()).hexdigest(),
+                         editor_sha256="b"*64, visibility="internal", caret=1, draft_generation=3, selection_generation=2)
+            capture = dict(idempotency_key=key, conversation_id=str(target.conversation_id),
+                           expected_pointer_revision=4, basis=basis, draft_markdown=text)
+            frame.update(draft=None, build=capture if outcome == "build" else None)
+        reply = received.result(timeout=1)
+        path = "/api/live/agent/worlds/world-a/conversation/draft-reply"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            if outcome == "disconnect":
+                await events.aclose()
+                assert reply.cancelled()
+            else:
+                for malformed in (True, "1", 1.0, 0):
+                    assert (await client.post(path, json=frame | {"attempt": malformed})).status_code == 422
+                for key, wrong in dict(client_turn_id="later", turn_id=str(uuid4()), attempt=2,
+                                       surface_id="play", instance_id="other", request_id=str(uuid4())).items():
+                    expected = 422 if (placement or build) and key == "surface_id" else 404
+                    assert (await client.post(path, json=frame | {key: wrong})).status_code == expected
+                if outcome == "build":
+                    for patch in (dict(idempotency_key=str(uuid4())), dict(conversation_id=str(uuid4())),
+                                  dict(expected_pointer_revision=5), dict(basis=basis | {"document_id":"another"}),
+                                  dict(basis=basis | {"world_id":"another"}), dict(basis=basis | {"editor_sha256":None}),
+                                  dict(basis=basis | {"registry_revision":4}), dict(basis=basis | {"content_sha256":"c"*64})):
+                        assert (await client.post(path, json=frame | {"build":capture | patch})).status_code == 404
+                    for patch in (dict(purpose="draft"), dict(purpose="plan_authoring"),
+                                  dict(build=capture | {"draft_markdown":"substituted"})):
+                        assert (await client.post(path, json=frame | patch)).status_code == 422
+                if outcome == "placement":
+                    for key, wrong in dict(world_id="world-b", document_id=str(uuid4()), base_revision=5,
+                                           base_content_sha256="b"*64, conversation_id=uuid4(),
+                                           idempotency_key=uuid4(), expected_pointer_revision=8).items():
+                        assert (await client.post(path, json=frame | {"authoring": payload(**{key: wrong})})).status_code == 404
+                    incomplete = payload()
+                    incomplete["catalog"]["entries"].pop()
+                    for patch in ({"authoring": incomplete}, {"purpose": "draft"}, {"purpose": "saved_scene"},
+                                  {"draft": dict(title="Private", text="extra", selection="", truncated=False)}):
+                        assert (await client.post(path, json=frame | patch)).status_code == 422
+                assert (await client.post(path.replace("world-a", "world-b"), json=frame)).status_code == 404
+                actor.subject = "other"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.subject, actor.auth_method = "owner", "hosted_guest"
+                assert (await client.post(path, json=frame)).status_code == 404
+                actor.auth_method = "local_operator"
+                assert not reply.done()
+                result = await client.post(path, json=frame)
+                assert result.status_code == 204 and not result.content
+                if outcome == "read":
+                    assert reply.result().model_dump() == frame["draft"]
+                if outcome in ("placement", "composed"):
+                    assert reply.result().model_dump(mode="json", by_alias=True) == frame["authoring"]
+                if outcome == "build":
+                    assert reply.result().draft_markdown == text and reply.result().basis.document_id == target.document_id
+                if outcome in ("no_editor", "no_build"):
+                    assert reply.result() is None
+                end, = [json.loads(row.removeprefix("data: ")) async for row in events]
+                assert end["kind"] == "result"
+                assert end["response"]["answer"] == ("saved" if outcome in ("read", "placement", "composed", "build") else "continued")
+            assert (await client.post(path, json=frame)).status_code == 404
+
+    asyncio.run(run())
