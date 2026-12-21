@@ -214,3 +214,67 @@ def test_catalog_binding(monkeypatch):
     assert {k: i.value for k, i in result.inputs.items()} == dict(
         attack=6, dc=14, slot=3, proficiency=2
     )
+
+
+def test_provider_and_operation_boundary(monkeypatch):
+    from uuid import uuid4
+    from types import SimpleNamespace
+    from contextlib import nullcontext
+    from fastapi import Response, HTTPException
+    from apps.live_control_server.routes import players
+    from apps.live_control_server.services import companion_provider as provider
+
+    fields = dict(
+        spellName7="Summon Fey",
+        spellPage7="PHB-2024 326",
+        spellSource7="Warlock",
+        spellCastingClass0="Warlock",
+        spellHeader3="=== 3rd LEVEL ===",
+        spellSlotHeader3="2 Pact OO",
+        spellAtkBonus0="+7",
+        spellSaveDC0="15",
+        ProfBonus="+3",
+    )
+    pdf, _ = sheet([widget(k, v, FT=NameObject("/Tx")) for k, v in fields.items()])
+    h, s, v = accepted(pdf)
+    op = uuid4()
+    scope = players.store.Scope(world_id="m", native_world_id="w")
+    monkeypatch.setattr(
+        players,
+        "authorized",
+        lambda *_: nullcontext((SimpleNamespace(subject="owner"), scope, 1)),
+    )
+    monkeypatch.setattr(
+        players.store,
+        "history",
+        lambda *_: [SimpleNamespace(revision=1, operation_id=op, digest=s.sha256)],
+    )
+    monkeypatch.setattr(players.readings, "load", lambda pin: (h, b.replay(h)))
+
+    def fetch(operation=op, expected=None):
+        return players.reading(
+            None,
+            Response(),
+            "m",
+            "p",
+            1,
+            "w",
+            1,
+            companion_operation=operation,
+            expected_reading=expected,
+        )
+
+    card = fetch()
+    assert card == fetch(expected=v)
+    assert (card["hp"], card["ac"], card["rounds"]) == (30, 15, 600)
+    assert len(card["variants"]) == 3
+    assert "DC 15" in card["variants"][1]["text"]
+    assert any("+7" in line["text"] for line in card["lines"])
+    assert "spans" not in json.dumps(card)
+    for kwargs in ({"operation": uuid4()}, {"expected": "0" * 64}):
+        with pytest.raises(HTTPException) as caught:
+            fetch(**kwargs)
+        assert caught.value.status_code == 409
+    monkeypatch.setattr(provider, "PIN", "0" * 64)
+    with pytest.raises(HTTPException):
+        fetch()

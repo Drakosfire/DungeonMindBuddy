@@ -360,7 +360,8 @@ def _result(pair):
 @router.get("/reading")
 def reading(request: Request, response: Response, world_id: str, pc_id: str,
             revision: int, native_world_id: str, binding_version: int,
-            version: Digest | None = None, base: Digest | None = None):
+            version: Digest | None = None, base: Digest | None = None,
+            companion_operation: UUID | None = None, expected_reading: Digest | None = None):
     response.headers["Cache-Control"] = "no-store"
     with authorized(request, world_id) as (principal, scope, current):
         try:
@@ -369,6 +370,27 @@ def reading(request: Request, response: Response, world_id: str, pc_id: str,
         except ValidationError:
             raise HTTPException(422, "Invalid reading identity.") from None
         pin = _pin(scope, principal, current, body)
+        if companion_operation is not None:
+            from apps.live_control_server.services.character_binding import load_binding
+            from apps.live_control_server.services.companion_provider import construct
+
+            if version or base:
+                raise HTTPException(422, "Use the current accepted reading.")
+            saved = next((s for s in store.history(scope, pc_id)
+                          if s.revision == revision and s.operation_id == companion_operation), None)
+            if saved is None:
+                raise HTTPException(409, "Pinned sheet unavailable.")
+            source = Source(managed_world=world_id, native_world=native_world_id,
+                            pc=pc_id, revision=revision, sha256=saved.digest)
+            if expected_reading is None:
+                pair = readings.load(pin)
+                if not pair:
+                    return {"needs_reading": True}
+                expected_reading = pair[1].interpretation.version
+            try:
+                return construct(load_binding(pin, source=source, version=expected_reading))
+            except (ValueError, OSError, KeyError):
+                raise HTTPException(409, "Reopen the sheet to refresh its abilities.") from None
         return _result(readings.load(pin, version=version, base=base))
 
 

@@ -1,0 +1,71 @@
+{
+  "definition": "8ade26784334f405f04b7a4a19ba6cbe6d7ba2e39f7030e0b0f897d6369543ab",
+  "profile": "afdf83400a5ecd31d7f0b90f72e8131bfb5f4f0a50aeac183046d7f20cb66322",
+  "fixed": {
+    "slot": 3
+  },
+  "title": "Summon Fey",
+  "kind": "Fey Spirit",
+  "source": "PHB 2024 · p. 326",
+  "choice": "Mood",
+  "ac": 15,
+  "hp": 30,
+  "rounds": 600,
+  "duration": "Up to 1 hour · Concentration",
+  "concentration": true,
+  "initiative": "after",
+  "end_at_hp": 0,
+  "lines": [
+    [
+      "Small Fey · Neutral",
+      "Walk 30 ft · Fly 30 ft"
+    ],
+    [
+      "Scores (saves)",
+      "STR 13 (+1) · DEX 16 (+3) · CON 14 (+2) · INT 14 (+2) · WIS 11 (+0) · CHA 16 (+3)"
+    ],
+    [
+      "Traits",
+      "Immune to Charmed · Darkvision 60 ft · Passive Perception 10"
+    ],
+    [
+      "Languages",
+      "Speaks Sylvan and understands the caster’s languages."
+    ],
+    [
+      "Proficiency",
+      "{proficiency:+} · No CR · 0 XP"
+    ],
+    [
+      "Multiattack",
+      "1 Fey Blade attack"
+    ],
+    [
+      "Fey Blade",
+      "Melee {attack:+} · Reach 5 ft · 2d6+6 Force"
+    ],
+    [
+      "Fey Step · Bonus action",
+      "Teleport up to 30 ft to a visible empty space, then apply the mood."
+    ],
+    [
+      "Orders",
+      "Allied. Free verbal commands. Without orders, Dodge and move away from danger."
+    ]
+  ],
+  "variants": {
+    "fuming": [
+      "Fuming",
+      "Advantage on the spirit’s next attack roll this turn."
+    ],
+    "mirthful": [
+      "Mirthful",
+      "One visible creature within 10 ft of the spirit makes a Wisdom save (DC {dc}). On failure both summoner and spirit charm it for 1 minute or until damaged."
+    ],
+    "tricksy": [
+      "Tricksy",
+      "Place a 10 ft cube of magical darkness within 5 ft of the spirit until the end of its next turn."
+    ]
+  },
+  "guidance": "Choose a visible empty space within 90 ft. Action · V, S, gilded flower worth at least 300 GP."
+}
