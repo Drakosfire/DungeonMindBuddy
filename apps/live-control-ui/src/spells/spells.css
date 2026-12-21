@@ -13,3 +13,39 @@
 .pc .pc-paper .spell-name span {color:#812f27}
 .pc .pc-paper .spell-inspection a {color:#812f27;text-decoration:underline}
 .pc .pc-paper .spell-name small {opacity:1;font-size:.88em}
+
+.spell-entry.spell-open {
+  --ink:#392c20;
+  --rubric:#792e24;
+  margin:.35rem 0;
+  color:var(--ink);
+  background:radial-gradient(ellipse at top left,#fff7e5,transparent 75%),#f2dfbb;
+  border:1px solid #b78a4d;
+  box-shadow:inset 0 0 0 3px #fff3d9,inset 0 0 0 4px #c9a674;
+  border-radius:8px 2px;
+  padding:5px;
+  overflow-wrap:anywhere;
+}
+.spell-open button.spell-name[type=button] {
+  align-items:center;
+  color:var(--rubric);
+  font:bold 1.05rem Georgia,serif;
+  background:transparent;
+}
+.spell-open .spell-name svg {flex:none}
+.spell-open button.spell-name small {font:normal .78rem/1.2 system-ui;max-width:50%;opacity:1}
+.spell-open .spell-inspection {border:0;padding:0 .35rem;margin:0 .2rem .3rem;min-width:0}
+.spell-open .spell-prose {font:1rem/1.42 Georgia,serif;white-space:pre-line;margin:.2em 0}
+.spell-open .spell-prose small {display:block;font:600 .77rem system-ui}
+.spell-grant {background:#8b552113;border-left:2px solid #a46b31;padding:.35em .55em;margin:.45em 0;font: .9rem/1.42 system-ui}
+.spell-grant b {color:var(--rubric)}
+.spell-facts,.spell-sources {font: .82rem/1.4 system-ui;margin:.4em 0}
+.spell-open .spell-inspection .spell-sources summary,.spell-sources a {
+  color:var(--rubric);cursor:pointer;font:600 .83rem/1.5 system-ui;
+}
+.spell-open :is(button.spell-name,summary,a):focus-visible {outline:2px solid #792e24}
+.spell-open .summon-panel input:not([type]) {min-width:0;max-width:100%}
+@media (prefers-reduced-motion:no-preference) {
+  .spell-open .spell-prose {animation:spell-ink 180ms ease-out}
+  @keyframes spell-ink {from {opacity:.35;transform:translateY(-2px)}}
+}

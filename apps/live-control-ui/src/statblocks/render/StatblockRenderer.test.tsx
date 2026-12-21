@@ -411,3 +411,25 @@ it('pins exact citations and keeps same-name references separate',async()=>{
   expect((await reference({...spell,source:'SRD 5.2.1'})).excerpt?.primary).toBe(true);
   expect((await reference({name:'Unknown'})).excerpt).toBeUndefined();
 });
+
+import {SpellRow} from '../../spells/SpellRow';
+it('opens the effect first and binds grant notes only to verified occurrences',async()=>{
+  const spell={name:'Misty Step',source:'PHB-2024 299',context:'Misty Escape'};
+  render(<SpellRow spell={spell}/>);
+  fireEvent.click(screen.getByRole('button',{name:spell.name}));
+  expect(await screen.findByText(/Vanish into silver mist/)).toBeVisible();
+  expect(screen.getByText(/When you take damage/)).toBeVisible();
+  expect(screen.getByText('Rules & sources').parentElement).not.toHaveAttribute('open');
+  expect((await reference({...spell,context:'Steps of the Fey'})).note).toContain('Charisma');
+  expect((await reference({...spell,source:'PHB-2014 299'})).note).toBeUndefined();
+  expect((await reference({...spell,ambiguous:true})).description).toBeUndefined();
+  expect((await reference({...spell,context:'constructor'})).note).toBeUndefined();
+});
+it('labels alternatives and preserves provided text for unknown sources',async()=>{
+  render(<SpellRow spell={{name:'Fear'}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Fear'}));
+  expect(await screen.findByText('Comparison · SRD 5.2.1')).toBeVisible();
+  render(<SpellRow spell={{name:'Fog Bell',rules:'A chime rings.'}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Fog Bell'}));
+  expect(screen.getByText('A chime rings.')).toBeVisible();
+});
