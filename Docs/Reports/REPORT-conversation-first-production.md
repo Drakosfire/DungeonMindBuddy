@@ -56,6 +56,18 @@ The Adventure and Build save timestamps stayed unchanged. Stopping play left the
 
 The [Jev-first contract](../Design/DESIGN-jev-first-pi.md#a-clear-instruction-is-authorization) gives exploratory chat no write authority. The opening selected a saved effect with a 0.60 vote and discussion at 0.28. The trace shows a wrong destination even though no edit was observed. The fourth turn reached the writer as discussion and the uncertainty was in its generated answer. The two prompts on turns four and five differ in more than one respect, so their contrast cannot establish a cause. These are production development findings outside the frozen benchmark. Conversation First owns both shared boundaries.
 
+## Recovery on Home
+
+On 20 December 2026 Mountain time, the owner approved a browser recovery release while creative qualification remained open. [#8195](https://github.com/Drakosfire/DungeonMindBuddy/pull/8195) took [#8189](https://github.com/Drakosfire/DungeonMindBuddy/pull/8189), [#8190](https://github.com/Drakosfire/DungeonMindBuddy/pull/8190) and [#8194](https://github.com/Drakosfire/DungeonMindBuddy/pull/8194) from main onto the serving branch. [#8192](https://github.com/Drakosfire/DungeonMindBuddy/pull/8192) corrected the cold page test wait. The [activation receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50716055326/job/156498002804) confirms `b7a594b00315` replaced `569174ac1399`. The server, model settings and data schema stayed unchanged.
+
+**Signed-in production.** With no document or World selected on Home, the GM could submit a creative question by Enter and a follow-up by clicking Send. Both remained visible while the dock offered multiple Worlds. Selecting the dedicated test World once released both messages in order. Buddy described books snapping open to the same page in a snail’s library. Asked what a player could do in response, it suggested comparing pages to find a repeated clue, with the risk that something inside the shelves would answer.
+
+The two traces shared one conversation and showed attempt one with Jev 1.14.0 and GPT-6 Luna. Trace windows were 2.9 and 2.2 seconds. After reloading Home and choosing the same World at 390 × 844 CSS pixels, both questions, both replies and completed sequences 1 and 2 matched exactly. This was a browser viewport. The test chat was deleted with owner confirmation. The library reported one permanent deletion, zero failures and zero skips. The row was absent.
+
+**Controlled local checks.** The exact serving patch passed 690 World UI checks, both TypeScript projects and the ordinary build. At widths of 1420 and 390 pixels, Chromium verified paused thread recovery, failed World discovery, reconnect during an outstanding read and distinct original Send IDs for identical messages. Simulated hosted account changes rejected late reads. No network fault was injected into production.
+
+**Still open.** These checks establish delivery and reload. They do not establish that Buddy knows the selected Graph object or the current combatant. The [independent comparison](../../evals/think_with_me/world-page-result-2026-12-20.md) still holds the separate page and reply-intent change.
+
 ## Remaining evidence
 
 - Preserve the local creative scorecard and capability backlog. GM judgment and sealed transfer remain outstanding. The live journey does not settle the benchmark failures.
