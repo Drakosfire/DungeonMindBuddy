@@ -1,0 +1,73 @@
+"""Use an empty disposable migrated App template for fixture readback."""
+
+from copy import deepcopy
+import json
+import os
+from urllib.parse import urlsplit
+
+import pytest
+
+from evals.buddy_benchmark.cohort_capture import APP_DSN
+from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
+from evals.think_with_me import supplemental_worlds as worlds
+
+
+def test_inventory():
+    groups, fixtures = worlds.schedule("node")
+    assert len(groups) == 25
+    assert sum(map(len, groups.values())) == 59
+    assert len([k for k in groups if k.startswith("cold:")]) == 9
+    assert [r["page"] for r in groups["cross"]] == [
+        "Home",
+        "Build",
+        "Graph",
+        "Adventure Prep",
+    ]
+    assert groups["cross"][-1]["reload"] and groups["memory"][-1]["reload"]
+    assert [r["id"] for r in groups["bridge:A"] + groups["bridge:B"]] == [
+        "I01",
+        "I02",
+        "I03",
+    ]
+    assert set(fixtures) == {"standard", "missing", "ambiguous", "inaccessible"}
+
+
+def test_requires_disposable_app(monkeypatch):
+    monkeypatch.setenv(APP_DSN, "postgresql://127.0.0.1/ordinary")
+    with pytest.raises(ValueError, match="disposable"):
+        worlds.seed(dict(database="ordinary"), "memory", {})
+
+
+@pytest.mark.parametrize(
+    "variant", ["standard", "missing", "inaccessible", "ambiguous", "bridge", "memory"]
+)
+def test_campaign_records(variant, monkeypatch):
+    admin = os.getenv("TWM_TEST_ADMIN")
+    if not admin or not os.getenv("TWM_EMPTY_TEMPLATE"):
+        pytest.skip(
+            "Set TWM_TEST_ADMIN and TWM_EMPTY_TEMPLATE for a disposable App clone"
+        )
+    _, fixtures = worlds.schedule("node")
+    with disposable_benchmark_database(
+        admin, json.loads(os.environ["TWM_EMPTY_TEMPLATE"])
+    ) as clone:
+        monkeypatch.setenv(
+            APP_DSN, urlsplit(admin)._replace(path="/" + clone["database"]).geturl()
+        )
+        record = worlds.seed(clone, variant, fixtures)
+        worlds.verify(clone, record)
+        review = record["session"]["review"]
+        if variant in fixtures:
+            assert (record["other"]["review"]["ended_at"] == review["ended_at"]) == (
+                variant == "ambiguous"
+            )
+            assert bool(review["sources"]) == (variant != "missing")
+            assert record["foreign"]["review"]["world_id"] != record["world"]
+        else:
+            assert len(review["sources"]) == 1
+        damaged = deepcopy(record)
+        damaged["session"]["review"]["sha256"] = "0" * 64
+        with pytest.raises(ValueError, match="inventory drift"):
+            worlds.verify(clone, damaged)
+        with pytest.raises(ValueError, match="empty disposable"):
+            worlds.seed(clone, variant, fixtures)
