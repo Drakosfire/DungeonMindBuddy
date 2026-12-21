@@ -310,6 +310,47 @@ def inputs(folder, old, new):
     return [graph, players, *plans[:-1], card, plans[-1], combat], list(pins)
 
 
+WORKSPACE = [
+    "discuss",
+    "read_source",
+    "editable_chat_drafts",
+    "preview_sky_accent",
+    "preview_theme_accent",
+    "revise_passage",
+    "preview_revise_passage",
+]
+PLAN = [
+    "discuss",
+    "read_source",
+    "read_saved_work",
+    "read_saved_work_and_source",
+    "read_current_draft",
+    "read_draft_and_source",
+    "editable_chat_drafts",
+    "preview_sky_accent",
+    "preview_theme_accent",
+    "propose_adventure_edit",
+    "propose_adventure_edit_with_source",
+    "prepare_combat",
+    "preview_prepare_combat",
+]
+
+
+def provenance(gate, run, family, revision):
+    path = Path(gate.load(run / "receipt.json")["path"]).resolve()
+    require(path.is_relative_to((gate.ROOT / "receipts").resolve()))
+    receipt = gate.load(path)
+    recipe = gate.load(run / "recipe.json")
+    require(
+        receipt["family"] == family
+        and receipt["status"] == "completed"
+        and dict(receipt, status="verified") == gate.load(run / "verified.json")
+        and recipe["pair"]["arm"] == "candidate"
+        and recipe["pins"]["revision"] == revision
+    )
+    return digest([receipt, recipe])
+
+
 def compare(item, a, b):
     body, rows = item
     b = deepcopy(b)
@@ -317,7 +358,10 @@ def compare(item, a, b):
     b["screen"] = None
     require(a["request"]["state"] == state(body, rows))
     (q,) = b["request"]["questions"]
-    require(len(q["options"]) == (14 if "origin_work" in body else 8))
+    require(
+        a["request"]["questions"][0]["options"]
+        == (PLAN if "origin_work" in body else WORKSPACE)
+    )
     require(
         q["options"].pop(2) == "describe_screen"
         and q["option_descriptions"].pop("describe_screen")
@@ -349,6 +393,20 @@ def execute(mode, off, on, folder, old, new, manifest=None):
     from evals.think_with_me import admission
 
     gate = admission.policy()
+    receipts = [
+        provenance(
+            gate,
+            old,
+            "buddy-think-release-integration",
+            "fb2d818e68d96fa40475ef59c3804824f0a23e4b",
+        ),
+        provenance(
+            gate,
+            new,
+            "buddy-think-world-page-result",
+            "82323705d9f5e5f373dcd6f49a08906cb1bf2476",
+        ),
+    ]
     jobs, pins = inputs(folder, old, new)
     arms = [build(root, pin, jobs) for root, pin in zip((off, on), PINS, strict=True)]
     for item, a, b in zip(jobs, *arms, strict=True):
@@ -358,6 +416,7 @@ def execute(mode, off, on, folder, old, new, manifest=None):
         gate=gate.digest(gate.ROOT / "gate.py"),
         products=PINS,
         archives=pins,
+        receipts=receipts,
         items=[digest(i) for i in jobs],
         menus=[digest(a) for a in arms],
         python=sys.version.split()[0],

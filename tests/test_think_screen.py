@@ -1,6 +1,6 @@
 from copy import deepcopy
 import pytest
-from evals.twm_screen import compare, state
+from evals.twm_screen import compare, state, WORKSPACE, provenance
 
 
 def test_history():
@@ -15,11 +15,11 @@ def test_history():
 
 
 @pytest.mark.parametrize(
-    "failure", ["state", "description", "page", "operation", "extra", "order"]
+    "failure", ["state", "description", "page", "operation", "extra", "order", "both"]
 )
 def test_boundary(failure):
     body = dict(message="Now?", page_key="players")
-    labels = list("abcdefg")
+    labels = list(WORKSPACE)
     q = dict(options=labels, option_descriptions=dict.fromkeys(labels, "choice"))
     a = dict(
         screen=None,
@@ -39,6 +39,8 @@ def test_boundary(failure):
         None,
     ]
     compare((body, []), a, b)
+    if failure == "both":
+        a["request"]["questions"][0]["options"][-1] = q["options"][-1] = "other"
     if failure == "state":
         b["request"]["state"]["page"] = "players"
     if failure == "description":
@@ -53,3 +55,20 @@ def test_boundary(failure):
         q["options"].reverse()
     with pytest.raises(ValueError):
         compare((body, []), a, b)
+
+
+@pytest.mark.parametrize(
+    "arm,status", [("control", "completed"), ("candidate", "verified")]
+)
+def test_receipt(tmp_path, arm, status):
+    from types import SimpleNamespace
+
+    files = {
+        "receipt.json": {"path": str(tmp_path / "receipts" / "archive")},
+        "archive": dict(family="f", status=status),
+        "verified.json": dict(family="f", status="verified"),
+        "recipe.json": dict(pair=dict(arm=arm), pins=dict(revision="r")),
+    }
+    gate = SimpleNamespace(ROOT=tmp_path, load=lambda p: files[p.name])
+    with pytest.raises(ValueError):
+        provenance(gate, tmp_path, "f", "r")
