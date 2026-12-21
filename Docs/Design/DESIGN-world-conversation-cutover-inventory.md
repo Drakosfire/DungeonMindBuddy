@@ -661,6 +661,7 @@ The [World conversation job](../../.github/workflows/test-inventory.yml) covers 
 | Injected change | Detection |
 | --- | --- |
 | Add a new Atlas page importing `postSavedDiscussion` as `submit` without mounting it | Ownership check named the file, line and original export |
+| Import the guest sender in that page, then try a lazy import of the old controller in a separate run | Both checks independently rejected the new caller |
 | Require `origin.saved` in the form submit handler | 10/10 failed because the input kept the unsubmitted question |
 | Call `owner.accept` twice for one gesture | 10/10 failed on duplicate user rows |
 | Emit an editor prerequisite status alongside the registered conversation | 10/10 failed on the extra status |

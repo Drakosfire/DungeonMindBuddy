@@ -7,7 +7,8 @@ import {expect, it} from "vitest";
 // controller, recovers sends and posts personal World turns. Keep the old
 // guest-only transport imports explicit.
 const ui = "agentInteraction/";
-const guest = "planSurface/components/WorldPlanAgentConversation.tsx";
+const guestModule = "planSurface/components/WorldPlanAgentConversation";
+const guest = guestModule+".tsx";
 const owners: Record<string, Record<string, string[]>> = {
   [ui+"WorldConversationHost"]: {WorldConversationHost: ["BuddyApp.tsx"]},
   [ui+"WorldAgentConversation"]: {
@@ -23,6 +24,14 @@ const owners: Record<string, Record<string, string[]>> = {
   [ui+"conversationController"]: {createConversation: [ui+"recoveringConversation.ts"]},
   [ui+"conversationDelivery"]: {
     discussionTransport: [ui+"recoveringConversation.ts"], readDiscussion: [ui+"recoveringConversation.ts"],
+  },
+  [guestModule]: {WorldPlanAgentConversation: []},
+  [ui+"useConversationRecovery"]: {useConversationRecovery: [guest]},
+  [ui+"worldQuestionDelivery"]: {
+    deliverWorldQuestion: [guest], recoverWorldQuestion: [ui+"useConversationRecovery.ts"],
+  },
+  [ui+"turnDelivery"]: {
+    observeTurnDelivery: [ui+"worldQuestionDelivery.ts"], recoverSavedDelivery: [ui+"useConversationRecovery.ts"],
   },
   "api/worldTurnApi": {
     postSavedDiscussion: [ui+"conversationDelivery.ts"],
@@ -56,6 +65,8 @@ function violations(file:string, code:string) {
       : relative(root,resolve(root,dirname(file),path)).replaceAll("\\","/");
     if (!Object.hasOwn(owners,target)) return;
     const parent=node.parent;
+    if (target===guestModule && file===ui+"WorldAgentConversation.tsx"
+        && ts.isCallExpression(parent) && parent.expression.kind===ts.SyntaxKind.ImportKeyword) return;
     if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) {
       const importing=ts.isImportDeclaration(parent);
       if (importing ? parent.importClause?.isTypeOnly : parent.isTypeOnly) return;
@@ -92,6 +103,7 @@ it("permits workspace registration and type references without granting a second
   expect(violations("atlas/page.tsx",`
     import {usePublishWorldBuildConversation} from "../agentInteraction/WorldAgentConversation";
     import {registerWorkspace,type WorkspaceBinding} from "../agentInteraction/WorldConversationSession";
+    import type {WorldPlanAgentConversationProps} from "../planSurface/components/WorldPlanAgentConversation";
     import type {createConversation} from "../agentInteraction/conversationController";
   `)).toEqual([]);
 });
@@ -109,6 +121,10 @@ it.each([
   'import {BoundWorldConversation} from "../agentInteraction/WorldAgentConversation";',
   'import {WorldConversationHost} from "../agentInteraction/WorldConversationHost";',
   'import {useConversationRequestOwner} from "../agentInteraction/useConversationRequestOwner";',
+  'import {deliverWorldQuestion} from "../agentInteraction/worldQuestionDelivery";',
+  'import {useConversationRecovery} from "../agentInteraction/useConversationRecovery";',
+  'import {WorldPlanAgentConversation} from "../planSurface/components/WorldPlanAgentConversation";',
+  'void import("../planSurface/components/WorldPlanAgentConversation");',
   'fetch("/api/live/agent/turn");',
 ])("rejects a second dispatch path in a new page: %s",code=>{
   expect(violations("atlas/page.tsx",code)).toHaveLength(1);
