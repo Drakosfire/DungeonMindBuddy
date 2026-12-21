@@ -29,6 +29,7 @@ it('keeps one selected card across recovery and tracks a real turn and expiry',(
   const saved=JSON.parse(JSON.stringify(next)) as CombatEncounterDraft;
   expect(isCombatRecoveryDraft(saved)).toBe(true);
   const child=saved.entities[1];
+  expect(isCombatRecoveryDraft({...saved,entities:[saved.entities[0],{...child,player_sheet:actor.player_sheet}]})).toBe(false);
   expect(child.companion_card?.lines.at(-1)?.label).toBe('Fuming');
   expect(saved.active_turn_entity_id).toBe(actor.id);
   const turn=effectBoundary(saved,stepCombatTurn(saved,'next'));
@@ -68,4 +69,22 @@ it('opens the pinned PC, cancels without writing, and revalidates before adding 
   await waitFor(()=>expect(commit).toHaveBeenCalledTimes(1));
   expect(commit).toHaveBeenCalledWith(draft,expect.objectContaining({entities:[expect.anything(),expect.objectContaining({name:'Moss'})]}));
   expect(read.mock.calls.at(-1)?.[4]).toBe(offer.version);
+});
+
+it('invalidates a pending summon when the encounter is being replaced',async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  let release!:(value:Offer)=>void;
+  const deferred=new Promise<Offer>(resolve=>{release=resolve;});
+  const read=vi.spyOn(api,'companion').mockResolvedValueOnce(offer).mockReturnValueOnce(deferred);
+  const commit=vi.fn(()=>true);
+  const props={world:'test',pin:actor.player_sheet!,actor,draft,close:()=>{}};
+  const view=render(<CombatPlayerSheet {...props} commit={commit}/>);
+  fireEvent.click(await screen.findByText('Summon Fey'));
+  fireEvent.click(screen.getByText('Fuming'));
+  fireEvent.click(screen.getByText('Summon'));
+  expect(read).toHaveBeenCalledTimes(2);
+  view.rerender(<CombatPlayerSheet {...props}/>);
+  release(offer);
+  await screen.findByText(/Combat changed/);
+  expect(commit).not.toHaveBeenCalled();
 });

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {companion,type Capability,type Catalog,type Snapshot} from '../players/api';
 import type {CombatEncounterDraft,CombatEntity} from './combatTypes';
 import {summon,type Commit} from './summon';
@@ -21,8 +21,11 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
   const [replace,confirm]=useState<string>();
   const [busy,wait]=useState(false);
   const [error,warn]=useState('');
+  const generation=useRef(0);
+  const enabled=!!commit;
+  useLayoutEffect(()=>()=>{generation.current++;},[draft,enabled]);
   const request=useRef<AbortController|null>(null);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const controller=new AbortController();
     request.current=controller;
     void companion(world,catalog,record,controller.signal).then(value=>{
@@ -40,12 +43,14 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
     onClick={()=>{rename(offer.kind);show(true);}}>{offer.title}</button>;
 
   async function cast(){
+    const current=generation.current;
     const signal=request.current!.signal;
     if(!commit||busy||signal.aborted)return;
     wait(true);warn('');
     try{
       const fresh=await companion(world,catalog,record,signal,offer.version);
       if(signal.aborted)return;
+      if(current!==generation.current)throw Error("Combat changed. Check the tracker before trying again.");
       if(!fresh||!('variants' in fresh)||fresh.version!==offer.version||fresh.export!==offer.export)
         throw Error('Reopen the sheet to refresh this ability.');
       const next=summon(draft,actor,{name,option,offer:fresh,replace:previous?replace:undefined});
