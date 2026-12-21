@@ -1,4 +1,4 @@
-import {checkpoint,beginEffect,canEndDirectly,endEffect,expiredIds} from './effectResolution';
+import {checkpoint,beginEffect,canEndDirectly,endFromRow,endsOnlyTarget,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
@@ -62,11 +62,11 @@ export function useEffectControls<D extends AnyCombatDraft>(
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
           title={[item.name,...item.instructions.map(trigger)].join(' · ')}
           onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}</button>
-        <button type="button" disabled={disabled} aria-label={'End '+item.name+(item.target_ids.length>1?' for all targets from ':' for ')+actor}
-          title={(item.target_ids.length>1?'End for all targets. ':'')+consequence(draft,item.id)}
+        <button type="button" disabled={disabled} aria-label={'End '+item.name+(item.target_ids.length>1&&!endsOnlyTarget(item,id)?' for all targets from ':' for ')+actor}
+          title={endsOnlyTarget(item,id)?'End only for '+actor:(item.target_ids.length>1?'End for all targets. ':'')+consequence(draft,item.id)}
           onClick={()=>{
             try {
-              if(write(draft,endEffect(draft,item.id)))warn('');
+              if(write(draft,endFromRow(draft,item.id,id)))warn('');
             } catch(e){warn(String(e));}
           }}>×</button>
       </span>)}

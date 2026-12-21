@@ -1626,7 +1626,7 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('HP for Ephanna')).toBeVisible();
   });
 
-  it('labels shared removal and ends the same effect across both rows',async()=>{
+  it('removes one recipient or ends the entire effect from the caster row',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage'},{...entity,id:'ally',name:'Knight'}],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
         id:'fog',name:'Fog',source_id:entity.id,target_ids:[entity.id,'ally'],owner_id:null,summon_ids:[],
@@ -1639,13 +1639,16 @@ describe("CombatRosterModule", () => {
     await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
     const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
     click('Open');
-    const end=await screen.findByLabelText('End Fog for all targets from Knight');
+    const end=await screen.findByLabelText('End Fog for Knight');
     expect(screen.getByLabelText('End Fog for all targets from Mage')).toBeVisible();
     fireEvent.click(end);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryAllByText('◇ Fog')).toHaveLength(0);
+    expect(screen.queryByLabelText('End Fog for Knight')).toBeNull();
+    expect(screen.getByLabelText('End Fog for Mage')).toBeVisible();
     click('Undo effect');
     expect(screen.getAllByText('◇ Fog')).toHaveLength(2);
+    click('End Fog for all targets from Mage');
+    expect(screen.queryAllByText('◇ Fog')).toHaveLength(0);
   });
 
   it('chains departure checks and stops on arrival with a new start check',async()=>{
