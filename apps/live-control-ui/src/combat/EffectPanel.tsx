@@ -6,7 +6,7 @@ import {canEndDirectly,damageCheck,editPrompt,endEffect,expiredIds,promptAction,
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
 
-function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;change:Change}) {
+function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyCombatDraft;row:EffectPrompt;change:Change}) {
   const [edited,set]=useState(row);
   const [resource,choose]=useState('');
   const parent=draft.effects!.active.find(item=>item.id===row.effect_id)!;
@@ -36,14 +36,16 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
       parent.instructions[row.instruction_index].ends_on_success&&<small>On success · {consequence(draft,parent.id)}</small>}
     {action==='save'?<><button onClick={()=>apply('success')}>Success</button>
       <button onClick={()=>apply('failure')}>Failure</button></>:<button onClick={()=>apply('applied')}>{amount?'Apply':'Done'}</button>}
-    <button onClick={()=>apply('skipped')}>Skip</button>
+    {advancing?<details><summary>Skip</summary>
+      <button onClick={()=>apply('skipped')}>Skip this check</button>
+    </details>:<button onClick={()=>apply('skipped')}>Skip</button>}
     {dirty&&<button onClick={()=>change(()=>editPrompt(draft,edited))}>Save this occurrence</button>}
   </fieldset>;
 }
 
-export function EffectPanel({draft,source,commit,close,editor,turn,savedHistory}:{
+export function EffectPanel({draft,source,commit,close,editor,turn,advancing,savedHistory}:{
   savedHistory?:React.ReactNode;
-  turn?:boolean;
+  turn?:boolean;advancing?:boolean;
   editor?:{condition?:string};
   draft:AnyCombatDraft;source:string|null;commit:(next:AnyCombatDraft)=>boolean;close:()=>void;
 }) {
@@ -69,7 +71,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,savedHistory}
     dialog.querySelector<HTMLInputElement>(".effect-name")?.focus();
     return ()=>dialog.close();
   },[]);
-  return createPortal(<dialog ref={ref} className="combat-effects" aria-label="Ongoing effects"
+  return createPortal(<dialog ref={ref} className="combat-effects" aria-label={advancing?'Resolve before advancing':'Ongoing effects'}
     onCancel={e=>{e.preventDefault();close();}}>
     <header><strong>{turn?'Resolve before advancing':source?name(source):'Ongoing effects'}</strong>
       <button aria-label="Close effects" onClick={close}>×</button></header>
@@ -78,8 +80,9 @@ export function EffectPanel({draft,source,commit,close,editor,turn,savedHistory}
       change={change} done={editor?close:()=>add(false)}/>}
     {source&&!adding&&draft.schema!=='dmb_combat_encounter_draft_v1'&&<button onClick={()=>add(true)}>+ Add effect</button>}
     {!editor&&<>
+    {advancing&&<small role="status">{state?.pending.length} due · Advances automatically after the last check</small>}
     {state?.pending.filter(row=>!source||row.actor_id===source||active.some(a=>a.id===row.effect_id&&a.source_id===source))
-      .map(row=><Decision key={row.id} draft={draft} row={row} change={change}/>)}
+      .slice(0,advancing?1:undefined).map(row=><Decision advancing={advancing} key={row.id} draft={draft} row={row} change={change}/>)}
     {!turn&&<>
     {!!state?.review_summons.length&&<p>Review summons · {state.review_summons.map(name).join(', ')}. Creatures remain on the roster.
       <button onClick={()=>change(()=>withEffects(draft,{...state,review_summons:[]}))}>Reviewed</button></p>}

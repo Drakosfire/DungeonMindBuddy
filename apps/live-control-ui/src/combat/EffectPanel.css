@@ -47,3 +47,11 @@ button.combat-effect-chip {
 .combat-effects .effect-timing label {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
 .combat-effects .effect-timing select {max-width:100%;min-width:0}
 .combat-effects .effect-timing small {display:block;color:var(--muted,#bac7db)}
+button[data-turn-due] {
+  box-shadow:0 0 0 1px #e6b45c,0 0 8px #e6b45c44;
+}
+button[data-turn-due]::after {
+  content:attr(data-turn-due) / "";
+  margin-inline-start:.35rem;padding:0 .32rem;border-radius:1rem;
+  background:#e6b45c;color:#171b24;font-weight:700;
+}
