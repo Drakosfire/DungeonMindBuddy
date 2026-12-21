@@ -1,3 +1,4 @@
+import {Spells} from "./Spells";
 import {Availability} from "./Availability";
 import {ReadingReview} from "./ReadingReview";
 import {useEffect,useState} from "react";
@@ -41,6 +42,7 @@ function Reader({world,catalog,record}:Props){
   },[world,catalog,record,request]);
   function load(preview:boolean){fail("");set(undefined);retry({preview});}
   if(!data)return <section>
+    <Spells raw={record.sheet.spellcasting}/>
     <h3>Actions &amp; features</h3>
     {error?<><p role="alert">{error}</p><button onClick={()=>load(request.preview)}>Retry reading</button></>:
       data===null?<SheetActions world={world} record={record}/>:
@@ -48,6 +50,7 @@ function Reader({world,catalog,record}:Props){
     {request.preview&&(error||data===null)&&<button onClick={()=>load(false)}>Back to saved reading</button>}
   </section>;
   return <>
+    <Spells raw={record.sheet.spellcasting} reading={data.reading}/>
     <h3>Actions &amp; features</h3>
     <Availability key={data.reading.interpretation.version} world={world} catalog={catalog} record={record} reading={data.reading}/>
     <ReadingView inlineNotes={false} {...data}/>

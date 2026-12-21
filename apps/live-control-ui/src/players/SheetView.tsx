@@ -58,7 +58,6 @@ export function SheetView({sheet:p,children}:{sheet:Sheet;children?:React.ReactN
     </>}
     {children}
     {p.level==null&&<details><summary>Saved fields</summary>{[...flatten(p)].map(([key,value])=><div key={key}><b>{key}</b> · {value}</div>)}</details>}
-    {p.level!=null&&p.spellcasting&&<details><summary>Spellcasting</summary><div className="pc-lines">{p.spellcasting}</div></details>}
     {p.level!=null&&<details><summary>Inventory</summary><div className="pc-lines">{p.inventory||"No items recorded"}</div>
       <div className="pc-line">Gold <b>{p.gold??"—"} gp</b></div></details>}
     </div></div>

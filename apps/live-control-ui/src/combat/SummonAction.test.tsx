@@ -18,7 +18,7 @@ const actor=playerActor(record,'w');
 const draft:CombatEncounterDraft={schema:'dmb_combat_encounter_draft_v1',title:'Session',round:2,
   active_turn_entity_id:actor.id,round_start_entity_id:actor.id,queue_model:'circular_barrel_v1',
   groups:[],provenance:[],entities:[actor]};
-const offer:Offer={title:'Summon Fey',kind:'Fey Spirit',source:'Manual',definition:'b'.repeat(64),
+const offer:Offer={occurrence:'entry',title:'Summon Fey',kind:'Fey Spirit',source:'Manual',definition:'b'.repeat(64),
   version:'c'.repeat(64),export:'d'.repeat(64),choice:'Mood',variants:[{label:'Fuming',text:'Advantage'}],
   lines:[{label:'Blade',text:'Force'}],hp:30,ac:15,rounds:600,concentration:true,
   duration:'1 hour',guidance:'Action',initiative:'after',end_at_hp:0};
@@ -52,6 +52,7 @@ it('requires explicit replacement and retains the earlier row for GM review',()=
 
 it('opens the pinned PC, cancels without writing, and revalidates before adding once',async()=>{
   vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading();
   const read=vi.spyOn(api,'companion').mockResolvedValue(offer);
   const commit=vi.fn(()=>true);
   render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft} commit={commit} close={()=>{}}/>);
@@ -73,6 +74,7 @@ it('opens the pinned PC, cancels without writing, and revalidates before adding 
 
 it('invalidates a pending summon when the encounter is being replaced',async()=>{
   vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading();
   let release!:(value:Offer)=>void;
   const deferred=new Promise<Offer>(resolve=>{release=resolve;});
   const read=vi.spyOn(api,'companion').mockResolvedValueOnce(offer).mockReturnValueOnce(deferred);
@@ -87,4 +89,44 @@ it('invalidates a pending summon when the encounter is being replaced',async()=>
   release(offer);
   await screen.findByText(/Combat changed/);
   expect(commit).not.toHaveBeenCalled();
+});
+
+function mockReading(version=offer.version){
+  vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{
+    interpretation:{version,review:'accepted'},
+    evidence:{spans:[
+      {page:1,id:'entry',text:'Summon Fey',locator:{field:'spellName1'}},
+      {page:1,id:'source',text:'PHB-2024 326',locator:{field:'spellPage1'}},
+      {page:1,id:'hex',text:'Hex',locator:{field:'spellName2'}}
+    ]}
+  }} as api.SavedReading);
+}
+
+it('keeps a mismatched binding inspectable without casting controls',async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading('other');
+  vi.spyOn(api,'companion').mockResolvedValue(offer);
+  render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft} commit={()=>true} close={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Summon Fey'}));
+  expect(screen.queryByText('Summon')).toBeNull();
+  expect(await screen.findByText(/PHB 2024 · p. 326/)).toBeTruthy();
+});
+
+import {occurrences} from '../players/Spells';
+it('preserves repeated grants, separates pages and flags conflicting citations',()=>{
+  const rows=occurrences(['spellName1','spellSource1','spellName1','spellPage1','spellPage1'].map((field,i)=>({
+    locator:{field},id:String(i),page:i<2?1:2,text:['Mist','Gift','Mist','A','B'][i]
+  })));
+  expect(rows).toMatchObject([{context:'Gift',source:'',ambiguous:false},{context:'',source:'A / B',ambiguous:true}]);
+});
+
+it('never offers the action on another occurrence or on Hex',async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  mockReading();
+  vi.spyOn(api,'companion').mockResolvedValue({...offer,occurrence:'different'});
+  render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={draft} commit={()=>true} close={()=>{}}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Summon Fey'}));
+  fireEvent.click(screen.getByRole('button',{name:'Hex'}));
+  expect(await screen.findByText(/Multiple editions/)).toBeTruthy();
+  expect(screen.queryByText('Summon')).toBeNull();
 });
