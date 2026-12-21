@@ -50,7 +50,10 @@ test("Pi consumes a fresh ballot and closes on settled evidence before the write
     ["choose","read","choose","read","revision_write","complete","revision_write","complete"]);
   for (const bad of ["selected", {...accepted,operation:"discover_more"}, {...accepted,selection:""}])
     assert.deepEqual(exchange([resume,answer(1,bad)],1).map(e=>e.event),["choose"]);
-  for (const bad of [grant,"write","decide",{...grant,objective:grant.basis}])
+  assert.deepEqual(exchange([resume,answer(1,{...accepted,operation:"finish_retrieval"}),
+    answer(2,second)],1).map(e=>e.event),["choose","read"]);
+  assert.deepEqual(exchange([{...resume,resume:{...grant,offers:["finish_retrieval"]}}],1),[]);
+  for (const bad of [{...second,offers:["select_candidates"]},grant,"write","decide",{...grant,objective:grant.basis}])
     assert.deepEqual(exchange([resume,answer(1,accepted), answer(2,bad)],1).map(e=>e.event),["choose","read"]);
 });
 

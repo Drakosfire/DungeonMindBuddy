@@ -340,11 +340,12 @@ async function invoke(start: unknown) {
     // A frozen attempt exposes only its outstanding ballot or revision.
     // A closed grant cannot supply a replacement opening or fresh permissions.
     let allowed: string[] = [];
-    function resumeTools(result: unknown): AgentTool[] {
+    function resumeTools(result: unknown, finished = false): AgentTool[] {
       fields(result, "offers", "basis", "objective");
       const {offers, basis, objective} = result;
       const valid = (value: unknown) => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
-      if (!Array.isArray(offers) || offers.some(o => !["select_candidates","discover_more","finish_retrieval"].includes(o))
+      if (!Array.isArray(offers) || offers.length === 1 || (finished && offers.length > 0)
+          || offers.some(o => !["select_candidates","discover_more","finish_retrieval"].includes(o))
           || new Set(offers).size !== offers.length || (objective !== null && !valid(objective))
           || (offers.length ? (!valid(basis) || objective !== null) : basis !== null)) throw Error();
       if (basis !== null) {
@@ -401,7 +402,7 @@ async function invoke(start: unknown) {
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
-          if (resumed) return {context:{...context, tools:resumeTools(result)}};
+          if (resumed) return {context:{...context, tools:resumeTools(result, toolResults[0].toolName === "finish_retrieval")}};
           allowed = result.offers;
           settledBatch = false;
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
