@@ -55,14 +55,16 @@ def terminal(path, turn):
         raise ValueError("Unrecognized interrupted delivery")
 
 
-def verify(path, turn, *, max_reviews=1, creative_partner=False):
+def verify(path, turn, *, max_reviews=1, creative_partner=False, campaign=False):
     from .c3_capture import calls
     from .turns import pin
 
-    if creative_partner:
+    if creative_partner or campaign:
+        if creative_partner and campaign:
+            raise ValueError("Ambiguous interruption schedule")
         from evals.creative_partner.home import schedule
 
-        prompts = dict(item for group in schedule() for item in group)
+        prompts = dict(item for group in schedule(campaign=campaign) for item in group)
     else:
         prompts = messages()
     terminal(path, turn)

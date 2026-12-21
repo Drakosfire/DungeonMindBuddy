@@ -18,7 +18,8 @@ LIMIT = 6
 
 
 class Wire:
-    def __init__(self, folder):
+    def __init__(self, folder, *, order=None):
+        self.order = order
         self.folder = folder
         self.lock = Lock()
         self.active = None
@@ -58,6 +59,10 @@ class Wire:
     @contextmanager
     def turn(self, key):
         with self.lock:
+            if self.order is not None and self.order[
+                len(self.used) : len(self.used) + 1
+            ] != (key,):
+                raise ValueError("Unregistered Send order")
             if self.active or key in self.used or len(self.used) >= 28 or self.refused:
                 raise ValueError("Repeated or excess Send")
             self.used.add(key)

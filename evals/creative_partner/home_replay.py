@@ -54,13 +54,13 @@ def timing(path, row, thread):
     return first, complete
 
 
-def replay(root):
+def replay(root, *, campaign=False):
     groups = []
     usage = Counter()
     events = Counter()
     effects = Counter()
     times = []
-    for i, group in enumerate(home.schedule()):
+    for i, group in enumerate(home.schedule(campaign=campaign)):
         directory = root / f"group-{i:02}"
         delivery = load(directory, "delivery")
         # Run the original verifier with its final write replaced by equality.
@@ -70,7 +70,8 @@ def replay(root):
                 group[: len(delivery)],
                 "candidate",
                 world_host=True,
-                creative_partner=True,
+                creative_partner=not campaign,
+                campaign=campaign,
             )
         requests = []
         for row in delivery:
@@ -107,7 +108,7 @@ def replay(root):
                     )
                 )
         groups.append((load(directory, "final-history"), delivery, requests))
-    records, vetoes = home.project(groups)
+    records, vetoes = home.project(groups, campaign=campaign)
     compare(root, "records", records)
     compare(root, "delivery-vetoes", vetoes)
     return dict(

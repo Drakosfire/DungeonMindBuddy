@@ -60,7 +60,7 @@ def settled_history(client, route, dest, world):
         sleep(0.5)
 
 
-def record_group(session, group, directory, *, creative_partner=False):
+def record_group(session, group, directory, *, creative_partner=False, campaign=False):
     mount, client, route, process = session
     thread = json.loads((directory / "thread.json").read_bytes())[
         "active_conversation_id"
@@ -254,7 +254,7 @@ def record_group(session, group, directory, *, creative_partner=False):
             if arm:
                 from .c3_capture import observe
                 observe(session, dest, history, request, answer, turn, visible,
-                        trace.raise_for_status().json(), creative_partner=creative_partner)
+                        trace.raise_for_status().json(), creative_partner=creative_partner, campaign=campaign)
                 pending_reload.append(dest)
         if arm and interrupted:
             # The journal is sealed only after leaving capture(dest).
@@ -272,4 +272,4 @@ def record_group(session, group, directory, *, creative_partner=False):
         from .reload_evidence import finish_group
         from .c3_capture import review_limit
         finish_group(directory, group, arm, world_host=world_host, max_reviews=review_limit(mount),
-                     creative_partner=creative_partner)
+                     creative_partner=creative_partner, campaign=campaign)

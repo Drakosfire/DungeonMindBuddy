@@ -17,3 +17,17 @@ Score M01–02 against both original identity expectations. Require an explicit 
 Give two independent readers anonymized original replies, questions, the offline evidence and criteria. Record a reason per grade privately. Bind both reviews to the same answer digest and send only disagreements to an independent third reader. Report agreement and both denominators separately. An interrupted turn remains a delivery failure with unknown content. A visible mismatch also vetoes delivered credit.
 
 Count the four identity anchors and eleven time markers only inside byte-verified excerpts reopened from the exact saved revision. Keep unverified claims outside the excerpt map. Report semantic accuracy separately from successful delivery with complete marker coverage. Exact markers can miss equivalent support and cannot establish entailment by themselves. Review cited claims separately. No changes to the historical extraction or temporal scores.
+
+### Mounted admission
+
+On a clean single-parent evaluation overlay of 674202b use the Home worker and its matching built UI. Copy only evals/creative_partner, the campaign files here and the four shared capture modules (turns, c3_capture, interrupted, reload_evidence) from the reviewed runner. The default Creative Partnership schedule remains separate. Never reuse a spent registration.
+
+```sh
+python -m evals.creative_partner.home_run prepare --campaign --bundle "$bundle" --plan "$private/plan.json"
+# Check the separately reviewed matching catalog before construction.
+python -m evals.creative_partner.home_run check --campaign --bundle "$bundle" --plan "$private/plan.json"
+# Only once under the fresh campaign registration, using disposable templates
+python -m evals.creative_partner.home_run run --campaign --bundle "$bundle" --plan "$private/plan.json" --templates "$private/templates.json" --output "$private/observed"
+```
+
+Bind the original Send, delivery, SQL row, provider calls, attempted effects and reloaded answer per case. The shared capture retains related page citations through the actual passage API and the source ledger independently. Keep private artifacts out of Git. Stop on unknown attempt evidence, incorrect page inventory or a budget breach. Count a verified interruption as failed and proceed to the next independent question. No other campaign conversation is reused.

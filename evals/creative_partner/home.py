@@ -5,7 +5,11 @@ from pathlib import Path
 from . import suite
 
 
-def schedule():
+def schedule(*, campaign=False):
+    if campaign:
+        from evals.families import campaign_cases
+
+        return campaign_cases.schedule()
     rows = suite.cases()
     return tuple(
         tuple(
@@ -21,9 +25,9 @@ def schedule():
     )
 
 
-def steps(group):
-    if group not in schedule():
-        raise ValueError("Unknown Creative Partner group")
+def steps(group, *, campaign=False):
+    if group not in schedule(campaign=campaign):
+        raise ValueError("Unknown Home group")
     return [
         dict(id=key, message=message, page="Home", reload=False)
         for key, message in group
@@ -53,22 +57,24 @@ class Prefix:
         self.closed = True
 
 
-def record(session, directory, group):
+def record(session, directory, group, *, campaign=False):
     """Inside an admitted worker only, after browser construction and journal setup."""
     from evals.think_with_me import turns
 
     mount = session[0]
-    expected = steps(group)
+    expected = steps(group, campaign=campaign)
     if mount.arm != "candidate" or list(mount.journey.steps.values()) != expected:
         raise ValueError("Wrong mounted schedule")
     prefix = Prefix(directory, group)
-    turns.record_group(session, prefix, directory, creative_partner=True)
+    turns.record_group(
+        session, prefix, directory, creative_partner=not campaign, campaign=campaign
+    )
     if not prefix.closed:
         raise ValueError("Incomplete group")
     return tuple(prefix.attempts)
 
 
-def project(groups):
+def project(groups, *, campaign=False):
     """Translate closed, independently verified groups to suite.blind inputs.
 
     Caller must replay the delivery, provider and effect audits first. Keep
@@ -76,15 +82,17 @@ def project(groups):
     """
     records, vetoes = [], {}
     threads, turns, clients = set(), set(), set()
-    cases = suite.cases()
-    for expected, (history, delivery, requests) in zip(schedule(), groups, strict=True):
+    cases = {} if campaign else suite.cases()
+    for expected, (history, delivery, requests) in zip(
+        schedule(campaign=campaign), groups, strict=True
+    ):
         thread = history["active_conversation_id"]
         if not thread or thread in threads:
             raise ValueError("Missing conversation reset")
         threads.add(thread)
         replies = []
         failed = False
-        scenario = [cases[key] for key, _ in expected]
+        scenario = [] if campaign else [cases[key] for key, _ in expected]
         for i, (row, event, request) in enumerate(
             zip(
                 sorted(history["turns"], key=lambda r: r["sequence"]),
@@ -137,12 +145,15 @@ def project(groups):
                     id=key,
                     status="failed" if failed else "completed",
                     answer=answer,
-                    input_sha256=suite.binding(suite.dialogue(scenario, replies)),
+                    input_sha256=suite.binding(
+                        text if campaign else suite.dialogue(scenario, replies)
+                    ),
                 )
             )
             if not failed:
                 replies.append(answer)
         if not failed and len(replies) != len(expected):
             raise ValueError("Missing original turn")
-    suite.replay(records)
+    if not campaign:
+        suite.replay(records)
     return records, vetoes

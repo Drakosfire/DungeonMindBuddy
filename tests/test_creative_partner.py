@@ -508,7 +508,8 @@ def test_home_registration_contract():
         gate.verify_measurements(gate.requirements(record, actual), dict(groups=18))
 
 
-def test_home_synthetic_turns(tmp_path, monkeypatch):
+@pytest.mark.parametrize("campaign", [False, True], ids=["creative", "campaign"])
+def test_home_synthetic_turns(tmp_path, monkeypatch, campaign):
     """Real worker, UI and reload, synthetic provider transports only."""
     import os
     from pathlib import Path
@@ -516,12 +517,13 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
     import httpx2
     from evals.creative_partner import home_run as runner
 
-    if not os.getenv("B01_TEST_TEMPLATES"):
+    prefix = "B02" if campaign else "B01"
+    if not os.getenv(prefix + "_TEST_TEMPLATES"):
         pytest.skip("requires isolated Home lab")
     for name in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY"):
         monkeypatch.setenv(name, "synthetic-not-secret")
-    monkeypatch.setenv(runner.home_lab.APP_DSN, os.environ["B01_TEST_OWNER"])
-    monkeypatch.setenv(runner.home_lab.CORE_DSN, os.environ["B01_TEST_READER"])
+    monkeypatch.setenv(runner.home_lab.APP_DSN, os.environ[prefix + "_TEST_OWNER"])
+    monkeypatch.setenv(runner.home_lab.CORE_DSN, os.environ[prefix + "_TEST_READER"])
 
     async def decision(_, request):
         questions = json.loads(request.content)["questions"]
@@ -615,21 +617,24 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", decision)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", writer)
     wire = runner.home_wire.Wire(tmp_path / "wire")
-    group = runner.home.schedule()[-2]
+    group = runner.home.schedule(campaign=campaign)[-2]
     root = tmp_path / "story"
     with (
         wire.observe(),
         runner.pi_capture.bind_workers(expected_scheduler=runner.SCHEDULER),
         runner.home_lab.open_group(
-            json.loads(os.environ["B01_TEST_TEMPLATES"]),
-            Path(os.environ["B01_TEST_BUNDLE"]),
+            json.loads(os.environ[prefix + "_TEST_TEMPLATES"]),
+            Path(os.environ[prefix + "_TEST_BUNDLE"]),
             root,
             group,
             set(),
+            campaign=campaign,
         ) as session,
     ):
-        history, events, requests = runner.capture(session, root, group, wire)
-    assert len(history["turns"]) == len(events) == len(requests) == 6
+        history, events, requests = runner.capture(
+            session, root, group, wire, campaign=campaign
+        )
+    assert len(history["turns"]) == len(events) == len(requests) == len(group)
     assert all(not row["hard"] for row in events)
 
 
@@ -663,7 +668,7 @@ def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
     mount = SimpleNamespace(journal=SimpleNamespace(capture=lambda path: nullcontext()))
     started = []
 
-    def record(session, root, group):
+    def record(session, root, group, *, campaign=False):
         for key in group:
             with session[0].journal.capture(root / key):
                 started.append(key)

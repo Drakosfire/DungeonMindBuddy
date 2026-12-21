@@ -242,3 +242,44 @@ def test_campaign_separate_content_and_evidence():
         reader["digest"] = c.packet_digest(rows)
     with pytest.raises(ValueError, match="Missing answer"):
         c.score(rows, readers, third)
+
+
+def test_campaign_home_is_distinct():
+    import os
+    from evals.creative_partner import home, home_run
+    from evals.families import campaign_cases, campaign_run
+
+    assert home.schedule(campaign=True) == campaign_cases.schedule()
+    assert len(home.schedule(campaign=True)) == 9
+    with pytest.raises(ValueError, match="Unknown Home"):
+        home.steps(home.schedule(campaign=True)[0])
+    with pytest.raises(ValueError, match="Unknown Home"):
+        home.steps(home.schedule()[0], campaign=True)
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = home_run.a.policy()
+    actual = dict(
+        writer="gpt-6-luna",
+        controller="jev-1.14.0",
+        apps="a",
+        src="s",
+        history="nine-independent-threads",
+        surface="mounted-campaign-Home",
+        retrieval="seven-saved-pages-readonly-core",
+    )
+    frozen = dict(sends=9)
+    entry, plan = campaign_run.registration(gate, actual, frozen)
+    gate.validate(entry, plan, actual, frozen)
+    assert "pages" in gate.requirements(entry, actual)
+    with pytest.raises(ValueError, match="Frozen"):
+        gate.validate(entry, plan, actual, dict(sends=28))
+
+
+def test_campaign_wire_order(tmp_path):
+    from evals.creative_partner import home_wire
+
+    wire = home_wire.Wire(tmp_path, order=("M01", "M02"))
+    with pytest.raises(ValueError, match="order"), wire.turn("M02"):
+        pytest.fail("Skipped the first case")
+    with pytest.raises(ValueError, match="order"), wire.turn("P1a"):
+        pytest.fail("Wrong benchmark")
