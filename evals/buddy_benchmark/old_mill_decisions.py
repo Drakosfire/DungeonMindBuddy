@@ -264,8 +264,14 @@ def check_run(result, state, audit, changes):
             assert len(menus) <= 2, "Repeated whole-fact vote"
         for menu in menus:
             if "requested_work" in menu:
-                assert set(menu) in ({"requested_work"}, {"requested_work", "source_use"},
-                                     {"requested_work", "source_need"}), "Unexpected opening election"
+                if "requested_result" in menu:
+                    from application_state.agent_conversation.surface_action_catalog import WORLD_RESULTS, WORLD_SUGGESTIONS
+                    assert set(menu) == {"requested_work", "requested_result"}
+                    assert set(menu["requested_result"]) == set(WORLD_RESULTS)
+                    assert WORLD_SUGGESTIONS.intersection(menu["requested_work"])
+                else:
+                    assert set(menu) in ({"requested_work"}, {"requested_work", "source_use"},
+                                         {"requested_work", "source_need"}), "Unexpected opening election"
                 assert "graph_connect" in menu["requested_work"]
             else:
                 assert set(menu) == {"action"}, "Independent field election"

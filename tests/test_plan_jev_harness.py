@@ -27,6 +27,8 @@ class Finish(httpx2.AsyncBaseTransport):
         answers={}
         for name,question in body['questions'].items():
             choice='discuss' if name=='requested_work' else 'finish_retrieval' if name=='operation' else 'exclude'
+            if name == "requested_result":
+                choice = "answer_in_chat"
             answers[name]={'type':'choice','choice':choice,'confidence':1,
                 'probabilities':{key:float(key==choice) for key in question['criteria']}}
         return httpx2.Response(200,request=request,json={'model':'jev-1.14.0','answers':answers,
@@ -727,7 +729,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "correct_source", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -735,14 +737,15 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Imagine trouble at the dock." if mode == "chat" else
+        message_override=("Make that a warning instead." if mode in {"correct", "correct_source"} else
+                          "Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode in {"source", "split_source"} else
                           "Rewrite the selection."),
         saved_origin=origin, saved_markdown=markdown, placement=mode, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "correct", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
@@ -759,7 +762,8 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
-        message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
+        message_override=("Make that a warning instead." if mode == "correct" else
+                          "Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection."),
         saved_origin=origin, placement=mode, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
@@ -994,7 +998,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
-    source_placement = placement in {"source", "split_source"}
+    source_placement = placement in {"source", "split_source", "correct_source"}
+    correction = placement in {"correct", "correct_source"}
     if source_placement:
         from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
         placement_choice = BUILD_EDIT_WITH_SOURCE
@@ -1145,14 +1150,20 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         assert not draft_requests
                     name = "requested_work"
                     choice = "discuss" if placement == "chat" or wire.calls else placement_choice
-                assert set(body["questions"]) == {name}
+                opening = name == "requested_work" and not wire.calls
+                assert set(body["questions"]) == ({name, "requested_result"} if opening else {name})
                 answer = dict(type="choice", choice=choice, confidence=1.,
                     probabilities={key:float(key==choice) for key in body["questions"][name]["criteria"]})
                 if placement == "split_source" and choice == placement_choice:
                     answer.update(confidence=0.5)
                     answer["probabilities"].update({choice: 0.5, "read_source": 0.5})
+                answers = {name: answer}
+                if opening:
+                    outcome = "develop_in_chat" if correction else "use_action"
+                    answers["requested_result"] = dict(type="choice", choice=outcome, confidence=1.,
+                        probabilities={key:float(key == outcome) for key in body["questions"]["requested_result"]["criteria"]})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={name:answer}))
+                    usage={"input_tokens":30,"output_tokens":6}, answers=answers))
             if (adventure_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
                 if adventure_offer:
@@ -1249,6 +1260,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer["answers"]["requested_work"].update(choice=read,
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
+                if name == "requested_result" and evidence == "reservation":
+                    item.update(choice="use_action", probabilities={
+                        key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
                     choice = "finish_if_selected_reads_succeed" if published or source or (
                         world_page and (not review_move or len(self.calls) > 2)) or (
@@ -2025,7 +2039,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
-        assert len(draft_requests) == int(placement not in {"chat", "stale", "split_source"})
+        assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
         if source:
             assert "Éphanna heard" in saved["assistant_text"]
@@ -2041,7 +2055,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "Alpha." not in str(first)
         prompt = json.loads(wire.calls[0].content)
         fallback = "requested page suggestion is unavailable" if build_placement else "No reviewable change was created"
-        assert (fallback in prompt["instructions"]) == (placement not in {"chat", "split_source"} and not proposed)
+        assert (fallback in prompt["instructions"]) == (not correction and placement not in {"chat", "split_source"} and not proposed)
         assert "Private other paragraph" not in str(prompt)
         assert ("Alpha." in str(prompt)) == proposed
         # Move to Home before the next Send, including after a missing editor or a placement outage.

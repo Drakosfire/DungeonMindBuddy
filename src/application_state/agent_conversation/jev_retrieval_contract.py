@@ -119,6 +119,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     # Host-only offer. It changes the menu without including editor content.
     suggestion_origin: Literal["plan", "build"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Bind the second question to the original request. Existing receipts keep their exact menu.
+    result_format: Literal["proposal_v1"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def world_opening(self):
@@ -126,6 +128,8 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
             raise ValueError("Completed dialogue belongs to a World follow-up")
+        if self.result_format and not self.suggestion_origin:
+            raise ValueError("A proposal check requires an offered suggestion")
         if self.suggestion_origin and (
                 self.world_opening_version not in ("v2", "v3", "v4")
                 or self.suggestion_origin == "build" and self.world_opening_version not in ("v3", "v4")
@@ -394,7 +398,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         decision = prepare_opening_intent("world", state, capabilities=request.opening_menu,
                                           draft_origin=request.draft_origin, saved_origin=request.saved_origin,
                                           world_opening_version=request.world_opening_version,
-                                          suggestion_origin=request.suggestion_origin)
+                                          suggestion_origin=request.suggestion_origin, result_format=request.result_format)
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
@@ -632,6 +636,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         )
     world_opening = type(request) is NativeRetrievalDecisionInputV2 and _world_opening(request)
     expected = {"requested_work" if world_opening else "operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
+    if world_opening and request.result_format:
+        expected.add("requested_result")
     if _planned_input(request):
         expected.add('post_read_plan')
     menu = {}
@@ -644,9 +650,11 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
         from .surface_action_catalog import (
-            SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, opening_action_menu,
+            SUGGESTIONS_WITH_SOURCE, DRAFT_WITH_SOURCE, GRAPH_LOOKUP, SAVED_WITH_SOURCE, WORLD_RESULTS, opening_action_menu,
         )
 
+        if request.result_format and choices["requested_result"] not in WORLD_RESULTS:
+            raise ValueError("Unknown World proposal result")
         work = choices["requested_work"]
         if work not in opening_action_menu("world", capabilities=request.opening_menu,
                                            draft_origin=request.draft_origin, saved_origin=request.saved_origin,
@@ -705,6 +713,11 @@ def selected_world_action(request, result):
         elif choice in WORLD_SUGGESTIONS:
             if choice not in SUGGESTIONS_BY_ORIGIN.get(request.suggestion_origin, ()):
                 return None
+            if request.result_format:
+                intent = result.answers["requested_result"]
+                if (intent.selected != "use_action" or not intent.probabilities
+                        or not 0.5 < intent.probabilities.get("use_action", 0) <= 1):
+                    return None
         elif not recorded_cancel and (not request.opening_menu or choice not in CAPABILITIES):
             return None
         if request.revision_objective is not None:
