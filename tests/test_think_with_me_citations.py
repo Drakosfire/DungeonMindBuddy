@@ -293,6 +293,27 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
         verified("unknown")
         with pytest.raises(ValueError, match="Unknown candidate"):
             audit_saved_pages(tmp_path, {case: capture})
+        def world_result(arm, actual):
+            (tmp_path / "recipe.json").write_text(
+                json.dumps(dict(record=record, pair={"arm": arm}))
+            )
+            receipt = dict(
+                family="buddy-think-world-page-result",
+                status="verified",
+                actual=dict(apps=actual),
+                frozen=dict(products=dict(control=dict(apps="off"), candidate=dict(apps="on"))),
+            )
+            (tmp_path / "verified.json").write_text(json.dumps(receipt))
+
+        pairs = (("control", "off", "on"), ("candidate", "on", "off"))
+        for arm, expected, swapped in pairs:
+            world_result(arm, expected)
+            with pytest.raises(FileNotFoundError):
+                audit_saved_pages(tmp_path, {case: annotated})
+            world_result(arm, swapped)
+            with pytest.raises(ValueError, match="Mismatched World arm"):
+                audit_saved_pages(tmp_path, {case: annotated})
+
         verified("buddy-think-reload-evidence")
         with pytest.raises(FileNotFoundError):
             audit_saved_pages(tmp_path, {case: capture})
@@ -303,6 +324,10 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
         write("original-outcome", dict(status="found", saved_turn=saved_turn))
         write("world-capture", packet)
         write("reloaded-world", packet)
+        for arm, expected, _ in pairs:
+            world_result(arm, expected)
+            assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
+        verified("buddy-think-reload-evidence")
         assert audit_saved_pages(tmp_path, {case: capture})[case]["coverage"]["wheel"]
 
         with pytest.raises(ValueError, match="answer mismatch"):

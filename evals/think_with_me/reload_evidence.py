@@ -164,7 +164,7 @@ def check_binding(path, saved, turn):
         raise ValueError("Changed provider evidence")
 
 
-def finish_group(directory, cases, arm):
+def finish_group(directory, cases, arm, *, world_host=False):
     """Run after final reload counters are closed, before acknowledging the peer."""
     if load(directory, "final-effects") != {"complete": True, "events": []}:
         raise ValueError("Unexpected final editor state")
@@ -179,7 +179,7 @@ def finish_group(directory, cases, arm):
         event = load(path, "reload-evidence")
         (turn,) = [t for t in saved["turns"] if t["turn_id"] == event["turn_id"]]
         status_key = (
-            "status" if arm == "candidate" and turn["lifecycle_status"] == "completed"
+            "status" if (world_host or arm == "candidate") and turn["lifecycle_status"] == "completed"
             else "lifecycle_status"
         )
         if (

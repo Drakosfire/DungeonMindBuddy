@@ -3,13 +3,13 @@
 from contextlib import contextmanager
 import json
 import os
-from .mount import exchange
+from .mount import exchange, uses_world
 from .citations import retain_related_pages
 from evals.buddy_benchmark.artifacts import immutable_save
 from evals.buddy_benchmark.cohort_capture import APP_DSN, readonly
 
 
-def validate_world(raw, record, question, history, prefer):
+def validate_world(raw, record, question, history, prefer, *, page=False):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
 
     parsed = AgentTurnRequest.model_validate(raw)
@@ -18,6 +18,7 @@ def validate_world(raw, record, question, history, prefer):
     prior = history["turns"]
     if (
         not parsed.world_question
+        or (page and (raw.get("page_key") != "plan" or getattr(parsed, "page_key", None) != "plan"))
         or prefer != b"return=saved-turn"
         or parsed.surface.surface_id != "plan"
         or raw["turn_id"] != raw["client_thread_id"]
@@ -26,7 +27,7 @@ def validate_world(raw, record, question, history, prefer):
         or raw["owner_scope"] != {"kind": "world", "world_id": world}
         or raw["graph_request"]["world_id"] != world
         or raw["graph_selection"] is not None
-        or set(raw)
+        or set(raw) - ({"page_key"} if page else set())
         - {
             "schema",
             "turn_id",
@@ -289,9 +290,9 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
     if turn["lifecycle_status"] == "interrupted":
         from .interrupted import projection, verify, world_history
 
-        projection(visible,turn,mount.arm)
+        projection(visible, turn, mount.arm, world_host=uses_world(mount))
         inventory = verify(dest, turn)
-        if mount.arm == "candidate":
+        if uses_world(mount):
             active = active_messages(client, route)
             immutable_save(dest, "interrupted-world", active)
             world_history(active, history, turn)
@@ -321,7 +322,7 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
     immutable_save(dest, "provider-calls", inventory)
     if not inventory or visible["visible_ms"] is None:
         raise ValueError("Missing calls or visible timing")
-    if mount.arm == "control":
+    if not uses_world(mount):
         if visible["visibleTurn"] != tid or not any(
             row["id"] == tid for row in visible["turns"]
         ):
@@ -392,7 +393,7 @@ def verify_reload(session, folders, browser, directory, effect_name):
     folders = [p for p in folders if p not in failed]
     # Retain every World projection and drain the browser before any verdict.
     try:
-        if mount.arm == "candidate":
+        if uses_world(mount):
             capture_world_reload(client, route, process, folders, failed)
     except Exception as error:
         # page.cjs drains on a command error and closes its input loop.
@@ -413,8 +414,8 @@ def verify_reload(session, folders, browser, directory, effect_name):
     if browser["priorEffects"] != {"complete": True, "events": []}:
         raise ValueError("Incomplete reload effect evidence")
     for path in failed:
-        interrupted.retain(path, browser, mount.arm)
-    if mount.arm == "control":
+        interrupted.retain(path, browser, mount.arm, world_host=uses_world(mount))
+    if not uses_world(mount):
         for path in folders:
             changed = control_display(path, browser)
             prior = load(path, "browser")

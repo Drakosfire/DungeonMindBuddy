@@ -70,6 +70,7 @@ async def clients():
 class Worker:
     family = admission.FAMILY
     arm = None
+    both_world = False
 
     def __init__(self, plan, recipe, output, stack, channel=None):
         self.channel = channel
@@ -180,7 +181,7 @@ class Worker:
             raise ValueError("Changed native read path")
         self.check_seed(dsn)
         session = stack.enter_context(
-            browser(self.check_bundle(), self.record, directory, arm=self.arm)
+            browser(self.check_bundle(), self.record, directory, arm=self.arm, both_world=self.both_world)
         )
         session[0].journal = install(clone)
         immutable_save(directory, "clone", clone)
@@ -212,6 +213,9 @@ class Worker:
         ):
             raise ValueError("Paired worker inputs changed while waiting")
 
+    def after_group(self, directory, turns):
+        """Optional evidence after final drain, while the clone is still available."""
+
     def run(self, receipt, turns):
         verified = json.loads(receipt.read_bytes())
         gate = admission.policy()
@@ -232,6 +236,7 @@ class Worker:
             stack, session, directory = self.current if i == 0 else self.open_group(i)
             try:
                 record_group(session, turns[i], directory)
+                self.after_group(directory, turns[i])
             finally:
                 stack.close()
             self.inventory()

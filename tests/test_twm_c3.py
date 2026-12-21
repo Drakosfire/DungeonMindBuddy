@@ -52,6 +52,13 @@ def test_world_contract():
         capture.validate_world(r, record, "How?", history, prefer)
 
     validate(request)
+    for bad in [request,dict(request,page_key="play"),dict(request,page_key="build")]:
+        with pytest.raises(ValueError):
+            capture.validate_world(bad,record,"How?",history,b"return=saved-turn",page=True)
+    from apps.live_control_server.models.agent_turn import AgentTurnRequest
+    if "page_key" in AgentTurnRequest.model_fields:
+        capture.validate_world(dict(request,page_key="plan"),record,"How?",history,
+                               b"return=saved-turn",page=True)
     validate({k: v for k, v in request.items() if k != "origin_work"})
     with pytest.raises(ValueError):
         validate(request, None)
@@ -239,7 +246,7 @@ def test_changed_recipe(monkeypatch, tmp_path):
     monkeypatch.setattr(
         c3,
         "verify_entry",
-        lambda *a: recipe.update(browser_capture={"bundle": "other"}),
+        lambda *a, **kw: recipe.update(browser_capture={"bundle": "other"}),
     )
     worker = c3.LocalPair(
         "control", None, tmp_path / "recipe", tmp_path, None, object()
@@ -442,3 +449,155 @@ def test_placement_usage_requires_separate_accounting():
     ]:
         with pytest.raises(ValueError):
             read(extra, [account])
+
+
+def test_both_world_admission():
+    from evals import twm_world as world
+    from evals.think_with_me.mount import uses_world
+
+    for arm in world.PRODUCTS:
+        worker = world.WorldPair(arm, None, None, None, None, None)
+        assert worker.arm == arm and uses_world(worker)
+        old = c3.LocalPair(arm, None, None, None, None, None)
+        assert uses_world(old) == (arm == "candidate")
+
+
+def test_world_activation_is_the_only_product_delta():
+    from evals import twm_world as w
+
+    paths = [w.PAGE, w.ACTIVATION]
+    old = {w.PAGE: "        return WorldQuestionIntentV1(**common,\n", w.ACTIVATION: ""}
+    new = {
+        w.PAGE: "        return WorldQuestionIntentV1(**common, page_key=request.page_key,\n",
+        w.ACTIVATION: '                fields["result_format"] = "chat_or_action"\n',
+    }
+    w.check_delta(paths, old, new)
+    for changed, after in [
+        (paths + ["src/other.py"], new),
+        (paths, {**new, w.ACTIVATION: new[w.ACTIVATION] * 2}),
+        (paths, {**new, w.PAGE: old[w.PAGE]}),
+        (paths, old),
+        ([], new),
+    ]:
+        with pytest.raises(ValueError, match="product delta"):
+            w.check_delta(changed, old, after)
+
+
+@pytest.mark.parametrize("arm", ["candidate", "control"])
+def test_page_projection(arm):
+    from evals.think_with_me.world_projection import project
+
+    active = arm == "candidate"
+    page = {"page_at_send": "Adventure"} if active else {}
+    result = {"requested_result": "develop_in_chat"} if active else {}
+    vote = dict(provider_attempt_id="a", requested_work="revise_passage", **result)
+    opening = dict(
+        state=dict(surface="world", user_utterance="Now?", **page),
+        questions=dict(requested_work=dict(criteria={"revise_passage": ""})),
+    )
+    if active:
+        opening["questions"]["requested_result"] = dict(criteria=result.values())
+    event = dict(
+        kind="native_retrieval_selected_v1",
+        controller_attempt_id="a",
+        operation="finish_retrieval",
+        creative_response=True if active else None,
+    )
+    execution = dict(
+        policy=dict(action=dict(intent={"page_key": "plan"} if active else {})),
+        events=[event],
+    )
+    import json
+
+    frame = dict(requested_work="discuss", **page, **result)
+
+    def check(current):
+        return project(
+            arm,
+            "Now?",
+            vote,
+            opening,
+            execution,
+            [dict(input=[dict(content=json.dumps(current))])],
+        )
+
+    value = check(frame)
+    assert not value["purpose_mismatch"]
+    if active:
+        event.pop("creative_response")
+        dropped = dict(frame)
+        del dropped["requested_result"]
+        assert check(dropped)["purpose_mismatch"]
+        opening["state"]["pending_revision"] = {}
+        event["revision_response"] = {"relation": "accept"}
+        assert not check(dropped)["purpose_mismatch"]
+        event["revision_response"]["relation"] = "new_topic"
+        assert check(dropped)["purpose_mismatch"]
+        del opening["state"]["pending_revision"], event["revision_response"]
+        event["creative_response"] = True
+    assert value["vote"]["requested_work"] == "revise_passage"
+    assert value["effective"]["world_action"] is None
+    for key in ("page_at_send", "requested_result"):
+        with pytest.raises(ValueError, match="writer frame"):
+            check(dict(frame, **{key: "wrong"}))
+    opening["state"]["page_at_send"] = "Home"
+    with pytest.raises(ValueError, match="opening"):
+        check(frame)
+
+
+def test_opening_provider_body_is_bound(tmp_path):
+    import hashlib
+    from evals.think_with_me.world_projection import payload
+
+    directory = tmp_path / "artifacts/out/agent_request_evidence"
+    directory.mkdir(parents=True)
+    ref = dict(
+        evidence_id=str(uuid4()),
+        payload_utf8_bytes=2,
+        payload_sha256=hashlib.sha256(b"{}").hexdigest(),
+    )
+    packet = directory / (ref["evidence_id"] + ".json")
+    packet.write_bytes(b"{}")
+    assert payload(tmp_path, ref) == {}
+    packet.write_bytes(b"[]")
+    with pytest.raises(ValueError, match="Changed provider"):
+        payload(tmp_path, ref)
+
+
+def test_partial_opening_preserves_interrupted_writer(tmp_path):
+    import hashlib
+    import json
+    from evals.think_with_me.world_projection import partial
+
+    root = tmp_path / "artifacts/out/agent_request_evidence"
+    root.mkdir(parents=True)
+
+    def ref(mode, body):
+        raw = json.dumps(body).encode()
+        key = str(uuid4())
+        (root / (key + ".json")).write_bytes(raw)
+        return dict(
+            api_mode=mode,
+            provider_attempt_id=key,
+            evidence_id=key,
+            payload_utf8_bytes=len(raw),
+            payload_sha256=hashlib.sha256(raw).hexdigest(),
+        )
+
+    opening = ref("decision", {})
+    writer = ref(
+        "responses",
+        dict(input=[dict(content='{"requested_result":"develop_in_chat"}')]),
+    )
+    vote = dict(
+        status="observed",
+        requested_work="discuss",
+        provider_attempt_id=opening["provider_attempt_id"],
+    )
+    row = partial(tmp_path, vote, [opening, writer])
+    assert row["interrupted"] and row["vote"] == vote
+    assert row["requests"][1]["requested_result"] == "develop_in_chat"
+    assert row["requests"][1]["payload_sha256"] == writer["payload_sha256"]
+    assert partial(tmp_path, dict(status="unknown"), [opening])["interrupted"]
+    with pytest.raises(ValueError, match="Unbound interrupted"):
+        partial(tmp_path, vote, [writer])
