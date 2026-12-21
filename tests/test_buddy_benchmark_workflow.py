@@ -2121,6 +2121,13 @@ def test_first_requested_work_requires_matching_provider_receipt():
     def observed(*rows):
         return first_requested_work([dict(attempt=1, observations=rows)])
     assert observed(receipt, snapshot) == first_requested_work([ordered])
+    historical = dict(native, text=json.dumps({"answers": {
+        "requested_work": {"kind": "choice", "selected": "read_source"},
+    }}))
+    assert observed(receipt, dict(snapshot, materials=[historical])) == {
+        "status": "observed", "requested_work": "read_source",
+        "attempt": 1, "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
+    }
     assert observed(snapshot) == {"status": "unknown"}
     assert observed(receipt, dict(snapshot, stage="before")) == {"status": "unknown"}
     assert observed(receipt, dict(snapshot, materials=[dict(native, role="user")])) == {"status": "unknown"}
