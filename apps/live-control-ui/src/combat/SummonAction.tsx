@@ -1,7 +1,7 @@
 import {useLayoutEffect,useRef,useState} from 'react';
-import {companion,type Capability,type Catalog,type Snapshot} from '../players/api';
+import {companion,type Catalog,type Snapshot} from '../players/api';
 import type {CombatEncounterDraft,CombatEntity} from './combatTypes';
-import {summon,type Commit} from './summon';
+import {summon,type Commit,type Offer} from './summon';
 import {isCombatantInAction} from './combatTurn';
 import './SummonAction.css';
 
@@ -11,12 +11,10 @@ export function Lines({lines}:{lines:{label:string;text:string}[]}){
 }
 export type ActionProps={actor:CombatEntity;draft:CombatEncounterDraft;commit?:Commit;close:()=>void};
 
-export function SummonAction({world,catalog,record,actor,draft,commit,close}:ActionProps&{
-  world:string;catalog:Catalog;record:Snapshot
+export function SummonAction({offer,dismiss,world,catalog,record,actor,draft,commit,close}:ActionProps&{
+  world:string;catalog:Catalog;record:Snapshot;offer:Offer;dismiss:()=>void
 }){
-  const [result,set]=useState<Capability>();
-  const [open,show]=useState(false);
-  const [name,rename]=useState('');
+  const [name,rename]=useState(offer.kind);
   const [option,choose]=useState(-1);
   const [replace,confirm]=useState<string>();
   const [busy,wait]=useState(false);
@@ -28,20 +26,10 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
   useLayoutEffect(()=>{
     const controller=new AbortController();
     request.current=controller;
-    void companion(world,catalog,record,controller.signal).then(value=>{
-      if(!controller.signal.aborted)set(value);
-    }).catch(()=>{if(!controller.signal.aborted)warn('Abilities unavailable. Reopen this sheet to retry.');});
     return ()=>controller.abort();
   },[world,catalog,record]);
-  if(!result)return error?<p role="alert">{error}</p>:null;
-  if('needs_reading' in result)return <p>Review this revision in Players to enable sheet actions.</p>;
-  if('gaps' in result)return <p>{result.title} · Check {Object.keys(result.gaps).join(', ')} in Players.</p>;
-  const offer=result;
   const previous=offer.concentration?draft.effects?.active.find(e=>e.source_id===actor.id&&e.concentration):undefined;
   const disabled=!commit||!!actor.companion||!isCombatantInAction(actor);
-  if(!open)return <button className="summon-start" type="button" disabled={disabled}
-    onClick={()=>{rename(offer.kind);show(true);}}>{offer.title}</button>;
-
   async function cast(){
     const current=generation.current;
     const signal=request.current!.signal;
@@ -51,7 +39,7 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
       const fresh=await companion(world,catalog,record,signal,offer.version);
       if(signal.aborted)return;
       if(current!==generation.current)throw Error("Combat changed. Check the tracker before trying again.");
-      if(!fresh||!('variants' in fresh)||fresh.version!==offer.version||fresh.export!==offer.export)
+      if(!fresh||!('variants' in fresh)||fresh.occurrence!==offer.occurrence||fresh.version!==offer.version||fresh.export!==offer.export)
         throw Error('Reopen the sheet to refresh this ability.');
       const next=summon(draft,actor,{name,option,offer:fresh,replace:previous?replace:undefined});
       if(!commit(draft,next))throw Error('Combat changed. Check the tracker before trying again.');
@@ -61,7 +49,6 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
   }
 
   return <section className="summon-panel" aria-label={offer.title}>
-    <strong>{offer.title}</strong>
     <label>Name <input maxLength={160} value={name} disabled={busy}
       onFocus={e=>e.target.select()} onChange={e=>rename(e.target.value)}/></label>
     <fieldset disabled={busy}><legend>{offer.choice}</legend>
@@ -75,7 +62,7 @@ export function SummonAction({world,catalog,record,actor,draft,commit,close}:Act
     {previous&&<label><input type="checkbox" disabled={busy} checked={replace===previous.id}
       onChange={e=>confirm(e.target.checked?previous.id:undefined)}/> End {previous.name} and replace concentration</label>}
     {error&&<p role="alert">{error}</p>}
-    <footer><button type="button" disabled={busy} onClick={()=>{show(false);choose(-1);confirm(undefined);warn('');}}>Cancel</button>
+    <footer><button type="button" disabled={busy} onClick={dismiss}>Cancel</button>
       <button type="button" disabled={disabled||busy||!name.trim()||option<0||!!previous&&replace!==previous.id}
         onClick={()=>void cast()}>{busy?'Summoning…':'Summon'}</button></footer>
   </section>;

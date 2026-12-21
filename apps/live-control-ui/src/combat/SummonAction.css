@@ -1,4 +1,4 @@
-.pc .summon-panel,.pc .summon-start{background:var(--ui-background-chrome);color:var(--ui-text-primary);border:1px solid var(--ui-border-subtle);border-radius:7px;padding:10px}
+.pc .summon-panel{background:var(--ui-background-chrome);color:var(--ui-text-primary);border:1px solid var(--ui-border-subtle);border-radius:7px;padding:10px}
 .pc .summon-panel{display:grid;gap:8px;margin-bottom:10px}
 .pc .summon-panel :is(p,fieldset){margin:0;padding:0;border:0}
 .pc .summon-panel summary{color:var(--ui-text-primary);font:inherit}
@@ -6,6 +6,6 @@
 .pc .summon-panel footer{justify-content:flex-end}
 .pc .summon-panel :is(button,input){padding:5px 8px}
 .pc .summon-panel input:not([type]){flex:1}
-.pc .summon-panel :is([aria-pressed=true],footer button:last-child),.pc button.summon-start{background:var(--ui-accent-action);color:#14171c}
+.pc .summon-panel :is([aria-pressed=true],footer button:last-child){background:var(--ui-accent-action);color:#14171c}
 .pc .summon-panel button:disabled{opacity:.55}
 .summon-lines p{margin:.45rem 0;overflow-wrap:anywhere}

@@ -19,6 +19,7 @@ export function creatureReference(view:StatblockViewModel):ReferenceView {
     add(id,rule.key,rule.name,rule.section.replace(/_/g," "),"capability",[
       activation.kind,activation.trigger,activation.timingText,rule.usage.summary,
       rule.rulesText||rule.summary,...rule.mechanicDetails.lines,
+      ...rule.mechanicDetails.spellGroups?.map(group=>group.label+": "+group.spells.map(spell=>spell.name).join(", "))??[],
     ].filter(Boolean).join("\n"));
     const resource=rule.usage.resourceKey;
     if(resource&&!rule.costs.some(cost=>cost.resourceKey===resource)){

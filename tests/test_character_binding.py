@@ -266,6 +266,7 @@ def test_provider_and_operation_boundary(monkeypatch):
 
     card = fetch()
     assert card == fetch(expected=v)
+    assert card["version"] == v and card["occurrence"]
     assert (card["hp"], card["ac"], card["rounds"]) == (30, 15, 600)
     assert len(card["variants"]) == 3
     assert "DC 15" in card["variants"][1]["text"]
