@@ -48,7 +48,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
-    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||a.summon_ids.includes(id));
+    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
     const standard=draft.schema==='dmb_combat_encounter_draft_v1';
     const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));

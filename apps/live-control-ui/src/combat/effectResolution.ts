@@ -49,6 +49,10 @@ export function endFromRow<D extends AnyCombatDraft>(draft: D, id: string, actor
   const state = draft.effects;
   const item = state?.active.find(row => row.id === id);
   if (!state || !item) throw new Error('Effect no longer active.');
+  if (item.source_id !== actor && !item.target_ids.includes(actor) &&
+      (item.target_ids.length || !item.summon_ids.includes(actor))) {
+    throw new Error('This creature is no longer affected.');
+  }
   if (!endsOnlyTarget(item,actor)) return endEffect(draft,id);
 
   const targets = item.target_ids.filter(target => target !== actor);
