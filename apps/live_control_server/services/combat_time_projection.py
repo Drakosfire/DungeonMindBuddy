@@ -3,6 +3,7 @@
 No writes to World heads. Rebuild from the current authoritative snapshot on
 each explicit request. Bind endpoints only against the current World catalog.
 """
+from application_state.errors import ApplicationStateConflictError
 from dungeonmind.domain.canonical import canonical_sha256
 from graph_memory.vnext.domain_runtime import MECHANICAL_SCHEMA, mechanical_domain
 from . import world_creature_selection as creatures
@@ -29,7 +30,11 @@ def project(record):
         if key not in verified:
             if catalog is None:
                 catalog = creatures.catalog(record.world_id)
-            verified[key] = creatures.match_target(identity, catalog, head=True)
+            try:
+                verified[key] = creatures.match_target(identity, catalog, head=True)
+            except ApplicationStateConflictError:
+                # A stale participant cannot grant a link or hide unrelated current edges.
+                verified[key] = None
         return verified[key]
 
     def point(index):

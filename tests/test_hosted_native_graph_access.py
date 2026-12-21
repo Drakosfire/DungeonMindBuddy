@@ -9357,6 +9357,21 @@ def test_combat_effect_history_requires_owner_and_rechecks_binding(hosted, monke
     before = result.json()
     assert before["local"] == 1 and len(before["edges"]) == 1
     assert before == hosted.client.request("GET",path).json()
+    draft.entities.append(Row(id="old", world_identity=target("old").model_copy(update={"graph_revision_id":"r0"})))
+    span.targets.append("old")
+    run_id = uuid4()
+    from apps.live_control_server.routes import combat_run_encounters as run_routes
+    monkeypatch.setattr(run_routes, "_verified_world", lambda world_id: world_id)
+    run_path = f"/api/live/combat/run-encounters/{run_id}/scenes/scene:test/encounters/{encounter}/effect-history?world_id=managed"
+    def scoped(**kw):
+        assert kw["scope"].run_id == run_id and kw["scope"].scene_id == "scene:test"
+        return record
+    monkeypatch.setattr(routes.combat_encounters, "get_world_combat_encounter", scoped)
+    assert hosted.client.request("GET", run_path, session="other-session").status_code == 403
+    mixed = hosted.client.request("GET", run_path)
+    assert mixed.status_code == 200, mixed.text
+    assert mixed.json()["local"] == 2 and mixed.json()["edges"] == before["edges"]
+    monkeypatch.setattr(routes.combat_encounters, "get_world_combat_encounter", lambda **kw: record)
     span.ended, span.stop_after, record.revision = 3, 1, 5
     edge, = hosted.client.request("GET",path).json()["edges"]
     assert edge["id"] == before["edges"][0]["id"]
