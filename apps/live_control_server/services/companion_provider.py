@@ -18,8 +18,9 @@ def construct(binding: Binding):
     card = json.loads(raw)
     if (card["definition"], card["profile"]) != (binding.definition, binding.profile):
         raise ValueError("Definition changed")
+    card.update(occurrence=binding.identity[0], version=binding.version)
     if binding.gaps:
-        return dict(title=card["title"], gaps=binding.gaps)
+        return dict(title=card["title"], gaps=binding.gaps, occurrence=card["occurrence"], version=binding.version)
     values = {key: item.value for key, item in binding.inputs.items()}
     if any(values.get(k) != v for k, v in card.pop("fixed").items()):
         raise ValueError("Unsupported inputs")
@@ -30,4 +31,4 @@ def construct(binding: Binding):
     card["variants"] = [
         dict(label=k, text=v.format_map(values)) for k, v in variants.values()
     ]
-    return dict(**card, version=binding.version, export=PIN)
+    return dict(**card, export=PIN)

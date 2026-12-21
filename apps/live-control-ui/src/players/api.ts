@@ -116,7 +116,7 @@ export async function acceptUpload(world:string,c:Catalog,s:Snapshot,preview:Pre
 }
 
 import type {Offer} from '../combat/summon';
-export type Capability=Offer|{needs_reading:true}|{title:string;gaps:Record<string,string>}|null;
+export type Capability=Offer|{needs_reading:true}|{version:string;occurrence:string;title:string;gaps:Record<string,string>}|null;
 export async function companion(world:string,c:Catalog,s:Snapshot,signal:AbortSignal,expected?:string):Promise<Capability>{
   const params=new URLSearchParams(Object.entries(readingPin(c,s)).map(([k,v])=>[k,String(v)]));
   params.set('companion_operation',s.operation_id);
