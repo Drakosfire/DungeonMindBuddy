@@ -28,7 +28,7 @@ def require(test):
         raise ValueError("Unbound screen construction")
 
 
-def worker(items, vote=None):
+def worker(items, vote=None, *, expose=False):
     from application_state.agent_conversation.jev_retrieval_contract import (
         ChoiceDecisionAnswer,
         DecisionResult,
@@ -142,6 +142,9 @@ def worker(items, vote=None):
             and d.model == "jev-1.14.0"
             and d.provider == "typesafe"
         )
+        if expose:
+            yield parent, d
+            continue
         (q,) = d.questions
         require(
             q.name == "requested_work" and set(q.options) == set(q.option_descriptions)

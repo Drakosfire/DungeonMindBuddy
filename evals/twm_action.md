@@ -1,0 +1,7 @@
+# Reuse the nine historical screen controls
+
+Compare the prior screen candidate decisions from receipt 1c0491516d40d2fe203ce341 with up to nine new candidate decisions in the [original order](twm-screen.md). Historical controls do not support a fresh matched comparison. Require the same original inputs, typed menu, prepared SDK request bytes and effective selector vector on 07b3cfe. On de4b1b5 only requested_result is added. Both use the screen offer. Historical registration and scores stay frozen. Use the original checkout for prior replay.
+
+The launcher takes plan, check or dispatch followed by the two new product roots, the prior decisions folder and the five original screen construction paths. Save the plan privately. Append its path to check and dispatch. Dispatch additionally requires a fresh private output directory and coordinated acceptance. No retry, control send, writer, source execution, editor, sealed case, qualification or promotion.
+
+Keep both raw distributions and the narrowed work label. The projection lists retrieval operation, screen, saved origin, draft origin, action and preview. Require screen orientation on Graph and Players, discussion on B01 and A06, discovery on B04 and A04, only the saved plan for card-only, and the intentional B10 proposal. Keep Combat unbound. Do not infer an actor or treat discovery as a successful answer. Distinguish a changed raw selection from an effective veto. Report usage and uncertainty separately.
