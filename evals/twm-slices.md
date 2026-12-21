@@ -92,3 +92,10 @@ and replay must support these options before preparation can proceed.
 The cap does not grant extra calls. The observer must verify the actual
 remaining budget and distinct evidence at each step. For earlier releases
 omit both loop options, including on the other side of a mixed comparison.
+
+For single-loop products the paired projection retains invocation count,
+terminal reason and ordered step metadata from the replayed observer.
+A written reply requires writer evidence. A question, committed action or
+decline can finish without a writer. Inspect the independent effect journal
+for actual mutations. Interruptions never earn delivery credit. The observer
+owns worker frame validation, authorization and observation ordering.

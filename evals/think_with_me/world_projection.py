@@ -98,6 +98,60 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     )
 
 
+def loop_evidence(summary, status):
+    """Project only verified public metadata. Pi checks wire order and authority."""
+    import re
+
+    count = summary.get("invocation_count")
+    reason = summary.get("terminal_reason")
+    steps = summary.get("steps")
+    if (
+        type(count) is not int
+        or not isinstance(steps, list)
+        or status not in ("completed", "interrupted")
+        or summary.get("lifecycle_status") != status
+    ):
+        raise ValueError("Missing loop evidence")
+    if status == "completed":
+        if (
+            count != 1
+            or not steps
+            or type(summary.get("revision")) is not bool
+            or reason not in ("written", "question", "committed", "declined")
+            or (reason == "written" and not summary.get("writer_provider_attempt_ids"))
+        ):
+            raise ValueError("Invalid completed loop")
+    elif count not in (0, 1) or reason != "interrupted":
+        raise ValueError("Invalid interrupted loop")
+    previous = None
+    result = []
+    for step in steps:
+        if not isinstance(step, dict):
+            raise ValueError("Invalid loop step")
+        seq = step.get("sequence")
+        if (
+            type(seq) is not int
+            or (previous is not None and seq <= previous)
+            or not isinstance(step.get("digest"), str)
+            or not re.fullmatch("[a-f0-9]{64}", step["digest"])
+            or any(
+                not isinstance(step.get(k), str) or not step[k].strip()
+                for k in ("event", "operation")
+                if k == "event" or k in step
+            )
+        ):
+            raise ValueError("Invalid loop step")
+        result.append(
+            {
+                k: step[k]
+                for k in ("event", "sequence", "digest", "operation")
+                if k in step
+            }
+        )
+        previous = seq
+    return dict(invocation_count=count, terminal_reason=reason, steps=result)
+
+
 def review_evidence(
     observations, summary, *, registered_reads, interrupted, max_reviews=1
 ):
@@ -260,6 +314,10 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 )
                 summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
                 if pi_options is not None:
+                    if pi_options.get("single_loop") is True:
+                        evidence["loop"] = loop_evidence(
+                            summary, turn["lifecycle_status"]
+                        )
                     evidence["evidence_reviews"] = review_evidence(
                         attempts[0]["observations"],
                         summary,
@@ -307,7 +365,12 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 **({"pi_summary": summary} if pi else {}),
             )
             if pi:
-                pi_pair.check_revision(path, summary, result["revision_relation"])
+                pi_pair.check_revision(
+                    path,
+                    summary,
+                    result["revision_relation"],
+                    single_loop="loop" in evidence,
+                )
             immutable_save(
                 path, "opening-evidence", dict(result, turn_id=tid, **evidence)
             )

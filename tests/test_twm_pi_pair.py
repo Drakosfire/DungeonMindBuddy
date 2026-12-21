@@ -408,7 +408,7 @@ def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
     )
     monkeypatch.setattr(veto_projection, "attach", lambda *a: a[3])
     monkeypatch.setattr(pair, "replay", lambda *a, **kw: summary)
-    monkeypatch.setattr(pair, "check_revision", lambda *a: None)
+    monkeypatch.setattr(pair, "check_revision", lambda *a, **kw: None)
     # A review has no writer frame. Parsing it as a writer would fail.
     monkeypatch.setattr(w, "payload", lambda d, p: dict(kind=p["provider_attempt_id"]))
     monkeypatch.setattr(
@@ -569,3 +569,66 @@ def test_per_arm_loop_contract_requires_both_observers(monkeypatch):
                     s.options(pin | extra)
             else:
                 assert s.options(pin | extra) == original | extra
+
+
+def test_loop_revision_uses_observer_instead_of_frame_position(tmp_path):
+    import json
+    from evals.think_with_me import pi_capture
+
+    packet = dict(events=[])
+    (tmp_path / "pi-capture.json").write_text(json.dumps(packet))
+    summary = dict(capture_sha256=pi_capture._digest(packet, sort=True), revision=True)
+    pair.check_revision(tmp_path, summary, "amend", single_loop=True)
+    with pytest.raises(ValueError, match="revision"):
+        pair.check_revision(tmp_path, summary, None, single_loop=True)
+
+
+def test_loop_terminals_and_ordered_steps():
+    step = dict(event="decision", sequence=0, digest="a" * 64)
+    later = dict(step, sequence=3, operation="read", private="hidden")
+    base = dict(
+        lifecycle_status="completed",
+        invocation_count=1,
+        terminal_reason="committed",
+        steps=[step, later],
+        revision=False,
+        writer_provider_attempt_ids=[],
+    )
+
+    def project(**updates):
+        return world_projection.loop_evidence(base | updates, "completed")
+
+    for reason in ("question", "committed", "declined"):
+        observed = project(terminal_reason=reason)
+        assert observed["terminal_reason"] == reason
+        assert "private" not in observed["steps"][1]
+    assert project(terminal_reason="written", writer_provider_attempt_ids=["w"])
+    for invalid in (
+        dict(invocation_count=True),
+        dict(invocation_count=0),
+        dict(invocation_count=2),
+        dict(terminal_reason="written"),
+        dict(terminal_reason="interrupted"),
+        dict(terminal_reason="unknown"),
+        dict(steps=[]),
+        dict(revision=0),
+        dict(steps=[step, step]),
+        dict(steps=[later, step]),
+        dict(steps=[dict(step, digest="bad")]),
+        dict(steps=[dict(step, operation=None)]),
+    ):
+        with pytest.raises(ValueError):
+            project(**invalid)
+    for count in (0, 1):
+        partial = dict(
+            base,
+            invocation_count=count,
+            lifecycle_status="interrupted",
+            terminal_reason="interrupted",
+            steps=[],
+        )
+        assert world_projection.loop_evidence(partial, "interrupted")["steps"] == []
+        with pytest.raises(ValueError):
+            world_projection.loop_evidence(
+                dict(partial, terminal_reason="written"), "interrupted"
+            )

@@ -52,6 +52,8 @@ def replay(path, arm, request, turn, *, pi_options=None):
     from . import pi_capture
     from .reload_evidence import load
 
+    import json
+
     trace = load(path, "context-trace")["body"]
     verified = pi_capture.verify(
         path,
@@ -61,7 +63,8 @@ def replay(path, arm, request, turn, *, pi_options=None):
         **(options(arm) if pi_options is None else pi_options),
     )
     if (
-        verified != load(path, "pi-verified")
+        json.dumps(verified, sort_keys=True)
+        != json.dumps(load(path, "pi-verified"), sort_keys=True)
         or verified["lifecycle_status"] != turn["lifecycle_status"]
     ):
         raise ValueError("Changed Pi observation")
@@ -95,13 +98,17 @@ def check_choice(summary, vote, selected):
         raise ValueError("Inconsistent Pi selection")
 
 
-def check_revision(path, summary, relation):
+def check_revision(path, summary, relation, *, single_loop=False):
     from . import pi_capture
     from .reload_evidence import load
 
     record = load(path, "pi-capture")
     if pi_capture._digest(record, sort=True) != summary["capture_sha256"]:
         raise ValueError("Changed Pi capture after replay")
-    observed = record["events"][1]["result"]["revision"]
+    observed = (
+        summary["revision"]
+        if single_loop
+        else record["events"][1]["result"]["revision"]
+    )
     if observed is not (relation is not None and relation != "new_topic"):
         raise ValueError("Inconsistent Pi revision")
