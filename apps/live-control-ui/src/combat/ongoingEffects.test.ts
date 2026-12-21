@@ -338,3 +338,22 @@ it('can recover at the history limit without losing a pending save or reissuing 
   expect(prepareTurn(failed,stepCombatTurn(failed,'next'))).toBeNull();
   expect(resolvePrompt(recovered,id,{result:'success'}).effects!.active).toEqual([]);
 });
+
+import {applyTimed, preview} from './effectCorrection';
+it('reconciles only recorded turns and separates assumptions from current decisions',()=>{
+  let draft=encounter();
+  for(let n=0;n<9;n++) draft=step(draft);
+  const grapple={...burn,source_id:'wolf',instructions:[{...damage,action:'save' as const,ends_on_success:true}]};
+  const {rows}=preview(draft,grapple,1);
+  expect(rows.map(r=>r.current)).toEqual([false,false,true]);
+  const assumed=applyTimed(draft,grapple,undefined,1,false,{},true);
+  expect(assumed.effects!.history!.decisions.map(d=>d.result)).toEqual(['assumed','assumed','pending']);
+  expect(assumed.effects!.pending).toHaveLength(1);
+  const escaped=applyTimed(draft,grapple,undefined,1,false,{[rows[0].key]:'success'},false);
+  expect(escaped.effects!.active).toEqual([]);
+  expect(escaped.effects!.pending).toEqual([]);
+  expect(escaped.effects!.history!.decisions).toHaveLength(1);
+  expect(applyTimed(draft,grapple,undefined,null,true,{},false).effects!.pending).toHaveLength(1);
+  expect(applyTimed(draft,grapple,undefined,null,false,{},false).effects!.pending).toHaveLength(0);
+  expect(draft.effects!.history!.decisions).toEqual([]);
+});
