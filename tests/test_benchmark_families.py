@@ -411,3 +411,113 @@ def test_stopped_campaign_requires_selected_writer_input(tmp_path):
         )
     with pytest.raises(ValueError):
         m.audit(tmp_path)
+
+
+def test_b03_private_gold_uses_exact_utf8_offsets(tmp_path):
+    from hashlib import sha256
+    from evals.families import retrieval_inputs as q
+
+    path = tmp_path / "episode.md"
+    path.write_bytes("é—X".encode())
+    span = dict(
+        source=["source", "revision", sha256(path.read_bytes()).hexdigest()],
+        start=2,
+        end=5,
+        text="—",
+    )
+    items = [dict(groups={"a": [[span]]})]
+    assert q.check_ranges(items, tmp_path) == (1, 1)
+    for start, end in [(1, 2), (-4, 5), (2, 6)]:
+        span.update(start=start, end=end)
+        with pytest.raises(ValueError, match="range"):
+            q.check_ranges(items, tmp_path)
+    span.update(start=2, end=5)
+    path.write_bytes("é—Y".encode())
+    with pytest.raises(ValueError, match="source"):
+        q.check_ranges(items, tmp_path)
+    with pytest.raises(ValueError, match="oracle"):
+        q.gold(path, tmp_path)
+
+
+def test_b03_manifest_never_replays_archived_settings(tmp_path, monkeypatch):
+    import json
+    from evals.families import retrieval_inputs as q
+
+    path = tmp_path / "input"
+    cases = [dict(id="Q01", question="First?"), dict(id="Q02", question="Second?")]
+    monkeypatch.setattr(q, "CASES", q.digest(cases))
+    for world, order in [
+        ("elderwyld", cases),
+        ("elsewhere", cases),
+        ("elderwyld", cases[::-1]),
+    ]:
+        path.write_text(
+            json.dumps(
+                dict(world=world, cases=order, request_template={"url": "unused"})
+            )
+        )
+        if order == cases and world == "elderwyld":
+            assert q.questions(path) == cases
+        else:
+            with pytest.raises(ValueError, match="question"):
+                q.questions(path)
+
+
+def test_b03_requires_exact_authority_and_body():
+    from unittest.mock import MagicMock
+    from evals.families import retrieval_inputs as q
+
+    db = MagicMock()
+    fetch = db.execute.return_value.fetchall
+    for head, epoch in [(q.HEAD, 1441), (q.HEAD, 194), ("rev:old", 1441)]:
+        fetch.side_effect = [[dict(head_revision_id=head)], [dict(epoch=epoch)]]
+        if head == q.HEAD and epoch == 1441:
+            assert q.graph(db)["epoch"] == 1441
+        else:
+            with pytest.raises(ValueError, match="graph"):
+                q.graph(db)
+    fetch.side_effect = None
+    rows = [
+        dict(id=i, kind=k, object_revision=r, revision_n=n, content_sha256=h, actual=h)
+        for i, k, r, n, h in q.DOCUMENTS
+    ]
+    fetch.return_value = rows
+    assert q.documents(db) == 2
+    for delta in [dict(revision_n=0), dict(actual="stale"), dict(object_revision=3)]:
+        fetch.return_value = [rows[0] | delta, rows[1]]
+        with pytest.raises(ValueError, match="document"):
+            q.documents(db)
+
+
+def test_b03_rejects_either_inventory_drifting(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from unittest.mock import MagicMock
+    from evals.buddy_benchmark import artifacts, cohort_capture
+    from evals.families import retrieval_inputs as q
+
+    original = tmp_path / "inventory"
+    original.write_text("{}")
+    kwargs = dict(
+        manifest=None,
+        oracle=None,
+        corpus=None,
+        original=original,
+        core_dsn="core",
+        app_dsn="app",
+    )
+    with pytest.raises(ValueError, match="original inventory"):
+        q.verify_fixture(**kwargs)
+    monkeypatch.setattr(q, "ORIGINAL", q.digest({}))
+    monkeypatch.setattr(q, "MIGRATED", q.digest({"new": []}))
+    monkeypatch.setattr(q, "gold", lambda *_: {})
+    monkeypatch.setattr(q, "questions", lambda _: [])
+    monkeypatch.setattr(q, "graph", lambda _: {})
+    monkeypatch.setattr(q, "documents", lambda _: 2)
+    db = MagicMock()
+    db.execute.return_value.fetchall.return_value = [{"version_num": "20261220_0293"}]
+    monkeypatch.setattr(cohort_capture, "readonly", lambda _: nullcontext(db))
+    monkeypatch.setattr(artifacts, "row_inventory", lambda *a, **kw: {})
+    with pytest.raises(ValueError, match="migrated inventory"):
+        q.verify_fixture(**kwargs)
+    monkeypatch.setattr(artifacts, "row_inventory", lambda *a, **kw: {"new": []})
+    assert q.verify_fixture(**kwargs)["migrated"] == q.MIGRATED
