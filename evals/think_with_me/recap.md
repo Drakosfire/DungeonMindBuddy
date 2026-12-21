@@ -1,6 +1,6 @@
 # What reached the recap writer?
 
-All three World writers received nine complete earlier exchanges, including the hidden rescue correction, the prior lookup reply and the one-crawler request. Each matched all 18 messages in the saved transcript, in order and with the original speaker. No fresh card, authored pages or native excerpts appeared in the checked A10 fields.
+All three World writers received nine complete earlier exchanges, including the hidden rescue correction, the prior lookup reply and the one-crawler request. Each matched all 18 messages in the saved transcript, in order and with the original speaker labels inside serialized dialogue_reference. The three outer provider messages each used the user role. No fresh card, authored pages or native excerpts appeared in the checked A10 fields.
 
 | Retained A10 writer SHA-256 prefix | A04 materials | Original A10 judgment |
 |---|---|---|
