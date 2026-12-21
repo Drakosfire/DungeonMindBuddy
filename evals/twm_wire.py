@@ -225,6 +225,19 @@ def prepare(gate, paths):
                 v == ["finish_retrieval", None, None, None, None, None] for v in values
             )
         )
+        for i, key in ((0, "revise_passage"), (2, "prepare_combat")):
+            label = "preview_" + key
+            probs = dict.fromkeys(arms[arm][i]["operations"], 0.0)
+            require(label in probs)
+            probs[label] = 1.0
+            vote = dict(choice=label, probabilities=probs, confidence=1.0)
+            # Reuse the projection batch for both preview guards below.
+            rows.append((jobs[i], vote, arms[arm][i]))
+        previews = project(paths[arm], arm, rows[-2:])
+        require(
+            [v[-1] for v in previews] == ["revise_passage", "prepare_combat"]
+            and all(v[-2] is None for v in previews)
+        )
     import generationengine
     import typesafe_sdk
 
