@@ -2897,6 +2897,33 @@ it.each([false,true])("accepts messages and typing during bare Home discovery an
   expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
 });
 
+it("keeps each original Send key through World discovery and lost confirmation",async()=>{
+  worldAccess(false);
+  let finish!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementation(()=>new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  render(app("/"));
+  openDock();
+  const generate=vi.spyOn(crypto,"randomUUID");
+  let keys:string[];
+  try {
+    send("Keep going.");
+    const input=screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+    fireEvent.change(input,{target:{value:"Keep going."}});
+    fireEvent.keyDown(input,{key:"Enter"});
+    expect(input).toHaveValue("");
+    expect(screen.getAllByText("Keep going.")).toHaveLength(2);
+    keys=generate.mock.results.map(result=>result.value);
+  } finally {generate.mockRestore();}
+  expect(keys).toHaveLength(2);
+  expect(new Set(keys).size).toBe(2);
+  expect(requests).toHaveLength(0);
+  loseTerminal=true;
+  await act(async()=>finish());
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(requests.map(r=>r.turn_id)).toEqual(keys);
+  expect(vi.mocked(getWorldTurnOutcome).mock.calls.map(([,key])=>key)).toEqual([keys[0]]);
+});
+
 it("delivers a queued question even when the dock closes before World verification",async()=>{
   worldAccess(false);
   let finish!:()=>void;

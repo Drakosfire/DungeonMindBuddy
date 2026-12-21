@@ -605,6 +605,10 @@ Local Chromium at 1420 and 390 pixels exercised Archive from the rendered conver
 
 ### Shared conversation regression checks
 
+The [intake contract](DESIGN-unified-world-conversation.md#g0-admission-boundaries) assigns the client key when the GM sends. The unscoped Home dock previously replaced it after World discovery. The unbound conversation now takes the original workspace text and key once. It uses the ordinary queue and waits for the verified pointer. A duplicate handoff cannot enqueue another copy or replace the text.
+
+In the [mounted host test](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx), two identical messages submitted by click and Enter received distinct keys. Both differed from their transmitted IDs before the fix. Now the IDs match in order and a lost confirmation triggers one lookup using the first key. Chromium at 1420 and 390 pixels also matched the two IDs created before reconnect to the two transmitted requests. The local fixture intercepted all traffic and used controlled replies.
+
 Before there is a thread to check, an unscoped dock can lose its World lookup. The [host tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover a failed or empty list, verification failure and a stalled read. A new Send or Enter checks again. Reconnection does the same when a message is waiting. A reconnect replaces an outstanding read from the old connection. A valid choice list stays in place. If the intended World disappears, the conversation requires a new choice even when only one other World remains.
 
 In Chromium on Home without a selected World, the built application used a controlled local session, a failed list and then one available World. At 1420 and 390 pixels, two messages reached the verified thread once each. The replies fit in the dock and focus returned to the composer. The page selector still offered **Choose World** because conversation discovery did not change the page selection. No provider was contacted.

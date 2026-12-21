@@ -4,12 +4,12 @@ import {useConversationWorld} from "../selectedWorld/SelectedWorldContext";
 import {UnsentMessage} from "./WorldMessageReferences";
 import type {WorldDraft} from "./conversationComposerDrafts";
 import {ConversationComposer} from "./ConversationComposer";
-import {clientKey,type Origin} from "./conversationController";
+import {workspaceIntake,type Origin} from "./conversationController";
 
 type Candidate={world_id:string;name:string};
 type Pending={
   focused?:boolean;
-  messages:{key:string;text:string;origin:Origin}[];
+  messages:ReturnType<typeof workspaceIntake>[];
   drafts:Record<string,string>;
 };
 const empty:Pending={messages:[],drafts:{}};
@@ -139,7 +139,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       <ConversationComposer origin={origin} text={pending.drafts[draftKey] ?? ""}
         setText={text=>setPending(previous=>({...previous,drafts:{...previous.drafts,[draftKey]:text}}))}
         owner={{accept(text) {
-          const message={key:clientKey(),text,origin};
+          const message=workspaceIntake(text,origin.instance);
           setPending(previous=>({...previous,messages:[...previous.messages,message]}));
           if (needsCheck) checkAgain();
           return message.key;
