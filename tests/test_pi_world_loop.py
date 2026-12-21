@@ -297,3 +297,33 @@ def test_pi_preserves_large_admitted_history_after_json_escaping(workers):
 
     send, _, _ = _world_turn("discuss", dialogue=previous, dispatch=write)
     assert send() == "saved"
+
+
+@pytest.mark.parametrize("before,after", [
+    (b'"digest":"', b'"digest":"0'),
+    (b'"sequence":3', b'"sequence":2'),
+    (b'"event":"write"', b'"event":"world"'),
+    (b'"input":', b'"input":[],"input":'),
+])
+def test_writer_frame_must_belong_to_this_lease(workers, monkeypatch, before, after):
+    recv = pi.socket.socket.recv
+    provider = Mock()
+
+    def corrupt(channel, *args):
+        data = recv(channel, *args)
+        if workers and channel is workers[0].channel and b'"event":"write"' in data:
+            assert before in data
+            return data.replace(before, after, 1)
+        return data
+
+    def write(project):
+        return provider(project(dict(work={}, rules="{}", evidence={})))
+
+    monkeypatch.setattr(pi.socket.socket, "recv", corrupt)
+    send, _, _ = _world_turn("discuss", dispatch=write)
+    with pytest.raises(pi.PiUnavailable, match="Invalid Pi writer input"):
+        send()
+    provider.assert_not_called()
+    assert pi._IDLE.empty()
+    follow_up, _, _ = _world_turn("discuss")
+    assert follow_up() == "saved"
