@@ -77,7 +77,7 @@ def gold(oracle: Path, corpus: Path):
 def documents(conn):
     rows = conn.execute(
         """
-    SELECT w.work_object_id::text AS id, w.kind, w.object_revision, r.revision_n,
+    SELECT w.work_object_id::text AS id, w.kind, w.status, w.object_revision, r.revision_n,
            r.content_sha256, encode(sha256(convert_to(r.markdown,'UTF8')),'hex') AS actual
     FROM content.work_object w JOIN content.work_revision r
       ON r.work_revision_id=w.current_revision_id AND r.work_object_id=w.work_object_id
@@ -91,7 +91,9 @@ def documents(conn):
         (r["id"], r["kind"], r["object_revision"], r["revision_n"], r["content_sha256"])
         for r in rows
     )
-    if observed != DOCUMENTS or any(r["actual"] != r["content_sha256"] for r in rows):
+    if observed != DOCUMENTS or any(
+        r["status"] != "active" or r["actual"] != r["content_sha256"] for r in rows
+    ):
         raise ValueError("B03 saved document drift")
     return len(rows)
 

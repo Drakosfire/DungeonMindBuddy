@@ -478,12 +478,25 @@ def test_b03_requires_exact_authority_and_body():
                 q.graph(db)
     fetch.side_effect = None
     rows = [
-        dict(id=i, kind=k, object_revision=r, revision_n=n, content_sha256=h, actual=h)
+        dict(
+            id=i,
+            kind=k,
+            status="active",
+            object_revision=r,
+            revision_n=n,
+            content_sha256=h,
+            actual=h,
+        )
         for i, k, r, n, h in q.DOCUMENTS
     ]
     fetch.return_value = rows
     assert q.documents(db) == 2
-    for delta in [dict(revision_n=0), dict(actual="stale"), dict(object_revision=3)]:
+    for delta in [
+        dict(status="discarded"),
+        dict(revision_n=0),
+        dict(actual="stale"),
+        dict(object_revision=3),
+    ]:
         fetch.return_value = [rows[0] | delta, rows[1]]
         with pytest.raises(ValueError, match="document"):
             q.documents(db)
