@@ -5,7 +5,7 @@ import {groupCompanions} from './companions';
 
 type Card=NonNullable<CombatEntity['companion_card']>;
 export type Offer=Omit<Card,'effect_id'> & {
-  title:string; choice:string; variants:Card['lines']; ac:number; hp:number;
+  occurrence:string; title:string; choice:string; variants:Card['lines']; ac:number; hp:number;
   rounds:number; concentration:boolean; duration:string; guidance:string;
   initiative:'after'; end_at_hp:number; export:string;
 };
