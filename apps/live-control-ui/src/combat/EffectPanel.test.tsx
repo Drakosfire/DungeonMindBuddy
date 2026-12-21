@@ -122,11 +122,11 @@ it('defaults a ten-round Stunned save to the row and queues it at the end of tha
   click('+ Recurring step');
   fill('Action','save');
   fill('When','end');
-  fireEvent.click(screen.getByLabelText('Success ends entire effect'));
+  expect((screen.getByLabelText('Success ends for this entity') as HTMLInputElement).checked).toBe(true);
   click('Start effect');
   const saved=commit.mock.calls[0][0];
   expect(saved.effects?.active[0]).toMatchObject({target_ids:[recipient.id],rounds_left:10,
-    instructions:[expect.objectContaining({whose:'target',timing:'end',ends_on_success:true})]});
+    instructions:[expect.objectContaining({whose:'target',timing:'end',ends_on_success:'recipient'})]});
   const before={...draft,effects:saved.effects,turn:{...draft.turn,active_actor_id:recipient.id}};
   const after={...before,turn:{...draft.turn,active_actor_id:other.id}};
   expect(effectBoundary(before,after).effects?.pending.map(p=>p.actor_id)).toEqual([recipient.id]);
@@ -205,4 +205,17 @@ it('reads saved World edges on demand, retries and excludes the escape tick', as
   fill('Show effects at','2');
   expect(screen.queryByText(/Hybrid → Caelynn/)).toBeNull();
   read.mockRestore();
+});
+
+it('lets the GM explicitly end the whole effect on a successful save',()=>{
+  const {draft}=sideCombatRecord();
+  const commit=vi.fn((_next:AnyCombatDraft)=>true);
+  render(<EffectPanel draft={draft} source={draft.entities[0].id} close={()=>{}} commit={commit}/>);
+  fill('Effect name','Binding');
+  click('+ Recurring step');
+  fill('Action','save');
+  fireEvent.click(screen.getByText('Save options'));
+  fireEvent.click(screen.getByLabelText('End for everyone on success'));
+  click('Start effect');
+  expect(commit.mock.calls[0][0].effects?.active[0].instructions[0].ends_on_success).toBe(true);
 });

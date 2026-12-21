@@ -22,7 +22,7 @@ class EffectInstruction(_State):
     instruction: Label
     amount: str = Field(max_length=40)
     dc: int | None = Field(ge=0, le=9999)
-    ends_on_success: bool
+    ends_on_success: bool | Literal["recipient"]
 
     @model_validator(mode="after")
     def check_instruction(self):
