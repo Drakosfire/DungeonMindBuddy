@@ -149,12 +149,13 @@ def capture(session, root, group, wire):
                 with wire.turn(path.name):
                     yield
 
-    with patch.object(mounted.journal, "capture", bounded):
-        sent = home.record(session, root, group)
-    ledger(root, mounted.record, sent)
+        if path.name != "final-reload":
+            bind(path)
+
     requests = []
-    for key, _ in sent:
-        path = root / key
+
+    def bind(path):
+        key = path.name
         source = load(path, "request")
         if source != load(path, "browser")["submission"]:
             raise ValueError("Submission mismatch")
@@ -166,6 +167,10 @@ def capture(session, root, group, wire):
         )
         save(path, "provider-binding", proof)
         requests.append(source)
+
+    with patch.object(mounted.journal, "capture", bounded):
+        sent = home.record(session, root, group)
+    ledger(root, mounted.record, sent)
     return load(root, "final-history"), load(root, "delivery"), requests
 
 

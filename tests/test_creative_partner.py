@@ -652,3 +652,45 @@ def test_home_same_model_wire_order_and_digest():
         verify(rows[::-1], calls, events)
     with pytest.raises(ValueError):
         verify(rows, calls, events[:1])
+
+
+def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from evals.creative_partner import home_run as runner
+
+    wire = SimpleNamespace(folder=tmp_path, turn=lambda key: nullcontext())
+    mount = SimpleNamespace(journal=SimpleNamespace(capture=lambda path: nullcontext()))
+    started = []
+
+    def record(session, root, group):
+        for key in group:
+            with session[0].journal.capture(root / key):
+                started.append(key)
+
+    data = {
+        "request": {},
+        "browser": {"submission": {}},
+        "provider-calls": {"1": {"model": "m"}},
+        "requests": [{"model": "m", "sha256": "changed"}],
+        "context-trace": {
+            "body": {
+                "attempts": [
+                    {
+                        "observations": [
+                            dict(
+                                kind="prompt_reference",
+                                provider_attempt_id="1",
+                                payload_sha256="original",
+                            )
+                        ]
+                    }
+                ]
+            }
+        },
+    }
+    monkeypatch.setattr(runner.home, "record", record)
+    monkeypatch.setattr(runner, "load", lambda path, name: data[name])
+    with pytest.raises(ValueError, match="digest"):
+        runner.capture((mount,), tmp_path, ["first", "second"], wire)
+    assert started == ["first"]
