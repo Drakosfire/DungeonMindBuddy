@@ -114,6 +114,11 @@ def verify_cast(card, caster, old, new):
         if (not child or child.owner_id != roots[0].id or child.source_id != caster
                 or child.target_ids != [prompt.actor_id] or prompt.actor_id in seen
                 or prompt.instruction_index != 0 or prompt.dc != card["dc"]
-                or child.instructions[0].action != "save" or prompt.instruction != card["save"]):
+                or child.instructions[0].action != "save" or prompt.instruction != card["save"]
+                or not child.stages or child.stages.phase != "first"
+                or (child.stages.initial, child.stages.final, child.stages.ends_on_damage)
+                != (card["initial"], card["final"], card["ends_on_damage"])
+                or (child.instructions[0].timing, child.instructions[0].whose, child.instructions[0].dc)
+                != ("end", "target", card["dc"])):
             raise Conflict("Check the initial save for each target")
         seen.add(prompt.actor_id)
