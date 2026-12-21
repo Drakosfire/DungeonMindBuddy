@@ -73,7 +73,8 @@ export interface EffectInstruction {
   instruction: string;
   amount: string;
   dc: number | null;
-  ends_on_success: boolean;
+  // Existing true ends the instance, false keeps it active.
+  ends_on_success: boolean | 'recipient';
 }
 
 export interface OngoingEffect extends EffectLinks {
