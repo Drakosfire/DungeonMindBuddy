@@ -2928,7 +2928,8 @@ it("asks in conversation when two Worlds could match and rechecks the chosen Wor
   await screen.findByRole("button",{name:"Check Worlds again"});
   expect(history).not.toHaveBeenCalled();
   send("What remains unused?",true);
-  fireEvent.click(screen.getByRole("button",{name:"Check Worlds again"}));
+  await screen.findByRole("button",{name:"Elsewhere"});
+  expect(requests).toHaveLength(0);
   fireEvent.click(await screen.findByRole("button",{name:"Test World"}));
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.instance_id])).toEqual([["world","admission-index"],["world","admission-index"]]);
@@ -2954,6 +2955,43 @@ it("retires unverified typing, questions and late lookup results on an account c
   expect(requests).toHaveLength(0);
 });
 
+it.each([false,true])("rechecks unavailable World access on a later Send and keeps its queue (Enter %s)",async enter=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockRejectedValueOnce(new TypeError("offline"));
+  render(app("/"));
+  openDock();
+  send("Keep the ferry moving.",!enter);
+  await screen.findByRole("button",{name:"Check Worlds again"});
+  expect(history).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+  send("Who sees it first?",enter);
+  await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
+  expect(listWorldContainers).toHaveBeenCalledTimes(2);
+  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  expect(requests.map(r=>r.message)).toEqual(["Keep the ferry moving.","Who sees it first?"]);
+  expect(new Set(requests.map(r=>r.turn_id)).size).toBe(2);
+  expect(requests.every(r=>r.owner_scope.world_id==="world")).toBe(true);
+});
+
+it("rechecks an empty World list on reconnect only while a message is waiting",async()=>{
+  worldAccess(false);
+  vi.mocked(listWorldContainers).mockResolvedValueOnce({...catalog,records:[]})
+    .mockResolvedValueOnce({...catalog,records:[]});
+  render(app("/"));
+  openDock();
+  await screen.findByRole("button",{name:"Check Worlds again"});
+  fireEvent(window,new Event("online"));
+  expect(listWorldContainers).toHaveBeenCalledOnce();
+  send("What does the ferryman see?");
+  await screen.findByRole("button",{name:"Check Worlds again"});
+  expect(requests).toHaveLength(0);
+  fireEvent(window,new Event("online"));
+  await screen.findByText("Reply saved.");
+  expect(listWorldContainers).toHaveBeenCalledTimes(3);
+  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  expect(requests.map(r=>r.message)).toEqual(["What does the ferryman see?"]);
+});
+
 it("keeps pending requests through a failed list, an empty list and a mismatched verification",async()=>{
   worldAccess(false);
   vi.mocked(listWorldContainers).mockRejectedValue(new Error("Offline"));
@@ -2972,7 +3010,6 @@ it("keeps pending requests through a failed list, an empty list and a mismatched
   expect(history).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
   send("Include the one from the docks.",true);
-  fireEvent.click(await retry());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>r.message)).toEqual(["Which threats remain?","Include the one from the docks."]);
 });
@@ -2987,8 +3024,9 @@ it.each([false,true])("requires a new choice if verification failed and only a d
   const elsewhere=await screen.findByRole("button",{name:"Elsewhere"});
   vi.mocked(listWorldContainers).mockClear().mockResolvedValue(catalog);
   fireEvent.click(elsewhere);
-  fireEvent.click(await screen.findByRole("button",{name:"Check Worlds again"}));
-  await act(async()=>{});
+  await screen.findByRole("button",{name:"Check Worlds again"});
+  fireEvent(window,new Event("online"));
+  await screen.findByRole("button",{name:"Test World"});
   expect(requests).toHaveLength(0);
   expect(history).not.toHaveBeenCalled();
   expect(getHostedWorldContainer).toHaveBeenCalledTimes(operator ? 0 : 1);
@@ -3016,9 +3054,8 @@ it.each(["list","verification"])("offers recovery after a stalled %s and ignores
     await act(async()=>vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByRole("button",{name:"Check Worlds again"})).toBeEnabled();
   } finally {vi.useRealTimers();}
-  send("Follow-up",true);
   worldAccess(false);
-  fireEvent.click(screen.getByRole("button",{name:"Check Worlds again"}));
+  send("Follow-up",true);
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   const reads=history.mock.calls.length;
   await act(async()=>late());

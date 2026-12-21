@@ -97,6 +97,17 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     return ()=>{clearTimeout(deadline);request.abort();};
   },[discovering,requested,chosen,attempt,mode]);
 
+  const needsCheck=failed || choices?.length===0;
+  const checkAgain=useCallback(()=>{
+    // Preserve intended.current. A changed World still needs an explicit choice.
+    setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
+  },[]);
+  useEffect(()=>{
+    if (!discovering || !needsCheck || !pending.messages.length) return;
+    window.addEventListener("online",checkAgain);
+    return ()=>window.removeEventListener("online",checkAgain);
+  },[discovering,needsCheck,pending.messages.length,checkAgain]);
+
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;
   const handoff=implicit && destination && pending!==empty
@@ -112,12 +123,10 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       onFocusCapture={()=>setPending(previous=>({...previous,focused:true}))}
       onBlurCapture={()=>setPending(previous=>({...previous,focused:false}))}>
       <ol>{pending.messages.map(message=><li key={message.key}>{message.text}</li>)}</ol>
-      {failed || choices?.length===0 ? <>
+      {needsCheck ? <>
         <p role="status">{failed ? "Buddy couldn’t verify World access." : "I couldn’t find an available World."}
           {pending.messages.length>0 && " Your messages are still here."}</p>
-        <button type="button" onClick={()=>{
-          setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
-        }}>Check Worlds again</button>
+        <button type="button" onClick={checkAgain}>Check Worlds again</button>
       </> : choices && !chosen ? <fieldset>
         <legend>{pending.messages.length ? "Which World should receive these messages?" : "Which World do you mean?"}</legend>
         {choices.map(item=><button type="button" key={item.world_id} onClick={()=>choose(item.world_id)}>
@@ -129,6 +138,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
         owner={{accept(text) {
           const message={key:clientKey(),text,origin};
           setPending(previous=>({...previous,messages:[...previous.messages,message]}));
+          if (needsCheck) checkAgain();
           return message.key;
         }}}/>
     </section>}
