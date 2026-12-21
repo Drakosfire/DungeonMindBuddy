@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - .github/workflows/test-inventory.yml
+      - apps/live_control_server/**/*.py
+      - apps/pi-worker/**
       - ci/test-classification.json
       - ci/contracts.json
       - apps/live-control-ui/src/agentInteraction/**
@@ -40,6 +42,19 @@ jobs:
         with:
           python-version: '3.13'
       - run: python scripts/ci_contract.py inventory
+      - name: Check conversation execution owners
+        run: python tests/test_pi_execution_ownership.py
+  pi-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container: node:22.23.0-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Exercise Pi execution and protocol boundaries
+        working-directory: apps/pi-worker
+        run: npm ci --ignore-scripts && npm test
   frontend-discovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -62,6 +77,7 @@ jobs:
              git diff --no-renames --quiet "$BASE" HEAD -- . \
                ':(exclude,glob)tests/**/*.py' ':(exclude,glob)src/**/*.py' \
                ':(exclude,glob)apps/live_control_server/**/*.py' \
+               ':(exclude,glob)apps/pi-worker/**' \
                ':(exclude,glob)Docs/**/*.md' \
                ':(exclude).github/workflows/deploy-buddy.yml' ':(exclude).github/workflows/deploy-buddy-app-fence.yml' \
                ':(exclude).github/workflows/publish-buddy-image.yml'; then

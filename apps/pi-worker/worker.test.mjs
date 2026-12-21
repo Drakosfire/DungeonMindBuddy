@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import test from "node:test";
+import { readFileSync, readdirSync } from "node:fs";
+import ts from "typescript";
 
 const path = resolve("dist/worker.mjs");
 const user = content => ({ role: "user", content });
@@ -316,4 +318,44 @@ test("Discussion consumes admitted speakers once through the local conversation 
   const single = exchange([{...lookup,messages:[world.messages.at(-1)]},
     answer(1,choice),answer(2,material),answer(3,"written")]);
   assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
+});
+
+function executionSites(file, source) {
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const sites = [];
+  function visit(node, owner) {
+    if (ts.isFunctionLike(node)) owner = node.name?.getText(tree) ?? "<callback>";
+    if (ts.isImportDeclaration(node) && node.moduleSpecifier.text === "@earendil-works/pi-agent-core") {
+      const imports = node.importClause?.namedBindings;
+      assert.ok(imports && ts.isNamedImports(imports) && !node.importClause.name);
+      for (const item of imports.elements) {
+        if (!item.isTypeOnly && !node.importClause.isTypeOnly) {
+          assert.equal(item.propertyName, undefined);
+          assert.equal(item.name.text, "runAgentLoop");
+        }
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.getText(tree);
+      if (name === "runAgentLoop" || name === "invoke") sites.push([file, owner, name]);
+    }
+    ts.forEachChild(node, child => visit(child, owner));
+  }
+  visit(tree, "<module>");
+  return sites;
+}
+
+test("only the World and retiring specialist branches can start Pi", () => {
+  const sites = readdirSync(".").filter(f => f.endsWith(".ts"))
+    .flatMap(file => executionSites(file, readFileSync(file, "utf8")));
+  assert.deepEqual(sites, [
+    ["main.ts", "invoke", "runAgentLoop"],
+    ["main.ts", "invoke", "runAgentLoop"], // Remove with the specialist branch.
+    ["main.ts", "serve", "invoke"],
+  ]);
+  const injection = "async function execute() { await runAgentLoop(); await invoke(); }";
+  assert.deepEqual(executionSites("nested.ts", injection), [
+    ["nested.ts", "execute", "runAgentLoop"], ["nested.ts", "execute", "invoke"],
+  ]);
 });
