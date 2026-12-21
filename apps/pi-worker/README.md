@@ -77,3 +77,10 @@ the review to this turn. The host renews the claim and rechecks World access.
 A malformed or stale response stops the lease. The final writer receives only
 the authorized projection and any bound clarification. A review never replaces
 the writer, and a recovered writer does not revisit the review.
+
+On a registered discussion with prior exchanges the worker runs the local
+`read_conversation` tool. Its immutable input consists only of the already
+admitted speakers. The host verifies the result digest at `context`, then
+checks the projected writer input as usual. This changes no provider wire
+and adds no host request. Empty history bypasses the tool. Source searches
+retain their own admitted dialogue and a separate authorized read chain.

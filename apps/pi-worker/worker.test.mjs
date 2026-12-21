@@ -304,3 +304,16 @@ test("Pi consumes evidence review in the original source scope before writing", 
   assert.equal(exchange([saved, answer(1,{work:"read_saved_work",revision:false}), answer(2,review)],1)
     .at(-1).event,"read");
 });
+
+test("Discussion consumes admitted speakers once through the local conversation tool", () => {
+  const choice = {work:"discuss", revision:false};
+  const events = exchange([lookup,answer(1,choice),answer(2,material),answer(3,"written")]);
+  const history = world.messages.slice(0,-1);
+  const digest = chain(bound(lookup.reads,choice), {conversation:history});
+  assert.deepEqual(events.map(r=>r.event), ["world","context","write","complete"]);
+  assert.deepEqual(events.map(r=>r.digest), [bound(lookup.reads),digest,digest,undefined]);
+  assert.deepEqual(JSON.parse(events[2].input[0].content).dialogue_reference, history);
+  const single = exchange([{...lookup,messages:[world.messages.at(-1)]},
+    answer(1,choice),answer(2,material),answer(3,"written")]);
+  assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
+});

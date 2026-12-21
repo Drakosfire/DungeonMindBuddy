@@ -305,6 +305,8 @@ def _events(rows, question, projection, interrupted, work):
     bound = _digest([*opening, choice])
     ordinary = (work == "discuss" or work in reads) and not choice["revision"]
     offset = 1
+    if ordinary and "reads" in first and work == "discuss" and len(messages) > 1:
+        bound = _digest([bound, dict(conversation=messages[:-1])])
     if ordinary and work in reads:
         offset, bound = _check_reads(active, bound, interrupted)
     path = (
