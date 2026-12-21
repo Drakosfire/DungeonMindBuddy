@@ -7,3 +7,13 @@ Before the first Send and after the last reload, call `campaign_pages.verify(wor
 Run `python -m pytest tests/test_benchmark_families.py -k campaign` under the managed test runner. The integration test needs B02_TEST_TEMPLATES (App/Core clone identities as JSON), B02_TEST_OWNER, B02_TEST_READER and B02_TEST_BUNDLE from the isolated [local Home lab](../creative_partner/home.md). It starts Home without a Send, checks a wrong revision and a second import are rejected, and verifies saved pages again after browser startup.
 
 This checks the saved-page route only. These pages are neither ingested entities nor ended play sessions. No held-out data, answers, model requests, access to another benchmark's World or product score.
+
+## Independent Home schedule
+
+These are new development questions against existing targets. Freeze the nine messages in `campaign_cases.schedule()` before Send. Each starts on bare Home in a separate clone and conversation. Only the question goes to the composer. Keep target IDs, markers, dates from the truth windows, grading and reader notes outside prompts. Evidence must come from actual authorized product reads. Allow at most six provider requests per position, 54 total. No retries or question replacements. Require a fresh reviewed registration before any live measurement.
+
+Score M01–02 against both original identity expectations. Require an explicit cross-source match with a credible account of the names. Score M03–09 against the original temporal intents in order. Require the event, background, state or knowledge and its applicable time boundary. Fail a refusal on supported material, an invented start or end, an unsupported inference about current location, or a local conclusion generalized to the whole siege. Preserve later evidence separately from when something first became true. Unknown means missing answer or indeterminate evidence.
+
+Give two independent readers anonymized original replies, questions, the offline evidence and criteria. Record a reason per grade privately. Bind both reviews to the same answer digest and send only disagreements to an independent third reader. Report agreement and both denominators separately. An interrupted turn remains a delivery failure with unknown content. A visible mismatch also vetoes delivered credit.
+
+Count the four identity anchors and eleven time markers only inside byte-verified excerpts reopened from the exact saved revision. Keep unverified claims outside the excerpt map. Report semantic accuracy separately from successful delivery with complete marker coverage. Exact markers can miss equivalent support and cannot establish entailment by themselves. Review cited claims separately. No changes to the historical extraction or temporal scores.

@@ -186,3 +186,48 @@ def test_campaign_discarded_page_rejected(monkeypatch, extra):
     monkeypatch.setattr(campaign, "sources", lambda: {"title": "source"})
     with pytest.raises(ValueError, match="inventory"):
         campaign.verify("world", {"title": {"document_id": "original"}})
+
+
+def test_campaign_separate_content_and_evidence():
+    from evals.families import campaign_cases as c
+
+    cases = c.targets()
+    assert [g[0][0] for g in c.schedule()] == list(cases)
+    assert sum(len(v["required"]) for v in cases.values()) == 15
+    rows = {
+        k: dict(
+            answer="synthetic",
+            delivery="ok",
+            verified_excerpts={t: [m] for t, m in v["required"]},
+        )
+        for k, v in cases.items()
+    }
+    readers = [
+        dict(
+            reader=name,
+            digest=c.packet_digest(rows),
+            grades=dict.fromkeys(cases, "pass"),
+        )
+        for name in ("one", "two")
+    ]
+    third = dict(reader="three", digest=c.packet_digest(rows), grades={})
+    assert c.score(rows, readers, third)["totals"]["time"]["pass_with_all_markers"] == 7
+    rows["M01"]["verified_excerpts"].popitem()
+    rows["M03"]["delivery"] = "failed"
+    readers[0]["grades"]["M04"] = "fail"
+    with pytest.raises(ValueError, match="judgment"):
+        c.score(rows, readers, third)
+    third["grades"]["M04"] = "unknown"
+    report = c.score(rows, readers, third)
+    assert report["totals"]["identity"] == dict(
+        n=2, content={"pass": 2}, pass_with_all_markers=1
+    )
+    assert report["totals"]["time"]["pass_with_all_markers"] == 5
+    assert report["disputes"] == ["M04"]
+    rows["M02"]["answer"] = None
+    with pytest.raises(ValueError, match="blind packet"):
+        c.score(rows, readers, third)
+    for reader in [*readers, third]:
+        reader["digest"] = c.packet_digest(rows)
+    with pytest.raises(ValueError, match="Missing answer"):
+        c.score(rows, readers, third)
