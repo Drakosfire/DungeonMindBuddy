@@ -25,7 +25,7 @@ def require(test):
         raise ValueError("Unbound integrated World evidence")
 
 
-def validate(arm, question, vote, opening):
+def validate_request(arm, question, opening):
     state = opening["state"]
     menu = opening["questions"]
     active = arm == "candidate"
@@ -38,10 +38,17 @@ def validate(arm, question, vote, opening):
         & state.keys()
         and ("describe_screen" in menu["requested_work"]["criteria"]) == active
         and ("requested_result" in menu) == active
-        and ("requested_result" in vote) == active
+        and bool(menu["requested_work"]["criteria"])
     )
     if active:
         require(set(menu["requested_result"]["criteria"]) == RESULTS)
+
+
+def validate(arm, question, vote, opening):
+    validate_request(arm, question, opening)
+    active = arm == "candidate"
+    require(("requested_result" in vote) == active)
+    menu = opening["questions"]
     raw = vote["answers"]
     require(set(menu) == set(raw))
     for name in (
@@ -61,9 +68,14 @@ def validate(arm, question, vote, opening):
 
 
 def attach(arm, question, directory, vote, attempts, prompts):
-    if vote["status"] != "observed":
-        return vote
     (attempt,) = attempts
+    require(attempt["attempt"] == 1)
+    if prompts:
+        require(prompts[0]["api_mode"] == "decision")
+        validate_request(arm, question, payload(directory, prompts[0]))
+    if vote["status"] != "observed":
+        require(vote["status"] == "unknown")
+        return vote
     key = vote["provider_attempt_id"]
     require(
         vote["attempt"] == attempt["attempt"] == 1
@@ -182,6 +194,8 @@ def project(arm, question, vote, opening, execution, writers):
             )
         )
     )
+    if veto and relation in (None, "new_topic"):
+        violation = violation or any(x["requested_work"] != "discuss" for x in fields)
     return dict(
         arm=arm,
         vote=vote,

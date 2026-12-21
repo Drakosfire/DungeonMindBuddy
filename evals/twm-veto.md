@@ -17,3 +17,5 @@ Both arms persist the submitted plan page. Neither exposes a page label in openi
 ## Recovery
 
 The pre-write reference is the serving release, #8211 when checked by CONVERSATION. Recheck at release. After a candidate write use forward recovery under [the deployment runbook](../Docs/Runbooks/RUNBOOK-buddy-production-deployment.md) and [the conversation design](../Docs/Design/DESIGN-unified-world-conversation.md). Apply the two-line removal from 6b0464d3 to 1ba2c625 on top of the then-serving source. Preserve all current readers, page admission, historical parent parsing and screen evidence. Verify retained messages, replay and effect links. The comparison control is a source reference only. No production rollback image has been tested here.
+
+The integration owner separately reported eight controlled saves on 6b0464d3 and byte-identical ordered records in a read-only transaction with 1ba2c625. That check did not exercise pending effects or an older serving image. Local recovery evidence only.

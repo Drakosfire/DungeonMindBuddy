@@ -134,3 +134,44 @@ def test_reject(fault):
         )
     with pytest.raises(ValueError):
         v.project(*args)
+
+
+def test_vetoed_proposal_in_writer_is_a_failure():
+    args = sample()
+    args[-1][0]["input"][0]["content"] = '{"requested_work":"write_current_page"}'
+    assert v.project(*args)["contract_mismatch"]
+
+
+def test_interrupted_without_votes_retains_prompt(tmp_path, monkeypatch):
+    from evals.think_with_me import world_projection as capture
+
+    opening = sample()[3]
+    writer = dict(
+        input=[
+            dict(
+                content=json.dumps(
+                    dict(requested_work="discuss", screen_at_send=v.SCREEN)
+                )
+            )
+        ]
+    )
+    prompts = [
+        dict(api_mode=mode, provider_attempt_id=str(i), payload_sha256="pin")
+        for i, mode in enumerate(("decision", "responses"))
+    ]
+
+    def payload(directory, prompt):
+        return opening if prompt == prompts[0] else writer
+
+    monkeypatch.setattr(v, "payload", payload)
+    monkeypatch.setattr(capture, "payload", payload)
+    unknown = dict(status="unknown")
+    attempts = [dict(attempt=1)]
+    vote = v.attach("candidate", "Question", tmp_path, unknown, attempts, prompts)
+    retained = capture.partial(tmp_path, vote, prompts, veto=True)
+    assert retained["interrupted"] and retained["vote"] == unknown
+    assert retained["requests"][1]["writer_context"] == {"screen_at_send": v.SCREEN}
+    with pytest.raises(ValueError):
+        v.attach("candidate", "changed", tmp_path, unknown, attempts, prompts)
+    with pytest.raises(ValueError):
+        v.attach("control", "Question", tmp_path, unknown, attempts, prompts)

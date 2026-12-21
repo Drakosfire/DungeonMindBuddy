@@ -93,7 +93,7 @@ def project(arm, question, vote, opening, execution, writers):
     )
 
 
-def partial(directory, vote, prompts):
+def partial(directory, vote, prompts, *, veto=False):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
     for prompt in prompts:
@@ -103,6 +103,17 @@ def partial(directory, vote, prompts):
         }
         if prompt["api_mode"] == "responses":
             frame = json.loads(body["input"][0]["content"])
+            if veto:
+                row["writer_context"] = {
+                    key: frame[key]
+                    for key in (
+                        "page_key",
+                        "screen_key",
+                        "screen_at_send",
+                        "creative_response",
+                    )
+                    if key in frame
+                }
             row.update(
                 {
                     k: frame.get(k)
@@ -148,7 +159,11 @@ def retain(directory, group, arm, record, *, veto=False):
                 immutable_save(
                     path,
                     "opening-evidence",
-                    dict(arm=arm, turn_id=tid, **partial(directory, vote, prompts)),
+                    dict(
+                        arm=arm,
+                        turn_id=tid,
+                        **partial(directory, vote, prompts, veto=veto),
+                    ),
                 )
                 continue
             if vote["status"] != "observed" or vote["attempt"] != 1:
