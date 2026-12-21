@@ -36,7 +36,7 @@ export function Spells({reading,raw,action}:{reading?:Reading;raw:string;
   const lines=(raw??'').split('\n').map(s=>s.trim()).filter(Boolean);
   if(!rows.length&&!lines.length)return null;
   const header=(line:string)=>/\b(Save DC|Attack) [+-]?\d+/.test(line);
-  return <section aria-label="Spells">
+  return <section className="sheet-spells" aria-label="Spells">
     <h3>Spells</h3>
     {lines.filter(header).map((line,i)=><small key={i}>{line}</small>)}
     {rows.length?rows.map(spell=>
