@@ -432,3 +432,265 @@ def test_empty_home_mount(tmp_path, monkeypatch):
         for label in ("app", "core"):
             assert (tmp_path / f"group-{i}-data" / (label + "-removed.json")).is_file()
     assert len(seen) == 2
+
+
+def test_home_wire_closes_on_budget(tmp_path, monkeypatch):
+    import asyncio
+    import httpx
+    import httpx2
+    from evals.creative_partner.home_wire import Wire, TARGETS, LIMIT
+
+    sent = []
+
+    async def fake(self, request):
+        sent.append(request.content)
+
+    for module in (httpx, httpx2):
+        monkeypatch.setattr(module.AsyncHTTPTransport, "handle_async_request", fake)
+
+    wire = Wire(tmp_path)
+    with pytest.raises(ValueError, match="budget"), wire.observe(), wire.turn("A1"):
+        for i in range(LIMIT + 1):
+            mod = (httpx2, httpx)[i % 2]
+            url, model = list(TARGETS.items())[i % 2]
+            req = mod.Request("POST", url, json=dict(model=model, number=i))
+            asyncio.run(mod.AsyncHTTPTransport().handle_async_request(req))
+    assert len(sent) == LIMIT
+    assert len(json.loads((tmp_path / "A1/requests.json").read_text())) == LIMIT
+
+
+def test_home_wire_rejects_unregistered_traffic(tmp_path):
+    import httpx
+    from evals.creative_partner.home_wire import Wire, TARGETS
+
+    url, model = next(iter(TARGETS.items()))
+    valid = httpx.Request("POST", url, json=dict(model=model))
+    with pytest.raises(ValueError):
+        Wire(tmp_path).accept(valid)
+    for i, bad in enumerate(
+        [
+            httpx.Request("POST", url, json=dict(model="other")),
+            httpx.Request("POST", url + "/elsewhere", json=dict(model=model)),
+            valid,
+        ]
+    ):
+        wire = Wire(tmp_path / str(i))
+        with pytest.raises(ValueError), wire.turn("A1"):
+            wire.accept(valid)
+            wire.accept(bad)
+        assert len(wire.requests) == 1
+
+
+def test_home_registration_contract():
+    from evals.creative_partner import home_run as runner
+    import os
+
+    if not os.environ.get("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("requires shared OverMind policy")
+    gate = runner.a.policy()
+    actual = dict(
+        writer="gpt-6-luna",
+        apps="app",
+        src="src",
+        controller="jev-1.14.0",
+        surface="home",
+        history="threads",
+        retrieval="empty",
+    )
+    frozen = dict(sends=28)
+    record, plan = runner.registration(gate, actual, frozen)
+    gate.validate(record, plan, actual, frozen)
+    with pytest.raises(ValueError, match="Frozen"):
+        gate.validate(record, plan, actual, dict(sends=29))
+    with pytest.raises(ValueError, match="Incorrect"):
+        gate.validate(record, plan, dict(actual, controller="other"), frozen)
+    with pytest.raises(ValueError, match="Inactive"):
+        gate.verify_measurements(gate.requirements(record, actual), dict(groups=18))
+
+
+def test_home_synthetic_turns(tmp_path, monkeypatch):
+    """Real worker, UI and reload, synthetic provider transports only."""
+    import os
+    from pathlib import Path
+    import httpx
+    import httpx2
+    from evals.creative_partner import home_run as runner
+
+    if not os.getenv("B01_TEST_TEMPLATES"):
+        pytest.skip("requires isolated Home lab")
+    for name in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY"):
+        monkeypatch.setenv(name, "synthetic-not-secret")
+    monkeypatch.setenv(runner.home_lab.APP_DSN, os.environ["B01_TEST_OWNER"])
+    monkeypatch.setenv(runner.home_lab.CORE_DSN, os.environ["B01_TEST_READER"])
+
+    async def decision(_, request):
+        questions = json.loads(request.content)["questions"]
+        answers = {}
+        for name, row in questions.items():
+            choice = {
+                "requested_work": "discuss",
+                "revision_reply": "new_topic",
+                "operation": "finish_retrieval",
+                "requested_result": "answer_in_chat",
+            }.get(name, "exclude")
+            assert choice in row["criteria"]
+            answers[name] = dict(
+                type="choice",
+                choice=choice,
+                confidence=1,
+                probabilities={k: float(k == choice) for k in row["criteria"]},
+            )
+        return httpx2.Response(
+            200,
+            request=request,
+            json=dict(
+                model="jev-1.14.0",
+                answers=answers,
+                usage=dict(input_tokens=31, output_tokens=7),
+            ),
+        )
+
+    async def writer(_, request):
+        text = json.dumps(
+            dict(
+                schema="dmb_surface_evidence_answer_v8",
+                answer_segments=[
+                    dict(kind="discussion", text="Synthetic fixture reply.")
+                ],
+                limitations=[],
+                requested_detail_gaps=[],
+            )
+        )
+        item = dict(
+            type="message",
+            id="msg_writer",
+            role="assistant",
+            status="completed",
+            content=[dict(type="output_text", text=text, annotations=[])],
+        )
+        result = dict(
+            id="resp_writer",
+            object="response",
+            created_at=1,
+            status="completed",
+            model="gpt-6-luna",
+            service_tier="fast",
+            output=[item],
+            usage=dict(
+                input_tokens=600,
+                output_tokens=100,
+                total_tokens=700,
+                input_tokens_details=dict(cached_tokens=400),
+                output_tokens_details=dict(reasoning_tokens=60),
+            ),
+        )
+        if not json.loads(request.content).get("stream"):
+            return httpx.Response(200, request=request, json=result)
+        frames = [
+            dict(
+                type="response.output_item.added",
+                output_index=0,
+                item=dict(item, status="in_progress", content=[]),
+            ),
+            dict(
+                type="response.output_text.delta",
+                item_id=item["id"],
+                output_index=0,
+                content_index=0,
+                delta=text,
+            ),
+            dict(type="response.completed", response=result),
+        ]
+        data = "".join(
+            "data: " + json.dumps(dict(frame, sequence_number=i)) + "\n\n"
+            for i, frame in enumerate(frames)
+        )
+        return httpx.Response(
+            200,
+            request=request,
+            headers={"content-type": "text/event-stream"},
+            content=data,
+        )
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", decision)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", writer)
+    wire = runner.home_wire.Wire(tmp_path / "wire")
+    group = runner.home.schedule()[-2]
+    root = tmp_path / "story"
+    with (
+        wire.observe(),
+        runner.pi_capture.bind_workers(expected_scheduler=runner.SCHEDULER),
+        runner.home_lab.open_group(
+            json.loads(os.environ["B01_TEST_TEMPLATES"]),
+            Path(os.environ["B01_TEST_BUNDLE"]),
+            root,
+            group,
+            set(),
+        ) as session,
+    ):
+        history, events, requests = runner.capture(session, root, group, wire)
+    assert len(history["turns"]) == len(events) == len(requests) == 6
+    assert all(not row["hard"] for row in events)
+
+
+def test_home_same_model_wire_order_and_digest():
+    from evals.creative_partner.home_wire import verify
+
+    rows = [dict(model="m", sha256=k) for k in ("abc", "def")]
+    calls = {
+        k: dict(
+            model="m", outcomes=["authorized", "response_received", "response_received"]
+        )
+        for k in ("1", "2")
+    }
+    events = [
+        dict(kind="prompt_reference", provider_attempt_id=k, payload_sha256=v)
+        for k, v in zip(calls, ("abc", "def"), strict=True)
+    ]
+    assert [r["attempt"] for r in verify(rows, calls, events)] == ["1", "2"]
+    with pytest.raises(ValueError, match="digest"):
+        verify(rows[::-1], calls, events)
+    with pytest.raises(ValueError):
+        verify(rows, calls, events[:1])
+
+
+def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from evals.creative_partner import home_run as runner
+
+    wire = SimpleNamespace(folder=tmp_path, turn=lambda key: nullcontext())
+    mount = SimpleNamespace(journal=SimpleNamespace(capture=lambda path: nullcontext()))
+    started = []
+
+    def record(session, root, group):
+        for key in group:
+            with session[0].journal.capture(root / key):
+                started.append(key)
+
+    data = {
+        "request": {},
+        "browser": {"submission": {}},
+        "provider-calls": {"1": {"model": "m"}},
+        "requests": [{"model": "m", "sha256": "changed"}],
+        "context-trace": {
+            "body": {
+                "attempts": [
+                    {
+                        "observations": [
+                            dict(
+                                kind="prompt_reference",
+                                provider_attempt_id="1",
+                                payload_sha256="original",
+                            )
+                        ]
+                    }
+                ]
+            }
+        },
+    }
+    monkeypatch.setattr(runner.home, "record", record)
+    monkeypatch.setattr(runner, "load", lambda path, name: data[name])
+    with pytest.raises(ValueError, match="digest"):
+        runner.capture((mount,), tmp_path, ["first", "second"], wire)
+    assert started == ["first"]
