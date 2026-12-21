@@ -32,16 +32,7 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
     workflow = yaml.load((ci.ROOT / ".github/workflows/test-inventory.yml").read_text(), Loader=yaml.BaseLoader)
     paths = workflow["on"]["pull_request"]["paths"]
     assert {"ci/contracts.json", "apps/live-control-ui/src/agentInteraction/**",
-            "apps/live-control-ui/src/LocalWorkspace.tsx", "apps/live-control-ui/src/BuddyApp.tsx",
-            "apps/live-control-ui/src/App.tsx", "apps/live-control-ui/src/App.test.tsx",
-            "apps/live-control-ui/src/App.guestEntry.test.tsx", "apps/live-control-ui/src/App.sessionStartup.test.tsx",
-            "apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx",
-            "apps/live-control-ui/src/selectedWorld/SelectedWorldContext.tsx"} <= set(paths)
-    assert {
-        "apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx",
-        "apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx",
-        "apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx",
-    } <= set(paths)
+            "apps/live-control-ui/src/**/*.ts", "apps/live-control-ui/src/**/*.tsx"} <= set(paths)
     checks = workflow["jobs"]["frontend-discovery"]["steps"]
     assert any(step.get("run") == "python scripts/ci_contract.py run world-conversation-ui" for step in checks)
     catalog = ci.contracts()
@@ -72,6 +63,7 @@ def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(mon
         "src/App.test.tsx", "src/App.guestEntry.test.tsx", "src/App.sessionStartup.test.tsx",
         "src/selectedWorld/WorldOwnerApp.integration.test.tsx",
         "src/agentInteraction/WorldConversationShell.test.tsx",
+        "src/agentInteraction/conversationOwnership.test.ts",
         "src/agentInteraction/WorldConversationSession.test.tsx",
         "src/agentInteraction/conversationController.test.tsx",
         "src/agentInteraction/conversationComposerDrafts.test.tsx",

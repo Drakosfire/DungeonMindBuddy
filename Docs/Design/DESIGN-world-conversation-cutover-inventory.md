@@ -647,6 +647,22 @@ The same suite runs both Send and Enter through Build, both Adventure contexts, 
 
 With storage available, the reload check restores three distinct unsent drafts from the Adventure document and two registrations that reuse the same instance on different routes. The host and recovery reader share `registeredDraftKey`. Unrecognized and foreign data remains untouched.
 
-**Disposable regression checks on 2026-12-19.** With the replacement mounted in `WorldWorkspaceLayout`, the ten independent discussion cases passed. In fresh test copies, removing the conversation slot failed all ten at textbox discovery. Requiring a draft reader before accepting input failed all ten at composer clearing. Injecting an unrelated registration alert failed all ten at the unsolicited warning assertion. No product conditions or flags were added. Repeat these checks after the production switch.
+**Disposable regression checks on 2026-12-19.** With the replacement mounted in `WorldWorkspaceLayout`, the ten independent discussion cases passed. In fresh test copies, removing the conversation slot failed all ten at textbox discovery. Requiring a draft reader before accepting input failed all ten at composer clearing. Injecting an unrelated registration alert failed all ten at the unsolicited warning assertion. No product conditions or flags were added. See the [post-cutover checks](#c4--ownership-after-cutover) below.
 
 The suite simulates authorization, registered work, editor contents and HTTP responses. It checks input across a mid-stream change, reload, an inaccessible editor, lazy draft reads, replacement of an editor, scope retirement and exact lookup after a dropped terminal frame. It cannot establish live model continuity, real editor behavior, effect permissions or production readiness. The replacement still needs saved-domain routing, result presentation, full lifecycle controls and dock placement before the serving switch.
+
+
+### C4 · Ownership after cutover
+
+The [World conversation job](../../.github/workflows/test-inventory.yml) covers TypeScript and TSX changes anywhere in the UI source tree, including a new page with no previous registration. Its [ownership test](../../apps/live-control-ui/src/agentInteraction/conversationOwnership.test.ts) reads the application TypeScript project. It limits imports of the personal conversation owner, controller factory, composer, recovery and transport to their existing callers. Registration helpers and type references stay available to workspaces. Existing guest transport callers are explicit. The check covers literal imports, re-exports and the literal turn path. Computed paths and incorrect behavior inside an allowed caller still need runtime checks.
+
+**Disposable checks against production source** `6831a2700247` **from [#8227](https://github.com/Drakosfire/DungeonMindBuddy/pull/8227).** In an archive of that UI, add only the new ownership test. The import check and all ten [independent discussion cases](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) passed. Those cases use Enter and Send across Build, the Adventure document, its active session, a workspace awaiting admission and the registered Atlas fixture. Each following change was applied alone and then removed.
+
+| Injected change | Detection |
+| --- | --- |
+| Add a new Atlas page importing `postSavedDiscussion` as `submit` without mounting it | Ownership check named the file, line and original export |
+| Require `origin.saved` in the form submit handler | 10/10 failed because the input kept the unsubmitted question |
+| Call `owner.accept` twice for one gesture | 10/10 failed on duplicate user rows |
+| Emit an editor prerequisite status alongside the registered conversation | 10/10 failed on the extra status |
+
+The mounted tests use controlled delivery. They prove detection of these regressions. [Signed-in production](../Reports/REPORT-conversation-first-production.md) and [creative assessment](../../evals/think_with_me/screen-action-pair-2026-12-20.md) remain separate evidence.
