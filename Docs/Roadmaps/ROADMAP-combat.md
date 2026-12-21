@@ -30,7 +30,17 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | --- | --- | --- |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
-| Later · design needed | Reusable World definitions and reviewed Rules Ingestion mappings | Demonstrate a versioned manual and book-backed definition producing equivalent prompts with citations, GM overrides and safe handling of unsupported mechanics |
+| RB1–RB2 · offline | [Reviewed rule definitions](#rules-bridge-delivery-goal) | Verify a cited ability and its creature with an offline contract. Keep live execution separate. |
+
+### Rules bridge delivery goal
+
+Deliver RB1 and RB2 together in [RulesIngestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Roadmaps/ROADMAP-SRD-Rules-Ingestion.md). A GM should eventually be able to open a pinned sheet in Combat, choose a summon, name it and preview its companion row. These slices establish the evidence and calculation contract only.
+
+1. **RB1.** Validate a versioned, closed data format for source references, typed inputs, bounded arithmetic, choices, creature properties, controller and timing relationships and end conditions. Reject unsupported instructions and missing evidence. Exercise an unrelated synthetic example with the same reader. No model, game routing, campaign identifiers or executable source text.
+2. **RB2.** Independently check the 2024 PHB Summon Fey and Fey Spirit definitions against the book. Pin both owners and their relationship. Reproduce a level 3 cast with attack +7, save DC 15 and proficiency +3. Expect AC 15, HP 30, one +7 attack for 2d6+6, and movement and mood effects. Test higher levels, all choices, invalid inputs, source drift, concentration, ordering and termination. Keep private sources local.
+3. **Exit.** The same offline verifier validates both examples. Document review findings, corrections and residual gaps. A successful check confers no authority to write a graph or change an encounter.
+
+Precision L remains the reviewed SRD retrieval baseline. This PHB case does not change retrieval or infer executable links from search hits. Follow the [graph admission decision](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md). RB3 binds typed sheet facts. RB4 plans and validates a derived encounter-local statblock. RB5 owns confirmed casting, time subscriptions and C1/C2 integration. RB6 checks portability with a second real summon and another ruleset. Slot consumption and permanent World publication remain separate.
 
 ### Companion delivery goal · C1 and C2 shipped
 
