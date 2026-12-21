@@ -3,10 +3,10 @@ document_id: dmb-plan-command-board-combat-statblock-generator-roadmap
 title: Command Board Combat + Statblock Generator Roadmap
 document_class: plan
 plan_kind: product_roadmap
-status: active
-version: 1.0
+status: superseded
+version: 1.1
 created_at: "2026-06-07T00:00:00Z"
-last_updated_at: "2026-06-07T00:00:00Z"
+last_updated_at: "2026-12-20T00:00:00Z"
 related_design:
   - Docs/Design/DESIGN-command-board-combat-statblock-generator-integration.md
 reference_merge:
@@ -14,6 +14,8 @@ reference_merge:
 ---
 
 # Command Board Combat + Statblock Generator Roadmap
+
+**Historical proposal.** See the [Combat surface roadmap](../Roadmaps/ROADMAP-combat.md) for current delivery status and the disposition of these tracks.
 
 ## 0. Product destination
 
