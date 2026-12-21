@@ -20,6 +20,33 @@ Every PR must advance the shared conversation, its verification or its productio
 
 ## Release assessment
 
+### World page and reply intent
+
+**Hold the combined change.** [Buddy #8177](https://github.com/Drakosfire/DungeonMindBuddy/pull/8177) and [OverMind #167](https://github.com/Drakosfire/DungeonOverMind/pull/167) registered one comparison of the [control](https://github.com/Drakosfire/DungeonMindBuddy/commit/6ec4ee737049acbb6e83b6c38b1fe7f940b3cd62) and [candidate](https://github.com/Drakosfire/DungeonMindBuddy/commit/e90762616019e17f367d716ac0b0f95401c72ed6). Both used the same World UI. The candidate activated [reply intent](https://github.com/Drakosfire/DungeonMindBuddy/pull/8174) and [page identity at Send](https://github.com/Drakosfire/DungeonMindBuddy/pull/8179) together. The comparison cannot isolate their individual effects.
+
+| Observed measure | Control | Candidate |
+|---|---:|---:|
+| Unassisted first attempts delivered | 20/20 | 20/20 |
+| Continuous conversation | 5/10 | 7/10 |
+| Independent prompts | 9/10 | 8/10 |
+| Contrast pairs | 4/5 | 4/5 |
+| Delivery vetoes | 0 | 0 |
+| Provider calls | 48 | 43 |
+| Total tokens | 75,747 | 66,889 |
+| Median visible completion | 2,408 ms | 2,220 ms |
+
+**The apparent savings depend on missed work.** At A04 the control used six calls and 14,200 tokens. The candidate used two calls and 3,662 tokens. This single missed lookup accounts for four of the five fewer calls and 10,538 fewer tokens, exceeding the 8,858-token reduction across the run. The other 19 turns used 61,547 tokens on the control and 63,227 on the candidate. Across the 12 turns both passed, each used 26 calls. Median visible completion was 2,228 ms on the control and 2,259 ms on the candidate, rounded to milliseconds. These descriptive subsets do not change the score. Billing was unavailable.
+
+Two blind reviews and a third adjudication resolved all scores. Neither arm changed protected content. Both first fell short at A03, where Buddy omitted a concrete design decision for the GM. The candidate kept the correction in chat at A06, preserved it through reload at A07 and improved the encounter at A09. At A04, it read only the saved Adventure when the GM asked to check their notes. The control reopened the ledger. Both verified the ledger in the independent B04 case. The candidate missed the mechanism again in the A10 recap. B09 still lacked a timing recommendation.
+
+**Scope conflict.** B10 requires preserving the original card in an explicit proposal. The candidate dropped the existing text. The [capability backlog](../../Backlog.md#conversation-capability-gaps) owns this gap. It counts against the required five contrast pairs. Keep the gate and the conversation-only scope. A04 independently prevents the required ten-turn pass.
+
+**Remaining shared work.** A conversation must distinguish the screen the GM is viewing from the World records needed to answer, keep corrections through reload and give useful advice. Check these boundaries across pages without hardcoding user language. The local operator could not exercise the signed-in passage offer. The live mobile correction, implied creative request and page-orientation follow-ups remain unverified on the candidate. No sealed cases, real GM assessment or production activation were used for this comparison.
+
+[Release draft #8182](https://github.com/Drakosfire/DungeonMindBuddy/pull/8182) records the forward recovery checks. The serving branch advanced separately in [#8183](https://github.com/Drakosfire/DungeonMindBuddy/pull/8183). A future release must start from the verified serving parent. If it writes the new turn fields, follow [forward-only activation](../Runbooks/RUNBOOK-buddy-actions-cutover.md#forward-only-activation-on-the-current-app-schema). An older reader displayed the transcripts but could not reconstruct the context for the next question.
+
+### Earlier host comparison
+
 **Creative qualification remains on hold.** On 2026-12-20 the [registered comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/8155) completed on the local operator account. Both versions answered all 20 requests on the first attempt, including the ten-turn conversation with a reload before A07. Neither required assistance. The earlier stopped comparisons remain separate.
 
 | Observed measure | [Control](https://github.com/Drakosfire/DungeonMindBuddy/commit/cb09613931e876e43a1d717afc23191b38bedd94) | [Candidate](https://github.com/Drakosfire/DungeonMindBuddy/commit/fc8928e533821996445529e584d71b8c8508b840) |
@@ -38,7 +65,7 @@ Two independent Codex reviewers scored the anonymized replies. A third resolved 
 
 **Shared conversation quality still falls short.** A03 gave the GM no concrete design decision. The hidden rescue motive survived the A07 reload. A08 brought back a floor collapse the GM ruled out. A09 repeated that hazard and left the creature’s behavior after the rescue unexplained. B09 asked for context instead of recommending when to introduce the threat. Checks of the writer inputs for A08 and A09 confirmed that the floor constraint and the corrected rescue motive reached the writer. A09 also received the crawl request. Reload retained the conversation. The replies still failed to follow it consistently.
 
-The [production journey](../Reports/REPORT-conversation-first-production.md#signed-in-journey) demonstrates continuity and saved delivery for this case. The earlier comparison used a local operator and different source pins. It remains the evidence for creative scoring.
+The [production journey](../Reports/REPORT-conversation-first-production.md#signed-in-journey) demonstrates continuity and saved delivery for this case. Keep the results of these two local operator comparisons separate from each other and from the signed-in production evidence.
 
 ## G0 · A GM can always talk to Buddy
 
