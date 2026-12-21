@@ -401,7 +401,7 @@ def option_limit(options):
     return 1
 
 
-def observe(session, dest, history, request, answer, turn, visible, trace):
+def observe(session, dest, history, request, answer, turn, visible, trace, *, creative_partner=False):
     mount, client, route, process = session
     thread = history["active_conversation_id"]
     key = request["turn_id"]
@@ -419,7 +419,8 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
         from .interrupted import projection, verify, world_history
 
         projection(visible, turn, mount.arm, world_host=uses_world(mount))
-        inventory = verify(dest, turn, max_reviews=review_limit(mount))
+        inventory = verify(dest, turn, max_reviews=review_limit(mount),
+                           creative_partner=creative_partner)
         if uses_world(mount):
             active = active_messages(client, route)
             immutable_save(dest, "interrupted-world", active)

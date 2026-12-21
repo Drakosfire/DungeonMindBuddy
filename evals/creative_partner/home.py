@@ -62,7 +62,7 @@ def record(session, directory, group):
     if mount.arm != "candidate" or list(mount.journey.steps.values()) != expected:
         raise ValueError("Wrong mounted schedule")
     prefix = Prefix(directory, group)
-    turns.record_group(session, prefix, directory)
+    turns.record_group(session, prefix, directory, creative_partner=True)
     if not prefix.closed:
         raise ValueError("Incomplete group")
     return tuple(prefix.attempts)

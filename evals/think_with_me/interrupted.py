@@ -55,10 +55,16 @@ def terminal(path, turn):
         raise ValueError("Unrecognized interrupted delivery")
 
 
-def verify(path, turn, *, max_reviews=1):
+def verify(path, turn, *, max_reviews=1, creative_partner=False):
     from .c3_capture import calls
     from .turns import pin
 
+    if creative_partner:
+        from evals.creative_partner.home import schedule
+
+        prompts = dict(item for group in schedule() for item in group)
+    else:
+        prompts = messages()
     terminal(path, turn)
     request = load(path, "request")
     before, after = (load(path, "history-" + name) for name in ("before", "after"))
@@ -81,7 +87,7 @@ def verify(path, turn, *, max_reviews=1):
         or request["owner_scope"]["world_id"] != world
         or before["active_conversation_id"] != thread
         or before["world_id"] != world
-        or request["message"] != messages()[path.name]
+        or request["message"] != prompts[path.name]
         or turn["user_text"] != request["message"]
         or turn["assistant_text"] is not None
         or turn["lifecycle_status"] != "interrupted"

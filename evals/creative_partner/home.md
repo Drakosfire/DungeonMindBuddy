@@ -28,3 +28,8 @@ writer and the 99-Send suite unchanged.
 
 Run the repository's managed Python test command on tests/test_creative_partner.py
 for synthetic projection tests. They do not establish browser delivery.
+
+Interruption verification explicitly selects the frozen Creative Partner
+messages during both initial capture and final group closure. The default
+verifier still accepts only the original Think With Me IDs. Include
+tests/test_twm_interruption.py in the offline checks for both contracts.
