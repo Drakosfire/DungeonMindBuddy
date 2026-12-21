@@ -59,7 +59,7 @@ def test_complete_family_scorecards():
     assert sum(len(card["history"]) for card in reports.values()) == 153
     assert sum(len(card["registrations"]) for card in reports.values()) == 50
     suites = {row["id"]: row for card in reports.values() for row in card["suites"]}
-    assert len(suites) == 41
+    assert len(suites) == 42
     assert {key for key, row in suites.items() if "metrics" in row} == {
         "partner",
         "paired",
@@ -91,3 +91,22 @@ def test_drift_and_missing_evidence(monkeypatch):
     monkeypatch.setitem(sc.PINS, sc.PAIRED, "bad")
     with pytest.raises(ValueError, match="changed evidence"):
         sc.cards()
+
+
+def test_meat_mind_user_messages_only():
+    from hashlib import sha256
+    import json
+    import re
+
+    source = (catalog.EVALS / "meat-mind-brainstorm-gold.md").read_text()
+    prompts = re.findall(r"^## [1-6] · [^\n]+\n\n((?:> [^\n]+\n)+)", source, re.M)
+    assert len(prompts) == 6
+    data = (catalog.EVALS / "families/meat-mind-v1.jsonl").read_bytes()
+    assert (
+        sha256(data).hexdigest()
+        == "53bcb56b83bf1c06afcbbb5f3561472c1727f61faf2bbc1059da9b7795aab0ab"
+    )
+    assert [json.loads(line) for line in data.splitlines()] == [
+        dict(role="user", content="\n".join(line[2:] for line in block.splitlines()))
+        for block in prompts
+    ]
