@@ -346,6 +346,9 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        from .native_retrieval import NativeRetrievalSelectedV1
+        if any(type(event) is NativeRetrievalSelectedV1 and event.creative_response for event in execution.events):
+            frame["requested_result"] = "develop_in_chat"
         if "build_suggestion" in keys:
             from .build_reservation import BuildReservation
             placement = work_proof["build_suggestion"]
