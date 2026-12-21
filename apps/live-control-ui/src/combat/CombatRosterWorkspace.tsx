@@ -1,3 +1,4 @@
+import {CombatPlayerSheet} from "../players/CombatPlayerSheet";
 import {CombatSheetNavigation, type SheetPosition} from './CombatSheetNavigation';
 import {useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
@@ -15,7 +16,8 @@ export type CombatProjectionControl = {
 };
 
 /** The caller keys this workspace by the full World/encounter/run scope. */
-export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+export function CombatRosterWorkspace({playerWorld, draft, renderRow, corpusScope, footer, visibilityKey, undo}: {
+  playerWorld?: string;
   visibilityKey?: string;
   undo?: ReactNode;
   footer?: ReactNode;
@@ -41,7 +43,8 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer, vi
   const sourceKey = sourceId ? JSON.stringify([worldId, encounterId, actorId, sourceId, digest]) : null;
   const [corpus, setCorpus] = useState<{key: string; markdown?: string; error?: string} | null>(null);
   const currentCorpus = corpus?.key === sourceKey ? corpus : null;
-  const hasSource = Boolean(snapshot || sourceId);
+  const pin = playerWorld && selected?.player_sheet;
+  const hasSource = Boolean(snapshot || sourceId || pin);
   useEffect(() => {
     if (!worldId || !encounterId || !actorId || !sourceId || !digest || !sourceKey) return;
     const controller = new AbortController();
@@ -90,10 +93,11 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer, vi
       {controls}
     </CombatSheetNavigation>}
     <header>
-      <div><strong>{selected.name}</strong><p>{snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
+      <div><strong>{selected.name}</strong><p>{pin ? 'Player sheet v'+pin.revision : snapshot ? 'Exact saved statblock' : 'Original corpus sheet'} · tracker edits stay separate</p></div>
       {!snapshot && controls}
     </header>
-    {snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
+    {pin && playerWorld ? <CombatPlayerSheet key={JSON.stringify([playerWorld,actorId,pin])} world={playerWorld} pin={pin}/>
+      : snapshot ? <CombatSavedStatblock revision={snapshot.resource} chrome="campaign" />
       : currentCorpus?.error ? <p role="alert">{currentCorpus.error}</p>
       : currentCorpus?.markdown !== undefined ? <div className="combat-corpus-paper"><MarkdownDocumentReader markdown={currentCorpus.markdown}/></div>
       : <p role="status">Opening the original corpus sheet…</p>}
@@ -115,7 +119,7 @@ export function CombatRosterWorkspace({draft, renderRow, corpusScope, footer, vi
       <CombatRosterTable visibilityKey={visibilityKey} undo={undo} footer={footer} draft={draft}
         renderRow={(entity, hidden) => renderRow(entity, {
           hidden,
-          available: Boolean(entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
+          available: Boolean((playerWorld && entity.player_sheet) || entity.mechanics_snapshot || (corpusScope && hasCorpusSheet(entity))),
           selected: entity.id === selected?.id && hasSource, regionId,
           open: trigger => {
             if (selection?.id !== entity.id) setCorpus(null);
