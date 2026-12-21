@@ -97,7 +97,30 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     )
 
 
-def partial(directory, vote, prompts, *, veto=False):
+def response_roles(prompts, summary, *, registered_reads):
+    """Partition only after fresh Pi replay has verified schemas, bytes and offers."""
+    reviews = summary.get(
+        "review_provider_attempt_ids", None if registered_reads else []
+    )
+    writers = summary.get("writer_provider_attempt_ids")
+    if (
+        not isinstance(reviews, list)
+        or len(reviews) > int(registered_reads)
+        or not isinstance(writers, list)
+    ):
+        raise ValueError("Missing or unexpected Pi response roles")
+    ids = reviews + writers
+    seen = [p["provider_attempt_id"] for p in prompts if p["api_mode"] == "responses"]
+    if (
+        any(not isinstance(key, str) or not key.strip() for key in ids)
+        or len(set(ids)) != len(ids)
+        or ids != seen
+    ):
+        raise ValueError("Unbound or out-of-order Pi responses")
+    return {key: "review" if key in reviews else "writer" for key in ids}
+
+
+def partial(directory, vote, prompts, *, veto=False, roles=None):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
     for prompt in prompts:
@@ -106,6 +129,11 @@ def partial(directory, vote, prompts, *, veto=False):
             k: prompt[k] for k in ("api_mode", "provider_attempt_id", "payload_sha256")
         }
         if prompt["api_mode"] == "responses":
+            if roles is not None:
+                row["response_role"] = roles[prompt["provider_attempt_id"]]
+                if row["response_role"] == "review":
+                    requests.append(row)
+                    continue
             frame = json.loads(body["input"][0]["content"])
             if veto:
                 row["writer_context"] = {
@@ -154,6 +182,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
+            roles = None
             projector = project
             if veto:
                 from . import veto_projection
@@ -170,6 +199,12 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                     "control", question, directory, vote, attempts, prompts
                 )
                 summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
+                if pi_options is not None:
+                    roles = response_roles(
+                        prompts,
+                        summary,
+                        registered_reads=pi_options.get("registered_reads", False),
+                    )
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,
@@ -177,7 +212,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                     dict(
                         arm=arm,
                         turn_id=tid,
-                        **partial(directory, vote, prompts, veto=veto),
+                        **partial(directory, vote, prompts, veto=veto, roles=roles),
                     ),
                 )
                 continue
@@ -190,7 +225,10 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 and p["api_mode"] == "decision"
             ]
             writers = [
-                payload(directory, p) for p in prompts if p["api_mode"] == "responses"
+                payload(directory, p)
+                for p in prompts
+                if p["api_mode"] == "responses"
+                and (roles is None or roles[p["provider_attempt_id"]] == "writer")
             ]
             (row,) = conn.execute(
                 """
@@ -208,6 +246,16 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 writers,
                 **({"pi_summary": summary} if pi else {}),
             )
+            if roles is not None:
+                result["response_roles"] = [
+                    dict(
+                        role=roles[p["provider_attempt_id"]],
+                        provider_attempt_id=p["provider_attempt_id"],
+                        payload_sha256=p["payload_sha256"],
+                    )
+                    for p in prompts
+                    if p["api_mode"] == "responses"
+                ]
             if pi:
                 pi_pair.check_revision(path, summary, result["revision_relation"])
             immutable_save(path, "opening-evidence", dict(result, turn_id=tid))

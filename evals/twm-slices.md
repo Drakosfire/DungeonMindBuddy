@@ -71,3 +71,9 @@ next choice, writer input and persisted outcome separately. Preserve interrupted
 prefixes without awarding delivery. Use the observer's typed proof in addition
 to source and effect journals. Never infer attention from evidence availability.
 No hosted, sealed or supplemental cases are included.
+
+For registered reads the observer must supply review_provider_attempt_ids
+(zero or one) and writer_provider_attempt_ids, even on interruption. After
+replay, match their concatenation exactly to ordered Responses witnesses.
+Keep the review ID and digest separate from writer frames. A subsequent
+decision is still a ballot. A review alone earns no delivery credit.

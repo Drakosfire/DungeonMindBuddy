@@ -348,3 +348,116 @@ def test_unrelated_local_overlay_is_rejected(monkeypatch):
     )
     with pytest.raises(ValueError, match="overlay"):
         s.inspect_pair(None, {}, "control")
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
+    from contextlib import nullcontext
+    import json
+    from evals.think_with_me import veto_projection
+    from evals.think_with_me import world_projection as w
+
+    rows = [("decision", "open"), ("responses", "review"), ("decision", "next")]
+    if not interrupted:
+        rows.append(("responses", "writer"))
+    prompts = [
+        dict(
+            kind="prompt_reference",
+            api_mode=m,
+            provider_attempt_id=k,
+            payload_sha256=k + "-hash",
+        )
+        for m, k in rows
+    ]
+    turn = dict(
+        turn_id="turn",
+        user_text="question",
+        lifecycle_status="interrupted" if interrupted else "completed",
+    )
+    saved = {
+        "request": {},
+        "history-after": dict(turns=[turn], active_conversation_id="thread"),
+        "context-trace": dict(body=dict(attempts=[dict(observations=prompts)])),
+    }
+    summary = dict(
+        review_provider_attempt_ids=["review"],
+        writer_provider_attempt_ids=[] if interrupted else ["writer"],
+    )
+    monkeypatch.setattr(w, "load", lambda path, name: saved[name])
+    monkeypatch.setenv(w.APP_DSN, "offline")
+    conn = SimpleNamespace(
+        execute=lambda *a: SimpleNamespace(fetchall=lambda: [dict(execution={})])
+    )
+    monkeypatch.setattr(w, "readonly", lambda _: nullcontext(conn))
+    monkeypatch.setattr(
+        w.workflow,
+        "first_requested_work",
+        lambda _: dict(status="observed", provider_attempt_id="open", attempt=1),
+    )
+    monkeypatch.setattr(veto_projection, "attach", lambda *a: a[3])
+    monkeypatch.setattr(pair, "replay", lambda *a, **kw: summary)
+    monkeypatch.setattr(pair, "check_revision", lambda *a: None)
+    # A review has no writer frame. Parsing it as a writer would fail.
+    monkeypatch.setattr(w, "payload", lambda d, p: dict(kind=p["provider_attempt_id"]))
+    monkeypatch.setattr(
+        w, "project", lambda *a, **kw: dict(writers=a[5], revision_relation=None)
+    )
+    w.retain(
+        tmp_path,
+        [("A04", "question")],
+        "candidate",
+        dict(world="world"),
+        pi=True,
+        pi_options=dict(projection=True, registered_reads=True),
+    )
+    output = json.loads((tmp_path / "A04/opening-evidence.json").read_bytes())
+    if interrupted:
+        assert output["interrupted"] and "writers" not in output
+        assert output["requests"][1]["response_role"] == "review"
+        assert "requested_work" not in output["requests"][1]
+        assert output["requests"][2]["provider_attempt_id"] == "next"
+    else:
+        assert output["writers"] == [{"kind": "writer"}]
+        assert [(r["role"], r["payload_sha256"]) for r in output["response_roles"]] == [
+            ("review", "review-hash"),
+            ("writer", "writer-hash"),
+        ]
+
+
+@pytest.mark.parametrize(
+    "reviews,writers",
+    [
+        (["r"], ["r"]),
+        (["r"], []),
+        (["w"], ["r"]),
+        (["r", "w"], []),
+        (["r"], ["x"]),
+        (None, ["w"]),
+    ],
+)
+def test_unbound_response_roles(reviews, writers):
+    prompts = [dict(api_mode="responses", provider_attempt_id=k) for k in ("r", "w")]
+    with pytest.raises(ValueError):
+        world_projection.response_roles(
+            prompts,
+            dict(
+                review_provider_attempt_ids=reviews, writer_provider_attempt_ids=writers
+            ),
+            registered_reads=True,
+        )
+
+
+def test_legacy_response_roles():
+    prompts = [dict(api_mode="responses", provider_attempt_id="w")]
+    summary = dict(writer_provider_attempt_ids=["w"])
+    assert world_projection.response_roles(
+        prompts, summary, registered_reads=False
+    ) == {"w": "writer"}
+    with pytest.raises(ValueError):
+        world_projection.response_roles(prompts, summary, registered_reads=True)
+    with pytest.raises(ValueError):
+        world_projection.response_roles(
+            prompts,
+            dict(review_provider_attempt_ids=["w"], writer_provider_attempt_ids=[]),
+            registered_reads=False,
+        )
