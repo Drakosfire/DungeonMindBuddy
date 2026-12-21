@@ -386,7 +386,18 @@ class PlanJevDispatch:
         menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
         reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
         proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
-        return menu, reads, proposals
+        from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
+        actions = []
+        pending = getattr(getattr(self.adapter.request, "_admission", None), "question_capability", None)
+        for capability in CAPABILITIES.values():
+            if not capability.atomic:
+                continue
+            for label in (capability.key, capability.preview_key if capability.proposal_type else None):
+                if label and label in menu:
+                    actions.append(dict(work=label, owner=capability.key))
+            if pending == capability.key:
+                actions.append(dict(work=None, owner=capability.key))
+        return menu, reads, proposals, actions
 
     def world_observation(self):
         """Expose the exact model-safe ballot, never its authority or private handles."""

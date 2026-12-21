@@ -220,16 +220,19 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
             return binding, False
 
 
-async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place):
+async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke):
     """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
     opening = rounds.current
-    menu, reads, proposals = opening.world_menu()
+    menu, reads, proposals, actions = opening.world_menu()
     messages = _messages(dialogue, adapter.request.message)
     basis = [messages, menu, reads]
     options = dict(phase="world", messages=messages, menu=menu, reads=reads)
     if proposals:
         options["proposals"] = proposals
         basis.append(proposals)
+    if actions:
+        options['actions'] = actions
+        basis.append(actions)
     start = _encode(options)
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
@@ -246,6 +249,14 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 raise PiUnavailable("Unbound World decision")
             revision = getattr(event, "revision_response", None)
             choice = dict(work=work, revision=revision is not None and revision.relation != "new_topic")
+            tool = next((a for a in actions if a["work"] == work), None)
+            owner = selected(event)
+            if owner and owner.atomic and not tool:
+                raise PiUnavailable("Missing World tool registration")
+            if tool and (choice["revision"] or not owner or selected(event, work=work) is not owner
+                         or owner.key != tool["owner"]
+                         or not callable(invoke)):
+                raise PiUnavailable("World tool differs from its admitted owner")
         except BaseException as exc:
             _stop(worker, exc)
             raise
@@ -258,7 +269,34 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 binding = _bind(binding, {"conversation": messages[:-1]})
             terminal_request = "place" if proposal else "context"
             request = "read" if work in reads or (placement and placement["source"]) else terminal_request
-            worker.reply(choice, request if ordinary else "handoff", binding)
+            worker.reply(choice, "action" if tool else request if ordinary else "handoff", binding)
+        if tool:
+            try:
+                await rounds.close()
+                # Synchronous transaction owners may run their own provider I/O.
+                # The existing Pi invocation remains the sole agent during that call.
+                with measure("pi_world_action"):
+                    await asyncio.sleep(0)  # Honour a pending cancellation before submitting work.
+                    task = asyncio.create_task(asyncio.to_thread(invoke, event, receipt=True))
+                    cancelled = None
+                    # The transaction cannot be detached or killed by cancelling its waiter.
+                    # Keep the lease through settlement, even on repeated cancellation.
+                    while not task.done():
+                        try:
+                            await asyncio.shield(task)
+                        except asyncio.CancelledError as exc:
+                            cancelled = exc
+                    receipt = task.result()
+                if (receipt.outcome not in ("question", "committed", "declined")
+                        or receipt.turn.status != "completed"):
+                    raise PiUnavailable("Unsettled World tool result")
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            _acknowledge(worker, dict(owner=tool["owner"], outcome=receipt.outcome), measure)
+            if cancelled is not None:
+                raise cancelled
+            return False, receipt.turn
         if not ordinary:
             worker.reply("transferred", "complete")
             return True, event
@@ -315,7 +353,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
 
 
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None,
-                           reviewer=None, place=None):
+                           reviewer=None, place=None, invoke=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
@@ -346,7 +384,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
     try:
         parent = getattr(getattr(rounds, "current", None), "parent", None)
         if getattr(parent, "world_opening_version", None):
-            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place)
+            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke)
             if not transferred:
                 return result
             if selected(result):
