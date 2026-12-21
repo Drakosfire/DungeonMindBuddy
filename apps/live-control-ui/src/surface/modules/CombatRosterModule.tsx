@@ -1,3 +1,4 @@
+import {finishSummons} from '../../combat/summon';
 import {SavedEffectHistory} from '../../combat/SavedEffectHistory';
 import {guardLinks,useEffectControls} from '../../combat/useEffectControls';
 import {effectBoundary} from '../../combat/effectTiming';
@@ -251,7 +252,7 @@ function RosterRow({
         <button type="button" className="combat-icon" aria-label={owner?'Dismiss '+entity.name:`Remove ${entity.name} from encounter draft`}
           title={owner?'Dismiss companion':'Remove from encounter'} disabled={disabled} onClick={onRemove}>×</button>
         {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
-        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
+        {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.companion_card ? `Open companion sheet for ${entity.name}` : entity.player_sheet ? `Open player sheet for ${entity.name}` : entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
           aria-pressed={projection.selected} aria-controls={projection.selected ? projection.regionId : undefined}
           onClick={event => projection.open(event.currentTarget)}>
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
@@ -446,7 +447,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
-      const nextDraft = groupCompanions(update(current));
+      const nextDraft = groupCompanions(finishSummons(update(current)));
       guardLinks(nextDraft);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
       effects.track(current,nextDraft);
@@ -647,7 +648,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function removeEntity(entityId: string) {
-    updateDraft(current=>removeParticipant(current,entityId));
+    updateDraft(current=>removeParticipant(finishSummons(current,entityId),entityId));
   }
 
   function moveEntity(entityId:string,direction:'earlier'|'later'){
@@ -960,7 +961,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           {!showSample && visibleRecord && visibleDraft ? (
             <>
                 {assembly}
-                <CombatRosterWorkspace key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
+                <CombatRosterWorkspace playerWorld={worldId}
+                  commit={replacingDraft ? undefined : (before,after)=>{
+                    if(draftRef.current!==before||!updateDraft(()=>after))return false;
+                    fold(new Set());
+                    return true;
+                  }} key={JSON.stringify([worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   draft={visibleDraft}
                   visibilityKey={JSON.stringify(['combat-defeated', worldId, visibleRecord.encounter_id, scope?.runScope?.runId, scope?.runScope?.sceneId])}
                   undo={defeatUndo?.after === visibleDraft && <button key={defeatUndo.id} type="button" disabled={replacingDraft}
