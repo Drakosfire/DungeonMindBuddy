@@ -254,7 +254,7 @@ test("World refuses escalation, repeated live evidence, and unbound reads before
   for (const reads of [["read_saved_work"],["prepare_combat"],["read_source","read_source"]])
     assert.deepEqual(exchange([{...lookup,reads}],1),[]);
   const first = [lookup,answer(1,source)];
-  for (const offers of [["select_candidates"],["prepare_combat","finish_retrieval"]])
+  for (const offers of [["finish_retrieval"],["select_candidates"],["prepare_combat","finish_retrieval"]])
     assert.equal(exchange([...first,answer(2,{...ballot,offers})],1).at(-1).event,"read");
   for (const choice of [{...select,operation:"discover_more"},{...select,selection:""},{...select,extra:true}])
     assert.equal(exchange([...first,answer(2,ballot),answer(3,choice)],1).at(-1).event,"choose");
@@ -270,5 +270,15 @@ test("World read cancellation or failure terminates the lease and allows a clean
     assert.deepEqual(events.map(r=>r.event),["world","read",result==="failed"?"failed":"cancelled",
       "world","context","write","complete"]);
     assert.equal(events[3].digest,bound());
+  }
+});
+
+test("World continuation stops on failure or cancellation before the next read", () => {
+  for (const result of ["failed","cancel"]) {
+    const events = exchange([lookup,answer(1,source),answer(2,ballot),answer(3,result),world,
+      answer(5,{work:"discuss",revision:false}),answer(6,material),answer(7,"written")]);
+    assert.deepEqual(events.map(r=>r.event),["world","read","choose",result==="failed"?"failed":"cancelled",
+      "world","context","write","complete"]);
+    assert.equal(events[4].digest,bound());
   }
 });

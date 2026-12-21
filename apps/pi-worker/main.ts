@@ -139,7 +139,7 @@ async function invoke(start: unknown) {
             fields(result, "observation", "offers");
             const {observation, offers} = result;
             if (typeof observation !== "string" || !observation || !Array.isArray(offers)
-                || (offers.length && !offers.includes("finish_retrieval"))
+                || offers.length === 1 || (offers.length && !offers.includes("finish_retrieval"))
                 || offers.some(k => !["discover_more", "select_candidates", "finish_retrieval"].includes(k))
                 || new Set(offers).size !== offers.length) throw Error();
             // The host owns the durable read budget and closes an exhausted
