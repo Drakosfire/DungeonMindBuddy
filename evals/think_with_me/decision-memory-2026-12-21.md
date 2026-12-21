@@ -31,3 +31,9 @@ Every comparison exceeds 20%. Re-reading all 18 messages with instructions and s
 To verify offline, match each retained wire body digest to the receipt’s ordered evidence, decode its 18 dialogue rows, and run [trace](../twm_memory.py) on the stored record. Compare the locations with the original result. Check the quote speaker, order and claim separately. Compare usage with the original A10 response model call. Do not resend the histories.
 
 The next useful diagnostic is to separate one instruction from one observation and test whether either can acquire the other’s authority. Include a player choice that has yet to occur. Preserve rejected options without double negation. Do this offline before considering any further reader. No change to the [development hold](screen-action-pair-2026-12-20.md), rubric or runtime.
+
+## Which GM words were identical?
+
+All nine GM messages matched in order across the three histories. Four exact quoted GM spans appeared in every record. The wheel instruction in message 9 belonged to entries labeled decided, reported and decided in study order. The other three spans shared a decided label. One of those spans is a question about the other players. Labels apply to whole entries and matching labels alone cannot prove a commitment. The assistant replies differed. This comparison cannot separate wording effects from sampling variation.
+
+For offline replay run `python -m evals.think_with_me.reader_audit OBSERVATIONS RECEIPT` with the private observations directory and original completed receipt file. The [audit](reader_audit.py) checks the pinned receipt and result bytes, binds the original request bodies, reproduces the stored quote checks including the failed one and compares shared spans by exact position. It reports one-based message numbers and zero-based half-open character ranges without dialogue. It does not assign new grades or call providers.
