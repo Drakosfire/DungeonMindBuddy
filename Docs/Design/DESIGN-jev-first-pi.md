@@ -156,6 +156,21 @@ Jev returns bounded JSON only. The reasoning model may interpret open wording, f
 
 After the shared path runs Connect, freeze it. Integrate the passage capability through registration, typed domain code and owner tests. No new capability condition, field, permission shortcut or special case in the composer, question renderer, admission, surface harnesses, Jev transport, Pi worker, shared state schema, dispatcher, recovery or common evaluator. Deleting obsolete callers is required. If a new shared primitive proves necessary, record the failing case, repair the shared layer separately, prove Connect again and repeat the integration against a new pin. A renamed Connect branch, a hidden domain switch or a mocked second owner fails this test.
 
+## World evidence review
+
+When Jev requests review after a batch, Pi may present attributable, already
+admitted evidence to the reasoning model before generating the reply. The
+model can request a specific missing fact, identify a clarification, or finish.
+The request is navigation advice. Jev still selects from the current authorized
+offer and each read still needs its own grant. A clarification is an untrusted
+question for the response, never a source or a user commitment.
+
+Bind the decision to the same World evidence prefix and provider attempt.
+Close only a settled batch with actual reads. Preserve the earlier scheduler
+stops for exhaustion and lack of progress. A closed or stale prefix cannot
+admit further reads. No new operation is available to edit or save content.
+The absence of a review preserves the existing wire and ledger.
+
 ## Decision contract
 
 These are logical contracts for the adapter. Reuse existing typed transports and owner records. The examples are illustrative projections, with no requirement to store a second copy or introduce a new wire protocol.

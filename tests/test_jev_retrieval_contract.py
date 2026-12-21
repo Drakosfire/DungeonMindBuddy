@@ -1015,3 +1015,62 @@ def test_world_draft_choice_is_one_bounded_read_only_opening(origin):
         decode_selection(no_draft, vote)
     with pytest.raises(ValueError, match="fresh World opening"):
         c.NativeRetrievalDecisionInputV2.model_validate(dict(raw, candidates=[request().candidates[0]]))
+
+
+def test_world_evidence_review_only_narrows_navigation():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1
+
+    fields = request().model_dump(exclude={"schema_", "revision"})
+    fields.update(source_authority_status="available", source_revision="private", graph_revision="private")
+    original = c.NativePlanBatchDecisionInputV3(**fields)
+    assert "world_review" not in original.model_dump()
+    proof = dict(provider_attempt_id=uuid4(), basis_event_id=uuid4(),
+                 request_sha256="a" * 64, response_sha256="b" * 64)
+    review = c.WorldEvidenceReview(**proof, move="read_source", detail="Who witnessed the crossing?")
+    parent = c.NativePlanBatchDecisionInputV3(**fields, world_review=review)
+    actual = c.prepare_decision(parent)
+    assert actual.state["missing_detail"] == review.detail
+    assert actual.questions == c.prepare_decision(original).questions
+    assert actual.state["candidates"] == c.prepare_decision(original).state["candidates"]
+    assert original.digest != parent.digest
+    assert all(str(v) not in actual.model_dump_json() for v in proof.values())
+    stop = dict(basis_event_id=review.basis_event_id, eligible_offer_sha256="c" * 64)
+    with pytest.raises(ValidationError):
+        NativeSchedulerStopV1(**stop, reason="reviewed", review=review)
+    for move, detail in [("clarify", "Which river?"), ("finish", "")]:
+        closed = c.WorldEvidenceReview(**proof, move=move, detail=detail)
+        NativeSchedulerStopV1(**stop, reason="reviewed", review=closed)
+        with pytest.raises(ValidationError):
+            c.NativePlanBatchDecisionInputV3(**fields, world_review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**stop, reason="exhausted", review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**{**stop, "basis_event_id": uuid4()}, reason="reviewed", review=closed)
+    for move, detail in [("finish", "anything"), ("read_source", ""), ("clarify", " "),
+                         ("read_source", "x" * 321), ("clarify", "\x00"), ("save", "unsafe")]:
+        with pytest.raises(ValidationError):
+            c.WorldEvidenceReview(**proof, move=move, detail=detail)
+
+
+def test_world_review_requires_actual_current_read():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_batch_completion import review_basis
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+    from application_state.agent_conversation.build_related_pages import RelatedPageRead
+
+    selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=0, operation="select_candidates",
+                                                         post_read_plan="review_after_reads")
+    read = RelatedPageRead.model_construct(event_id=uuid4(), sequence=1)
+    execution = SimpleNamespace(events=[selection, read],
+                                policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")))
+    assert review_basis(execution, read.event_id)
+    assert not review_basis(execution, uuid4())
+    assert not review_basis(execution, read.event_id, before_sequence=1)
+    execution.policy.action.surface_id = "plan"
+    assert not review_basis(execution, read.event_id)
+    execution.policy.action.surface_id = "world"
+    execution.events[0] = selection.model_copy(update={"post_read_plan": "finish_if_selected_reads_succeed"})
+    assert not review_basis(execution, read.event_id)
+    execution.events = [selection, SimpleNamespace(event_id=read.event_id)]
+    assert not review_basis(execution, read.event_id)

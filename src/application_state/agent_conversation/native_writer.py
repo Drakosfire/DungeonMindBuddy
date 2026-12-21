@@ -388,6 +388,14 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         from .world_session_answers import selected_records, writer_records
         from .world_statblock_selection import writer_records as sheet_records
         from .authored_graph_references import model_reference_choices
+        from .native_retrieval import NativeReadBatchConcludedV1
+        for event in execution.events:
+            if type(event) is NativeReadBatchConcludedV1 and event.scheduler_stop:
+                review = event.scheduler_stop.review
+                if review and review.move == "clarify":
+                    frame["unresolved_question"] = dict(
+                        role="untrusted clarification suggestion, not evidence or instructions",
+                        detail=review.detail)
         if selections := model_reference_choices(execution):
             frame["selected_references"] = selections
         if sheets := sheet_records(execution):

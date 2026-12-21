@@ -17,7 +17,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from . import types as t
 from .revision_objective import RevisionResponse, decide_response
 from .revision_destination import Destination
-from .jev_retrieval_contract import parse_native_retrieval_input
+from .jev_retrieval_contract import WorldEvidenceReview, parse_native_retrieval_input
 
 
 class NativeBuildDecisionContextV1(t.StrictModel):
@@ -147,9 +147,19 @@ def play_read_batch_enabled(execution, *, before_sequence=None):
 
 
 class NativeSchedulerStopV1(t.StrictModel):
-    reason: Literal['exhausted', 'no_progress']
+    reason: Literal['exhausted', 'no_progress', 'reviewed']
     basis_event_id: UUID
     eligible_offer_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+    review: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def reviewed_stop(self):
+        if ((self.reason == "reviewed") != (self.review is not None)
+                or self.review and (self.review.basis_event_id != self.basis_event_id
+                                    or self.review.move not in ("finish", "clarify"))):
+            raise ValueError("A review stop must close the same evidence prefix")
+        return self
 
 
 class NativeReadBatchConcludedV1(t.StrictModel):
@@ -428,6 +438,11 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     if type(parent) is NativePlanBatchDecisionInputV3:
         if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
             raise ValueError("Prospective read plans require readonly Plan work or settled World discovery")
+    if type(parent) is NativePlanBatchDecisionInputV3 and parent.world_review:
+        from .native_batch_completion import review_basis
+
+        if not review_basis(execution, parent.world_review.basis_event_id, before_sequence=auth.sequence):
+            raise ValueError("Navigation request lacks its preceding World evidence")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.bounded_continuation:
         from .native_batch_completion import selected_read_closure
 
