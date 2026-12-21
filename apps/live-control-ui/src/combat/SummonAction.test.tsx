@@ -200,7 +200,14 @@ it('casts from the accepted occurrence only after selecting targets and a starti
   const submit=await screen.findByRole('button',{name:/Cast · Level 3/});
   expect(submit).toBeDisabled();
   fireEvent.click(screen.getByLabelText('Creature'));
-  fireEvent.change(screen.getByLabelText(/Slots left before casting/),{target:{value:'2'}});
+  expect(screen.queryByRole('combobox')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Slot 2'));
+  expect(submit).toBeEnabled();
+  fireEvent.click(screen.getByLabelText('Slot 2'));
+  expect(submit).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Save count'})).toBeEnabled();
+  fireEvent.click(screen.getByLabelText('Slot 1'));
+  fireEvent.click(screen.getByLabelText('Slot 2'));
   fireEvent.click(submit);
   await waitFor(()=>expect(close).toHaveBeenCalledTimes(1));
   expect(spend).toHaveBeenCalledWith(scene,expect.objectContaining({pools:[expect.objectContaining({remaining:1})]}),true);
