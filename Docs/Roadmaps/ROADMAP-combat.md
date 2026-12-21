@@ -4,7 +4,7 @@
 
 **[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
 
-**Sleep and concentration** · [SL3 passed offline, SL4 remains open](#sl3-and-sl4). The live self-target bug is still open.
+**Sleep and concentration** · [SL3 and SL4 passed offline for Sleep](#sl3-and-sl4). The live self-target bug is still open.
 
 ## Shipped baseline
 
@@ -134,7 +134,7 @@ and acknowledge missing descriptions. Use the shared Players spellbook, with
 existing summon controls inside the entry. Verify inspection and cancellation
 without changing the encounter.
 
-RB8 delivered Sleep. SL1–SL3 established an offline reference. SL4 investigates automatic recovery. RB9 applies Hex to a target. RB10
+RB8 delivered Sleep. SL1–SL3 established an offline reference. SL4 reproduced the reference from automatic SRD evidence. RB9 applies Hex to a target. RB10
 subscribes to contextual events. RB11 carries durations across encounters.
 A second summon and another ruleset remain required for portability.
 
@@ -198,9 +198,15 @@ Prone. A successful repeat ends the initial condition but leaves the
 remaining spell lifecycle unspecified. Automatic success takes precedence
 over voluntary failure. These are supplied-event development checks.
 
-**SL4 next** · Recover cross-entry roles from automatic 3B records, with
-the reviewed graph reserved for scoring. Keep the SL3 interpreter and
-14 cases fixed. Report link gaps and outcome differences independently.
+**SL4 complete offline for Sleep** · [Results and reproducible handoff](https://github.com/Drakosfire/RulesIngestion/blob/05b3491/evals/semantic_lifting/srd_effects/SL4.md).
+Sleep alone seeded discovery from saved 3B proposals. The reviewer
+abstained on priority. Composing the cited exception principle with
+specific automatic success and general voluntary failure recovered
+both decisions. The unchanged SL3 resolver matched 14/14 snapshots
+and 14/14 renamed controls twice. Six prompt revisions make this a
+development result. Test unfamiliar entries and conflicting scopes
+before admission. Eligibility still comes from supplied events.
+
 Precision L demonstrates retrieval of an entailed condition consequence.
 Its saved questions do not establish direct Sleep execution.
 
