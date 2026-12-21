@@ -281,6 +281,7 @@ def conversation_work(choice, probabilities):
 
 
 _DRAFT_LABELS = {"build": "page", "plan": "adventure plan", "play": "scene", "workspace": "document"}
+DESCRIBE_SCREEN = "describe_screen"
 SAVED_ONLY = "read_saved_work"
 SAVED_WITH_SOURCE = "read_saved_work_and_source"
 DRAFT_ONLY = "read_current_draft"
@@ -341,7 +342,7 @@ SUGGESTIONS_WITH_SOURCE = frozenset((ADVENTURE_EDIT_WITH_SOURCE, BUILD_EDIT_WITH
 
 
 def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_origin=None, saved_origin=None,
-                        suggestion_origin=None, editable_chat=False, accent_previews=False):
+                        suggestion_origin=None, editable_chat=False, accent_previews=False, screen_available=False):
     """Project the offered intent labels and definitions from the owning contract."""
     if draft_origin is not None and (surface != "world" or draft_origin not in _DRAFT_LABELS):
         raise ValueError("Draft context belongs to a World opening")
@@ -364,6 +365,13 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
         })
     else:
         raise ValueError(f"No opening action catalog registered for {surface!r}")
+    if screen_available:
+        if surface != "world":
+            raise ValueError("Screen context belongs to the World opening")
+        menu[DESCRIBE_SCREEN] = (
+            "Identify the current Buddy screen or explain its purpose. Only the interface is needed. "
+            "For questions about content, characters, events or records choose the relevant evidence instead."
+        )
     if saved_origin:
         if surface != "world" or saved_origin not in ("build", "plan", "play"):
             raise ValueError("Saved context requires a World opening with an original target")
@@ -411,7 +419,7 @@ def opening_action_menu(surface, *, plan_operation=None, capabilities=(), draft_
 
 def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False,
                            capabilities=(), draft_origin=None, saved_origin=None, world_opening_version=None,
-                           suggestion_origin=None):
+                           suggestion_origin=None, screen_available=False):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
@@ -419,7 +427,7 @@ def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan
     menu = opening_action_menu(surface, plan_operation=plan_operation, capabilities=capabilities,
                                draft_origin=draft_origin, saved_origin=saved_origin, suggestion_origin=suggestion_origin,
                                editable_chat=world_opening_version in ("v3", "v4"),
-                               accent_previews=world_opening_version == "v4")
+                               accent_previews=world_opening_version == "v4", screen_available=screen_available)
     # V2 changes only the meaning presented to Jev. The same optional reads
     # and actions are admitted and decoded for both versions.
     if world_opening_version in ("v2", "v3", "v4"):

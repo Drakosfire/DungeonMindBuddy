@@ -300,6 +300,54 @@ def test_world_page_at_send(application_state_dsn, monkeypatch, tmp_path, reques
     assert not intent.origin_work and not turn.provenance.owner_reply and not turn.graph_write_receipt
 
 
+@pytest.mark.parametrize("surface,key,name", [
+    ("workspace","graph","Graph"), ("workspace","players","Players"),
+    ("workspace","combat","Combat Tracker"), ("workspace","index","Home"),
+    ("build","build","Build"), ("plan","plan","Adventure"), ("play","play","Adventure"),
+])
+@pytest.mark.parametrize("hosted", [False, True])
+def test_world_screen_only(application_state_dsn, monkeypatch, tmp_path, request, surface, key, name, hosted):
+    from contextlib import nullcontext
+    from tests.hosted_world_discussion import hosted_discussion
+
+    from application_state.agent_conversation import native_retrieval
+    from application_state.agent_conversation.native_writer import _requested_screen
+
+    verify = native_retrieval.verify_selection
+    substitutions = []
+    other = "combat" if key == "graph" else "graph"
+
+    def verify_original(turn, event, proof, trace, **kwargs):
+        import json
+        parent = json.loads(proof["parent_request_json"])
+        assert parent["screen_key"] == key
+        changed = dict(proof, parent_request_json=json.dumps(dict(parent, screen_key=other)))
+        with pytest.raises(ValueError, match="registered screen"):
+            verify(turn, event, changed, trace, **kwargs)
+        with pytest.raises(ValueError, match="Screen selection differs"):
+            verify(turn, event.model_copy(update={"screen_key": other}), proof, trace, **kwargs)
+        substitutions.append(other)
+        return verify(turn, event, proof, trace, **kwargs)
+
+    monkeypatch.setattr(native_retrieval, "verify_selection", verify_original)
+    with (hosted_discussion(monkeypatch) if hosted else nullcontext()) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+            message_override="And where am I now?", page_key=key, screen_reply=True, hosted=boundary)
+    assert turn.graph_context_execution.policy.action.intent.page_at_send == name
+    assert not turn.provenance.owner_reply and not turn.graph_write_receipt
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    event, = [e for e in turn.graph_context_execution.events if type(e) is NativeRetrievalSelectedV1]
+    assert event.screen_key == key and event.operation == "finish_retrieval"
+    assert substitutions
+    execution = turn.graph_context_execution
+    altered = tuple(e.model_copy(update={"screen_key": other}) if e is event else e for e in execution.events)
+    with pytest.raises(ValueError, match="Selected screen differs"):
+        _requested_screen(execution.model_copy(update={"events": altered}))
+    for field, value in (("saved_origin","plan"), ("draft_origin","workspace"), ("operation","discover_more")):
+        with pytest.raises(ValueError, match="Screen orientation"):
+            NativeRetrievalSelectedV1.model_validate(event.model_dump(by_alias=True) | {field:value})
+
+
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
@@ -358,7 +406,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
                                                    content_sha256="c" * 64)),
                   play_target=dict(beat_id="beat:dawn", scene_id="scene:bell", marker_grammar_version="v2"))),
 ])
-@pytest.mark.parametrize("evidence", ["direct", "saved_read", "saved_stale", "saved_reclaim", "saved_compare"])
+@pytest.mark.parametrize("evidence", ["direct", "screen", "saved_read", "saved_stale", "saved_reclaim", "saved_compare"])
 def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, monkeypatch, tmp_path,
                                                         surface, origin, request, evidence):
     from hashlib import sha256
@@ -369,9 +417,11 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
             + "\n<!-- dmb-playable-element:v1 kind=scene id=scene:other -->\n## Elsewhere\nHidden sibling.")
     if surface != "play":
         origin = dict(origin, work=dict(origin["work"], expected_content_sha256=sha256(markdown.encode()).hexdigest()))
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request,
-        message_override=None if evidence == "direct" else "What happens here?",
-        saved_origin=origin, saved_markdown=markdown)
+    screen = evidence == "screen"
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct" if screen else evidence, request,
+        page_key=surface, message_override="Which screen is this?" if screen else (
+            None if evidence == "direct" else "What happens here?"),
+        screen_reply=screen, saved_origin=origin, saved_markdown=markdown)
 
 
 def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, stale, decisions, forbidden):
@@ -590,7 +640,7 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
         message_override=("Imagine trouble at the dock." if mode == "chat" else
                           "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
                           "Rewrite the selection."),
-        saved_origin=origin, saved_markdown=markdown, placement=mode, writer_segments=[
+        saved_origin=origin, saved_markdown=markdown, placement=mode, page_key="build", writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
@@ -612,7 +662,7 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
         message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
-        saved_origin=origin, placement=mode, writer_segments=[
+        saved_origin=origin, placement=mode, page_key="plan", writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
@@ -840,7 +890,8 @@ def _placement_reply(event, mode):
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, page_key=None):
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, page_key=None,
+                      screen_reply=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1067,6 +1118,11 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
                     key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
                 return httpx2.Response(200, request=req, json=answer)
+            if screen_reply:
+                options = body["questions"]["requested_work"]["criteria"]
+                assert "describe_screen" in options
+                answer["answers"]["requested_work"].update(choice="describe_screen",
+                    probabilities={key: float(key == "describe_screen") for key in options})
             if wants_saved and not compare_saved:
                 options = body["questions"]["requested_work"]["criteria"]
                 assert "read_saved_work" in options
@@ -1840,6 +1896,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
         assert placement_choice in first["questions"]["requested_work"]["criteria"]
+        assert "describe_screen" in first["questions"]["requested_work"]["criteria"]
+        assert all(key not in wire.calls[0].content for key in (b"screen_at_send", b"page_key", b"page_at_send"))
         assert "Alpha." not in str(first)
         prompt = json.loads(wire.calls[0].content)
         fallback = "requested page suggestion is unavailable" if build_placement else "No reviewable change was created"
@@ -1849,7 +1907,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         # Move to Home before the next Send, including after a missing editor or a placement outage.
         before = len(draft_requests), len(decisions.calls)
         again = asyncio.run(post(stream=True, overrides=dict(
-            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None, page_key="index",
             client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
             message="Give me another possibility.")))
         assert again.status_code == 200, again.text[:300]
@@ -1862,6 +1920,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert len(service.list_turns(world, conversation)) == len(wire.calls) == 2
         assert (len(draft_requests), len(decisions.calls)) == (before[0], before[1]+1)
         followup = json.loads(decisions.calls[-1].content)["state"]
+        assert b"screen_at_send" not in wire.calls[-1].content
         assert followup["user_utterance"] == "Give me another possibility."
         exchange, = followup["completed_exchanges"]
         assert exchange["earlier_request"] == request.message
@@ -1876,6 +1935,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert list(opening["questions"]) == ["requested_work"]
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
+            ({"describe_screen"} if request.page_key else set()) |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
             ({"prepare_combat", "preview_prepare_combat"} if saved_origin and saved_origin.get("scene_saved") else set()) |
             ({"revise_passage", "preview_revise_passage"} if hosted else set()) |
@@ -2097,6 +2157,22 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
     assert "page_key" not in work and "page_at_send" not in work
+    if screen_reply:
+        assert set(work) == {"requested_work", "dialogue_reference", "screen_at_send"}
+        assert work["requested_work"] == "discuss"
+        details = work["screen_at_send"]
+        assert set(details) == {"name", "purpose", "scope"}
+        assert details["name"] == turn.graph_context_execution.policy.action.intent.page_at_send
+        assert details["purpose"] and "selection" in details["scope"]
+        assert not queries and not draft_requests
+    else:
+        assert "screen_at_send" not in work
+    if request.page_key:
+        from application_state.agent_conversation.native_writer import _input_frames
+        packet = json.loads(wire.calls[0].content)
+        packet["input"][0]["content"] = json.dumps(dict(work, screen_at_send={"name":"forged"}))
+        with pytest.raises(ValueError, match="screen|exact conversation frame"):
+            _input_frames(packet, turn.graph_context_execution, "dmb_world_discussion_v1")
     if not wants_draft:
         assert work.get("current_draft") == draft
     else:

@@ -315,6 +315,20 @@ def model_work_frame(receipt, execution, **work_identity):
     return _model_work_frame_from_validated_prefix(receipt, execution, **work_identity)
 
 
+def _requested_screen(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .types import WORLD_PAGES
+
+    for event in execution.events:
+        if type(event) is NativeRetrievalSelectedV1 and event.screen_key is not None:
+            if event.screen_key != execution.policy.action.intent.page_key:
+                raise ValueError("Selected screen differs from the original message")
+            name, purpose = WORLD_PAGES[event.screen_key]
+            return {"name": name, "purpose": purpose,
+                    "scope": "Screen at Send only. No selection, contents or live state are established."}
+    return None
+
+
 def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, idempotency_key, work_proof,
                                             world_id, conversation_id, turn_id, attempt, play_context_receipt=None):
     from .native_context import validate_work_context, BuildWorkContextV1, PlanWorkContextV1
@@ -346,6 +360,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if screen := _requested_screen(execution):
+            frame["screen_at_send"] = screen
         if "build_suggestion" in keys:
             from .build_reservation import BuildReservation
             placement = work_proof["build_suggestion"]
@@ -549,6 +565,10 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if screen := _requested_screen(execution):
+                keys.add("screen_at_send")
+                if not isinstance(work, dict) or work.get("screen_at_send") != screen:
+                    raise ValueError("Writer input differs from the requested screen")
             if build_suggestion:
                 keys.add("build_suggestion")
             if isinstance(work, dict) and work.get("requested_work") == "write_current_page":

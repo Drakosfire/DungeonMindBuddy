@@ -59,6 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    screen_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
     preview_capability: str | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_guidance: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -83,6 +84,12 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     def separate_suggestion(self):
         from .surface_action_catalog import ACCENT_PREVIEWS, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS, EDITABLE_CHAT
 
+        if self.screen_key is not None and (
+                type(self) is not NativeRetrievalSelectedV1 or self.screen_key not in t.WORLD_PAGES
+                or self.operation != "finish_retrieval" or self.saved_origin or self.draft_origin
+                or self.world_action or self.preview_capability or self.graph_guidance or self.revision_destination
+                or self.revision_response and self.revision_response.relation != "new_topic"):
+            raise ValueError("Screen orientation requires an independent discussion")
         if (self.world_action == EDITABLE_CHAT or self.world_action in WORLD_SUGGESTIONS
                 or self.world_action in ACCENT_PREVIEWS):
             operation = "discover_more" if self.world_action in SUGGESTIONS_WITH_SOURCE else "finish_retrieval"
@@ -404,6 +411,9 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         if (parent.candidates or parent.examined_candidates
                 or parent.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Pending World discussion requires a source decision before discovery")
+        if (getattr(parent, "screen_key", None) is not None
+                and parent.screen_key != execution.policy.action.intent.page_key):
+            raise ValueError("World opening differs from the registered screen")
         if getattr(parent, "reference_kinds", ()) != execution.policy.action.intent.reference_kinds:
             raise ValueError("World opening differs from the submitted reference selection")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
@@ -565,13 +575,15 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
             result, parent.revision_objective, capabilities=parent.capabilities):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
-    from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_world_action
+    from .jev_retrieval_contract import selected_draft_origin, selected_saved_origin, selected_screen, selected_world_action
     from .surface_action_catalog import graph_guidance, preview_capability
     work = result.answers.get("requested_work")
     if event.preview_capability != preview_capability(work.selected if work else None, event.revision_response):
         raise ValueError("Preview differs from the World opening")
     if event.graph_guidance != graph_guidance(work.selected if work else None, event.revision_response):
         raise ValueError("Graph guidance differs from the World opening")
+    if event.screen_key != selected_screen(parent, result):
+        raise ValueError("Screen selection differs from the controller choice")
     if event.saved_origin != selected_saved_origin(parent, result):
         raise ValueError("Saved read differs from the controller choice")
     if event.draft_origin != selected_draft_origin(parent, result):

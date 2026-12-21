@@ -995,12 +995,19 @@ class SavedSceneReply(StrictModel):
             playable_target={"schema": "dmb_plan_playable_target_v1", "kind": "scene", "id": self.target.scene_id})
 
 
-# Append-only for replay. Use a new key for a renamed screen.
-# A registration describes where Send occurred, never what was open there.
+# Keys and public descriptions are append-only for retained writer replay.
+# A screen describes its purpose, never the state of its contents.
 WORLD_PAGES = {
-    "index": "Home", "graph": "Graph", "players": "Players", "combat": "Combat Tracker",
-    "build": "Build", "plan": "Adventure", "play": "Adventure",
-    "surface": "Live Control", "ingest": "Memory Ingest", "statblock": "Statblock",
+    "index": ("Home", "Choose a World and continue a conversation."),
+    "build": ("Build", "Write and organize campaign documents."),
+    "plan": ("Adventure", "Prepare scenes and run the adventure at the table."),
+    "play": ("Adventure", "Prepare scenes and run the adventure at the table."),
+    "graph": ("Graph", "Explore the people, places and events of the World and how they are related."),
+    "players": ("Players", "Review party members and their character sheets."),
+    "combat": ("Combat Tracker", "Prepare encounters and track combatants, rounds, turns and effects."),
+    "surface": ("Live Control", "Work with the live session controls."),
+    "ingest": ("Memory Ingest", "Review campaign material for inclusion in World memory."),
+    "statblock": ("Statblock", "Review a creature’s game statistics and abilities."),
 }
 
 
@@ -1008,7 +1015,9 @@ def registered_world_page(surface, key):
     # During admission even a document route may have only the empty workspace binding.
     if surface != "workspace" and surface != key:
         return None
-    return WORLD_PAGES.get(key) if isinstance(key, str) else None
+    if isinstance(key, str) and key in WORLD_PAGES:
+        return WORLD_PAGES[key][0]
+    return None
 
 
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
