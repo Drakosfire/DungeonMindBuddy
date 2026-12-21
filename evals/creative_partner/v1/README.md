@@ -77,3 +77,36 @@ a repeatable creative failure worth addressing. Keep this supplied-context
 diagnostic separate from mounted qualification. The first live baseline
 requires a reviewed research registration and constructed worker evidence.
 This offline package cannot initiate inference.
+
+## Baseline admission
+
+Use a clean Buddy revision, locked Python environment, PYTHONPATH=src:.
+and the reviewed OverMind checkout in DUNGEON_RESEARCH_ROOT. The module
+`python -m evals.creative_partner.baseline` accepts these modes followed
+by a new private plan path ending in .json.
+
+- `prepare` records actual code, SDK inventories, public inputs and model
+  settings. Register the matching plan in the shared research catalog before
+  either of the following modes.
+- `check` validates the registration and prepares two synthetic SDK requests
+  with transport denied. No benchmark prompt is sent.
+- `dispatch` also requires `--output` and a new private directory outside Buddy.
+  Run once after review. The shared experiment verifies the adapter using
+  the same denied synthetic controls before any live call. Verify the
+  completed receipt and all raw evidence before grading.
+
+The baseline isolates the configured gpt-6-luna writer with low reasoning,
+fast service, no tools, a plain answer field and 1600 output tokens per
+request. It uses the same GenerationEngine transport as the prior isolated
+writer comparison. It replaces the application instructions and structured
+evidence packet with a minimal creative role and supplied GM background.
+No Jev, tools, application retrieval, memory writes, hosted access or product
+delivery. No sealed inputs. Maximum 28 attempts. New arc messages depend
+on actual replies. The adapter checks each exact wire before sending it.
+An authenticated blank reply fails that position and blocks its successors.
+Unbound evidence or a transport error stops the run. No automatic retry.
+
+Report model completion time, actual tokens and available billed costs.
+The non-streaming adapter does not measure first visible text. No previously
+approved experiment, browser assessment or candidate registration covers
+this baseline.
