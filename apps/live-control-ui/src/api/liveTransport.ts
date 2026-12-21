@@ -1845,7 +1845,11 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
   const acquisitionEpoch = nativeGraphSessionEpoch;
   const requestOptions = Object.entries({ ...options, method: (options.method ?? "GET").toUpperCase(), headers })
     .sort(([a], [b]) => a.localeCompare(b));
-  const key = JSON.stringify([baseUrl, acquisitionEpoch, path, requestOptions]);
+  // A deliberate catalog recheck must not rejoin a stalled pre-reconnect
+  // read, even if another page still owns it. Keep the same admission checks.
+  const key = (localCatalogRead || hostedCatalogRead) && init?.cache === "reload"
+    ? Symbol("World catalog recheck")
+    : JSON.stringify([baseUrl, acquisitionEpoch, path, requestOptions]);
   const result = await shareInFlightRead(key, ownedSignal => {
     if (acquisitionEpoch !== nativeGraphSessionEpoch || !localCatalogRead && !target.hostedGraphRequest && nativeGraphSessionRevoked) {
       throw new LiveApiError("Local session changed before this read. Retry deliberately.", 401,

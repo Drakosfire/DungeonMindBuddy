@@ -73,7 +73,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       let id=chosen;
       if (id) intended.current=id;
       if (!id || mode==="local_operator") {
-        const {records}=await listWorldContainers(signal);
+        const {records}=await listWorldContainers(signal,attempt ? "recheck" : undefined);
         if (signal.aborted) return;
         if (records.some(item=>!item.world_id.trim() || !item.name.trim())
           || new Set(records.map(item=>item.world_id)).size!==records.length) throw new Error("Invalid World list");
