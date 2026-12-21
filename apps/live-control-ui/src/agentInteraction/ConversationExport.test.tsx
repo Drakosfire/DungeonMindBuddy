@@ -17,6 +17,8 @@ it('suppresses download and notices for retired selection',async()=>{
  expect(downloadConversationExport).not.toHaveBeenCalled();expect(screen.queryByText('Conversation download prepared.')).toBeNull();
 });
 it('makes a failed read retryable without download',async()=>{
- vi.mocked(collectConversationExport).mockRejectedValue(new Error('A reply changed during export. Retry to collect the latest saved reply.'));
- render(<ConversationExport worldId="world" conversationId="one"/>);fireEvent.click(screen.getByRole('button',{name:'Export conversation',exact:true}));await screen.findByRole('alert');expect(downloadConversationExport).not.toHaveBeenCalled();expect(screen.getByRole('button',{name:'Export conversation',exact:true})).toBeEnabled();
+ vi.mocked(collectConversationExport).mockRejectedValue(new Error('Private server response'));
+ render(<ConversationExport worldId="world" conversationId="one"/>);fireEvent.click(screen.getByRole('button',{name:'Export conversation',exact:true}));expect(await screen.findByRole('alert')).toHaveTextContent('couldn’t prepare the conversation download');
+ expect(screen.queryByText(/Private server response/)).toBeNull();
+ expect(downloadConversationExport).not.toHaveBeenCalled();expect(screen.getByRole('button',{name:'Export conversation',exact:true})).toBeEnabled();
 });

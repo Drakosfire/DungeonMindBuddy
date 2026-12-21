@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import * as playable from "../tiptap/playable/playableStructureIndex";
-import { focusCardTail, withoutEmptySceneLines, PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
+import { readFocusedCardDraft, focusCardTail, withoutEmptySceneLines, PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 const source = `<!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
 ## Road
 Keep watch.
@@ -25,6 +25,27 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("shares only the current card title, body and in-scope selection for discussion", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const start = planCardRange(ed.state.doc, "scene:a")!.from + 1;
+  ed.commands.setTextSelection({from:start, to:start + 5});
+  expect(readFocusedCardDraft(ed, "scene:a")).toEqual({
+    title:"Scene A", text:"Alpha body.\nOrdinary heading\nMore body.", selection:"Alpha", truncated:false,
+  });
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:b" });
+  expect(readFocusedCardDraft(ed, "scene:a")).toBeNull();
+  expect(readFocusedCardDraft(ed, "scene:b")).toEqual({
+    title:"Scene B", text:"Beta body.", selection:"", truncated:false,
+  });
+  ed.setEditable(false);
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+  ed.setEditable(true);
+  setPlanCardScope(ed, { active: false, sceneId: null });
+  expect(readFocusedCardDraft(ed, "scene:b")).toBeNull();
+});
+
 it("ignores untyped card tails during Markdown comparison, including the last card", () => {
   const ed = setup();
   const original = ed.state.doc;
@@ -174,7 +195,7 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   let result: string;
   try {
     result = exportPlanCardMarkdown(ed,source,canonical).markdown;
-    expect(serialize.mock.contexts.filter(node => node.type.name === "doc")).toHaveLength(0);
+    expect(serialize.mock.contexts).not.toContainEqual(expect.objectContaining({type:ed.schema.nodes.doc}));
   } finally {
     serialize.mockRestore();
   }

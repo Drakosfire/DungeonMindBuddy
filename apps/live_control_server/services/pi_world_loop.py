@@ -155,7 +155,8 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         return await write(driver.measured_proof() if driver is not None else None)
 
     try:
-        if rounds is not None and getattr(getattr(rounds.current, "parent", None), "capabilities", ()):
+        if rounds is not None and (getattr(rounds, "pending_answer", False)
+                                   or getattr(getattr(rounds.current, "parent", None), "capabilities", ())):
             # Resolve the opening before starting Pi, as for saved work. Keep
             # the same rounds and client for any subsequent source decisions.
             await rounds.decide()

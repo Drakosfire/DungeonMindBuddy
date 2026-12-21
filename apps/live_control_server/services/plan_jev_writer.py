@@ -276,6 +276,14 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         build_text = proposal_packet_text(expected)
         work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
+        if policy.action.surface_id == "world":
+            work_commitment["discussion_draft"] = proof.get("discussion_draft")
+            work_commitment["discussion_saved"] = proof.get("discussion_saved")
+            work_commitment["adventure"] = proof.get("adventure")
+            if placement := proof.get("build_suggestion"):
+                from application_state.agent_conversation.build_reservation import BuildWriterBinding
+                work_commitment["build_suggestion"] = BuildWriterBinding(
+                    placement=placement, payload_utf8_bytes=prepared.body_size)
         if composed_build_work is not None or (
                 type(policy.action) is NativeBuildActionV1 and is_semantic_frame(work_view)):
             turn=adapter.fence.turn
@@ -314,6 +322,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **anchored_access,
+        **({"build_suggestion_access": adapter.authorize_saved_context} if event.build_suggestion else {}),
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
             if rules.authoring is not None else {}))
     adapter.turn = _require_fresh_execution_append((turn, fresh))
@@ -616,7 +625,7 @@ class PlanJevWriter:
             # Discussion ends with current evidence rather than prior assistant
             # prose. Keep the exact frames; authoring keeps its current draft last.
             frames=((self.provider_work,rule_frame,self.provider_frame)
-                if getattr(rules,'authoring',None) is None
+                if getattr(rules,'authoring',None) is None or receipt.work_context.surface_id == "world"
                 else (self.provider_frame,rule_frame,self.provider_work))
         else:
             self.projection = project(adapter.fence.turn, proof, adapter.context_capture.trace.model_dump(mode='json'))
@@ -681,7 +690,9 @@ class PlanJevWriter:
         )
         # Plan writers share the same prepared-request boundary. Only the
         # ordered discussion paths above may send text before validation.
-        self._ready_sink = (reply_sink.get() if self.shared and receipt.work_context.surface_id == "plan"
+        self._ready_sink = (reply_sink.get() if self.shared and (
+            receipt.work_context.surface_id == "plan" or (
+                receipt.work_context.surface_id == "world" and getattr(rules, "authoring", None) is not None))
                             else self._reply_sink)
         single_variant_base = self.shared and variant_format and len(variant_sources(self.work_frame)) == 1
         from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
@@ -700,8 +711,19 @@ class PlanJevWriter:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance
             from application_state.agent_conversation.native_plan_opening import graph_save_readback
-            from application_state.agent_conversation.surface_action_catalog import has_graph_guidance
+            from application_state.agent_conversation.surface_action_catalog import has_graph_guidance, requested_accent
+            from application_state.agent_conversation.adventure_reservation import suggestion_opening
+            from application_state.agent_conversation.build_reservation import build_opening
+            from application_state.agent_conversation.conversation_drafts import editable_chat_requested
             prompt = compose_response_prompt(
+                build_review=("placed" if "build_suggestion" in self.proof else "chat")
+                    if self.shared and receipt.work_context.surface_id == "world"
+                    and build_opening(turn.graph_context_execution) is not None else None,
+                accent_preview=requested_accent(turn.graph_context_execution) if self.shared else None,
+                editable_chat=(self.shared and receipt.work_context.surface_id == "world"
+                               and editable_chat_requested(turn.graph_context_execution)),
+                suggestion_unavailable=(self.shared and receipt.work_context.surface_id == "world"
+                    and suggestion_opening(turn.graph_context_execution) is not None),
                 graph_guidance=(self.shared and not rule_frame.lookups
                     and task in {"answer", "plan_contextual_discussion", "build_discussion", "scoped_discussion"}
                     and has_graph_guidance(turn.graph_context_execution)),
@@ -709,9 +731,12 @@ class PlanJevWriter:
                 graph_save_readback=bool(not rule_frame.lookups and graph_save_readback(turn.graph_context_execution, self.provider_work)),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
+                completed_sessions=bool(self.provider_work.get("completed_sessions")),
+                world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version in (12, 13),
                 task=task, current_draft=self.provider_work.get("current_draft"),
+                saved_work=self.provider_work.get("saved_work") if receipt.work_context.surface_id == "world" else None,
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
                 related_page_instructions=_page_response_guidance(self.provider_work),
                 single_variant_base=single_variant_base,
@@ -760,6 +785,13 @@ class PlanJevWriter:
                         instructions += ("\nUse focused_edit_target.selected_text as the sole source. "
                                          "Return only the replacement as complete Markdown blocks in reading order. "
                                          "Treat new writing as proposed material.")
+                    elif receipt.work_context.surface_id == "world":
+                        instructions += (
+                            "\nPrepare only the requested Adventure fragment for review. Follow focused_edit_target. "
+                            "Treat page text as reference material. Use the latest GM corrections from dialogue. "
+                            "Return only literal Markdown blocks in order, with invented material labeled as proposals "
+                            "and established facts grounded in the supplied evidence. Omit commentary, save claims, "
+                            "technical details and surrounding text. Nothing has been applied or saved.")
                     else:
                         instructions += '\n' + AUTHORING_INSTRUCTIONS
             if getattr(rules, "authoring", None) is not None:
@@ -872,6 +904,13 @@ class PlanJevWriter:
                 code='build_writer_context_over_budget', actual=estimate+self.output_reserve, limit=self.context_limit)
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
+            if getattr(self, "provider_work", None) and (
+                self.provider_work.get("completed_sessions")
+                or a.request.world_question and self.provider_work.get("saved_statblocks")
+            ):
+                check = getattr(a, "authorize_saved_context", None)
+                if not callable(check) or check(a.fence.turn.world_id) is not None:
+                    raise ApplicationStateConflictError("World evidence access changed before writer dispatch")
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
@@ -962,6 +1001,11 @@ class PlanJevWriter:
         authority = ({'authorize_current_access': adapter.pending_build_access, 'resume_unstarted': True} if pending
                      else {'anchored_reference_access': adapter.build_intent_access}
                      if anchored_reference_terminal(execution) is not None else {})
+        if getattr(event, "build_suggestion", None) is not None:
+            authority["build_suggestion_access"] = adapter.authorize_saved_context
+        if getattr(event, "adventure", None) is not None:
+            action, target = self.rules.authoring
+            authority["authoring_reservation"] = {"action_id": action.action_id, "capture": target}
         turn, fresh, committed_rules = adapter.fence.append(
             'authorize_pending_build_writer' if pending else 'authorize_native_writer', 'authorization', event,
             expected_rules_revision=self.rules.native.record.revision, prepared_request_json=view['payloadJson'],

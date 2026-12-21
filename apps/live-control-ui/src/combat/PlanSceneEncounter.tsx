@@ -1,3 +1,4 @@
+import {refreshCardEncounter} from './CardCombatLink';
 import {useGuidedTour,type TourDispatchScope} from '../guidedTour/GuidedTour';
 import {TourEncounterProvider} from '../guidedTour/EncounterScope';
 import {planPin} from '../guidedTour/ownerPins';
@@ -155,6 +156,10 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
  }
  async function refresh(){const current=epoch.current;setBusy(true);setError(null);try{const result=await getSceneTemplate(context);if(current===epoch.current){if(result)accept(result);setLoaded(true);}}catch(caught){if(current===epoch.current)setError(String(caught));}finally{if(current===epoch.current)setBusy(false);}}
  const currentView=admittedIdentity===identity?view:null;
+ const savedRevision=Math.max(roster?.record?.revision??0,currentView?.encounter.revision??0);
+ useEffect(()=>{
+  if(savedRevision)refreshCardEncounter({worldId:context.worldId,documentId:context.documentId,sceneId:context.sceneId});
+ },[context.worldId,context.documentId,context.sceneId,savedRevision]);
  const verifiedPin=context.canCreate&&context.verifiedPlan?.contentSha256===context.contentSha256?context.verifiedPlan:null;
  const tourEncounter=currentView?.scene_present&&verifiedPin?{plan:planPin(context.worldId,context.documentId,verifiedPin),sceneId:context.sceneId,encounterId:currentView.binding.encounter_id}:null;
  // Read once after an admitted roster Save to pair that exact record with

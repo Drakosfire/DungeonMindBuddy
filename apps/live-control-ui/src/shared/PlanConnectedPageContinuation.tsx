@@ -1,16 +1,18 @@
 import { appRouteFromLocationSnapshot, getAppLocationSnapshot } from "../chrome/appNavigation";
-import {useEffect,useId,useState} from 'react';
+import {useContext,useEffect,useId,useState} from 'react';
 import {listWorkspaceDocuments} from '../api/liveApi';
 import type {WorkspaceDocumentRecord} from '../api/types';
 import type {ConnectedPageOperation} from '../api/connectedPageApi';
-import {useConversationComposerDrafts} from '../agentInteraction/conversationComposerDrafts';
+import {useOfferBuildDraft} from '../agentInteraction/conversationComposerDrafts';
+import {WorldDockControls} from '../agentInteraction/WorldDockControls';
 import {navigatePrimaryAppHref} from '../chrome/appNavigation';
 
-/** Continue only after confirmed creation; the existing Build composer owns the next Ask. */
+/** Offer the remaining request for review only after confirmed creation. */
 export function PlanConnectedPageContinuation({operation,worldId,ownerDocumentId,originalRequest}:{
  operation:ConnectedPageOperation;worldId:string;ownerDocumentId:string;originalRequest?:string;
 }) {
- const {composerDrafts,setComposerDrafts,composerDraftWarning}=useConversationComposerDrafts(worldId);
+ const offer=useOfferBuildDraft(worldId);
+ const dock=useContext(WorldDockControls);
  const [error,setError]=useState(''),[documents,setDocuments]=useState<{world:string;records:WorkspaceDocumentRecord[]}|null>(null),[destination,setDestination]=useState(''),[retry,setRetry]=useState(0);
  const selectId=useId(),hasRequest=typeof originalRequest==='string'&&Boolean(originalRequest.trim());
  useEffect(()=>{
@@ -37,12 +39,11 @@ ${originalRequest}`;
   {error==='Build pages could not be loaded.'&&<button type="button" onClick={()=>setRetry(n=>n+1)}>Retry Build pages</button>}
   <button type="button" disabled={!chosen} onClick={()=>{
    const query=new URLSearchParams(window.location.search);
-   if(appRouteFromLocationSnapshot(getAppLocationSnapshot())!=='plan'||query.get('world')!==worldId||query.get('documentId')!==ownerDocumentId){setError('The Plan destination changed. Reopen its completed page review.');return;}
+   if(appRouteFromLocationSnapshot(getAppLocationSnapshot())!=='plan'||query.get('world')!==worldId||query.get('documentId')!==ownerDocumentId){setError('The Adventure destination changed. Nothing was sent.');return;}
    if(!chosen)return;
-   const key=`build:${chosen.document_id}`,existing=composerDrafts[key]??'';
-   if(composerDraftWarning){setError(composerDraftWarning);return;}
-   if(existing&&existing!==message){setError('Build has an unsent message on this page. Keep or send it before continuing this request.');return;}
-   setComposerDrafts(drafts=>drafts[key]===message?drafts:{...drafts,[key]:message});
+   const issue=offer(chosen.document_id,message);
+   if(issue){setError(issue);return;}
+   dock?.setOpen(true);
    navigatePrimaryAppHref('/build?'+new URLSearchParams({world:worldId,documentId:chosen.document_id,campaign:worldId}));
   }}>Continue in Build</button>
  </section>;

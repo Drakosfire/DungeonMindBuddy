@@ -1,10 +1,32 @@
 import {StrictMode,type ReactNode} from 'react';
 import {act,cleanup,renderHook} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {composerDraftStorageKey,useConversationComposerDrafts,COMPOSER_DRAFT_READ_WARNING,COMPOSER_DRAFT_WRITE_WARNING} from './conversationComposerDrafts';
+import {composerDraftStorageKey,useWorldComposerDrafts,useConversationComposerDrafts,COMPOSER_DRAFT_READ_WARNING,COMPOSER_DRAFT_WRITE_WARNING} from './conversationComposerDrafts';
 beforeEach(()=>sessionStorage.clear());
 afterEach(()=>{cleanup();vi.restoreAllMocks();sessionStorage.clear();});
 const wrap=({children}:{children:ReactNode})=><StrictMode>{children}</StrictMode>;
+
+it("isolates World drafts by account, rejects foreign references and keeps their original bytes",()=>{
+ const row={text:"Look here",references:[{schema:"dmb_authored_graph_reference_v1" as const,managed_world_id:"A",
+   native_world_id:"native",binding_version:1,graph_revision:"rev",node_id:"gate",label:"Gate"}]};
+ const hook=renderHook(({account,world})=>useWorldComposerDrafts(account,world),{initialProps:{account:"gm",world:"A"}});
+ act(()=>hook.result.current.setComposerDrafts({"build:doc":row}));
+ hook.rerender({account:"other",world:"A"});
+ expect(hook.result.current.composerDrafts).toEqual({});
+ hook.rerender({account:"gm",world:"B"});
+ expect(hook.result.current.composerDrafts).toEqual({});
+ hook.unmount();
+ const key=composerDraftStorageKey(JSON.stringify(["gm","A"]));
+ const corrupt=JSON.parse(sessionStorage.getItem(key)!);
+ corrupt.drafts["build:doc"].references[0].managed_world_id="B";
+ const bytes=JSON.stringify(corrupt);
+ sessionStorage.setItem(key,bytes);
+ const restored=renderHook(()=>useWorldComposerDrafts("gm","A"));
+ expect(restored.result.current.composerDrafts).toEqual({});
+ expect(restored.result.current.composerDraftWarning).toBe(COMPOSER_DRAFT_READ_WARNING);
+ act(()=>restored.result.current.setComposerDrafts({"build:doc":"Fresh text"}));
+ expect(sessionStorage.getItem(key)).toBe(bytes);
+});
 
 it('persists exact text synchronously, isolates work slots, and restores after remount',()=>{
  const first=renderHook(()=>useConversationComposerDrafts('world'),{wrapper:wrap});
@@ -54,7 +76,11 @@ it('loads each World on a prop change and rejects a retired World setter',()=>{
  expect(hook.result.current.composerDrafts).toEqual({'build:doc':'A only'});
 });
 
-it.each(['not json',JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':'original'},unknown_future_state:'preserve'}),JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'other',drafts:{'build:doc':'foreign'}}),
+it.each(['not json',
+ ...['["registered","combat","plan:foreign"]','["registered",42,"workspace:atlas"]',
+  '["registered",null,"workspace:atlas","unknown"]','["registered",'].map(key=>
+  JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{[key]:'preserve'}})),
+ JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':'original'},unknown_future_state:'preserve'}),JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'other',drafts:{'build:doc':'foreign'}}),
  JSON.stringify({schema:'dmb_conversation_composer_drafts_v1',world_id:'world',drafts:{'build:doc':42}})])('preserves unreadable or foreign bytes without exposing them: %s',raw=>{
  const key=composerDraftStorageKey('world');sessionStorage.setItem(key,raw);
  const hook=renderHook(()=>useConversationComposerDrafts('world'));

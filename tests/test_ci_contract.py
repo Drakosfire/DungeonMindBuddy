@@ -25,6 +25,82 @@ def test_workflows_consume_the_live_named_contracts():
     assert '--env GITHUB_SHA="${GITHUB_SHA}"' in hosted
 
 
+def test_conversation_guard_runs_the_mounted_owner_and_keeps_server_coverage(monkeypatch):
+    import sys
+    import yaml
+
+    workflow = yaml.load((ci.ROOT / ".github/workflows/test-inventory.yml").read_text(), Loader=yaml.BaseLoader)
+    paths = workflow["on"]["pull_request"]["paths"]
+    assert {"ci/contracts.json", "apps/live-control-ui/src/agentInteraction/**",
+            "apps/live-control-ui/src/LocalWorkspace.tsx", "apps/live-control-ui/src/BuddyApp.tsx",
+            "apps/live-control-ui/src/App.tsx", "apps/live-control-ui/src/App.test.tsx",
+            "apps/live-control-ui/src/App.guestEntry.test.tsx", "apps/live-control-ui/src/App.sessionStartup.test.tsx",
+            "apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx",
+            "apps/live-control-ui/src/selectedWorld/SelectedWorldContext.tsx"} <= set(paths)
+    assert {
+        "apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx",
+        "apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx",
+        "apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx",
+    } <= set(paths)
+    checks = workflow["jobs"]["frontend-discovery"]["steps"]
+    assert any(step.get("run") == "python scripts/ci_contract.py run world-conversation-ui" for step in checks)
+    catalog = ci.contracts()
+    assert {
+        "tests/test_plan_jev_harness.py::test_world_discussion_without_capabilities",
+        "tests/test_plan_jev_harness.py::test_world_discussion_with_failed_offer",
+        "tests/test_plan_jev_harness.py::test_world_discussion_without_graph_write",
+        "tests/test_plan_jev_harness.py::test_hosted_creative_request_uses_world_opening",
+        "tests/test_conversation_opening.py::test_saved_build_preserves_other_offers_if_one_is_withheld",
+        "tests/test_plan_jev_harness.py::test_hosted_world_discussion_survives_partial_lookup",
+        "tests/test_plan_jev_harness.py::test_world_possibility_survives_partial_lookup",
+        "tests/test_plan_jev_harness.py::test_world_finds_saved_page_without_open_document",
+        "tests/test_saved_turn_recovery.py",
+        "tests/application_state/test_world_discussion_retry.py",
+        "tests/application_state/test_world_reference_identity.py",
+        "tests/test_conversation_opening.py::test_shared_dispatch_guard_detects_bypass",
+    } <= set(catalog["query-and-answer"]["argv"])
+
+    # Exercise the same entry point as the job, with the App driver unavailable.
+    monkeypatch.setitem(sys.modules, "scripts.ci_app_database", None)
+    calls = []
+    monkeypatch.setattr(ci, "_run_worker", lambda argv, cwd: calls.append((argv, cwd)) or 7)
+    assert ci.run_contracts(["world-conversation-ui"]) == 7
+    (argv, cwd), = calls
+    assert cwd == ci.ROOT / "apps/live-control-ui"
+    assert argv[:3] == ["npm", "test", "--"]
+    assert {
+        "src/App.test.tsx", "src/App.guestEntry.test.tsx", "src/App.sessionStartup.test.tsx",
+        "src/selectedWorld/WorldOwnerApp.integration.test.tsx",
+        "src/agentInteraction/WorldConversationShell.test.tsx",
+        "src/agentInteraction/WorldConversationSession.test.tsx",
+        "src/agentInteraction/conversationController.test.tsx",
+        "src/agentInteraction/conversationComposerDrafts.test.tsx",
+        "src/agentInteraction/conversationDelivery.test.ts",
+    } <= set(argv[3:])
+    assert all(arg.startswith("src/") for arg in argv[3:])
+
+
+def test_missing_conversation_file_fails_even_when_all_remaining_files_run(monkeypatch, capsys):
+    from scripts import check_frontend_discovery as check
+
+    ui = ci.ROOT / "apps/live-control-ui"
+    kept = "src/agentInteraction/conversationController.test.tsx"
+
+    def listing(command, cwd):
+        assert cwd == ui
+        if command[0] == "npm":
+            return json.dumps({"config": {"projects": [{"testDir": str(ui)}]}, "suites": []})
+        assert command[-1] == "--json"
+        return json.dumps([{"file": str(ui / kept)}])
+
+    monkeypatch.setattr(check, "discover", lambda _: ["apps/live-control-ui/" + kept])
+    monkeypatch.setattr(check.subprocess, "check_output", listing)
+    assert check.main() == 1
+    output = capsys.readouterr().out
+    assert "World conversation: missing=" in output and "WorldConversationShell.test.tsx" in output
+    assert "Vitest: verified 1 selected files" in output
+
+
 def test_guest_release_contract_covers_release_tests_and_hosted_entry():
     catalog = ci.contracts(ci.ROOT)
     backend = set(catalog["guest-release"]["argv"])

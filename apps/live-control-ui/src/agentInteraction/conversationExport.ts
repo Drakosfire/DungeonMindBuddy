@@ -5,7 +5,9 @@ import type {BuddyPromptEvidence} from '../api/buddyContextTraceTypes';
 
 export type ConversationExportFormat='readable'|'diagnostic';
 export interface ConversationExportFile {filename:string;mime:string;content:string}
-const errorText=(error:unknown)=>error instanceof Error?error.message:'Retained material is unavailable.';
+// Only static validation failures from this collector belong in the file.
+class EvidenceMismatch extends Error {}
+const errorText=(error:unknown)=>error instanceof EvidenceMismatch ? error.message : 'Retained material is unavailable.';
 const sameConversation=(a:ConversationSummary,b:ConversationSummary)=>a.world_id===b.world_id&&a.conversation_id===b.conversation_id
  &&a.turn_count===b.turn_count&&a.name_revision===b.name_revision&&a.title===b.title&&a.status===b.status&&a.updated_at===b.updated_at;
 
@@ -19,7 +21,7 @@ export async function collectConversationExport(world:string,id:string,format:Co
   try{
    const trace=await getWorldAgentTurnContextTrace(world,turn.turn_id,signal);signal?.throwIfAborted();checkOwner();
    if(trace.schema!=='dmb_agent_turn_context_trace_response_v1'||trace.world_id!==world||trace.turn_id!==turn.turn_id||!Array.isArray(trace.attempts)
-     ||trace.attempts.some(t=>t.schema!=='dmb_turn_context_trace_v1'||t.world_id!==world||t.conversation_id!==id||t.turn_id!==turn.turn_id))throw new Error('Trace differs from the exported conversation turn.');
+     ||trace.attempts.some(t=>t.schema!=='dmb_turn_context_trace_v1'||t.world_id!==world||t.conversation_id!==id||t.turn_id!==turn.turn_id))throw new EvidenceMismatch('Trace differs from the exported conversation turn.');
    const prompts:({trace_id:string;provider_attempt_id:string;evidence:BuddyPromptEvidence}|{trace_id:string;provider_attempt_id:string;unavailable:string})[]=[];
    const references = trace.attempts.flatMap(attempt => attempt.observations.flatMap(reference =>
     reference.kind === 'prompt_reference' ? [{attempt, reference}] : []));
@@ -35,7 +37,7 @@ export async function collectConversationExport(world:string,id:string,format:Co
       signal?.throwIfAborted();checkOwner();
       if (batch.schema !== 'dmb_agent_prompt_evidence_batch_v1' ||
        !Array.isArray(batch.results) || batch.results.length !== group.length) {
-       throw new Error('Prompt batch differs from the captured trace references.');
+       throw new EvidenceMismatch('Prompt batch differs from the captured trace references.');
       }
       results = batch.results;
      } catch (error) {
@@ -53,9 +55,9 @@ export async function collectConversationExport(world:string,id:string,format:Co
      signal?.throwIfAborted();checkOwner();
      try {
       const item = results?.[index];
-      if (results && (!item || typeof item !== 'object')) throw new Error('Prompt batch item is malformed.');
+      if (results && (!item || typeof item !== 'object')) throw new EvidenceMismatch('Prompt batch item is malformed.');
       const unavailable = item && 'unavailable' in item ? item.unavailable : undefined;
-      if (unavailable !== undefined && unavailable !== 'prompt_batch_byte_limit') throw new Error(unavailable);
+      if (unavailable !== undefined && unavailable !== 'prompt_batch_byte_limit') throw new EvidenceMismatch("Prompt unavailable.");
       const evidence = !item || 'unavailable' in item
        ? await getWorldAgentTurnPrompt(world,turn.turn_id,attempt.trace_id,reference.provider_attempt_id,signal)
        : item;
@@ -63,8 +65,8 @@ export async function collectConversationExport(world:string,id:string,format:Co
      if(evidence.schema!=='dmb_agent_prompt_evidence_v1'||evidence.world_id!==world||evidence.conversation_id!==id||evidence.turn_id!==turn.turn_id
        ||evidence.trace_id!==attempt.trace_id||evidence.attempt!==attempt.attempt||evidence.reference.provider_attempt_id!==reference.provider_attempt_id
        ||evidence.reference.evidence_id!==reference.evidence_id||evidence.reference.payload_sha256!==reference.payload_sha256
-       ||evidence.reference.payload_utf8_bytes!==reference.payload_utf8_bytes)throw new Error('Prompt differs from its captured trace reference.');
-     const body=JSON.parse(evidence.payload_json);if(!body||typeof body!=='object'||Array.isArray(body))throw new Error('Captured prompt is malformed.');
+       ||evidence.reference.payload_utf8_bytes!==reference.payload_utf8_bytes)throw new EvidenceMismatch('Prompt differs from its captured trace reference.');
+     const body=JSON.parse(evidence.payload_json);if(!body||typeof body!=='object'||Array.isArray(body))throw new EvidenceMismatch('Captured prompt is malformed.');
      prompts.push({trace_id:attempt.trace_id,provider_attempt_id:reference.provider_attempt_id,evidence});
     }catch(error){signal?.throwIfAborted();checkOwner();prompts.push({trace_id:attempt.trace_id,provider_attempt_id:reference.provider_attempt_id,unavailable:errorText(error)});}
    }

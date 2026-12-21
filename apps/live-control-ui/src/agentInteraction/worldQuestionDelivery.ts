@@ -9,7 +9,7 @@ import {isRulesAnswerContext, rulesAnswerDigestsBound} from '../rulesLookup/rule
 import {canonical, exact} from '../shared/sourcePassageProtocol';
 import {nativeTextDigest} from '../shared/nativeStatementAnswerProtocol';
 import {isSurfaceNativeContext, isSurfaceNativeReceipt, isWorldPlanGraphExecution} from '../shared/surfaceNativeProtocol';
-import {removeConversationRequest, saveConversationRequest} from './conversationRequestStorage';
+import {questionPrefix, worldQuestionSlot, removeConversationRequest, saveConversationRequest} from './conversationRequestStorage';
 import {withPendingTurnSlot} from './pendingTurnSlot';
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -18,7 +18,7 @@ const text = (value: unknown): value is string => typeof value === 'string' && !
 const uuid = (value: unknown): value is string => text(value)
   && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value);
 
-export function worldDiscussionWork(world: string, surface: 'plan'|'build') {
+export function worldDiscussionWork(world: string, surface: 'plan'|'build'|'play') {
   return (work: unknown): work is Extract<SurfaceNativeWorkContextV1,{surface_id:'world'}> =>
     exact(work, ['surface_id','origin_surface_id','world_id']) && work.surface_id === 'world'
     && work.origin_surface_id === surface && work.world_id === world;
@@ -80,13 +80,6 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
   return {conversationId, answer, proposal};
 }
 
-// Retain the message and recovery keys, excluding the private draft excerpt, per signed-in World until delivery or readback.
-// This slot never grants a retry, an editor target or a document identity.
-function worldQuestionSlot(account: string, world: string) {
-  if (!text(account) || !text(world)) throw new Error('A signed-in World is required.');
-  return 'dmb:world-question:v1:' + encodeURIComponent(account) + ':' + encodeURIComponent(world);
-}
-
 function isQuestion(value: unknown, world: string): value is WorldQuestionRequest {
   if (!exact(value, ['schema','client_thread_id','turn_id','conversation_baseline','surface','owner_scope',
       'primary_work','client_work_state','graph_request','graph_selection','message'])) return false;
@@ -112,10 +105,6 @@ export type QuestionScope = {
   superseded?: (turn:string) => boolean;
   hasInstance?: (turn:string) => boolean;
 };
-
-function questionPrefix(account:string, world:string) {
-  return 'dmb:world-question:v2:' + encodeURIComponent(account) + ':' + encodeURIComponent(world) + ':';
-}
 
 function questionKey(account:string, request:WorldQuestionRequest) {
   return questionPrefix(account,request.owner_scope.world_id) + encodeURIComponent(request.turn_id);

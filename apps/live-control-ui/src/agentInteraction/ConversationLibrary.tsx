@@ -16,7 +16,7 @@ import {BuddyContextTraceLoader} from '../planSurface/components/BuddyContextTra
 import {BuddyTurnInspection} from '../planSurface/components/BuddyTurnInspection';
 import type {BulkConversationOperation, BulkConversationPlan, BulkConversationResult} from './conversationBulkLifecycle';
 import './ConversationLibrary.css';
-const message=(error:unknown)=>error instanceof Error?error.message:'The conversation could not be read.';
+import {libraryNotice} from './conversationLibraryFeedback';
 export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason,deleteDisabledReason=continueDisabledReason,lifecycleDisabledReason=continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null;deleteDisabledReason?:string|null;lifecycleDisabledReason?:string|null}){
  const [renaming,setRenaming]=useState(false);
  const actionMenu=useRef<HTMLDetailsElement>(null);
@@ -76,7 +76,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   const request=startDetailRead();
   try{const [meta,page]=await Promise.all([summary ?? readConversationName(worldId,id,request.signal),readPage(id,undefined,details,request.signal)]);
    if(!alive(owner)||epoch!==detailEpoch.current)return;setDetail(meta);setTitle(meta.title);setTurns(page.turns);setBefore(page.next_before_sequence);
-  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(message(reason));}
+  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(libraryNotice("read",reason));}
   finally{if(detailRequest.current===request){request.abort();detailRequest.current=null;}if(alive(owner)&&epoch===detailEpoch.current)setLoading(false);}
  }
  async function loadList(older=false){
@@ -93,7 +93,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     if(initial)void select(initial.conversation_id,fullDetails,initial);
     else clearReader();
    }
-  }catch(reason){if(alive(owner)&&epoch===listEpoch.current)setListError(message(reason));}
+  }catch(reason){if(alive(owner)&&epoch===listEpoch.current)setListError(libraryNotice("list",reason));}
   finally{if(listRequest.current===request)listRequest.current=null;if(alive(owner)&&epoch===listEpoch.current){setListing(false);pageBusy.current=false;}}
  }
  useEffect(()=>{clearReader();setLifecycleNotice('');setItems([]);
@@ -120,7 +120,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
       .sort((a, b) => a.sequence - b.sequence);
    });
    setBefore(page.next_before_sequence);
-  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(message(reason));}
+  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(libraryNotice("earlier",reason));}
   finally{if(detailRequest.current===request){request.abort();detailRequest.current=null;}if(alive(owner)&&epoch===detailEpoch.current)setLoading(false);}
  }
  async function save(){
@@ -128,7 +128,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   const owner=scope.current,epoch=detailEpoch.current,id=detail.conversation_id;setSaving(true);setError('');setNotice('');
   try{const renamed=await renameConversation(worldId,id,title,detail.name_revision);if(!alive(owner)||epoch!==detailEpoch.current)return;
    setDetail(renamed);setItems(old=>old.map(item=>item.conversation_id===id?renamed:item));setNotice('Name saved.');setRenaming(false);
-  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(message(reason)+' Your typed name is kept; retry or reload the saved name.');}
+  }catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(libraryNotice("rename",reason));}
   finally{if(alive(owner)&&epoch===detailEpoch.current)setSaving(false);}
  }
  async function reloadName(){
@@ -136,7 +136,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   const request=startDetailRead();
   setLoading(false);
   try{const meta=await readConversationName(worldId,id,request.signal);if(alive(owner)&&epoch===detailEpoch.current){setDetail(meta);setTitle(meta.title);}}
-  catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(message(reason));}
+  catch(reason){if(alive(owner)&&epoch===detailEpoch.current)setError(libraryNotice("name",reason));}
   finally{if(detailRequest.current===request)detailRequest.current=null;}
  }
  async function continueSelected(operation:'reopen'|ConversationLifecycleOperation='reopen'){
@@ -161,10 +161,8 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   catch(reason){if(alive(owner)){
    if(reason instanceof LiveApiError&&[401,403,404,409,422].includes(reason.status)){
     pendingResume.current=null;pendingOperation.current=null;
-    setError(reason.status===409&&reason.message!=='This conversation has a reply in progress.'
-     ? 'The conversation changed. Refresh conversations before trying again.'
-     : message(reason));
-   }else setError(message(reason)+' Refresh conversations to check the result, or retry this same action.');
+   }
+   setError(libraryNotice("change",reason));
   }}
   finally{if(alive(owner)){continueInFlight.current=false;setContinuing(false);}}
  }
@@ -194,7 +192,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    setItems(previous=>previous.filter(item=>!applied.has(item.conversation_id)));
    if(selected&&applied.has(selected))clearReader();
    void loadList();
-  }catch(reason){if(alive(owner))setBulkError(message(reason));}
+  }catch(reason){if(alive(owner))setBulkError(libraryNotice("bulk",reason));}
   finally{if(alive(owner)){bulkInFlight.current=false;setBulkBusy(false);}}
  }
 

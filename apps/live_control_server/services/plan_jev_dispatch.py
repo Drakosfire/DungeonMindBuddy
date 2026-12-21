@@ -226,7 +226,7 @@ class PlanJevDispatch:
             fields.update(scope_sha256=self._pending_scope,
                 question=self._pending_prefix.policy.action.intent.message)
             self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins)
-        elif adapter.request.surface.surface_id=='play' and authority is not None:
+        elif adapter.request.surface.surface_id == 'play' and not adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
             )
@@ -273,6 +273,24 @@ class PlanJevDispatch:
             from application_state.agent_conversation.native_retrieval import _source_pins
             from .conversation_opening import pending_offer
             fields["capabilities"] = pending_offer(adapter, candidates, examined_candidates)
+            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+            if (type(adapter.native_query) is NativePlayWorldPendingV1
+                    and not candidates and not examined_candidates
+                    and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
+                    and (turn is None or not turn.graph_context_execution.events)):
+                if fields["dialogue"]:
+                    fields["history_format"] = "completed_pairs"
+                fields["reference_kinds"] = getattr(adapter.submitted_intent, "reference_kinds", ())
+                # Only an authorized GM with the conversation draft routes can reopen drafts.
+                fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
+                                                    else "v2")
+                if getattr(adapter, "resolve_saved_context", None) is not None:
+                    fields["saved_origin"] = adapter.request.surface.surface_id
+                if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:
+                    fields["draft_origin"] = adapter.request.surface.surface_id
+                    from .conversation_placement import available
+                    if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
+                        fields["suggestion_origin"] = fields["draft_origin"]
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -473,6 +491,13 @@ class PlanJevDispatch:
                 else:
                     validate_prepared_decision(self.parent,prepared,controller_accounting=self._native_accounting())
             a = self.adapter
+            if getattr(a.request, "world_question", False) and not semantic:
+                from application_state.agent_conversation.world_statblock_selection import PREFIX as SHEET_PREFIX
+                if any(row.handle.startswith(SHEET_PREFIX)
+                       for row in (*self.parent.candidates, *self.parent.examined_candidates)):
+                    check = getattr(a, "authorize_saved_context", None)
+                    if not callable(check) or check(a.fence.turn.world_id) is not None:
+                        raise PermissionError("World sheet access changed before selection")
             pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
                     or getattr(a, "_build_native_acquisition_services", None) is not None
@@ -504,7 +529,7 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
             play_opening = type(self.parent) is NativePlayIntentDecisionInputV1
-            if not pending and a.request.surface.surface_id == "play" and not play_opening and not any(
+            if not pending and a.request.surface.surface_id == "play" and not a.request.world_question and not play_opening and not any(
                 isinstance(e, t.ProviderAttemptAuthorizedEventV1)
                 for e in a.fence.turn.graph_context_execution.events
             ):
@@ -734,7 +759,11 @@ class PlanJevDispatch:
                         result, self.parent.revision_objective, capabilities=self.parent.capabilities)
                     event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
                 else:
-                    from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
+                    from application_state.agent_conversation.jev_retrieval_contract import (
+                        selected_draft_origin, selected_saved_origin, selected_world_action,
+                    )
+                    selected_fields["saved_origin"] = selected_saved_origin(self.parent, result)
+                    selected_fields["draft_origin"] = selected_draft_origin(self.parent, result)
                     selected_fields["world_action"] = selected_world_action(self.parent, result)
                     event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:

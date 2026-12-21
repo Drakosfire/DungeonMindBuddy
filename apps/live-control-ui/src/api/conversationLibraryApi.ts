@@ -1,4 +1,4 @@
-import {isConversationLifecycle} from './types';
+import {discussionSurfaces,isConversationLifecycle} from './types';
 export type SavedStatblockPdfSources = {
   scope: import('./nativeGraphInspection').InspectionPin;
   support: { assertion_id: string; evidence_ref_id: string }[];
@@ -56,6 +56,37 @@ export function isSavedPassage(value: unknown, turn: Record<string, unknown>): v
   return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
+export interface PreparedRoster {
+  turn_id:string
+  document_id:string
+  scene_id:string
+  encounter_id:string
+  revision:number
+  roster_count:number
+  outcome:'created'|'updated'|'reused'
+}
+
+// An optional preview can never withhold the surrounding reply.
+export function accentPreview(turn:Record<string,unknown>):import('../ui/appearanceSettings').AppearanceAccent|undefined {
+  const accent=turn.accent_preview;
+  return turn.status==="completed" && (accent==="preset" || accent==="sky") ? accent : undefined;
+}
+
+export function isPreparedRoster(value:unknown, turn:Record<string,unknown>):value is PreparedRoster {
+  if (!exactObject(value,['turn_id','document_id','scene_id','encounter_id','revision','roster_count','outcome'])) return false;
+  const receipt = value as PreparedRoster;
+  const provenance = turn.provenance as Record<string,unknown> | undefined;
+  return turn.status === 'completed' && provenance?.capability_reply === true
+    && provenance.direct_graph_write == null && provenance.graph_write_root_turn_id == null
+    && !('graph_write_receipt' in turn || 'saved_passage' in turn || 'user_question' in turn)
+    && uuid(receipt.turn_id) && receipt.turn_id === turn.turn_id
+    && uuid(receipt.document_id) && uuid(receipt.encounter_id)
+    && typeof receipt.scene_id === 'string' && /^scene:[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(receipt.scene_id)
+    && Number.isSafeInteger(receipt.revision) && receipt.revision > 0
+    && Number.isSafeInteger(receipt.roster_count) && receipt.roster_count >= 1 && receipt.roster_count <= 100
+    && ['created','updated','reused'].includes(receipt.outcome);
+}
+
 export interface UserQuestion {
   surfaces: string[]
   question_turn: string
@@ -64,15 +95,33 @@ export interface UserQuestion {
   consequence: string
   mode: 'choose' | 'search' | 'preview'
   no_match?: true
-  choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string}}[]
+  choices: {key:string; name:string; kind:string; detail:string; view: {path:string; parameter:string; id:string} | null}[]
 }
 
-function validQuestion(question: UserQuestion, turn: string): boolean {
+// A document link opens a container. Two choices in it need distinct visible
+// excerpts as well as distinct keys. A node link already identifies one choice.
+function distinctDestinations(choices: UserQuestion['choices']) {
+  const seen = new Map<string, Set<string>>()
+  for (const {view, detail} of choices) {
+    if (!view) return false
+    const destination = view.path + ':' + (uuid(view.id) ? view.id.toLowerCase() : view.id)
+    const excerpt = detail.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ')
+    const prior = seen.get(destination)
+    if (prior) {
+      if (view.parameter !== 'documentId' || !excerpt || prior.has('') || prior.has(excerpt)) return false
+      prior.add(excerpt)
+    } else seen.set(destination, new Set([excerpt]))
+  }
+  return true
+}
+
+export function validQuestion(value: unknown, turn: string): value is UserQuestion {
+  const question = value as UserQuestion
   const text = (s: unknown) => typeof s === 'string' && !!s.trim()
   return exactObject(question, ['surfaces','question_turn','prompt','preview','consequence','mode','choices',
       ...(Object.hasOwn(question ?? {},'no_match') ? ['no_match'] : [])])
     && Array.isArray(question.surfaces) && question.surfaces.length > 0
-    && question.surfaces.every(surface => ['build','plan','index','play'].includes(surface))
+    && question.surfaces.every(surface => ['build','plan','index','play','workspace'].includes(surface))
     && question.question_turn === turn && text(question.prompt) && text(question.preview)
     && Array.isArray(question.choices)
     && (question.mode === 'choose' ? question.choices.length > 0 && text(question.consequence)
@@ -81,11 +130,15 @@ function validQuestion(question: UserQuestion, turn: string): boolean {
     && (!('no_match' in question) || (question.no_match === true && question.mode === 'search'))
     && question.choices.every(c => exactObject(c, ['key','name','kind','detail','view'])
       && uuid(c.key) && text(c.name) && text(c.kind) && typeof c.detail === 'string'
-      && exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
+      && (c.view === null ? c.kind === 'saved sheet' && c.detail === '' :
+        exactObject(c.view, ['path','parameter','id']) && text(c.view.id)
       && ((c.view.path === '/graph' && c.view.parameter === 'node')
-        || (c.view.path === '/build' && c.view.parameter === 'documentId')))
-    && new Set(question.choices.map(c => c.key)).size === question.choices.length
-    && new Set(question.choices.map(c => c.view.path + ':' + c.view.id)).size === question.choices.length
+        || (c.view.path === '/build' && c.view.parameter === 'documentId'))))
+    && new Set(question.choices.map(c => c.key.toLowerCase())).size === question.choices.length
+    && (question.choices.every(c=>c.view !== null)
+      ? distinctDestinations(question.choices)
+      : question.choices.length > 1 && question.choices.every(c=>c.view === null)
+        && new Set(question.choices.map(c => c.name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '))).size === question.choices.length)
 }
 
 /** An owner can answer without reserving a write. Never accept a receipt for that reply. */
@@ -121,15 +174,24 @@ async function read(url:string,init?:RequestInit,observe?:ObserveHistoryStep){
  try { ({response}=await authenticatedApiFetch(url,{...init,cache:'no-store',headers:{'Content-Type':'application/json'}})); }
  catch (error) { finishRequest?.(); throw error; }
  if (finishRequest) finishRequest(response.headers.get(historyRequestHeader) ?? undefined);
+ // An access refusal is final at headers. A delayed error body must never
+ // turn it into a timeout that permits an optimistic command.
+ if (response.status===401 || response.status===403) {
+  void response.body?.cancel().catch(()=>{});
+  throw new LiveApiError('Conversation library is unavailable.',response.status);
+ }
+ // Only an actual library response can establish an outage here. Session
+ // bootstrap and renewal can fail with the same HTTP status before this read.
+ const outage=response.status>=500 ? {code:"conversation_library_unavailable"} : undefined;
  const finishJson=observe?.('active-message-json');
  let value: any;
  try { value=await response.json(); }
  catch (error) {
-  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status);
+  if(!response.ok)throw new LiveApiError('Conversation library is unavailable.',response.status,outage);
   throw error;
  }
  finally { finishJson?.(); }
- if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status);
+ if(!response.ok)throw new LiveApiError(typeof value?.detail==='string'?value.detail:'Conversation library is unavailable.',response.status,outage);
  return value;
 }
 function summary(value:any,world:string):ConversationSummary{
@@ -251,8 +313,8 @@ export async function resumeConversation(command:ResumeConversationCommand){
 }
 
 export type ConversationLifecycleOperation='archive'|'trash'|'restore'|'delete';
-export async function changeConversationLifecycle(command:ResumeConversationCommand,operation:ConversationLifecycleOperation){
- const value=await read(path(command.world_id)+'/'+encodeURIComponent(command.conversation_id)+'/'+operation,{method:'POST',body:JSON.stringify(command)});
+export async function changeConversationLifecycle(command:ResumeConversationCommand,operation:ConversationLifecycleOperation,signal?:AbortSignal){
+ const value=await read(path(command.world_id)+'/'+encodeURIComponent(command.conversation_id)+'/'+operation,{method:'POST',body:JSON.stringify(command),signal});
  const active=(['archive','trash','delete'].includes(operation))&&command.expected_active_conversation_id===command.conversation_id?null:command.expected_active_conversation_id;
  if(!exactObject(value,['world_id','command_id','command_kind','conversation_id','active_conversation_id','pointer_revision','recorded_at'])
   ||value.world_id!==command.world_id||value.command_id!==command.command_id||value.command_kind!==operation
@@ -273,11 +335,44 @@ export async function readConversationMessages(world:string,id:string,before?:nu
  return value;
 }
 
+export type SuggestionBasis=import("./planAuthoringReviewApi").PlanAuthoredProposal["origin"]["basis"];
+export function suggestionBasis(value:unknown,world:string):value is SuggestionBasis {
+  if(!exactObject(value,["world_id","document_id","object_revision","work_revision_id","revision_n","content_sha256"])) return false;
+  const b=value as SuggestionBasis;
+  return b.world_id===world && uuid(b.document_id) && uuid(b.work_revision_id)
+    && Number.isSafeInteger(b.object_revision) && b.object_revision>0 && Number.isSafeInteger(b.revision_n) && b.revision_n>0
+    && typeof b.content_sha256==="string" && /^[a-f0-9]{64}$/.test(b.content_sha256);
+}
+type BuildBasis=import("./types").WorldBuildAgentTurnRequestV1["primary_work"];
+export type BuildSuggestionReference={
+  action:string;turn:string;revision:number;documentId:string;pageRevision:string|null;contentSha256:string|null;
+};
+export function buildSuggestionBasis(value:unknown):value is BuildBasis {
+  if(!exactObject(value,["kind","object_id","expected_revision","expected_content_sha256"])) return false;
+  const b=value as BuildBasis;
+  return b.kind==="build" && typeof b.object_id==="string" && !!b.object_id.trim()
+    && Number.isSafeInteger(b.expected_revision) && b.expected_revision>0
+    && typeof b.expected_content_sha256==="string" && /^[a-f0-9]{64}$/.test(b.expected_content_sha256);
+}
+export function buildSuggestionReference(row:ActiveConversationMessages["messages"][number]):BuildSuggestionReference|undefined {
+  const {build_suggestion_id:action,build_suggestion_basis:basis,turn_id:turn,revision}=row;
+  const work=row.provenance.primary_work;
+  if(!action) return;
+  if(basis) return {action,turn,revision,documentId:basis.object_id,
+    pageRevision:String(basis.expected_revision),contentSha256:basis.expected_content_sha256};
+  if(work.kind==="build" && work.object_id) return {action,turn,revision,documentId:work.object_id,
+    pageRevision:work.revision,contentSha256:work.content_sha256};
+}
+
+export type SuggestionReference=Pick<ActiveConversationMessages["messages"][number],
+  "turn_id"|"idempotency_key"|"sequence"|"revision"|"user_text"|"assistant_text"|"plan_review_state"|"plan_suggestion_id"|"plan_suggestion_basis">
+  & {provenance?:import("./types").AgentConversationTurnProvenanceV1};
+
 /** Display/correlation metadata only; never a verified execution or action grant. */
 export interface ActiveConversationMessages {
   schema: 'dmb_active_conversation_messages_v4' | 'dmb_active_conversation_messages_v5'; world_id: string; conversation_state: 'active' | 'absent';
   conversation_id: string | null; active_conversation_id: string | null; pointer_revision: number;
-  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; user_question?: UserQuestion; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
+  messages: (ConversationMessage & { plan_review_state?: 'applied'|'discarded'; build_suggestion_id?: string; build_suggestion_basis?: BuildBasis; plan_suggestion_id?: string; plan_suggestion_basis?: SuggestionBasis; accent_preview?: import("../ui/appearanceSettings").AppearanceAccent; user_question?: UserQuestion; prepared_roster?: PreparedRoster; saved_passage?: import('./types').SavedPassageLink; graph_write_receipt?: import('./types').ConversationGraphWriteReceipt; retry_lineage?: {root_id:string; predecessor_id:string|null; successor_id:string|null; ordinal:number}; author_interaction?: import('./conversationRetryApi').AuthorInteraction; reply_object: LibraryReplyObject | null; authored_references: AuthoredReferenceInput | null; revision: number; idempotency_key: string; provenance: import('./types').AgentConversationTurnProvenanceV1; citation_preview: SavedCitationPreview; conversation_draft_available?: true; conversation_draft_count?: number; variant_draft_reviewed?: true; variant_approval_requested?: true; saved_statblocks?: {name: string; world_id: string; draft_id: string; revision_id: string; pdf_sources?: SavedStatblockPdfSources | null}[] })[];
   next_before_sequence: number | null;
 }
 // A tab can outlive the worker that validated its active history. A focus hint
@@ -293,6 +388,59 @@ export function warmIdleConversation(page: ActiveConversationMessages, lastRead:
   void authenticatedApiFetch(path(page.world_id) + '/active/messages?' + query, {
     cache: 'no-store', priority: 'low',
   }).catch(() => { /* Send always validates current history independently. */ });
+}
+
+export type ActiveSelection = Pick<ActiveConversationMessages,"active_conversation_id"|"pointer_revision">
+  & {next_turn_sequence:number;reserved_by?:string};
+
+export async function readActiveSelection(world:string,signal:AbortSignal,firstTurn?:string):Promise<ActiveSelection> {
+  const query = new URLSearchParams({view:"selection"});
+  if (firstTurn) query.set("first_turn_id",firstTurn);
+  const value = await read(path(world) + "/active/messages?"+query,{signal});
+  const reserved = value && Object.hasOwn(value,"reserved_by");
+  if (!exactObject(value,["schema","world_id","active_conversation_id","pointer_revision","next_turn_sequence",
+        ...(reserved ? ["reserved_by"] : [])])
+      || (reserved && (!firstTurn || value.reserved_by!==firstTurn
+        || value.active_conversation_id===null || value.next_turn_sequence!==1))
+      || value.schema !== "dmb_active_conversation_selection_v1" || value.world_id !== world
+      || !Number.isSafeInteger(value.pointer_revision) || value.pointer_revision < 0
+      || !Number.isSafeInteger(value.next_turn_sequence) || value.next_turn_sequence < 1
+      || (value.active_conversation_id === null ? value.next_turn_sequence !== 1
+        : !uuid(value.active_conversation_id) || value.pointer_revision === 0))
+    throw new Error("Invalid active conversation selection.");
+  return value;
+}
+
+// Healthy history already resolves the destination. If projection fails or stalls,
+// the authorized owner can establish it without returning any messages.
+export async function openConversation(world:string,signal:AbortSignal):Promise<ActiveConversationMessages|ActiveSelection> {
+  signal.throwIfAborted();
+  const lifetime = new AbortController();
+  const scope = AbortSignal.any([signal,lifetime.signal]);
+  let pending:Promise<ActiveSelection>|undefined;
+  const selection = () => pending ??= readActiveSelection(world,scope);
+  const denied = (error:unknown) => error instanceof LiveApiError && [401,403].includes(error.status);
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    const page = readActiveConversationMessages(world,undefined,scope);
+    const delayed = new Promise<ActiveSelection>((resolve,reject)=>{
+      timer = setTimeout(()=>selection().then(resolve,reject),1500);
+    });
+    return await Promise.race([
+      page.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return selection();
+      }),
+      delayed.catch(error=>{
+        if (scope.aborted || denied(error)) throw error;
+        return page;
+      }),
+      new Promise<never>((_,reject)=>scope.addEventListener("abort",()=>reject(scope.reason),{once:true})),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    lifetime.abort();
+  }
 }
 
 export async function readActiveConversationMessages(world: string, before?: number, signal?: AbortSignal,
@@ -320,12 +468,15 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
     || (v.conversation_state === 'active' ? !uuid(v.conversation_id) || v.active_conversation_id !== v.conversation_id
       : v.conversation_id !== null || v.active_conversation_id !== null || v.messages.length !== 0 || v.next_before_sequence !== null)) throw new Error('Active message page has a different owner.');
   let last = 0; for (const t of v.messages) {
-if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
+if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'accent_preview') ? ['accent_preview'] : []), ...(Object.hasOwn(t ?? {}, 'prepared_roster') ? ['prepared_roster'] : []), ...(Object.hasOwn(t ?? {}, 'saved_passage') ? ['saved_passage'] : []), ...(Object.hasOwn(t ?? {}, 'user_question') ? ['user_question'] : []), ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_count') ? ['conversation_draft_count'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_id') ? ['build_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'build_suggestion_basis') ? ['build_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_id') ? ['plan_suggestion_id'] : []), ...(Object.hasOwn(t ?? {}, 'plan_suggestion_basis') ? ['plan_suggestion_basis'] : []), ...(Object.hasOwn(t ?? {}, 'plan_review_state') ? ['plan_review_state'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
       || before !== undefined && t.sequence >= before || !isConversationLifecycle(t.status)
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');
+    if ('accent_preview' in t && !accentPreview(t)) delete t.accent_preview;
+    if ('prepared_roster' in t && !isPreparedRoster(t.prepared_roster,t))
+      throw new Error('Saved combat preparation is invalid.');
     if ('saved_passage' in t && (t.status !== 'completed' || !isSavedPassage(t.saved_passage, t)))
       throw new Error('Saved passage is invalid.');
     if ('user_question' in t && (t.status !== 'completed' || 'graph_write_receipt' in t
@@ -334,7 +485,12 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || !isConversationGraphWriteReceipt(t.graph_write_receipt, t.provenance))) throw new Error('Saved Graph write receipt is invalid.');
     if ('retry_lineage' in t) {
       const r=t.retry_lineage;
-      if (v.schema!=='dmb_active_conversation_messages_v5' || t.provenance?.surface_id!=='build' || t.provenance?.primary_work?.kind!=='build'
+      const origin=t.provenance;
+      const build=origin?.surface_id==='build' && origin?.primary_work?.kind==='build';
+      const discussion=discussionSurfaces.includes(origin?.surface_id) && origin?.primary_work?.resolution==='absent'
+        && origin.primary_work.kind==null && !origin.capability_reply && !origin.direct_graph_write
+        && typeof origin.surface_instance_id==='string' && origin.surface_instance_id.trim();
+      if (v.schema!=='dmb_active_conversation_messages_v5' || !(build || discussion)
         || !exactObject(r,['root_id','predecessor_id','successor_id','ordinal']) || !uuid(r.root_id)
         || !(r.predecessor_id===null || uuid(r.predecessor_id)) || !(r.successor_id===null || uuid(r.successor_id))
         || !Number.isSafeInteger(r.ordinal) || r.ordinal<0 || r.predecessor_id===t.turn_id || r.successor_id===t.turn_id
@@ -342,12 +498,41 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
         || (r.ordinal===1 && r.predecessor_id!==r.root_id) || (r.ordinal>1 && r.predecessor_id===r.root_id)
         || (r.ordinal===0 && r.successor_id===null)) throw new Error('Saved retry lineage is invalid.');
     }
+    if ('plan_suggestion_basis' in t && (!('plan_suggestion_id' in t) || !suggestionBasis(t.plan_suggestion_basis,world)
+      || t.provenance.primary_work?.resolution!=='absent' || t.provenance.primary_work.kind!=null))
+      throw new Error('Invalid Adventure suggestion origin.');
+    if ('build_suggestion_basis' in t || ('build_suggestion_id' in t && t.provenance.primary_work?.resolution==='absent')) {
+      // A damaged optional link cannot suppress the saved answer.
+      if (v.schema!=='dmb_active_conversation_messages_v5' || t.status!=='completed'
+          || t.provenance.surface_id!=='build' || t.provenance.surface_resolution!=='resolved'
+          || t.provenance.primary_work?.resolution!=='absent' || t.provenance.primary_work.kind!=null
+          || t.build_suggestion_id!==t.idempotency_key || !buildSuggestionBasis(t.build_suggestion_basis)
+          || t.provenance.direct_graph_write || t.provenance.capability_reply || t.conversation_draft_count) {
+        delete t.build_suggestion_id;
+        delete t.build_suggestion_basis;
+      }
+    } else if ('build_suggestion_id' in t && (v.schema !== 'dmb_active_conversation_messages_v5'
+      || !uuid(t.build_suggestion_id) || t.status !== 'completed' || t.provenance.surface_id !== 'build'
+      || t.provenance.surface_resolution !== 'resolved' || t.provenance.primary_work?.kind !== 'build'
+      || t.provenance.primary_work.resolution !== 'resolved' || typeof t.provenance.primary_work.object_id !== 'string'
+      || !t.provenance.primary_work.object_id.trim()))
+      throw new Error('Invalid Build suggestion reference.');
+    if ('plan_suggestion_id' in t && (v.schema !== 'dmb_active_conversation_messages_v5'
+      || !uuid(t.plan_suggestion_id) || 'plan_review_state' in t
+      || t.status !== 'completed' || t.provenance.surface_id !== 'plan'
+      || !('plan_suggestion_basis' in t) && (t.provenance.primary_work?.kind !== 'plan' || t.provenance.primary_work.resolution !== 'resolved'
+      || !uuid(t.provenance.primary_work.object_id) || !Number.isSafeInteger(t.provenance.primary_work.object_revision)
+      || t.provenance.primary_work.object_revision < 1)))
+      throw new Error('Invalid Adventure suggestion reference.');
     if ('plan_review_state' in t && (t.status !== 'completed' || t.provenance.surface_id !== 'plan'
       || (t.plan_review_state !== 'applied' && t.plan_review_state !== 'discarded')))
       throw new Error('Invalid Adventure review status.');
     validateReplyObject(t.reply_object,world,v.conversation_id,t);
     if(t.reply_object&&(t.reply_object.source.surface_id!==t.provenance.surface_id||t.reply_object.source.document_id!==t.provenance.primary_work?.object_id))throw new Error('Saved review differs from its actual surface.');
-    if(t.authored_references!==null&&!isAuthoredReferences(t.authored_references,world))throw new Error('Saved references have a different owner.');
+    if(t.authored_references!==null&&!isAuthoredReferences(t.authored_references,world)){
+      if(v.schema!=='dmb_active_conversation_messages_v5')throw new Error('Saved references have a different owner.');
+      t.authored_references=null;
+    }
     if (Object.hasOwn(t, 'variant_draft_reviewed') &&
       (t.variant_draft_reviewed !== true || t.conversation_draft_available !== true ||
         t.status !== 'completed' || t.provenance.surface_id !== 'build')) {
@@ -357,30 +542,42 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       (t.variant_approval_requested !== true || t.status !== 'completed' || t.provenance.surface_id !== 'build')) {
       throw new Error('Invalid variant approval message.');
     }
+    if (Object.hasOwn(t, 'conversation_draft_count') &&
+      (v.schema !== 'dmb_active_conversation_messages_v5' || t.status !== 'completed'
+        || !Number.isSafeInteger(t.conversation_draft_count) || t.conversation_draft_count < 1
+        || t.conversation_draft_count > 128 || t.provenance.primary_work?.resolution !== 'absent'
+        || t.conversation_draft_available || t.variant_approval_requested || t.plan_suggestion_id || t.plan_review_state)) {
+      throw new Error('Invalid conversation draft count.');
+    }
     if (Object.hasOwn(t, 'conversation_draft_available') &&
       (t.conversation_draft_available !== true || t.status !== 'completed' || t.provenance.surface_id !== 'build')) {
       throw new Error('Invalid conversation draft marker.');
     }
-    if (t.saved_statblocks !== undefined && (!Array.isArray(t.saved_statblocks)
-      || t.saved_statblocks.some((reference: unknown) => !reference || typeof reference !== 'object'
-        || !('name' in reference) || !('world_id' in reference)
-        || !('draft_id' in reference) || !('revision_id' in reference)
-        || !exactObject(reference, ['name', 'world_id', 'draft_id', 'revision_id', ...(Object.hasOwn(reference, 'pdf_sources') ? ['pdf_sources'] : [])])
-        || typeof reference.name !== 'string' || reference.world_id !== world
-        || !uuid(reference.draft_id) || typeof reference.revision_id !== 'string'
-        || !/^rev_[a-z0-9]+$/.test(reference.revision_id)
-        || ('pdf_sources' in reference && reference.pdf_sources !== null
-          && !validSavedStatblockPdfSources(reference.pdf_sources, world))))) throw new Error('Saved statblock references are invalid.');
+    if (t.saved_statblocks !== undefined && !validSavedStatblocks(t.saved_statblocks,world))
+      throw new Error('Saved statblock references are invalid.');
     t.citation_preview=t.status==='completed'?readSavedCitationPreview(t.citation_preview,world,t.provenance.surface_id,t.assistant_text):null;
     last = t.sequence;
 }
-  const byId=new Map<string,typeof v.messages[number]>(v.messages.map((row:typeof v.messages[number])=>[row.turn_id,row]));
-  if (byId.size!==v.messages.length) throw new Error('Saved message identities are duplicated.');
-  for (const row of v.messages) {
+  validateMessageLinks(v.messages);
+  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
+  return v;
+}
+
+export function validateMessageLinks(messages:ActiveConversationMessages["messages"]) {
+  const byId=new Map<string,typeof messages[number]>(messages.map((row:typeof messages[number])=>[row.turn_id,row]));
+  if (byId.size!==messages.length) throw new Error('Saved message identities are duplicated.');
+  for (const row of messages) {
     const r=row.retry_lineage;
     if (!r) continue;
     const predecessor=r.predecessor_id ? byId.get(r.predecessor_id) : null;
     const successor=r.successor_id ? byId.get(r.successor_id) : null;
+    if (predecessor) {
+      const a=predecessor.provenance, b=row.provenance;
+      const authoring=a.primary_work?.kind==='build';
+      if (authoring!==(b.primary_work?.kind==='build') || (!authoring &&
+        (a.surface_id!==b.surface_id || a.surface_instance_id!==b.surface_instance_id)))
+        throw new Error('Saved retry origin does not match its predecessor.');
+    }
     if (predecessor && (!predecessor.retry_lineage || predecessor.retry_lineage.root_id!==r.root_id
       || predecessor.retry_lineage.successor_id!==row.turn_id || predecessor.retry_lineage.ordinal+1!==r.ordinal
       || predecessor.sequence>=row.sequence)) throw new Error('Saved retry lineage does not match its predecessor.');
@@ -388,8 +585,20 @@ if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_te
       || successor.retry_lineage.predecessor_id!==row.turn_id || successor.retry_lineage.ordinal!==r.ordinal+1
       || successor.sequence<=row.sequence)) throw new Error('Saved retry lineage does not match its successor.');
   }
-  if (!(v.next_before_sequence === null || v.messages.length > 0 && v.next_before_sequence === v.messages[0].sequence)) throw new Error('Active message cursor differs from its page.');
-  return v;
+}
+
+export function validSavedStatblocks(value: unknown, world: string):
+  value is NonNullable<ActiveConversationMessages["messages"][number]["saved_statblocks"]> {
+  return Array.isArray(value)
+      && !value.some((reference: unknown) => !reference || typeof reference !== 'object'
+        || !('name' in reference) || !('world_id' in reference)
+        || !('draft_id' in reference) || !('revision_id' in reference)
+        || !exactObject(reference, ['name', 'world_id', 'draft_id', 'revision_id', ...(Object.hasOwn(reference, 'pdf_sources') ? ['pdf_sources'] : [])])
+        || typeof reference.name !== 'string' || reference.world_id !== world
+        || !uuid(reference.draft_id) || typeof reference.revision_id !== 'string'
+        || !/^rev_[a-z0-9]+$/.test(reference.revision_id)
+        || ('pdf_sources' in reference && reference.pdf_sources !== null
+          && !validSavedStatblockPdfSources(reference.pdf_sources, world)));
 }
 
 function validSavedStatblockPdfSources(value: unknown, world: string): boolean {

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { LiveApiError } from "../api/liveApi";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   openConversationDraft,
   openConversationVariantApproval,
@@ -17,7 +18,7 @@ import type { BuildComposeBridge, PreparedBuildProposal } from "../buildSurface/
 import { savedConversationVariantHref } from "../statblocks/savedStatblockLocation";
 import { StatblockRenderer } from "../statblocks/render/StatblockRenderer";
 
-interface VariantPagePlacement {
+export interface VariantPagePlacement {
   documentId: string;
   bridge: BuildComposeBridge;
 }
@@ -38,7 +39,10 @@ async function loadReviewedDraft(target: ApprovalTarget) {
   return { draft, review: { id: target.reviewId, data } };
 }
 
-export function ConversationVariantApproval({ scope, placement }: {
+type DraftActivity = (key:string,active:boolean)=>void;
+
+export function ConversationVariantApproval({ scope, placement, onDraft }: {
+  onDraft?: DraftActivity;
   scope: ConversationDraftScope;
   placement?: VariantPagePlacement;
 }) {
@@ -59,7 +63,7 @@ export function ConversationVariantApproval({ scope, placement }: {
     }
   }
 
-  return opened ? <ConversationDraftEditor scope={opened.target.scope} placement={placement} initialReview={opened} /> :
+  return opened ? <ConversationDraftEditor scope={opened.target.scope} placement={placement} initialReview={opened} onDraft={onDraft} /> :
     <section aria-label="Variant approval">
       <button type="button" disabled={busy} onClick={() => void open()}>Find reviewed statblock</button>
       {error && <p role="alert">{error}</p>}
@@ -120,7 +124,11 @@ function VariantCorrectionFields({ name, rules, busy, onStage, onDirty }: {
   </details>;
 }
 
-export function ConversationDraftEditor({ scope, placement, initialReview }: {
+export type DraftEdits = Map<string, { base: ConversationDraft; text: string }>;
+
+export function ConversationDraftEditor({ scope, placement, initialReview, onDraft, edits }: {
+  edits?: DraftEdits;
+  onDraft?: DraftActivity;
   scope: ConversationDraftScope;
   placement?: VariantPagePlacement;
   initialReview?: Awaited<ReturnType<typeof loadReviewedDraft>> & { target: ApprovalTarget };
@@ -128,6 +136,10 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
   const id = useId();
   const [correctionDirty, setCorrectionDirty] = useState(false);
   const [approvalTarget, setApprovalTarget] = useState(initialReview?.target);
+  const number = scope.draftNumber;
+  const editKey = JSON.stringify([scope.worldId, scope.conversationId, scope.turnId, number]);
+  const suffix = number === undefined ? "" : ` ${number}`;
+  const [confirmed, setConfirmed] = useState(false);
   const [draft, setDraft] = useState<ConversationDraft | null>(initialReview?.draft ?? null);
   const [markdown, setMarkdown] = useState(initialReview?.draft.markdown ?? "");
   const [busy, setBusy] = useState(false);
@@ -135,6 +147,13 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
 
   const [review, setReview] = useState<{ id: string; data: ConversationVariantReview } | null>(initialReview?.review ?? null);
   const [savedVariant, setSavedVariant] = useState(initialReview?.review.data.saved === true);
+
+  const editing = busy || correctionDirty || (!!draft && markdown !== draft.markdown);
+  useLayoutEffect(()=>{
+    if (!editing || !onDraft) return;
+    onDraft(id,true);
+    return ()=>onDraft(id,false);
+  },[editing,id,onDraft]);
 
   const pendingPlacement = useRef<{ href: string; prepared: PreparedBuildProposal } | null>(null);
   const [linkedHref, setLinkedHref] = useState<string | null>(null);
@@ -225,6 +244,7 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
   }
 
   async function open(reopenProducer = false) {
+    setConfirmed(false);
     setReview(null);
     setSavedVariant(false);
     setBusy(true);
@@ -237,13 +257,26 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
         setReview(latest.review);
         setSavedVariant(latest.review.data.saved === true);
       } else {
+        const opening = edits?.get(editKey);
         const latest = await openConversationDraft(scope);
         if (reopenProducer) setApprovalTarget(undefined);
-        setDraft(latest);
-        setMarkdown(latest.markdown);
+        // Reauthorize on return. Never rebase a local edit onto unseen changes.
+        const held = edits?.get(editKey);
+        if (held && !reopenProducer && held.text !== latest.markdown) {
+          setDraft(held.base);
+          setMarkdown(held.text);
+          if (held.base.revision !== latest.revision) {
+            setError(`Draft ${number} changed elsewhere. Your edits are still here.`);
+          }
+        } else {
+          if (opening === held) edits?.delete(editKey);
+          setDraft(latest);
+          setMarkdown(latest.markdown);
+        }
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not open the draft.");
+      setError(number ? `Couldn’t open draft ${number}. Try again.`
+        : failure instanceof Error ? failure.message : "Could not open the draft.");
     } finally {
       setBusy(false);
     }
@@ -256,25 +289,42 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
     setBusy(true);
     setError("");
     try {
+      const saving = edits?.get(editKey);
       const saved = await saveConversationDraft(scope, draft.revision, markdown);
+      // A late acknowledgement must not erase a later edit in a reopened view.
+      if (saving && saving === edits?.get(editKey)) edits.delete(editKey);
       setDraft(saved);
       setMarkdown(saved.markdown);
+      setConfirmed(true);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Could not save the draft.");
+      if (number) {
+        setError(failure instanceof LiveApiError && failure.status === 409
+          ? `Draft ${number} changed elsewhere. Your edits are still here.`
+          : `Couldn’t confirm the save for draft ${number}. Your edits are still here.`);
+      } else {
+        setError(failure instanceof Error ? failure.message : "Could not save the draft.");
+      }
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <section aria-label="Conversation draft">
+    <section aria-label={`Conversation draft${suffix}`}>
       {draft ? (
         <>
-          <label htmlFor={id}>Draft Markdown</label>
-          <textarea id={id} value={markdown} disabled={busy} onChange={event => setMarkdown(event.target.value)} />
+          <label htmlFor={id}>Draft{suffix} Markdown</label>
+          <textarea id={id} value={markdown} disabled={busy} onChange={event => {
+            setConfirmed(false);
+            const text = event.target.value;
+            if (text === draft.markdown) edits?.delete(editKey);
+            else edits?.set(editKey, {base:draft,text});
+            setMarkdown(text);
+          }} />
           <button type="button" disabled={busy || markdown === draft.markdown} onClick={() => void save()}>
-            Save draft
+            Save draft{suffix}
           </button>
+          {number && confirmed && <span role="status">Draft {number} saved in chat.</span>}
           {!approvalTarget && markdown === draft.markdown && draft.variant_review_ids?.map(reviewId => (
             <button key={reviewId} type="button" disabled={busy} onClick={() => void inspectVariant(reviewId)}>
               Review statblock variant
@@ -306,14 +356,14 @@ export function ConversationDraftEditor({ scope, placement, initialReview }: {
             </section>
           )}
           {error && (
-            <button type="button" disabled={busy} onClick={() => void open(Boolean(approvalTarget))}>
+            <button type="button" disabled={busy} onClick={() => void open(Boolean(approvalTarget || number))}>
               {approvalTarget ? "Open latest draft for review" : "Discard local edits and reopen"}
             </button>
           )}
         </>
       ) : (
         <button type="button" disabled={busy} onClick={() => void open()}>
-          Open draft
+          Open draft{suffix}{edits?.has(editKey) && " (unsaved edits)"}
         </button>
       )}
       {error && <p role="alert">{error}</p>}

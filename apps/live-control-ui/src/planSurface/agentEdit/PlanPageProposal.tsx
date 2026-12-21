@@ -8,16 +8,19 @@ import type {CapturedPlanAuthoringTarget,ExpectedWorldPlanEditAgentBinding,PlanA
   WorldPlanEditAgentBinding,WorldPlanEditBridge} from './planAgentEditProposal';
 
 /** The same generated Plan action is shown on the page; chat owns only recovery controls. */
-export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBinding,disabled,onVisible}: {
+export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBinding,disabled,onVisible,onTerminal}: {
   proposal:PlanAuthoredProposal;bridge:WorldPlanEditBridge;identity:PlanAuthoringIdentity;
   expectedBinding:ExpectedWorldPlanEditAgentBinding;getBinding:()=>WorldPlanEditAgentBinding;
-  disabled:boolean;onVisible:()=>void;
+  disabled:boolean;onVisible:()=>void;onTerminal?:(state:"applied"|"discarded")=>void;
 }) {
   const world=proposal.capture.world_id,action=proposal.origin.action_id;
   const scope=JSON.stringify([world,action,proposal.capture.document_id,identity.conversationId,identity.pointerRevision]);
   const current=useRef({scope,disabled,bridge,identity,expectedBinding,getBinding,onVisible});
   current.current={scope,disabled,bridge,identity,expectedBinding,getBinding,onVisible};
   const [review,setReview]=useState<PlanAuthoringReview|null>(null);
+  useEffect(()=>{
+    if (review?.state==="applied" || review?.state==="discarded") onTerminal?.(review.state);
+  },[review?.state,onTerminal]);
   const sceneId=proposal.origin.selection_event_id;
   const scenePrefix=`<!-- dmb-playable-element:v2 kind=beat id=beat:${sceneId} beat_kind=spine -->\n## Opening Beat\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:${sceneId} -->\n`;
   const scene=proposal.replacement_markdown.startsWith(scenePrefix);
@@ -71,6 +74,7 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
   }
   async function show(saved:PlanAuthoringReview,epoch:number){
     if(saved.state!=='editing'||current.current.disabled)return;
+    checkEditor();
     const capture = saved.capture.schema === 'dmb_plan_authoring_slot_boundary_capture_v1'
       ? current.current.bridge.inspectComposedAuthoring?.(saved.capture)
       : await current.current.bridge.captureAuthoring?.(current.current.identity);
@@ -87,6 +91,11 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
     // Display is inert and may use the old selection. Only explicit Save restores it.
     setPlacement({...capture,capture:saved.capture});current.current.onVisible();
   }
+  function checkEditor(){
+    const bridge=current.current.bridge;
+    if (bridge.canCaptureAuthoring && !bridge.canCaptureAuthoring())
+      throw new Error("The suggestion is saved, but the Adventure editor is unavailable.");
+  }
   async function check(epoch:number,initial=false){
     const snapshot=await readPlanAuthoringReview(world,action);
     if(!alive(epoch))return;
@@ -94,7 +103,10 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
     let retained=pendingCommand();
     if(retained&&saved?.last_command_id===retained.command_id){sessionStorage.removeItem(commandKey);setPending(null);retained=null;}
     else setPending(retained);
-    if(!saved&&!retained&&!current.current.disabled)saved=await command(null,{operation:'open'},snapshot.origin_sha256,epoch);
+    if(!saved&&!retained&&!current.current.disabled){
+      checkEditor();
+      saved=await command(null,{operation:'open'},snapshot.origin_sha256,epoch);
+    }
     if(!alive(epoch)||!saved)return;
     if(saved.capture.document_id!==proposal.capture.document_id)throw new Error('The saved suggestion belongs to a different Plan.');
     if (proposal.capture.schema === 'dmb_plan_authoring_slot_boundary_capture_v1'
@@ -212,7 +224,8 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
           if(alive(epoch)){setReview(result);setPlacement(null);sessionStorage.removeItem(key);}});}}/>
     </SurfacePageProposal>:null}
     <div className="plan-proposal-status" aria-label="Plan suggestion">
-      <span>{review?.state==='applied'?'Suggestion saved on the Plan.':review?.state==='discarded'?'Suggestion discarded.':placement?'Review the suggestion on your Plan.':'Your Plan suggestion is retained.'}</span>
+      {!(onTerminal && (review?.state==="applied" || review?.state==="discarded")) &&
+      <span>{review?.state==='applied'?'Suggestion saved on the Plan.':review?.state==='discarded'?'Suggestion discarded.':placement?'Review the suggestion on your Plan.':'Your Plan suggestion is retained.'}</span>}
       {(!review || !['applied','discarded'].includes(review.state) || error || pending || conflict) &&
       <button type="button" disabled={busy} onClick={()=>{const epoch=generation.current;setError(null);void check(epoch).catch(reason=>{if(alive(epoch))setError(String(reason));});}}>Check saved review</button>}
       {conflict?<><p>The saved review and your local edit differ.</p>

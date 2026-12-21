@@ -377,11 +377,7 @@ class TracePiAction(TraceEvent):
         from .surface_action_catalog import CAPABILITIES
 
         owner = CAPABILITIES.get(self.tool)
-        links = owner.trace_links if owner else {
-            "ask_user": set(),
-            "graph_add": {"node_id"},
-            "graph_create_and_connect": {"node_id", "assertion_id"},
-        }.get(self.tool)
+        links = owner.trace_links if owner else {"ask_user": set()}.get(self.tool)
         if links is None:
             raise ValueError("Unknown Pi action")
         expected = links if self.stage in {"committed", "recovered"} else set()

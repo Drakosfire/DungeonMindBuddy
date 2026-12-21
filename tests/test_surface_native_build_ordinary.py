@@ -1171,7 +1171,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
             definition = _definition().model_dump(mode="json")
         monkeypatch.setattr(statblock_saved_revision, "iter_saved_mechanics",
-            lambda root, *, world_id: [("Meat Mind", draft_id, locator)] if world_id == world else [])
+            lambda root, *, world_id, optional_lookup: [("Meat Mind", draft_id, locator)] if world_id == world else [])
         def reject_pdf_read(*args, **kwargs):
             pytest.fail("Ordinary Build tried to read the original PDF")
 
@@ -1563,7 +1563,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             answers = {}
             candidates=body.get('state',{}).get('candidates',[])
             selected={i for i,c in enumerate(candidates) if (saved and c['kind'].startswith('Saved authored page block'))
-                or (saved_statblock and c['kind'].startswith('Saved statblock'))
+                or (saved_statblock == "associated" and c["kind"] == "Saved statblock; bound World reference")
+                or (saved_statblock and saved_statblock != "associated" and c["kind"].startswith("Saved statblock"))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence', 'Bounded recap read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
             if direct_source == "search-only":
@@ -3069,6 +3070,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     assert context['receipt']['work_context']['surface_id'] == 'build'
     if authored_source=='source_only':
         assert context['receipt']['native_query']['reason']=='native_graph_binding_unavailable'
+    elif context["receipt"]["native_query"].get("schema") == "dmb_native_build_request_query_v1":
+        from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+
+        assert saved_statblock == "by-name"
+        settlement, = (e for e in writer.adapter.turn.graph_context_execution.events
+                       if type(e) is NativeBuildSourceSettledV1)
+        assert settlement.source_authority.revision_id == current_revision
+        assert settlement.native_query.authority.revision_id == current_revision
     else:
         assert context['receipt']['native_query']['authority']['revision_id'] == current_revision
     service = AgentConversationService()
@@ -3917,6 +3926,48 @@ def test_ordinary_selected_proposal_is_persisted_in_same_conversation(lane, monk
     assert action.reservation.instruction == message
     assert action.proposal.assumptions == ["The lamp is invented."]
     assert action.authorization.provider_attempt_id == completion.provider_attempt_id
+
+    root = f"/api/live/agent/worlds/{case.world}"
+    url = root + "/conversations/active/messages"
+    row, = case.client.get(url, params={"retry_lineage": "true"}).json()["messages"]
+    assert row["build_suggestion_id"] == str(action.action_id)
+    assert "build_suggestion_id" not in case.client.get(url).json()["messages"][0]
+    assert action.proposal.replacement_markdown not in str(row)
+    path = root + f"/build-proposals/{action.action_id}"
+    params = dict(conversation_id=str(case.turn.conversation_id), turn_id=row["turn_id"], revision=row["revision"],
+                  document_id=action.reservation.basis.document_id,
+                  pointer_revision=action.reservation.expected_pointer_revision)
+    opened = case.client.get(path + "/suggestion", params=params)
+    assert opened.status_code == 200, opened.text
+    assert opened.headers["cache-control"] == "no-store"
+    assert opened.json() == {"review_state": None, "record": action.model_dump(
+        mode="json", exclude={"raw_response", "observation"})}
+    for change in (dict(conversation_id=str(uuid4())), dict(turn_id=str(uuid4())), dict(revision=row["revision"]+1),
+                   dict(document_id="another"), dict(pointer_revision=params["pointer_revision"]+1)):
+        denied = case.client.get(path + "/suggestion", params=params | change)
+        assert denied.status_code in (404, 409) and "record" not in denied.json()
+    assert case.client.get(root + f"/build-proposals/{uuid4()}/suggestion", params=params).status_code == 409
+    assert case.client.get(path + "/suggestion", params=params).json()["review_state"] is None
+    assert case.client.post(path + "/review", json={"operation":"open","expected_revision":0}).status_code == 200
+    assert case.client.get(path + "/suggestion", params=params).json()["review_state"] == "editing"
+
+    # Resuming the same conversation cannot refresh the original page grant.
+    from application_state.agent_conversation.service import AgentConversationService
+    observer = AgentConversationService()
+    observer.new_conversation(t.ConversationCommand(
+        world_id=case.world, command_id=uuid4(), expected_pointer_revision=params["pointer_revision"],
+        expected_active_conversation_id=case.turn.conversation_id,
+    ))
+    other = observer.get_world_pointer(case.world)
+    observer.reopen_conversation(t.ReopenCommand(
+        world_id=case.world, command_id=uuid4(), expected_pointer_revision=other.revision,
+        expected_active_conversation_id=other.active_conversation_id, conversation_id=case.turn.conversation_id,
+    ))
+    resumed = observer.get_world_pointer(case.world)
+    assert resumed.active_conversation_id == case.turn.conversation_id and resumed.revision > other.revision
+    stale = case.client.get(path + "/suggestion", params=params | {"pointer_revision": resumed.revision})
+    assert stale.status_code == 409 and action.proposal.replacement_markdown not in stale.text
+    assert len(case.writer.calls) == 1
 
 
 @pytest.mark.parametrize("recovery_state", ["live", "expired", "interrupted"])
@@ -5179,12 +5230,20 @@ def test_native_unresolved_authoring_retry_requires_fresh_capture_and_preserves_
     _fresh_case(lane,tmp_path,monkeypatch,'retry_authoring_selection',True,False,True,retry_mutation=mutation)
 
 
-@pytest.mark.parametrize("mode", [True, "associated", "by-name"])
-def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("mode,committed", [
+    pytest.param(True, False, id="True"), pytest.param("associated", False, id="associated"),
+    pytest.param("by-name", False, id="by-name"),
+    pytest.param("by-name", True, id="by-name-committed"),
+])
+def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode, committed, request):
     from threading import Event
-    from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-    from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1
+    from application_state.agent_conversation.native_context import NativeBuildRequestQueryV1, NativeBuildQueryPendingV1
+    from application_state.agent_conversation.native_execution import NativeBuildQuerySettledV1, NativeBuildSourceSettledV1
+
     from apps.live_control_server.services import native_graph_reads
+
+    if committed:
+        request.getfixturevalue("committed_build_startup")
 
     first_wire = Event()
     query_calls = []
@@ -5197,8 +5256,12 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
         assert phase_names.index("build_first_jev_request_preparation") < phase_names.index(
             "build_first_jev_authorization"
         )
-        assert isinstance(adapter.native_query, NativeBuildQueryPendingV1)
-        assert not any(isinstance(event, NativeBuildQuerySettledV1)
+        if committed:
+            assert isinstance(adapter.native_query, NativeBuildQueryPendingV1)
+        else:
+            assert isinstance(adapter.turn.graph_context_receipt.native_query, NativeBuildRequestQueryV1)
+            assert adapter.native_query is None
+        assert not any(isinstance(event, (NativeBuildQuerySettledV1, NativeBuildSourceSettledV1))
                        for event in adapter.turn.graph_context_execution.events)
         from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall
         from apps.live_control_server.services.agent_prompt_evidence import read_prompt
@@ -5226,13 +5289,21 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
         monkeypatch.setattr(native_graph_reads, "prepare_query", wait_for_opening)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        message="This is a challenging question, now we have to design this meat node and it's abilities, see if you can find the statblock for the meat mind.",
+        message=("How many hit points does the Meat Mind have?" if committed else
+                 "This is a challenging question, now we have to design this meat node and it's abilities, see if you can find the statblock for the meat mind."),
         saved_statblock=mode, before_provider=witness)
     if mode == "by-name":
         assert first_wire.is_set() and query_calls == [True]
         (settlement,) = [event for event in case.turn.graph_context_execution.events
-                        if isinstance(event, NativeBuildQuerySettledV1)]
-        assert settlement.query.authority == case.turn.graph_context_receipt.native_query.authority
+                         if isinstance(event, (NativeBuildQuerySettledV1, NativeBuildSourceSettledV1))]
+        receipt = case.turn.graph_context_receipt
+        if committed:
+            assert isinstance(settlement, NativeBuildQuerySettledV1)
+            assert settlement.query.authority == receipt.native_query.authority
+        else:
+            assert isinstance(settlement, NativeBuildSourceSettledV1)
+            assert settlement.pending_context_receipt_sha256 == receipt.context_receipt_sha256
+            assert settlement.source_authority.managed_world_id == case.world
     root = f"/api/live/agent/worlds/{case.world}/conversations"
     response = case.client.get(root + "/active/messages")
     assert response.status_code == 200, response.text
@@ -5243,6 +5314,20 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
     from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
     read, = [event for event in case.turn.graph_context_execution.events if isinstance(event, BuildSavedStatblockReadV1)]
     assert read.locator.revision_id == "rev_meatmind"
+    if mode == "by-name" and not committed:
+        events = case.turn.graph_context_execution.events
+
+        def reject(change, reason):
+            modified = [read.model_copy(update=change) if e is read else e for e in events]
+            execution = case.turn.graph_context_execution.model_copy(update={"events": modified})
+            with pytest.raises(ValueError, match=reason):
+                type(execution).model_validate_json(execution.model_dump_json(by_alias=True))
+
+        reject({"draft_id": uuid4()}, "catalog entry")
+        reject({"locator": read.locator.model_copy(update={"revision_id": "rev_changed"})}, "catalog entry")
+        for key, value in [("native_world_id", "other"), ("binding_version", 999), ("revision_id", "other")]:
+            wrong = read.pdf_support.scope.model_copy(update={key: value})
+            reject({"pdf_support": read.pdf_support.model_copy(update={"scope": wrong})}, "settled Graph pin")
     sources = references[0]["pdf_sources"]
     if mode in {"associated", "by-name"}:
         assert "Hit Points 41" in response.json()["messages"][-1]["assistant_text"]
@@ -6288,7 +6373,7 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
 
     def first(client, world, body):
         nonlocal snapshot
-        template.update((key, value) for key, value in body.items() if key != "message")
+        template.update((key, value) for key, value in body.items() if key not in {"message", "conversation_baseline"})
         if editor_mounted:
             from application_state.agent_conversation.build_draft_context import BuildDraftSnapshotV1
             work = body["primary_work"]
@@ -6341,7 +6426,10 @@ def test_benchmark_captures_consecutive_mounted_build_turns(lane, tmp_path, monk
         if isinstance(event, BuildSavedStatblockReadV1)] for turn in turns]
     assert all(len(events) == 1 for events in reads)
     initial_pin = reads[0][0].pdf_support.scope.revision_id
-    current_pin = turns[1].graph_context_receipt.source_authority.revision_id
+    from application_state.agent_conversation.build_pending_native import read_source_authority
+    current_pin = read_source_authority(
+        turns[1].graph_context_receipt, turns[1].graph_context_execution,
+    ).revision_id
     assert initial_pin != current_pin
     assert fresh_pdf_reads.call_count == 1
     assert fresh_pdf_reads.call_args.args[0].graph_revision == current_pin
@@ -6657,11 +6745,19 @@ def test_variant_markdown_preserves_cross_references_and_armor_profiles():
     assert f"**Rule reference** `{rule['key']}`" in markdown
 
 
-def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("sibling", [False, True])
+def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, monkeypatch, sibling):
     from copy import deepcopy
     from datetime import datetime, timezone
     from application_state.agent_conversation.conversation_variant_save import approval_handoff
+    from application_state.agent_conversation import conversation_drafts
     from application_state.unit_of_work import unit_of_work
+
+    if sibling:
+        def with_alternative(conn, *, markdown, **scope):
+            return conversation_drafts.create_drafts(conn, **scope, passages=[markdown, "Alternative"])[0]
+
+        monkeypatch.setattr(conversation_drafts, "create_draft", with_alternative)
 
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, False, False, False,
@@ -6681,16 +6777,28 @@ def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, 
         "replace_exact": target["rules_text"], "with_text": revised,
     }]}
     original_approval_time = datetime.now(timezone.utc)
+    if sibling:
+        response = case.client.put(draft_path + "?draft_number=2", json={
+            "expected_revision": 2, "markdown": "Alternative changed"})
+        assert response.json()["revision"] == 3
+        messages = case.client.get(f"/api/live/agent/worlds/{case.world}/conversations/active/messages")
+        assert messages.json()["messages"][-1]["variant_draft_reviewed"] is True
+        primary = case.turn.provenance.primary_work
+        with unit_of_work() as conn:
+            approval = approval_handoff(conn, world_id=case.world, conversation_id=case.turn.conversation_id,
+                prior_to=case.turn.sequence+1, page_id=primary.object_id, page_kind=primary.kind,
+                accepted_at=original_approval_time)
+        assert approval["status"] == "ready" and str(approval["review_id"]) == review_id
     result = case.client.put(prior_path, json=correction)
     assert result.status_code == 200, result.text
     successor = result.json()
-    assert successor["revision"] == 2
+    assert successor["revision"] == (4 if sibling else 2)
     assert successor["review_id"] != review_id
     assert case.client.get(prior_path).json() == prior
     successor_path = f"{draft_path}/variant-reviews/{successor['review_id']}"
     review = case.client.get(successor_path).json()
     expected = deepcopy(prior)
-    expected["revision"] = 2
+    expected["revision"] = successor["revision"]
     expected["definition"]["rule_elements"][-1]["rules_text"] = revised
     assert review == expected
     assert case.client.get(successor_path + "/saved").status_code == 404
@@ -6710,7 +6818,7 @@ def test_variant_correction_creates_a_new_review_without_saving(lane, tmp_path, 
     assert fresh["status"] == "ready"
     assert str(fresh["review_id"]) == successor["review_id"]
     edited = case.client.put(draft_path, json={
-        "expected_revision": 2, "markdown": new_draft["markdown"] + "\nUnreviewed edit.",
+        "expected_revision": successor["revision"], "markdown": new_draft["markdown"] + "\nUnreviewed edit.",
     })
     assert edited.status_code == 200, edited.text
     with unit_of_work() as conn:
@@ -6983,7 +7091,7 @@ def test_followup_rejects_inadmissible_fresh_stored_statblock_support(lane, tmp_
     thread = str(uuid4())
 
     def first(client, world, body):
-        template.update((key, value) for key, value in body.items() if key != "message")
+        template.update((key, value) for key, value in body.items() if key not in {"message", "conversation_baseline"})
         return workflow.capture_case(client, world, template, {"question": body["message"]},
             tmp_path / "initial", build_thread_id=thread)
 

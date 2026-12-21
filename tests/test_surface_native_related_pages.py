@@ -19,6 +19,28 @@ from tests.test_plan_writer_output_schema import rules
 BODY='# Neighbour\r\n\r\nA copper lamp awaits repair. 🌸\r\nKeep it dry.\r\n'
 
 
+def test_retained_page_quote_binds_complete_inline_controls_in_the_original_text():
+    from application_state.agent_conversation.model_markdown import retained_quote_locator
+
+    target = "/build?documentId=" + str(uuid4())
+    link = f"[Tower]({target})"
+    source = f"![Chart](dmb-media:internal)\r\n\r\nÉloïse went to {link}. Later she left."
+    visible, locate = retained_quote_locator(source)
+    assert target not in visible and "internal" not in visible
+    for quote, original in [
+        ("Éloïse went to Tower.", f"Éloïse went to {link}."),
+        ("Tower", link),
+        ("Tower. Later", f"{link}. Later"),
+        ("went to", "went to"),
+        ("Later she left.", "Later she left."),
+    ]:
+        start, end = locate(quote)
+        assert source[start:end] == original
+    assert locate("internal") is None and locate(target) is None
+    _, repeated = retained_quote_locator(source + " Tower")
+    assert repeated("Tower") is None
+
+
 def case(*, mode='read', draft=True):
     context,record,work=work_case('build',draft=draft)
     pages=tuple(related.PagePointer(world_id=work['world_id'],document_id=uuid4(),registry_revision=3,

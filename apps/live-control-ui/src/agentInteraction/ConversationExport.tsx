@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {collectConversationExport,downloadConversationExport,type ConversationExportFormat} from './conversationExport';
+import {libraryNotice} from './conversationLibraryFeedback';
 
 export function ConversationExport({worldId,conversationId}:{worldId:string;conversationId:string}){
  const binding=JSON.stringify([worldId,conversationId]);
@@ -16,7 +17,7 @@ export function ConversationExport({worldId,conversationId}:{worldId:string;conv
   const check=()=>{if(!mounted.current||owner.current!==captured)throw new Error('Export selection retired.');};
   busyRef.current=true;setBusy(true);setNotice('');setError('');
   try{const file=await collectConversationExport(worldId,conversationId,format,check,controller.signal);check();downloadConversationExport(file);setNotice('Conversation download prepared.');}
-  catch(reason){if(mounted.current&&owner.current===captured)setError(reason instanceof Error?reason.message:'Conversation export is unavailable.');}
+  catch(reason){if(mounted.current&&owner.current===captured)setError(libraryNotice("export",reason));}
   finally{if(request.current===controller)request.current=null;if(mounted.current&&owner.current===captured){busyRef.current=false;setBusy(false);}}
  }
  return <div role="group" aria-label="Export conversation">

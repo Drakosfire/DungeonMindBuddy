@@ -1,4 +1,5 @@
 import {changeConversationLifecycle, type ConversationLifecycleOperation} from '../api/conversationLibraryApi';
+import {libraryNotice} from './conversationLibraryFeedback';
 import {LiveApiError} from '../api/liveApi';
 
 export type BulkConversationOperation = Extract<ConversationLifecycleOperation, 'trash' | 'restore' | 'delete'>;
@@ -62,7 +63,7 @@ export async function runBulkConversationLifecycle(
     } catch (reason) {
       const remaining = plan.targets.slice(index + 1);
       if (!replay && reason instanceof LiveApiError && [401, 403, 404, 409, 422].includes(reason.status)) {
-        result.failed.push({target, reason: reason.message});
+        result.failed.push({target, reason: libraryNotice("change",reason)});
         if (reason.status === 404) continue;
         result.stopped = remaining;
       } else {

@@ -24,6 +24,7 @@ import {
 vi.mock("./components/WorldPlanAgentConversation", () => ({
   WorldPlanAgentConversation: (props: Record<string, unknown>) => <output data-testid="agent-state">{JSON.stringify({
     worldId: props.worldId, documentId: props.documentId, revision: props.revision,
+    pin: props.snapshotPin, displayed: props.displayedSavedScene,
     target: props.playableTarget, basis: props.playableTargetBasis, stale: props.playableTargetStale,
     editTarget: props.playableEditTarget, dirty: props.savedDirty, saveInFlight: props.saveInFlight,
   })}</output>,
@@ -195,6 +196,7 @@ function installApiMocks(
       committed_revision: savedRevision,
       committed_record: { ...record, content_status: "committed", revision: savedRevision },
       normalized_content_sha256: committedDigest,
+      revision_n: 2, work_revision_id: "811dca41-e054-4265-af4d-a95842d24f16",
       writer_ok: true,
       writer_phase: "commit",
       diagnostics: [],
@@ -512,8 +514,25 @@ it("admits the first draft scene as an Ask target only after it is saved", async
   selectArrival();
   expect(agentState()).toMatchObject({target: null, basis: null});
   await savePlan();
+  await waitFor(() => expect(agentState()).toMatchObject({displayed:"scene:arrival",
+    pin:{worldId,documentId,objectRevision:6,revisionN:2,contentSha256:committedDigest,
+      workRevisionId:"811dca41-e054-4265-af4d-a95842d24f16"}}));
   selectArrival();
   expect(agentState()).toMatchObject({target: {kind: "scene", id: "scene:arrival"}, basis: {revision: 6}});
+});
+
+it.each([true,false])("publishes the current card after autosave only with a matching revision (matches=%s)",async matches=>{
+  const {apis}=await mountOwner();
+  await openCards();
+  const commit=apis.commit.getMockImplementation()!;
+  if(!matches)apis.commit.mockImplementationOnce(async request=>({...await commit(request),committed_revision:1}));
+  act(()=>{liveEditor().commands.insertContent("Autosave witness ");});
+  expect(agentState().displayed).toBeUndefined();
+  await waitFor(()=>expect(agentState()).toMatchObject({dirty:false,saveInFlight:false,revision:6}),{timeout:3000});
+  expect(apis.commit).toHaveBeenCalledTimes(1);
+  if(matches)expect(agentState()).toMatchObject({displayed:"scene:arrival",
+    pin:{worldId,documentId,objectRevision:6,revisionN:2,contentSha256:committedDigest}});
+  else expect(agentState().pin).toBeUndefined();
 });
 
 it("indexes only the changed scene tree during an ordinary edit", async () => {
@@ -742,6 +761,16 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it("opens the saved card from an Adventure link without reporting a missing starter card", async () => {
+  const apis = installApiMocks(navigationMarkdown);
+  window.history.replaceState({}, "", `/adventure?world=${worldId}&documentId=${documentId}&card=scene%3Aregent&view=cards`);
+  renderPlan();
+  const selected = await screen.findByRole("button", { name: "Show card: Glass Regent" });
+  expect(selected).toHaveAttribute("aria-current", "true");
+  expect(screen.queryByText(/no longer in this draft/)).toBeNull();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
 it("opens Cards directly at the first remaining scene when the selected marker disappears", async () => {
   const apis = installApiMocks(navigationMarkdown);
   window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}&view=cards`);
@@ -754,6 +783,10 @@ it("opens Cards directly at the first remaining scene when the selected marker d
   await waitFor(() => expect(screen.getByRole("button", { name: "Show card: Lantern Gate" })).toHaveAttribute("aria-current", "true"));
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(screen.queryByRole("button", { name: "Scene outline", exact: true })).toBeNull();
+  expect(await screen.findByText("The previous card is no longer in this draft. Showing Lantern Gate.")).toBeVisible();
+  act(() => { withPlanStructureEditing(dom.editor, () => dom.editor.commands.setContent(markdownToTiptapDoc(navigationMarkdown).doc)); });
+  await screen.findByRole("button", { name: "Show card: Glass Regent" });
+  expect(screen.queryByText(/no longer in this draft/)).toBeNull();
   expect(apis.commit).not.toHaveBeenCalled();
 });
 

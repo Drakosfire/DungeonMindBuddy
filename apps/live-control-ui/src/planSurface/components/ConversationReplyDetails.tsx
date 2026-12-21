@@ -2,7 +2,7 @@ import { TraceVisible } from './BuddyTurnInspection';
 import './BuddyEvidence.css';
 import { type BrowserHistoryStep, type BrowserReplyPhase, BrowserReplyTiming, type BrowserSendStep } from '../../agentInteraction/browserReplyTiming';
 import type { WorldAgentConversationHistoryTurn } from '../../api/types';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 export type TraceTab = 'evidence' | 'timeline' | 'prompt' | 'diagnostics';
 export const TraceTabContext = createContext<TraceTab | null>(null);
@@ -144,9 +144,10 @@ export function TraceFold({ children }: { children: ReactNode }) {
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
 export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, sending = false, onTabChange, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
-  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; loaded: boolean;
-  load: (signal: AbortSignal, disclose: boolean) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
-}) {
+  id: string; open: boolean; sending?: boolean; onOpenChange: (open: boolean, tab: TraceTab) => void; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; onTabChange?: (tab: TraceTab) => void; children: ReactNode;
+} & ({ loaded: true; load?: never } | {
+  loaded: boolean; load: (signal: AbortSignal, disclose: boolean) => Promise<void>;
+})) {
   // Send retires observations several times. Wait for settlement unless
   // the reader explicitly asks to inspect this reply during the request.
   const [inspectDuringSend, setInspectDuringSend] = useState(false);
@@ -189,7 +190,10 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     }
   }, [open, loaded, id]);
 
-  const [tab, setTab] = useState<TraceTab>(initialTab);
+  // A running World turn can finish before the first disclosure. Keep the
+  // current default until the reader opens it, then preserve their place.
+  const [selection, setTab] = useState<TraceTab | null>(load ? initialTab : null);
+  const tab = selection ?? initialTab;
   function selectTab(next: TraceTab) {
     if (sending) setInspectDuringSend(true);
     setTab(next);
@@ -203,7 +207,7 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
   useEffect(() => () => request.current?.abort(), []);
 
   function inspect(disclose = false) {
-    if (request.current) return;
+    if (request.current || !load) return;
     const controller = new AbortController();
     request.current = controller;
     setBusy(true); setError(null);
@@ -219,17 +223,20 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     else if (open && !error) inspect();
   }, [open, loaded]);
 
+  // Saved World replies need only the native disclosure. Legacy details load separately.
+  const Fold = load ? TraceFold : Fragment;
   return <>
     {!open && !loaded && (showSources || reviewLabel) && <button type="button" disabled={busy} onClick={() => inspect(!reviewLabel)}>{reviewLabel??'Show citations'}</button>}
     {!open && busy && <p role="status">Loading reply sources…</p>}
     {!open && error && <p role="alert">{error}</p>}
     <details ref={details} id={id} className="world-plan-agent-conversation__turn-details" open={open} onToggle={event => {
       const next = event.currentTarget.open;
+      if (next && selection === null) setTab(tab);
       onOpenChange(next, tab);
       if (next && !loaded && !busy && !error) inspect();
     }}>
     <summary>Trace</summary>
-    <TraceFold>
+    {(load || open) && <Fold>
     <div ref={strip} role="tablist" aria-label="Trace sections" className="buddy-context-trace__tabs">
       {tabs.map(([key, label], index) => <button key={key} type="button" role="tab"
         id={`${tabId}-${key}`} aria-controls={`${tabId}-panel`} aria-selected={tab === key}
@@ -254,6 +261,6 @@ export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load,
     {open && error && <div>
       <p role="alert">{error}</p><button type="button" onClick={() => inspect()}>Retry details</button>
     </div>}
-    </TraceFold>
+    </Fold>}
   </details></>;
 }

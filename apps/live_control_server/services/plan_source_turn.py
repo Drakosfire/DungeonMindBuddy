@@ -527,10 +527,56 @@ def _contains_text(value, text):
     return False
 
 
+_DRAFT_WAIT_SECONDS = 2.0
+
+
+def _discussion_draft(adapter, turn, origin):
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+    from application_state.agent_conversation.types import WorkingText
+
+    last = turn.graph_context_execution.events[-1]
+    if type(last) in NATIVE_WRITER_TYPES:
+        return last.discussion_draft
+    reader = getattr(adapter, "draft_reader", None)
+    instance = turn.provenance.surface_instance_id
+    if (reader is None or not instance or origin != turn.provenance.surface_id
+            or origin != adapter.request.surface.surface_id or instance != adapter.request.surface.instance_id):
+        return "unavailable"
+    try:
+        # Registration only posts to the stream loop. The worker owns the
+        # deadline and retires the single-use reply before continuing.
+        from concurrent.futures import Future
+        reply = Future()
+        try:
+            reader.call_soon_threadsafe(reply, turn.world_id, turn.turn_id, turn.attempt, origin, instance)
+            raw = reply.result(timeout=_DRAFT_WAIT_SECONDS)
+        finally:
+            reply.cancel()
+        draft = WorkingText.model_validate(raw.model_dump() if isinstance(raw, WorkingText) else raw)
+        # PostgreSQL JSONB cannot retain NUL or isolated UTF-16 surrogates.
+        fields = (draft.title, draft.text, draft.selection)
+        if any(b"\x00" in field.encode("utf-8") for field in fields):
+            return "unavailable"
+    except Exception:
+        # The reader is an optional capability. Never send its errors to the writer.
+        return "unavailable"
+    if draft.requested_change or not any(item.strip() for item in fields):
+        return "unavailable"
+    return draft
+
+
 def native_writer_work_proof(adapter, dialogue):
     """Reconstruct the live work input without opening another retrieval round."""
     surface = adapter.fence.turn.graph_context_execution.policy.action.surface_id
     if surface == 'world':
+        from application_state.agent_conversation.native_execution import requested_draft_origin, requested_saved_origin
+        turn = adapter.fence.turn
+        if saved := requested_saved_origin(turn.graph_context_execution):
+            from .discussion_origin_read import saved_context
+            return dict(dialogue=dialogue, discussion_saved=saved_context(adapter, turn, saved))
+        origin = requested_draft_origin(turn.graph_context_execution)
+        if origin:
+            return dict(dialogue=dialogue, discussion_draft=_discussion_draft(adapter, turn, origin))
         return dict(dialogue=dialogue)
     if surface == 'build':
         return {}  # Build's work is carried by its captured App records.

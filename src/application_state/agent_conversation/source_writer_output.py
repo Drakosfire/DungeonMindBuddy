@@ -165,7 +165,7 @@ def surface_limitation(code, phrase=None):
 
 def project_surface_limitations(codes, raw_gaps, *, user_question,
                                derive_missing, host_partial, empty_answer, strict_gap_array,
-                               allow_generic_gap=False, resolved_title=False):
+                               allow_generic_gap=False, resolved_title=False, allow_repeated_gap=False):
     """One parity-preserving projector; callers own acquisition/domain policy.
 
     This validates declared shape and exact question selections, not entailment.
@@ -188,7 +188,14 @@ def project_surface_limitations(codes, raw_gaps, *, user_question,
             codes = [code for code in codes if code != "missing_requested_details"]
             gaps = []
         elif not allow_generic_gap:
-            raise
+            # A repeated literal cannot identify one span. Keep only the already
+            # declared notice, without choosing an occurrence or quoting the user.
+            if not (
+                allow_repeated_gap and len(gaps) == 1
+                and 'missing_requested_details' in codes
+                and user_question.find(gaps[0].question_phrase) != user_question.rfind(gaps[0].question_phrase)
+            ):
+                raise
         specific_gaps = []
     else:
         specific_gaps = gaps

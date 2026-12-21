@@ -39,6 +39,11 @@ export function isAuthoredReferenceList(v:unknown,worldId?:string):v is Authored
   if(!Array.isArray(v)||!v.every(ref=>isAuthoredReference(ref,worldId)))return false;
   try{return mergeAuthoredReferences(v).length===v.length;}catch{return false;}
 }
+/** The shared queue must be able to persist every string of the flat selection. */
+export function isWorldSelection(v:unknown,world:string):v is AuthoredReference[] {
+  return isAuthoredReferenceList(v,world) && v.every(ref=>Object.values(ref).every(
+    field=>typeof field!=="string" || !/[\u0000\ud800-\udfff]/u.test(field)));
+}
 export function isAuthoredReferences(v:unknown,worldId?:string):v is AuthoredReferenceInput {
   return exact(v,['schema','references'])&&['dmb_authored_graph_references_v1','dmb_authored_references_v2'].includes(String(v.schema))&&isAuthoredReferenceList(v.references,worldId)&&(v.schema==='dmb_authored_references_v2'||v.references.every(ref=>isAuthoredGraphReference(ref,worldId)));
 }

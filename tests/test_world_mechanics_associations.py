@@ -34,34 +34,7 @@ def prepared(application_state_dsn,monkeypatch,tmp_path,request):
         definition["ruleset"] = None
         definition["movement"] = None
         definition["challenge"]["proficiency_bonus"] = None
-    digest=source_definition_digest_from_body(definition)
-    exact=fixture('exact-revision-response.json')
-    exact.update(definition=definition,canonical_definition=canonicalize_definition_dict(definition),definition_digest=digest)
-    exact['validation_receipt'].update(definition_digest=digest,status='valid',issues=[])
-    revision=ExactRevisionResourceV1.model_validate(exact)
-    class DMS:
-        calls=0
-        def validate_definition(self,body):
-            return ValidationResponseV1(definition_digest=digest,validation_receipt=revision.validation_receipt)
-        def create_statblock(self,body):
-            return CreateStatblockResult(locator=locator_from_exact_revision(revision),server_metadata={})
-        def get_exact_revision(self,statblock_id,revision_id):
-            self.calls+=1
-            assert (statblock_id,revision_id)==(revision.statblock_id,revision.revision_id)
-            return revision
-        def close(self):pass
-    dms=DMS()
-    draft=create_threat_draft(tmp_path,CreateWorldThreatDraftRequest(
-        scope_mode='world',world_id='elderwyld',campaign_id=None,name='Keeper',description='Synthetic',threat_kind='creature',
-        generation_intent={'ruleset':{'system':'dnd5e','edition':'2024'}},
-        graph_context_snapshot={'graph_revision_id':'rev:head'},created_by='gm'))
-    append_candidate_ref(tmp_path,draft_id=draft.draft_id,expected_version=1,candidate_ref=ThreatDraftCandidateRefV1(
-        candidate_id='cand_fixture1',generated_from_draft_version=1,request_id='generate1',created_at='2026-10-22T00:00:00Z'))
-    accepted=begin_or_resume_acceptance(tmp_path,draft_id=draft.draft_id,client=dms,request=AcceptThreatDraftMechanicsRequestV1(
-        operation_id=str(uuid4()),expected_draft_version=1,definition=definition,validation_receipt=revision.validation_receipt,
-        validation_definition_digest=digest,source_candidate_id='cand_fixture1',change_summary='Synthetic acceptance',actor='gm'))
-    assert accepted.result_label=='mechanics_saved'
-    draft=get_threat_draft(tmp_path,draft.draft_id)
+    draft,dms,revision=accept_test_creature(tmp_path,definition)
     target=dict(managed_world_id='elderwyld',native_world_id='world:opaque',binding_version=1,
         graph_revision_id='rev:head',node_id='node:keeper',label='Keeper',kind='npc',role='',campaign_scope=None)
     view=SimpleNamespace(managed_world_id='elderwyld',native_world_id='world:opaque',binding_version=1,
@@ -283,3 +256,37 @@ def test_picker_checks_schema_on_the_read_connection(application_state_dsn, monk
         state.list_current(world_id="elderwyld")
     assert rejected["sql_select"].count == 1
     assert rejected["rollback"].count == 1
+
+
+def accept_test_creature(tmp_path, definition, *, name="Keeper", number=None):
+    digest=source_definition_digest_from_body(definition)
+    exact=json.loads((FIXTURES/'exact-revision-response.json').read_text())
+    if number is not None:
+        exact.update(statblock_id=f'sb_{number:06}', revision_id=f'rev_{number:06}')
+    exact.update(definition=definition,canonical_definition=canonicalize_definition_dict(definition),definition_digest=digest)
+    exact['validation_receipt'].update(definition_digest=digest,status='valid',issues=[])
+    revision=ExactRevisionResourceV1.model_validate(exact)
+    class DMS:
+        calls=0
+        def validate_definition(self,body):
+            return ValidationResponseV1(definition_digest=digest,validation_receipt=revision.validation_receipt)
+        def create_statblock(self,body):
+            return CreateStatblockResult(locator=locator_from_exact_revision(revision),server_metadata={})
+        def get_exact_revision(self,statblock_id,revision_id):
+            self.calls+=1
+            assert (statblock_id,revision_id)==(revision.statblock_id,revision.revision_id)
+            return revision
+        def close(self):pass
+    dms=DMS()
+    draft=create_threat_draft(tmp_path,CreateWorldThreatDraftRequest(
+        scope_mode='world',world_id='elderwyld',campaign_id=None,name=name,description='Synthetic',threat_kind='creature',
+        generation_intent={'ruleset':{'system':'dnd5e','edition':'2024'}},
+        graph_context_snapshot={'graph_revision_id':'rev:head'},created_by='gm'))
+    append_candidate_ref(tmp_path,draft_id=draft.draft_id,expected_version=1,candidate_ref=ThreatDraftCandidateRefV1(
+        candidate_id='cand_fixture1',generated_from_draft_version=1,request_id='generate1',created_at='2026-10-22T00:00:00Z'))
+    accepted=begin_or_resume_acceptance(tmp_path,draft_id=draft.draft_id,client=dms,request=AcceptThreatDraftMechanicsRequestV1(
+        operation_id=str(uuid4()),expected_draft_version=1,definition=definition,validation_receipt=revision.validation_receipt,
+        validation_definition_digest=digest,source_candidate_id='cand_fixture1',change_summary='Synthetic acceptance',actor='gm'))
+    assert accepted.result_label=='mechanics_saved'
+    draft=get_threat_draft(tmp_path,draft.draft_id)
+    return draft,dms,revision

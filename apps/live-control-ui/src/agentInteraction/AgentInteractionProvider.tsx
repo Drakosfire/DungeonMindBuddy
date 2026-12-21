@@ -1,4 +1,5 @@
 import { ConversationComposerDraftProvider } from "./conversationComposerDrafts";
+import {WorldDockControls} from "./WorldDockControls";
 import {
   createContext,
   useCallback,
@@ -262,6 +263,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
   const [scope, setScope] = useState<AgentInteractionScope | null>(null);
   const [activeThread, setActiveThread] = useState<AgentInteractionThread | null>(null);
   const [threadSummaries, setThreadSummaries] = useState<AgentInteractionContextValue["threadSummaries"]>([]);
+  const dock=useContext(WorldDockControls);
   const [paneState, setPaneState] = useState<AgentInteractionPaneState>({ isOpen: false, mode: "bar" });
   const [activeSurfaceContext, setActiveSurfaceContext] = useState<AgentInteractionSurfaceContext | null>(null);
   const [selectedSource, setSelectedSource] = useState<AgentInteractionSelectedSource | null>(null);
@@ -1098,7 +1100,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     threadSummaries,
     turns: activeThread?.turns ?? [],
     traceVisible: activeThread?.uiState?.traceVisible ?? false,
-    paneState,
+    paneState: dock ? {isOpen:dock.expanded,mode:dock.expanded ? "pane" : "bar"} : paneState,
     activeSurfaceContext,
     selectedSource,
     projectionSurface,
@@ -1124,7 +1126,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     registerProjectionCatalog,
     resolveProjectionCatalog,
     publishSurfaceContext: setActiveSurfaceContext,
-    setPaneOpen: (isOpen) => setPaneState((current) => ({ ...current, isOpen, mode: isOpen ? "pane" : "bar" })),
+    setPaneOpen: dock?.setOpen ?? ((isOpen) => setPaneState((current) => ({ ...current, isOpen, mode: isOpen ? "pane" : "bar" }))),
     setPaneMode: (mode) => setPaneState((current) => ({ ...current, mode })),
     setSelectedSource,
     rehydrateScope,
@@ -1157,6 +1159,7 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     openTool,
     activateProjectionTool,
     registerProjectionToolActivator,
+    dock,
     paneState,
     projectionSurface,
     surfaceInteractionPublication,

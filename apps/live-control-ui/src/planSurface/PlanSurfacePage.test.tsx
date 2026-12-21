@@ -36,7 +36,7 @@ import { WorldGraphLensProjectionProvider } from "../graphLens/useWorldGraphLens
 import { AgentInteractionProvider, useAgentInteraction } from "../agentInteraction/AgentInteractionProvider";
 import { AgentInteractionChrome } from "../agentInteraction/AgentInteractionChrome";
 import { AskPluginSlotProvider } from "../agentInteraction/AskPluginSlot";
-import { WorldAgentConversation, WorldAgentConversationProvider } from "../agentInteraction/WorldAgentConversation";
+import { useDiscussionOrigin, WorldAgentConversation, WorldAgentConversationProvider } from "../agentInteraction/WorldAgentConversation";
 import type { WorldPlanAgentTurnRequestV1, WorldPlanAgentTurnResponse, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1 } from "../api/types";
 import {
   activeThreadStorageKey,
@@ -1940,6 +1940,8 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
 
 it("follows focused Scene for a new Ask and Edit while a pending Ask retains its captured scene", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const lookup = vi.spyOn(await import('../combat/sceneTemplatesApi'), 'getSceneTemplate')
+    .mockRejectedValue(new Error('Combat unavailable'));
   const finishTurns: Array<(response: WorldPlanAgentTurnResponse) => void> = [];
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(() => (
     new Promise((resolve) => { finishTurns.push(resolve); })
@@ -1987,6 +1989,7 @@ it("follows focused Scene for a new Ask and Edit while a pending Ask retains its
   expect(warehouseRequest.primary_work).toMatchObject({ expected_revision: 7, expected_content_sha256: "b".repeat(64) });
   await act(async () => finishTurns[1]!(worldPlanAgentResponse(warehouseRequest)));
   expect(await within(conversation).findByText(/Playable target: scene scene:warehouse · marker grammar v2/)).toBeInTheDocument();
+  expect(lookup).toHaveBeenCalledWith(expect.objectContaining({sceneId:'scene:warehouse'}));
   expect(postTurn).toHaveBeenCalledTimes(2);
 });
 
@@ -4673,8 +4676,7 @@ it.each(["ordinary", "lost", "newer", "during prepare", "conflict", "conflict af
   expect(commit).toHaveBeenCalledOnce();
 });
 
-it("autosaves a changed Plan after a quiet period and shows the committed server timestamp", async () => {
-  const record = mockSavedPlanForAgent();
+function mockPlanAutosave(record: ReturnType<typeof mockSavedPlanForAgent>) {
   const committedAt = "2026-10-18T16:30:00Z";
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockImplementation(async (request) => ({
     schema_version: "dmb_tiptap_markdown_write_prepare_v2",
@@ -4684,7 +4686,7 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
     title: request.title!,
     target_relpath: record.target_relpath!,
     target_display_path: record.target_relpath!,
-    registry_revision: request.expected_revision + 1,
+    registry_revision: request.expected_revision! + 1,
     file_exists: true,
     writer_ok: true,
     writer_confirm_token: "autosave-token",
@@ -4696,17 +4698,58 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
     scope_mode: "world",
     world_id: worldId,
     document_id: record.document_id,
-    title: request.title,
+    title: request.title!,
     target_relpath: record.target_relpath!,
     target_display_path: record.target_relpath!,
-    registry_revision: request.expected_revision,
-    committed_revision: request.expected_revision,
-    committed_record: { ...record, title: request.title, revision: request.expected_revision, updated_at: committedAt },
+    registry_revision: request.expected_revision!,
+    committed_revision: request.expected_revision!,
+    committed_record: { ...record, title: request.title!, revision: request.expected_revision!, updated_at: committedAt },
     normalized_content_sha256: "c".repeat(64),
     writer_ok: true,
     writer_phase: "commit",
     diagnostics: [],
   }));
+  return {prepare, commit};
+}
+
+it("keeps the focused Adventure discussion reader across an unchanged autosave and retires it on navigation", async () => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const {commit} = mockPlanAutosave(record);
+  let current:ReturnType<typeof useDiscussionOrigin> | undefined;
+  function Reader() {
+    const binding = useDiscussionOrigin("plan", "local", worldId);
+    useLayoutEffect(() => { current = binding; });
+    return null;
+  }
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <WorldAgentConversationProvider worldId={worldId}>
+      <VerifiedPlanPage /><Reader />
+    </WorldAgentConversationProvider>
+  </SelectedWorldProvider>);
+  const card = await screen.findByRole("region", {name:"Focused card"});
+  const editor = (card.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  await waitFor(() => expect(planImageHostCapture.props.revision).toBe(7));
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout"]});
+  await act(async () => { editor.commands.insertContent("Opal Finch. "); });
+  expect(planImageHostCapture.props.savedDirty).toBe(true);
+  expect(planImageHostCapture.props.readWorkingTarget()).toBeNull();
+  const pending = current!.draftReader!;
+  const selection = editor.state.selection;
+  await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+  expect(commit).toHaveBeenCalledOnce();
+  expect(planImageHostCapture.props.revision).toBe(8);
+  expect(planImageHostCapture.props.savedDirty).toBe(false);
+  expect(editor.state.selection.eq(selection)).toBe(true);
+  expect(pending.read()).toEqual({title:"Arrival", text:"Opal Finch. The keeper waits beneath the black arch.", selection:"", truncated:false});
+  fireEvent.click(screen.getByRole("button", {name:"Next card"}));
+  expect(pending.read()).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:"Previous card"}));
+  expect(pending.read()).toBeNull();
+});
+
+it("autosaves a changed Plan after a quiet period and shows the committed server timestamp", async () => {
+  const record = mockSavedPlanForAgent();
+  const {prepare, commit} = mockPlanAutosave(record);
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
   const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
@@ -6863,4 +6906,61 @@ it("never assigns an ownerless Plan to a signed-in account or keeps an editor th
   view.rerender(tree());
   await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
   expect(localStorage.getItem(key)).toBe(raw);
+});
+
+it('opens bound combat for this card and drops stale responses after navigation', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const api = await import('../combat/sceneTemplatesApi');
+  const encounter = 'e0078deb-b5d5-4d39-9b30-ad3c192198cb';
+  const view = (sceneId: string, count: number) => ({
+    scene_present: true,
+    binding: {schema_version: 'dmb_scene_template_binding_v1', world_id: worldId, encounter_id: encounter,
+      origin: {document_id: savedAgentPlanId, scene_id: sceneId}},
+    encounter: {world_id: worldId, encounter_id: encounter, draft: {entities: Array(count).fill({})}},
+  } as unknown as import('../combat/sceneTemplatesApi').SceneTemplateView);
+  const get = vi.spyOn(api,'getSceneTemplate').mockResolvedValue(view('scene:arrival', 2));
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <VerifiedPlanPage />
+  </SelectedWorldProvider>);
+  const link = await screen.findByRole('link', {name:'Open combat (2)'});
+  expect(screen.getByRole('region', {name:'Focused card'})).toContainElement(link);
+  expect(link).toHaveAttribute('href', '/combat?world=' + worldId + '&encounter=' + encounter);
+  const {refreshCardEncounter} = await import('../combat/CardCombatLink');
+  const card = {worldId, documentId:savedAgentPlanId, sceneId:'scene:arrival'};
+  let rejectOld!: (reason: Error) => void;
+  get.mockImplementationOnce(() => new Promise((_, reject) => {rejectOld = reject;}));
+  fireEvent.focus(window);
+  get.mockResolvedValue(view(card.sceneId, 3));
+  act(() => refreshCardEncounter(card));
+  await screen.findByRole('link', {name:'Open combat (3)'});
+  await act(async () => rejectOld(new Error('Old focus request failed')));
+  expect(screen.getByRole('link', {name:'Open combat (3)'})).toBeInTheDocument();
+  let finish!: (result: ReturnType<typeof view>) => void;
+  get.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;})).mockResolvedValue(null);
+  act(() => refreshCardEncounter(card));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Warehouse'}));
+  await waitFor(() => expect(get).toHaveBeenCalledWith({...card, sceneId:'scene:warehouse'}));
+  await act(async () => finish(view(card.sceneId, 4)));
+  expect(screen.queryByRole('link', {name:/Open combat/})).toBeNull();
+  get.mockResolvedValue(view('scene:warehouse', 5));
+  fireEvent.click(screen.getByRole('button', {name:'Show card: Arrival'}));
+  await waitFor(() => expect(get).toHaveBeenLastCalledWith(card));
+  expect(screen.queryByRole('link', {name:/Open combat/})).toBeNull();
+  get.mockResolvedValue(view(card.sceneId, 0));
+  act(() => refreshCardEncounter(card));
+  fireEvent.click(await screen.findByRole('link', {name:'Open combat (0)'}));
+  expect(window.location.pathname + window.location.search).toBe('/combat?world=' + worldId + '&encounter=' + encounter);
+  expect(screen.getByTestId('world-owned-plan-editor')).toBeInTheDocument();
+});
+
+it('skips bound combat lookups on guest cards even after focus', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  vi.spyOn(await import('../guestWorld/guestBuildSession'), 'guestBuildActive').mockReturnValue(true);
+  const get = vi.spyOn(await import('../combat/sceneTemplatesApi'), 'getSceneTemplate').mockResolvedValue(null);
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}>
+    <VerifiedPlanPage />
+  </SelectedWorldProvider>);
+  await screen.findByRole('region', {name:'Focused card'});
+  fireEvent.focus(window);
+  expect(get).not.toHaveBeenCalled();
 });

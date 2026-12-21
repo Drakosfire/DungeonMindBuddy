@@ -6,6 +6,7 @@ export interface ConversationDraftScope {
   worldId: string;
   conversationId: string;
   turnId: string;
+  draftNumber?: number;
 }
 
 export interface ConversationDraft {
@@ -50,9 +51,17 @@ export async function openConversationVariantApproval(scope: ConversationDraftSc
 }
 
 async function requestDraft(scope: ConversationDraftScope, init?: RequestInit): Promise<ConversationDraft> {
-  const body = await requestDraftResource(scope, init);
+  const number = scope.draftNumber;
+  if (number !== undefined && (!Number.isSafeInteger(number) || number < 1 || number > 128)) {
+    throw new Error("Invalid draft number.");
+  }
+  const body = await requestDraftResource(scope, init, number === undefined ? "" : `?draft_number=${number}`);
   if (!Number.isSafeInteger(body?.revision) || body.revision < 1 || typeof body.markdown !== "string") {
     throw new Error("Invalid conversation draft.");
+  }
+  if (number !== undefined) {
+    if (body.revision < number) throw new Error("Invalid draft revision.");
+    return { revision: body.revision, markdown: body.markdown };
   }
   return { revision: body.revision, markdown: body.markdown, variant_review_ids: body.variant_review_ids };
 }
@@ -61,12 +70,16 @@ export function openConversationDraft(scope: ConversationDraftScope) {
   return requestDraft(scope);
 }
 
-export function saveConversationDraft(scope: ConversationDraftScope, expectedRevision: number, markdown: string) {
-  return requestDraft(scope, {
+export async function saveConversationDraft(scope: ConversationDraftScope, expectedRevision: number, markdown: string) {
+  const saved = await requestDraft(scope, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ expected_revision: expectedRevision, markdown }),
   });
+  if (scope.draftNumber !== undefined && (saved.markdown !== markdown || saved.revision <= expectedRevision)) {
+    throw new Error("Could not verify the saved draft.");
+  }
+  return saved;
 }
 
 export interface ConversationVariantReview {
@@ -99,7 +112,10 @@ export async function correctVariantReview(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ expected_revision: revision, replacements }),
   }, `/variant-reviews/${encodeURIComponent(reviewId)}`);
-  if (typeof body?.review_id !== "string" || body.revision !== revision + 1) {
+  // Another draft on this turn may have consumed intervening revision IDs.
+  // The editor reopens and checks the exact returned draft and review before use.
+  if (typeof body?.review_id !== "string" || !body.review_id || body.review_id === reviewId
+    || !Number.isSafeInteger(body.revision) || body.revision <= revision) {
     throw new Error("The corrected review could not be verified. Reopen the draft.");
   }
   return body;

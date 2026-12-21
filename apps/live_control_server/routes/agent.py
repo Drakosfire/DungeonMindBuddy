@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from apps.live_control_server.services.session_evidence import playing_session_evidence
+from apps.live_control_server.services.discussion_draft import DraftReply, deliver as deliver_draft
 
 from contextlib import nullcontext
 from hashlib import sha256
@@ -24,6 +25,7 @@ from application_state.storage_observation import storage_phase
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from apps.live_control_server.services.rules_answer_presentation import project_rules_answer_context
 from application_state.agent_conversation.types import BuildGraphContextReceiptV1, PlayWorldGraphContextReceiptV1, ConversationCommand, CommandResolutionRequestV1, PlayGraphBindingReceiptV1, PlayRunTurnContextReceiptV2, TurnProvenance, decode_play_run_turn_context_references, request_fingerprint
+from application_state.agent_conversation.plan_authoring import PlanAuthoredProposalV1
 from application_state.plan_action_dialogue.authoring_review import (
     PlanAuthoringReviewV1, PlanReviewSnapshotV1, PlanReviewCommand,
 )
@@ -187,7 +189,7 @@ def _owner_resolver(body: AgentTurnRequest) -> Mapping[str, Any] | None:
 
 
 def _build_work_resolver(body: AgentTurnRequest, owner: Mapping[str, Any] | None) -> AgentTurnResolvedWork:
-    locator = body.primary_work
+    locator = body.origin_work.work if body.origin_work else body.primary_work
     if (locator is None or locator.kind != "build" or body.surface.surface_id != "build"
         or owner is None or owner.get("kind") != "world" or not owner.get("id")):
         raise AgentTurnServiceError("Build requires a verified World source", code="build_source_unavailable", status_code=403)
@@ -234,7 +236,8 @@ def _work_resolver(
     body: AgentTurnRequest,
     owner: Mapping[str, Any] | None,
 ) -> AgentTurnResolvedWork | None:
-    locator = body.primary_work
+    origin = body.origin_work
+    locator = origin.work if origin else body.primary_work
     if locator is None:
         return None
     if locator.kind == "build":
@@ -242,6 +245,7 @@ def _work_resolver(
     if locator.kind == "run" and body.surface.surface_id == "play":
         if owner is None or owner.get("kind") != "world" or not owner.get("id"):
             raise AgentTurnServiceError("A Play Run requires a verified World.", code="world_owner_unverified", status_code=403)
+        target = origin.play_target if origin else body.play_target
         try:
             if locator.play_content_basis is None:
                 raise WorldPlaySurfaceContextError("Refresh Play to bind the saved session content before asking Buddy")
@@ -249,7 +253,7 @@ def _work_resolver(
                 root=_managed_world_root(), world_id=str(owner["id"]),
                 run_id=locator.object_id, run_revision=locator.expected_revision,
                 content_basis=locator.play_content_basis,
-                inspected_scene_id=body.play_target.inspected_scene_id if body.play_target else None,
+                inspected_scene_id=target.inspected_scene_id if target else None,
             )
         except (WorldPlaySurfaceContextError, WorkspaceDocumentRegistryError, WorldContainerRegistryError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, WorldPlaySurfaceContextError) else "The exact saved Play session is unavailable"
@@ -259,7 +263,7 @@ def _work_resolver(
             changed_since_expected=False, owner_kind="world", owner_id=str(owner["id"]),
             world_id=str(owner["id"]), surface_context=context,
             play_context_receipt=receipt,
-            session_evidence=playing_session_evidence(str(owner["id"]),receipt),
+            session_evidence=None if origin else playing_session_evidence(str(owner["id"]),receipt),
         )
     if locator.kind != "plan":
         raise AgentTurnServiceError(
@@ -329,7 +333,7 @@ def _work_resolver(
             world_id=committed.world_id,
             content_basis=content_basis,
             plan_markdown=committed.markdown,
-            session_evidence=None if defer_plan_sources(body) else _planning_session_evidence(body, owner),
+            session_evidence=None if origin or defer_plan_sources(body) else _planning_session_evidence(body, owner),
         )
     try:
         record = get_workspace_document(repo_root(), locator.object_id)
@@ -786,7 +790,7 @@ def _plan_context_resolver(
         else:
             world_id = work.world_id if work is not None else None
         if (not world_id or owner is None or owner.get("kind") != "world"
-                or owner.get("id") != world_id or body.surface.surface_id not in {"plan", "build", "play"}):
+                or owner.get("id") != world_id or (not body.world_question and body.surface.surface_id not in {"plan", "build", "play"})):
             raise AgentTurnServiceError("Native query scope differs from the verified World.",
                 code="plan_context_scope_rejected", status_code=403)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
@@ -795,9 +799,11 @@ def _plan_context_resolver(
             context, query = prepare_query(world_id, body.message, native_principal,
                 source_context=native_source_context,
                 **({'authored_only': True} if authored_only else {}),
+                **({'world_attachments': True} if body.world_question and body.authored_references else {}),
                 resolve_event_source_scope=(body.world_question or body.surface.surface_id == 'plan') and frozen_receipt is None,
                 measure_work=trace.measure_host_work if trace is not None else None,
-                authored_references=body.build_authored_references if body.surface.surface_id == 'build' else body.authored_references,
+                authored_references=(body.build_authored_references if body.surface.surface_id == 'build'
+                                     and not body.world_question else body.authored_references),
                 revision_id=frozen_query.authority.revision_id if isinstance(frozen_query, NativePlanQueryV1) else None)
         except ValueError as exc:
             raise AgentTurnServiceError('The selected native Graph scope or reference could not be verified.',
@@ -1391,6 +1397,24 @@ def _verified_world_id(world_id: str) -> str:
         ) from exc
 
 
+@router.get("/worlds/{world_id}/plan-proposals/{action_id}/suggestion", response_model=PlanAuthoredProposalV1)
+def get_world_suggestion(world_id: str, action_id: UUID, request: Request, response: Response, conversation_id: UUID,
+                         turn_id: UUID, revision: int = Query(gt=0), pointer_revision: int = Query(gt=0)):
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+    from application_state.plan_action_dialogue.authoring_review import read_world_suggestion
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        proposal = read_world_suggestion(verified, action_id, conversation_id=conversation_id, turn_id=turn_id,
+                                         revision=revision, pointer_revision=pointer_revision)
+        require_conversation_access(request, verified, authorize_local=enforce_native_graph_gm)
+        response.headers["Cache-Control"] = "no-store"
+        return proposal
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code":"suggestion_unavailable"}) from exc
+
+
 @router.get("/worlds/{world_id}/plan-proposals/{action_id}/review",
     response_model=PlanReviewSnapshotV1)
 def get_plan_authoring_review(world_id: str, action_id: UUID, request: Request):
@@ -1617,13 +1641,9 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             "provenance": turn.provenance,
         }
         # Turn validation has already verified the final binding against the objective.
-        events = getattr(turn.graph_context_execution, "events", ())
         if values["lifecycle_status"] == "completed":
-            from application_state.agent_conversation.revision_commit import SavedPassageLink
-            link = getattr(turn, "saved_passage", None)
-            if events:
-                link = SavedPassageLink.historical(getattr(events[-1], "revision_receipt", None),
-                    getattr(events[-1], "revision_replay", None), turn.turn_id, turn.assistant_text)
+            from application_state.agent_conversation.revision_commit import saved_passage_link
+            link = saved_passage_link(turn)
             if link:
                 values["saved_passage"] = link
         if include_turn_correlation or source_only_play(turn) or isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):
@@ -1737,10 +1757,15 @@ def get_conversation_variant_approval(world_id: str, conversation_id: UUID, turn
 
 
 @router.get(_CONVERSATION_DRAFT_PATH)
-def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, request: Request):
+def get_conversation_draft(
+    world_id: str, conversation_id: UUID, turn_id: UUID, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
+):
     verified = _conversation_draft_access(request, world_id)
     try:
-        return _conversation_service(request).open_conversation_draft(verified, conversation_id, turn_id)
+        return _conversation_service(request).open_conversation_draft(
+            verified, conversation_id, turn_id, draft_number=draft_number,
+        )
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
@@ -1748,11 +1773,12 @@ def get_conversation_draft(world_id: str, conversation_id: UUID, turn_id: UUID, 
 @router.put(_CONVERSATION_DRAFT_PATH)
 def put_conversation_draft(
     world_id: str, conversation_id: UUID, turn_id: UUID, body: ConversationDraftEdit, request: Request,
+    draft_number: int = Query(default=1, ge=1, le=2147483647),
 ):
     verified = _conversation_draft_access(request, world_id)
     try:
         return _conversation_service(request).edit_conversation_draft(
-            verified, conversation_id, turn_id,
+            verified, conversation_id, turn_id, draft_number=draft_number,
             expected_revision=body.expected_revision, markdown=body.markdown,
         )
     except ApplicationStateError as exc:
@@ -1931,6 +1957,25 @@ def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: 
         raise HTTPException(status_code=409, detail={"code":"connected_page_origin_binding_invalid"}) from exc
     if hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS:
         require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return result
+
+
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/session-records/{segment_index}/{read_id}")
+def get_world_session_quote(world_id: str, turn_id: UUID, segment_index: int, read_id: UUID, request: Request):
+    """Only reopen the saved, cited passage under current World access."""
+    from application_state.agent_conversation.world_session_answers import open_quote
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    verified = _verified_world_id(world_id)
+    try:
+        turn = _conversation_service(request).inspect_turn(world_id=verified, turn_id=turn_id)
+        result = open_quote(turn, verified, turn_id, segment_index, read_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "session_record_unavailable"}) from exc
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=409, detail={"code": "session_record_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
     return result
 
 
@@ -2589,6 +2634,17 @@ def post_new_world_conversation(
     )
 
 
+@router.post("/worlds/{world_id}/conversation/draft-reply", status_code=204)
+def post_draft_reply(world_id: str, body: DraftReply, request: Request) -> Response:
+    from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
+
+    principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+    if (principal.role != "gm" or principal.auth_method == "hosted_guest"
+            or not deliver_draft(principal.subject, world_id, body)):
+        raise HTTPException(404, detail="No pending draft read")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 @router.post("/turn", response_model=None)
 def post_agent_turn(body: AgentTurnRequest, request: Request):
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
@@ -2599,7 +2655,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         with timing.phase("stream_preflight_auth") if timing is not None else nullcontext():
             # Release before handing off to the worker, which authorizes again.
             with turn_connection(request):
-                _chat_turn_principal(body, request)
+                principal = _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
         retrieval_surface = body.world_question or (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
@@ -2610,7 +2666,11 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
         timing.trace_id = new_trace_id()
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
+        offer_draft = (body.world_question and body.working_text is None
+                       and request.headers.get("x-buddy-draft-stream") == "1"
+                       and principal.role == "gm" and principal.auth_method != "hosted_guest")
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
+                           draft_subject=principal.subject if offer_draft else None,
                            include_activity=kind in {"plan", "build"} and request.headers.get("x-buddy-activity-stream") == "1",
                            include_reply=(kind == "build" or retrieval_surface)
                            and request.headers.get("x-buddy-reply-stream") == "1",

@@ -302,7 +302,7 @@ def test_pinned_discovery_reopens_retellings_and_rejects_changed_originals(disco
     discover.add("The courier sailed away.")
     discover.add("The courier arrived.")
     leads = discover.resolve()
-    objective = NS(target=None, awaiting_source=leads.candidate_digest(), citations=("recap1", "recap2"))
+    objective = NS(target=None, search_title=None, awaiting_source=leads.candidate_digest(), citations=("recap1", "recap2"))
     reply = NS(revision_response=NS(relation="accept", original_account=None, objective=objective),
                model_copy=lambda update: update["revision_destination"])
     readers = NS(native_origin=None, graph_claim=None)
@@ -622,6 +622,52 @@ def test_refresh_rechecks_unique_sentence(discover, broad):
             assert result == "stale"
         else:
             assert result.start_byte == old.index("At dawn.")
+
+
+def test_open_saved_paragraph_relocates_only_the_original_section(discover, monkeypatch):
+    from application_state.agent_conversation.revision_commit import locate_saved_paragraph
+    from application_state.agent_conversation.revision_destination import paragraph_identity
+    from application_state.content import repository
+    from application_state.errors import ApplicationStateConflictError
+
+    line = "The courier arrived at dawn."
+    original = "# City\n\n## Port\n\nBoat.\n\n## Road\n\n" + line
+    key = discover.add(original)
+    saved = discover.saved[key]
+    start = original.encode().index(line.encode())
+    target = paragraph_identity(key, saved, start, start + len(line), sha256(line.encode()).hexdigest())
+    previous = NS(world_id="river", work_object_id=key, **vars(saved))
+    reads = []
+
+    def read(conn, revision):
+        reads.append(revision)
+        return previous
+
+    monkeypatch.setattr(repository, "get_work_revision", read)
+    assert locate_saved_paragraph(None, "river", target, saved) == target
+    assert not reads
+
+    def locate(body, **changes):
+        discover.add(body, document=key, revision=3, **changes)
+        return locate_saved_paragraph(None, "river", target, discover.saved[key])
+
+    current = original.replace("Boat.", "⛵ Two ships.\n\nA storm.")
+    moved = locate(current)
+    assert reads == [saved.work_revision_id]
+    offset = current.encode().index(line.encode())
+    assert moved == paragraph_identity(key, discover.saved[key], offset, offset + len(line), target.paragraph_sha256)
+    for body in (current + "\n\n## More\n\n" + line, current.replace("Road", "Island"),
+                 current.replace("dawn", "dusk"), current.replace(line, "> " + line)):
+        with pytest.raises(ApplicationStateConflictError):
+            locate(body)
+    for change in (dict(dirty=True), dict(recap_session=1), dict(object_revision=1)):
+        with pytest.raises(ApplicationStateConflictError):
+            locate(current, **change)
+    for field, value in (("world_id", "elsewhere"), ("work_object_id", uuid4()),
+                         ("content_sha256", "0" * 64), ("markdown", original + " edited")):
+        with monkeypatch.context() as patch, pytest.raises(ApplicationStateConflictError):
+            patch.setattr(previous, field, value)
+            locate(current)
 
 
 def test_repeated_heading_cannot_transfer_a_revision():

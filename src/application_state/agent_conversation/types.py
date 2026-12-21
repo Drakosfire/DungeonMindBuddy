@@ -21,14 +21,14 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from .neighborhood_replay import NeighborhoodReplay, RetrievalExclusionReplay
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator, model_serializer
 
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
 from .revision_objective import CompletedRevision, NoChange, RevisionResponse
 from .revision_destination import Destination
-from .action_change import InverseReceipt as InverseReceipt, VerifiedChange
+from .action_change import InverseReceipt as InverseReceipt, PreparedRoster, VerifiedChange
 from .revision_commit import RevisionCommitted, SavedPassageLink
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
@@ -928,10 +928,80 @@ class WorkingText(StrictModel):
             raise ValueError("An excerpt with no primary work requires a local prose operation")
 
 
+WorldDiscussionOrigin = Literal["build", "plan", "play", "workspace"]
+
+
+class DiscussionOriginWorkV1(StrictModel):
+    """Caller-supplied saved identity. No evidence, permission or editing authority."""
+
+    scene_saved: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    text_selection: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    work: SubmittedPrimaryWorkIntentV1
+    playable_target: SubmittedPlanPlayableTargetV1 | None = None
+    play_target: SubmittedPlayTargetV1 | None = None
+
+    def validate_origin(self, surface: str):
+        if {"build": "build", "plan": "plan", "play": "run"}.get(surface) != self.work.kind:
+            raise ValueError("Saved origin belongs to another surface")
+        if (self.work.object_id.strip() != self.work.object_id or not self.work.object_id.strip()
+                or b"\x00" in self.work.object_id.encode("utf-8")):
+            raise ValueError("Expected a saved origin identity")
+        if self.text_selection and self.work.kind != "plan":
+            raise ValueError("A selection overriding card placement requires an Adventure")
+        if self.scene_saved and (self.playable_target is None or self.playable_target.kind != "scene"):
+            raise ValueError("Saved scene requires a specific Adventure card")
+        if self.playable_target is not None and self.work.kind != "plan":
+            raise ValueError("Playable focus requires an Adventure")
+        if self.work.kind == "plan" and self.work.expected_content_sha256 is None:
+            raise ValueError("Adventure origin requires its saved revision and digest")
+        if self.work.kind == "run":
+            if self.work.play_content_basis is None or self.play_target is None:
+                raise ValueError("Run origin requires its edition and focus")
+        elif self.play_target is not None:
+            raise ValueError("Run focus requires a Run")
+
+
+class PendingSceneSave(StrictModel):
+    """A pending client edit, never saved evidence or authority."""
+
+    document_id: UUID
+    scene_id: str = Field(pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$")
+    generation: int = Field(strict=True, ge=0)
+
+    def compatible(self, origin):
+        # An earlier saved copy remains readable, never eligible for this action.
+        return origin is None or (not origin.scene_saved and origin.work.object_id == str(self.document_id)
+            and (origin.playable_target is None or origin.playable_target.id == self.scene_id))
+
+
+class SavedSceneReply(StrictModel):
+    target: PendingSceneSave
+    work_revision_id: UUID
+    revision: int = Field(strict=True, ge=1)
+    revision_n: int = Field(strict=True, ge=1)
+    content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def matches(self, pin):
+        return (self.target.document_id == pin.document_id and self.target.scene_id == pin.scene_id
+                and self.work_revision_id == pin.work_revision_id and self.revision_n == pin.revision_n
+                and self.content_sha256 == pin.content_sha256)
+
+    def origin(self):
+        return DiscussionOriginWorkV1(scene_saved=True,
+            work=SubmittedPrimaryWorkIntentV1(kind="plan", object_id=str(self.target.document_id),
+                expected_revision=self.revision, expected_revision_n=self.revision_n,
+                expected_content_sha256=self.content_sha256),
+            playable_target={"schema": "dmb_plan_playable_target_v1", "kind": "scene", "id": self.target.scene_id})
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    authored_references: AuthoredReferencesV2 | None = Field(default=None, exclude_if=lambda value: value is None)
+    pending_scene: PendingSceneSave | None = Field(default=None, exclude_if=lambda value: value is None)
+    origin_work: DiscussionOriginWorkV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
-    surface_id: Literal["build", "plan"]
+    surface_id: WorldDiscussionOrigin
     client_work_state: Literal["none", "new_unsaved"]
     primary_work: None = None
     playable_target: None = None
@@ -940,8 +1010,26 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
     graph_selection: None = None
     graph_write_root_turn_id: None = None
 
+    @property
+    def reference_kinds(self):
+        """The opening can recognize an attachment without its identity or content."""
+        if self.authored_references is None:
+            return ()
+        return tuple(getattr(ref, "selection_kind", "object") for ref in self.authored_references.references)
+
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.authored_references is not None:
+            if not self.authored_references.references:
+                raise ValueError("Omit an empty World reference selection")
+            self.authored_references.require_world(self.world_id)
+        if self.pending_scene and (self.surface_id != "plan" or self.client_work_state != "none"
+                                   or not self.pending_scene.compatible(self.origin_work) or self.working_text):
+            raise ValueError("Pending card identity requires an independent Adventure turn")
+        if self.origin_work is not None:
+            self.origin_work.validate_origin(self.surface_id)
+        if self.surface_id in {"play", "workspace"} and (self.client_work_state != "none" or self.working_text is not None):
+            raise ValueError("This World discussion origin cannot carry a draft")
         if self.working_text is not None:
             self.working_text.validate_scope(self.client_work_state)
         graph = self.graph_request
@@ -6792,6 +6880,11 @@ class QuestionAnswer(StrictModel):
         return self
 
 
+class DiscussionRetry(StrictModel):
+    turn_id: UUID
+    revision: int = Field(strict=True, ge=1)
+
+
 class ConversationBaseline(StrictModel):
     """Host-only pointer observed when a user submitted a World turn."""
 
@@ -6800,9 +6893,12 @@ class ConversationBaseline(StrictModel):
 
     observed_reply_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     question_answer: QuestionAnswer | None = Field(default=None, exclude_if=lambda value: value is None)
+    retry_discussion: DiscussionRetry | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_first_send(self):
+        if self.retry_discussion and (self.question_answer or self.expected_active_conversation_id is None):
+            raise ValueError("Retry requires the original active conversation")
         if self.question_answer and self.observed_reply_id is None:
             raise ValueError("An answer requires a visible question")
         if self.expected_active_conversation_id is None and self.observed_reply_id is not None:
@@ -7339,6 +7435,9 @@ class ConversationGraphWriteReceipt(StrictModel):
 
 
 class Turn(StrictModel):
+    # Display only. Reconstructed from the transferred opening, never caller input.
+    _transferred_references: AuthoredReferencesV2 | None = PrivateAttr(default=None)
+
     @property
     def effect_root(self) -> UUID:
         return self.provenance.graph_write_root_turn_id or self.turn_id
@@ -7357,6 +7456,7 @@ class Turn(StrictModel):
     status: TurnStatus
     user_text: str
     assistant_text: str | None
+    prepared_roster: PreparedRoster | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
@@ -7450,6 +7550,13 @@ class Turn(StrictModel):
     def validate_claim_expiry(self) -> "Turn":
         from .revision_commit import receipt as revision_receipt
         revision_receipt(self)
+        if self.prepared_roster is not None and (
+            self.status != "completed" or not self.provenance.capability_reply
+            or self.prepared_roster.turn_id != self.turn_id or self.saved_passage is not None
+            or self.graph_write_receipt is not None or self.graph_context_execution is not None
+            or self.completion is not None
+        ):
+            raise ValueError("Prepared roster requires its completed owner turn")
         if self.saved_passage is not None and (
             self.status != "completed" or not self.provenance.capability_reply
             or self.saved_passage.turn_id != self.turn_id or self.saved_passage.change is None

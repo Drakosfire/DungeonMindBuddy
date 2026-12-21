@@ -63,6 +63,8 @@ class PlanSessionCommand(str, Enum):
     BUILD_OPENING = 'authorize_build_opening_with_prompt'
     BUILD_QUERY_SETTLED = 'settle_build_native_query'
     BUILD_WORK = 'record_build_requested_work_resolution'
+    WORLD_SESSION_READ = 'record_world_session_read'
+    WORLD_SHEET_READ = 'record_world_sheet_read'
     RELATED_PAGE = 'record_build_related_pages'
     RELATED_PAGES_WITH_PASSAGES = 'read_plan_saved_pages_with_passages'
     BUILD_BALLOT = 'authorize_pending_native_retrieval'
