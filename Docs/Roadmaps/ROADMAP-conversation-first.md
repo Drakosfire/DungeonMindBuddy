@@ -15,7 +15,7 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
-**Current checkpoint · 21 December 2026.** [Slice 3 shipped and measured](../../evals/think_with_me/pi-read-loop-2026-12-21.md) on Buddy main at `ecf284fcc45`. All 99 original Sends returned replies. Promotion remains on hold. The GM authorized [Slice 4](#4-retire-the-remaining-competing-orchestration) to unify the remaining execution paths and repeat the full benchmark after merge. Production remains on the separate verified release.
+**Current checkpoint · 21 December 2026.** [Slice 4 shipped and measured](../../evals/think_with_me/pi-single-loop-2026-12-21.md) on Buddy main at `b0b2e1b54f1`. All 99 original Sends completed. The 79 Slice 4 replies each had one verified Pi invocation. The paired grade fell from 18/20 to 12/20. Campaign recall remained 30/52. **Hold promotion and stop for GM review before Slice 5.** Production remains on the separate verified release.
 
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
@@ -119,7 +119,7 @@ Expose existing conversation, registered context and authorized World reads as t
 
 **[Full measurement](../../evals/think_with_me/pi-read-loop-2026-12-21.md).** The no-login harness delivered 40 matched and 59 supplemental replies. Pi projected the writer request for 77/79 Slice 3 turns. A06 and B10 took the authoring handoff. All ten reuse requests gave the writer the plan, roster and play record, yet none passed the complete reuse check. Recall was 30/52, attribution 2/4 and the implicit creative contrast 3/3. Three supplemental display discrepancies remain failures. No protected edits were applied.
 
-**Slice 3 findings for Slice 4.** Preserve the original Send, evidence chain, authority and recovery checks while removing the remaining handoffs. The current correction path can still request unnecessary authoring context. Explicit proposals must still reach the intended card. Retain separate checks for session scope, reply quality, citations, display and read latency. No qualification, sealed transfer or deployment follows from this measurement.
+**Slice 3 findings for Slice 4.** Preserve the original Send, evidence chain, authority and recovery checks while removing the remaining handoffs. The Slice 3 correction path could request unnecessary authoring context. Explicit proposals must still reach the intended card. Retain separate checks for session scope, reply quality, citations, display and read latency. No qualification, sealed transfer or deployment follows from this measurement.
 
 ### 4. Retire the remaining competing orchestration
 
@@ -129,7 +129,15 @@ Expose existing conversation, registered context and authorized World reads as t
 
 **Governing boundary.** Follow the [runtime decision](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction), [Jev-first contract](../Design/DESIGN-jev-first-pi.md#cutover-boundary) and [context decision](../Design/DECISION-agent-context-compilation.md). Jev selects among authorized alternatives. The reasoning model handles open interpretation and synthesis. Pi consumes their validated decisions and actual observations. Buddy enforces authority, context scope, the shared search and citation policy, budgets, GenerationEngine and the durable ledger. Domain handlers validate targets and own transactions. Keep deterministic UI controls, including direct acceptance and Undo. No additional classification round, phrasing rules, surface-specific route, capability expansion or tuning to benchmark examples.
 
-Deliver 4A–4D in order through independently reviewable changes. Test each migrated path with the displaced handler disabled and remove it as it moves. Keep unrelated capability owners available during the transition. Prepare the evaluator independently. Start 4E only on verified merged main.
+**Delivered on main.** The requirements below remain the acceptance contract. The [inventory](../Design/DESIGN-pi-execution-ownership.md) and [measured results](../../evals/think_with_me/pi-single-loop-2026-12-21.md) distinguish structural checks, controlled recovery tests and observed World replies.
+
+| Work | Delivery evidence |
+|---|---|
+| 4A | [Entry map and ownership guard](https://github.com/Drakosfire/DungeonMindBuddy/pull/8286) |
+| 4B | [Placement](https://github.com/Drakosfire/DungeonMindBuddy/pull/8288), [action tools](https://github.com/Drakosfire/DungeonMindBuddy/pull/8289), [Graph](https://github.com/Drakosfire/DungeonMindBuddy/pull/8291), [handoff removal](https://github.com/Drakosfire/DungeonMindBuddy/pull/8293) and [proposal intent](https://github.com/Drakosfire/DungeonMindBuddy/pull/8294) |
+| 4C | [Bounded review of changed evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/8296) |
+| 4D | [Single worker loop](https://github.com/Drakosfire/DungeonMindBuddy/pull/8301), Adventure [session](https://github.com/Drakosfire/DungeonMindBuddy/pull/8305) and [document](https://github.com/Drakosfire/DungeonMindBuddy/pull/8311), Build [native](https://github.com/Drakosfire/DungeonMindBuddy/pull/8313) and [retained catalog](https://github.com/Drakosfire/DungeonMindBuddy/pull/8315) |
+| 4E | [Observer](https://github.com/Drakosfire/DungeonMindBuddy/pull/8319), [release binding](https://github.com/Drakosfire/DungeonMindBuddy/pull/8320), [paired grades](../../evals/think_with_me/pi-slice-four-pair-2026-12-21.md) and [full measurement](../../evals/think_with_me/pi-single-loop-2026-12-21.md) |
 
 #### 4A. Inventory and enforce execution ownership
 
@@ -161,10 +169,12 @@ After 4D merges, verify main and hand [THINK WITH ME](#working-agreement-with-th
 
 | Owner | Original Sends | Evidence |
 |---|---:|---|
-| THINK WITH ME | 40 | A01–10 and B01–10 once per arm on Slice 3 `ecf284fcc4514c92b9f5cee334446b5efd54706c` and shipped Slice 4. Five contrasts and creative axes reuse the same replies. Independent blind scoring. |
+| CONVERSATION using the THINK WITH ME harness | 40 | A01–10 and B01–10 once per arm on Slice 3 `ecf284fcc4514c92b9f5cee334446b5efd54706c` and shipped Slice 4. Five contrasts and creative axes reuse the same replies. Independent blind scoring. |
 | CONVERSATION | 59 | Slice 4 [supplements](../../evals/think_with_me/supplemental.md) with 52 recall, T01–04 attribution and I01–03 implicit creative. Compare separately with the [retained Slice 3 run](../../evals/think_with_me/pi-read-loop-2026-12-21.md). |
 
-Publish the 99-Send report, bindings and updated roadmap on main. Separate first failures, gains and losses, reads never selected, evidence omitted from the writer, available evidence left unused, unsupported claims, citation or display failures and unintended actions. Report invocation ownership, recovery, latency, provider calls, tokens and available costs by purpose. Explain slow paths and missing evidence. A whole-release comparison cannot isolate the effect of a single mechanism.
+**Measured once after shipment.** THINK WITH ME handed back the paired schedule while running a separate baseline. CONVERSATION ran both schedules with independent blind grading. Both paired builds passed delivery. Slice 4 lost six passes, including the return of a prohibited floor hazard and a recap that declined despite all nine prior exchanges reaching the writer. The continuous score was 5/10 and intact contrasts 3/5. Every cold recall question passed. No reuse answer passed. Attribution fell from 2/4 to 1/4 and the bridge contrast held at 3/3. Four saved/display discrepancies remain counted. No unsolicited protected action appeared.
+
+The [full report](../../evals/think_with_me/pi-single-loop-2026-12-21.md) traces source selection, writer evidence, response quality, citations, display, cost availability and latency. Keep the previous measurements separate. This evidence cannot isolate a single cause or establish hosted readiness.
 
 **Check in here.** Report architecture and product results separately. Preserve the 10/10 continuous and 5/5 contrast requirements, all existing vetoes and the qualification hold. Stop before Slice 5, sealed tests, signed-in GM rehearsal or production.
 
