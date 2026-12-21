@@ -131,6 +131,8 @@ def observe(directory, request, *, expected_scheduler, projection):
             )
             if frame.get("phase") == "world":
                 row.update(messages=frame["messages"], menu=frame["menu"])
+                if "reads" in frame:
+                    row["reads"] = frame["reads"]
             elif isinstance(result, list):
                 row["input"] = json.loads(json.dumps(result))
             else:
@@ -144,6 +146,17 @@ def observe(directory, request, *, expected_scheduler, projection):
         finally:
             if owner._world_request is not None and owner.adapter.fence is not None:
                 record["openings"].append(dict(_witness(owner), work=owner.world_work))
+            elif (
+                getattr(owner, "_read_request", None) is not None
+                and owner.authorization
+            ):
+                selection = owner.selection_event
+                record.setdefault("ballots", []).append(
+                    dict(
+                        _witness(owner),
+                        selection=selection.model_dump_json() if selection else None,
+                    )
+                )
 
     def writer(owner, prepared):
         accepted = authorize(owner, prepared)
@@ -164,6 +177,53 @@ def observe(directory, request, *, expected_scheduler, projection):
         immutable_save(directory, "pi-capture", record)
 
 
+def _check_reads(active, bound, interrupted):
+    """Verify every edge before the common context/write/complete suffix."""
+    expected = "read"
+    offers = []
+    seen = set()
+    for i, row in enumerate(active[1:], 1):
+        if i > 1:
+            result = row["result"]
+            if expected == "choose":
+                _require(set(result) == {"operation", "selection"}, "read vote")
+                operation = result["operation"]
+                _require(operation in offers, "unoffered read")
+                _pin(result["selection"])
+                bound = _digest(
+                    [bound, dict(operation=operation, selection=result["selection"])]
+                )
+                expected = "context" if operation == "finish_retrieval" else "read"
+            else:
+                _require(set(result) == {"observation", "offers"}, "tool result")
+                offers, text = result["offers"], result["observation"]
+                _require(
+                    isinstance(text, str) and text and isinstance(offers, list),
+                    "read observation",
+                )
+                _require(
+                    not offers
+                    or (
+                        len(offers) >= 2
+                        and len(set(offers)) == len(offers)
+                        and "finish_retrieval" in offers
+                        and set(offers)
+                        <= {"finish_retrieval", "select_candidates", "discover_more"}
+                    ),
+                    "read offer",
+                )
+                key = _digest([text, sorted(offers)])
+                _require(not offers or key not in seen, "repeated read offer")
+                seen.add(key)
+                bound = _digest([bound, dict(observation=text, offers=offers)])
+                expected = "choose" if offers else "context"
+        _require(row["event"] == expected and row["digest"] == bound, "read binding")
+        if expected == "context":
+            return i, bound
+    _require(interrupted, "unfinished read")
+    return len(active), bound
+
+
 def _events(rows, question, projection, interrupted, work):
     first = rows[0]
     _require(
@@ -171,6 +231,8 @@ def _events(rows, question, projection, interrupted, work):
             r["event"]
             in {
                 "world",
+                "read",
+                "choose",
                 "write",
                 "context",
                 "handoff",
@@ -184,11 +246,32 @@ def _events(rows, question, projection, interrupted, work):
     )
     messages = [dict(role=m["role"], content=m["content"]) for m in first["messages"]]
     menu = first["menu"]
+    opening = [messages, menu]
+    reads = first.get("reads", [])
+    if "reads" in first:
+        _require(
+            projection
+            and reads
+            == [
+                k
+                for k in menu
+                if k
+                in (
+                    "read_source",
+                    "read_saved_work",
+                    "read_saved_work_and_source",
+                    "read_current_draft",
+                    "read_draft_and_source",
+                )
+            ],
+            "registered reads",
+        )
+        opening.append(reads)
     _require(
         messages == first["messages"]
         and messages[-1] == dict(role="user", content=question)
         and first["event"] == "world"
-        and first["digest"] == _digest([messages, menu]),
+        and first["digest"] == _digest(opening),
         "opening frame",
     )
     for i, row in enumerate(rows):
@@ -210,23 +293,29 @@ def _events(rows, question, projection, interrupted, work):
         _require(not any("input" in row for row in rows), "early projection")
         return messages, None, None
     _require(len(active) > 1, "missing selection")
-    _require(active[1]["event"] in ("context", "write", "handoff"), "missing selection")
+    _require(
+        active[1]["event"] in ("context", "write", "handoff", "read"),
+        "missing selection",
+    )
     vote = active[1]["result"]
     choice = dict(work=work, revision=vote["revision"])
     _require(
         vote == choice and type(choice["revision"]) is bool and work in menu, "choice"
     )
-    bound = _digest([messages, menu, choice])
-    ordinary = work == "discuss" and not choice["revision"]
+    bound = _digest([*opening, choice])
+    ordinary = (work == "discuss" or work in reads) and not choice["revision"]
+    offset = 1
+    if ordinary and work in reads:
+        offset, bound = _check_reads(active, bound, interrupted)
     path = (
         (["context", "write"] if projection else ["write"]) if ordinary else ["handoff"]
     )
-    expected = ["world", *path, "complete"]
-    names = [row["event"] for row in active]
+    expected = [*path, "complete"]
+    names = [row["event"] for row in active[offset:]]
     _require(
         names == (expected[: len(names)] if interrupted else expected), "scheduler path"
     )
-    for row in active[1:]:
+    for row in active[offset:]:
         if row["event"] == "complete":
             _require(
                 row["digest"] is None
@@ -235,14 +324,60 @@ def _events(rows, question, projection, interrupted, work):
             )
         else:
             _require(row["digest"] == bound, "selection binding")
-    has_input = ordinary and projection and len(active) > 2
+    has_input = ordinary and projection and len(active) > offset + 1
     _require(
         [i for i, row in enumerate(rows) if "input" in row]
-        == ([2] if has_input else []),
+        == ([offset + 1] if has_input else []),
         "unexpected projection",
     )
-    projected = active[2]["input"] if has_input else None
+    projected = active[offset + 1]["input"] if has_input else None
     return messages, ordinary, projected
+
+
+def _verify_ballots(record, prompts, bodies, interrupted):
+    rows = record["events"]
+    choices = [i for i, r in enumerate(rows) if r["event"] == "choose"]
+    ballots = record.get("ballots", [])
+    decisions = [p for p in prompts[1:] if p["api_mode"] == "decision"]
+    _require(
+        [(b["provider"], b["digest"]) for b in ballots]
+        == [(p["provider_attempt_id"], p["payload_sha256"]) for p in decisions],
+        "read attempts",
+    )
+    _require(
+        len(ballots) == len(choices)
+        or (
+            interrupted
+            and len(ballots) + 1 == len(choices)
+            and all(
+                r["event"] in ("failed", "cancelled") for r in rows[choices[-1] + 1 :]
+            )
+        ),
+        "missing read ballot",
+    )
+    for index, ballot in zip(choices, ballots):
+        body = bodies[ballot["provider"]]
+        _require(
+            json.loads(rows[index]["result"]["observation"]) == body["state"],
+            "read input",
+        )
+        following = rows[index + 1 : index + 2]
+        if interrupted and (
+            not following or following[0]["event"] in ("failed", "cancelled")
+        ):
+            continue
+        raw = ballot["selection"]
+        _require(isinstance(raw, str), "missing selection receipt")
+        selection = json.loads(raw)
+        _require(
+            selection["controller_attempt_id"] == ballot["provider"]
+            and following[0]["result"]
+            == dict(
+                operation=selection["operation"],
+                selection=sha256(raw.encode()).hexdigest(),
+            ),
+            "read outcome",
+        )
 
 
 def verify(directory, request, turn, trace, *, expected_scheduler, projection):
@@ -299,7 +434,7 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         "opening count",
     )
     opening = openings[0] if openings else {}
-    for witness in openings + writers:
+    for witness in openings + writers + record.get("ballots", []):
         _require(all(witness[k] == v for k, v in identity.items()), "wrong attempt")
     work = opening.get("work")
     result = dict(
@@ -348,6 +483,8 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         "writer attempts",
     )
     _require(not writers or ordinary is not None, "writer without selection")
+    if ordinary and "reads" in record["events"][0]:
+        _verify_ballots(record, prompts, bodies, interrupted)
     if ordinary:
         _require(
             (interrupted or writers)

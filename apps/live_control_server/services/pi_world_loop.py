@@ -164,18 +164,59 @@ def _acknowledge(worker, result, measure):
         _LOG.warning("Pi acknowledgement lost after owner result")
 
 
+def _bind(previous, result):
+    return sha256(_encode([previous, result])).hexdigest()
+
+
+async def _serve_reads(worker, rounds, binding, measure):
+    """Respond to Pi with the actual authorized ballot or its sealed result.
+
+    The opening selected the first tool. Only a bound read event can execute
+    that selection. The native scheduler retains search and citation policy.
+    """
+    while True:
+        rounds.apply()
+        current = rounds.current
+        if current is None:
+            # Return the final tool observation when the native projection
+            # supplies the authorized excerpts, before any provider dispatch.
+            return binding, True
+        offers = current.parent.allowed_operations
+        observation = dict(observation=_encode(current.world_observation()).decode(), offers=offers)
+        binding = _bind(binding, observation)
+        with measure("pi_read_observation"):
+            worker.reply(observation, "choose", binding)
+        await rounds.decide()
+        event = current.selection_event
+        if rounds.current is not current or event.operation not in offers:
+            raise PiUnavailable("World read decision outside its active offer")
+        choice = dict(operation=event.operation, selection=sha256(event.model_dump_json().encode()).hexdigest())
+        binding = _bind(binding, choice)
+        terminal = event.operation == "finish_retrieval"
+        with measure("pi_read_selection"):
+            worker.reply(choice, "context" if terminal else "read", binding)
+        if terminal:
+            rounds.apply()
+            return binding, False
+
+
 async def _world_opening(rounds, adapter, dialogue, deliver, selected):
     """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
+    from application_state.agent_conversation.surface_action_catalog import (
+        DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE,
+    )
+
     opening = rounds.current
     menu = opening.world_menu()
     messages = _messages(dialogue, adapter.request.message)
-    start = _encode(dict(phase="world", messages=messages, menu=menu))
+    reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
+    start = _encode(dict(phase="world", messages=messages, menu=menu, reads=reads))
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
     with _lease() as worker:
         with measure("pi_world_start"):
-            worker.exchange(start, "world", sha256(_encode([messages, menu])).hexdigest())
+            worker.exchange(start, "world", sha256(_encode([messages, menu, reads])).hexdigest())
         try:
             await rounds.decide()
             event = opening.selection_event
@@ -189,28 +230,36 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected):
             _stop(worker, exc)
             raise
         with measure("pi_world_selection"):
-            binding = sha256(_encode([messages, menu, choice])).hexdigest()
-            request = worker.reply(choice, ("handoff", "context"), binding)
-        if request == "handoff":
-            if work == "discuss" and not choice["revision"]:
-                raise PiUnavailable("Ordinary discussion cannot be transferred")
+            binding = sha256(_encode([messages, menu, reads, choice])).hexdigest()
+            ordinary = not choice["revision"] and (work == "discuss" or work in reads)
+            request = "read" if work in reads else "context"
+            worker.reply(choice, request if ordinary else "handoff", binding)
+        if not ordinary:
             worker.reply("transferred", "complete")
             return True, event
 
         try:
-            if work != "discuss" or choice["revision"] or selected(event):
-                raise PiUnavailable("Writer requires an ordinary World decision")
-            # Validate and settle the admitted choice before allowing any writer dispatch.
-            rounds.apply()
+            if selected(event) or getattr(event, "world_action", None):
+                raise PiUnavailable("World read cannot dispatch an action")
+            pending_read = False
+            if request == "read":
+                binding, pending_read = await _serve_reads(worker, rounds, binding, measure)
+            else:
+                rounds.apply()
             if rounds.current is not None:
                 raise PiUnavailable("Unfinished retrieval cannot write")
             projected = False
 
             def project(material):
-                nonlocal projected
+                nonlocal projected, binding
                 if projected:
                     raise PiUnavailable("Duplicate World writer request")
                 projected = True
+                if pending_read:
+                    result = dict(observation=_encode(material).decode(), offers=[])
+                    binding = _bind(binding, result)
+                    with measure("pi_read_observation"):
+                        worker.reply(result, "context", binding)
                 with measure("pi_world_projection"):
                     return worker.exchange(_encode({"sequence": worker.sequence, "result": material}),
                                            "write", binding, writer_input=True)

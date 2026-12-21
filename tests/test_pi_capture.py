@@ -280,3 +280,95 @@ def test_preclaim_failure_preserves_cause(tmp_path, monkeypatch, error):
         ):
             asyncio.run(PlanJevDispatch.run(owner))
     assert json.loads((tmp_path / "pi-capture.json").read_bytes())["openings"] == []
+
+
+def test_world_read_chain_verifies_continuity():
+    messages = [dict(role="user", content="Which place?")]
+    menu = ["discuss", "read_source"]
+    reads = ["read_source"]
+    opening = [messages, menu, reads]
+    choice = dict(work="read_source", revision=False)
+    result = dict(
+        observation="unavailable", offers=["select_candidates", "finish_retrieval"]
+    )
+    stop = dict(operation="finish_retrieval", selection="a" * 64)
+    rows = [
+        dict(
+            event="world",
+            pid=1,
+            sequence=1,
+            digest=pc._digest(opening),
+            messages=messages,
+            menu=menu,
+            reads=reads,
+        )
+    ]
+    bound = pc._digest([*opening, choice])
+    for name, response in [("read", choice), ("choose", result), ("context", stop)]:
+        if name != "read":
+            bound = pc._digest([bound, response])
+        rows.append(
+            dict(
+                event=name, pid=1, sequence=len(rows) + 1, digest=bound, result=response
+            )
+        )
+    rows.extend(
+        [
+            dict(event="write", pid=1, sequence=5, digest=bound, input=["reply"]),
+            dict(event="complete", pid=1, sequence=6, digest=None, result="written"),
+        ]
+    )
+
+    def check(prefix=rows):
+        return pc._events(
+            json.loads(json.dumps(prefix, sort_keys=True)),
+            "Which place?",
+            True,
+            len(prefix) < 6,
+            "read_source",
+        )
+
+    assert check() == (messages, True, ["reply"])
+    for i in range(2, 5):
+        assert check(rows[:i]) == (messages, True, None)
+    stop["operation"] = "discover_more"
+    with pytest.raises(ValueError, match="unoffered"):
+        check()
+    stop["operation"] = "finish_retrieval"
+    result["observation"] = "different"
+    with pytest.raises(ValueError, match="binding"):
+        check()
+
+
+def test_ballot_provenance():
+    raw = json.dumps(dict(controller_attempt_id="id", operation="finish_retrieval"))
+    record = dict(
+        events=[
+            dict(event="choose", result=dict(observation='{"candidates":[]}')),
+            dict(
+                event="context",
+                result=dict(
+                    operation="finish_retrieval",
+                    selection=sha256(raw.encode()).hexdigest(),
+                ),
+            ),
+        ],
+        ballots=[dict(provider="id", digest="wire", selection=raw)],
+    )
+    prompts = [
+        {},
+        dict(api_mode="decision", provider_attempt_id="id", payload_sha256="wire"),
+    ]
+    bodies = dict(id=dict(state=dict(candidates=[])))
+    pc._verify_ballots(record, prompts, bodies, False)
+    with pytest.raises(ValueError, match="read attempts"):
+        pc._verify_ballots(record, prompts[:1], bodies, False)
+    with pytest.raises(ValueError, match="missing read ballot"):
+        pc._verify_ballots(dict(events=record["events"]), [], {}, False)
+    pc._verify_ballots(dict(events=record["events"][:1]), [], {}, True)
+    record["ballots"][0]["selection"] = raw + " "
+    with pytest.raises(ValueError, match="read outcome"):
+        pc._verify_ballots(record, prompts, bodies, False)
+    bodies["id"]["state"]["candidates"].append("changed")
+    with pytest.raises(ValueError, match="read input"):
+        pc._verify_ballots(record, prompts, bodies, False)
