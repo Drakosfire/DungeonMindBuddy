@@ -71,7 +71,7 @@ export interface CombatEntity {
   temp_hp: number;
   defeated: boolean;
   waiting_to_enter?: boolean;
-  companion?: {controller_id:string; initiative:'after'|'independent'} | null;
+  companion?: {controller_id:string; initiative:'after'|'independent'};
   notes: string;
   conditions: string[];
   tags: string[];

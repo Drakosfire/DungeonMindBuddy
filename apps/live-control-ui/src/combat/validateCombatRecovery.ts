@@ -107,7 +107,7 @@ function validLinks(draft:AnyCombatDraft) {
   if(draft.schema!=='dmb_combat_encounter_draft_v1')return true;
   const roots=new Set(draft.entities.filter(actor=>!actor.companion).map(actor=>actor.id));
   return new Set(draft.entities.map(actor=>actor.id)).size===draft.entities.length &&
-    draft.entities.every(actor=>!actor.companion||roots.has(actor.companion.controller_id));
+    draft.entities.every(actor=>actor.companion===undefined||!!actor.companion&&roots.has(actor.companion.controller_id));
 }
 export const isCombatRecoveryRecord = (value: unknown) => valid(value, root)
   && validLinks((value as AnyCombatRecord).draft) && validEffectState((value as AnyCombatRecord).draft)
