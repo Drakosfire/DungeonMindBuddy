@@ -29,8 +29,17 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Priority | Gap | Exit test |
 | --- | --- | --- |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
-| Independent backlog | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Linked summon cleanup covers only part of the request | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
+| Next · C1 and C2 together | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Linked summon cleanup covers only part of the request | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Later · design needed | Reusable World definitions and reviewed Rules Ingestion mappings | Demonstrate a versioned manual and book-backed definition producing equivalent prompts with citations, GM overrides and safe handling of unsupported mechanics |
+
+### Companion delivery goal · C1 and C2
+
+Deliver one standard Tracker release for standalone and Play encounters. Any top-level combatant can control creatures. Save a one-level controller link separately from group membership and summon duration. Preserve flat encounters, recovery, and independent combatant identity.
+
+- **C1.** Add a named companion from a row, create several copies, or attach an existing participant including a creature added through the statblock picker. Collapse compact sub-rows. Edit HP, conditions and notes independently. Duplicate, detach or dismiss without changing siblings.
+- **C2.** Default to consecutive real turns after the controller. Allow independent initiative with a controller reference. Preserve order through sorting and manual moves. Reveal the active companion, resolve its own checks and survive controller defeat. Ending a linked summon queues GM review without deleting creatures.
+- **Exit.** Verify a summoned ally, a second companion and a batch of enemy minions. Check save, reload, turn boundaries, linked dismissal and independent removal. Review the release and test signed in using disposable data only.
+- **Later · C3.** Persistent character associations, automatic preparation and reuse across sessions remain in #7678. Manual turn profiles, permissions, rule execution and permanent graph writes are outside this release.
 
 ### Fictional time in play
 
