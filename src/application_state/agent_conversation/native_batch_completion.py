@@ -52,6 +52,25 @@ def round_read_ids(events):
     )), key=str))
 
 
+def review_basis(receipt, execution, basis_event_id, *, before_sequence=None):
+    """Review requires actual results in the latest explicitly reviewable World batch."""
+    from .native_retrieval import NativeRetrievalSelectedV2, native_selection_types
+
+    events = execution.events[:before_sequence]
+    if (execution.policy.action.surface_id != "world" or not events
+            or events[-1].event_id != basis_event_id):
+        return False
+    selection = next((e for e in reversed(events) if type(e) in native_selection_types()), None)
+    if (type(selection) is not NativeRetrievalSelectedV2 or selection.operation != "select_candidates"
+            or selection.post_read_plan != "review_after_reads"):
+        return False
+    after = events[selection.sequence + 1:]
+    return (not any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after)
+            and bool(round_read_ids(after))
+            and _settled_read_batch(receipt, execution, selection.event_id, before_sequence=before_sequence,
+                                    required_plan="review_after_reads", scheduler=True) is not None)
+
+
 def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequence, stop):
     """Bind the host stop to the last acknowledged native round and its exact outputs."""
     from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
@@ -73,7 +92,14 @@ def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequen
         return None
     reads = round_read_ids(after)
     empty_offer = eligible_offer_sha256((), ())
-    if stop.reason == 'exhausted':
+    if stop.reason == "reviewed":
+        if (not stop.review or stop.review.move not in ("finish", "clarify")
+                or stop.review.basis_event_id != stop.basis_event_id
+                or stop.eligible_offer_sha256 == empty_offer
+                or not review_basis(receipt, execution, stop.basis_event_id, before_sequence=before_sequence)):
+            return None
+        return reads
+    elif stop.reason == 'exhausted':
         if stop.eligible_offer_sha256 != empty_offer:
             return None
     elif reads or stop.eligible_offer_sha256 == empty_offer or stop.eligible_offer_sha256 != selection.eligible_offer_sha256:
