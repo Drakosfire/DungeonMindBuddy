@@ -1478,6 +1478,40 @@ describe("CombatRosterModule", () => {
   });
 
 
+  it('chains departure checks and stops on arrival with a new start check',async()=>{
+    const initial=record({draft:{...record().draft,entities:[entity],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+        id:'stun',name:'Stunned',source_id:entity.id,target_ids:[entity.id],owner_id:null,summon_ids:[],
+        concentration:false,notes:'',rounds_left:10,instructions:[{action:'save',timing:'end',whose:'target',
+          instruction:'Resist',amount:'',dc:12,ends_on_success:true},
+          {action:'reminder',timing:'round',whose:'round',instruction:'Close',amount:'',dc:null,ends_on_success:false},
+          {action:'reminder',timing:'start',whose:'target',instruction:'Arrive',amount:'',dc:null,ends_on_success:false}],
+      }]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const next=await screen.findByRole('button',{name:'Next turn'});
+
+    fireEvent.click(next);
+    click('Failure');
+    expect(screen.getByLabelText('This instruction')).toHaveValue('Close');
+    fireEvent.click(screen.getByText('Skip'));
+    click('Skip this check');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(next).toHaveAttribute('data-turn-due','1');
+    fireEvent.click(next);
+    expect(screen.getByLabelText('This instruction')).toHaveValue('Arrive');
+    click('Done');
+    expect(screen.getByLabelText('This instruction')).toHaveValue('Resist');
+    click('Success');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(next).not.toHaveAttribute('data-turn-due');
+  });
+
   it('holds Next turn for the current save even after dismissal, and only advances once resolved',async()=>{
     const initial=record({draft:{...record().draft,entities:[entity,{...entity,id:'guard',order:2,name:'Guard',conditions:['Prone']}],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
@@ -1497,17 +1531,18 @@ describe("CombatRosterModule", () => {
     fireEvent.click(next);
     expect(screen.getByText('Resolve before advancing')).toBeVisible();
     click('Close effects');
-    expect(next).toBeDisabled();
+    expect(next).toBeEnabled();
+    expect(next).toHaveAttribute('data-turn-due','1');
     expect(row).toHaveClass('combat-roster-active-row');
     click('Defeated: Geomantic Drake');
     expect(screen.getByText('Resolve before advancing')).toBeVisible();
     click('Close effects');
     expect(row).toHaveClass('combat-roster-active-row');
-    click('1 due');
-    click('Failure');
-    click('Close effects');
-    expect(next).toBeEnabled();
     fireEvent.click(next);
+    expect(screen.getByRole('dialog',{name:'Resolve before advancing'})).toBeVisible();
+    click('Failure');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(next).not.toHaveAttribute('data-turn-due');
     expect(row).not.toHaveClass('combat-roster-active-row');
     expect(screen.queryByText('1 due')).toBeNull();
     fireEvent.click(next);
@@ -1516,6 +1551,7 @@ describe("CombatRosterModule", () => {
     click('Success');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('◇ Stunned')).toBeNull();
+    expect(row).not.toHaveClass('combat-roster-active-row');
     expect(next).toBeEnabled();
   });
 

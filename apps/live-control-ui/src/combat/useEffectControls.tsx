@@ -14,7 +14,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
   draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,savedHistory?:React.ReactNode,
 ) {
   const undo=useRef<{before:D;after:D}|null>(null);
-  const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;editor?:{condition?:string}}|null>(null);
+  const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;resume?:(resolved:D)=>D;editor?:{condition?:string}}|null>(null);
   const [error,warn]=useState('');
   const [exported,setExported]=useState<D|null>(null);
   function track(before:D,after:D) {
@@ -33,13 +33,13 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const expired=expiredIds(active);
   const review=state?.review_summons.length??0;
   function close() {panel?.anchor.focus();open(null);}
-  function advance(next:D) {
+  function advance(next:D,resume?:(resolved:D)=>D) {
     if (!draft || disabled) return false;
     try {
       const held=prepareTurn(draft,next);
       if (!held) return write(draft,effectBoundary(draft,next));
       if (held===draft || write(draft,held)) {
-        open({source:null,anchor:document.activeElement as HTMLElement,turn:true});
+        open({source:null,anchor:document.activeElement as HTMLElement,turn:true,resume});
       }
     } catch (caught) { warn(String(caught)); }
     return false;
@@ -130,15 +130,33 @@ export function useEffectControls<D extends AnyCombatDraft>(
       const last=undo.current;
       if(last?.after===draft)write(draft,last.before);
     }}>Undo effect</button>}
-    {panel&&!disabled&&<EffectPanel savedHistory={savedHistory} draft={draft} source={panel.source} turn={panel.turn} editor={panel.editor} close={close}
+    {panel&&!disabled&&<EffectPanel savedHistory={savedHistory} draft={draft} source={panel.source} turn={panel.turn} advancing={!!panel.resume} editor={panel.editor} close={close}
       commit={next=>{
-        if(next.schema!==draft.schema||!write(draft,next as D))return false;
-        if(panel.turn&&!next.effects?.pending.length)close();
+        if(next.schema!==draft.schema)return false;
+        const resolved=next as D;
+        let result=resolved;
+        let done=panel.turn&&!resolved.effects?.pending.length;
+        if(done&&panel.resume){
+          // Recompute from the decision, preserving resource changes and checking
+          // later outgoing phases before entering the next turn exactly once.
+          const destination=panel.resume(resolved);
+          const held=prepareTurn(resolved,destination);
+          result=held??effectBoundary(resolved,destination);
+          done=!held;
+        }
+        if(!write(draft,result))return false;
+        if(done)close();
         return true;
       }}/>}
   </>;
   function editCondition(source:string,condition:string,anchor:HTMLElement) {
     open({source,anchor,editor:{condition}});
   }
-  return {advance,pending,track,row,concentration,rail,editCondition};
+  const cue=pending?{
+    'aria-haspopup':'dialog' as const,
+    'aria-description':pending+' due. Resolve to advance.',
+    title:'Resolve checks and advance',
+    'data-turn-due':pending,
+  }:{};
+  return {advance,pending,cue,track,row,concentration,rail,editCondition};
 }
