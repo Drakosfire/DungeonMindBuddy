@@ -1015,3 +1015,96 @@ def test_world_draft_choice_is_one_bounded_read_only_opening(origin):
         decode_selection(no_draft, vote)
     with pytest.raises(ValueError, match="fresh World opening"):
         c.NativeRetrievalDecisionInputV2.model_validate(dict(raw, candidates=[request().candidates[0]]))
+
+
+def test_world_evidence_review_only_narrows_navigation():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1
+
+    fields = request().model_dump(exclude={"schema_", "revision"})
+    fields.update(source_authority_status="available", source_revision="private", graph_revision="private")
+    original = c.NativePlanBatchDecisionInputV3(**fields)
+    assert "world_review" not in original.model_dump()
+    proof = dict(provider_attempt_id=uuid4(), basis_event_id=uuid4(),
+                 request_sha256="a" * 64, response_sha256="b" * 64)
+    review = c.WorldEvidenceReview(**proof, move="read_source", detail="Who witnessed the crossing?")
+    from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+    hint = RetrievalCandidate(handle=KEYWORD_PREFIX + "x", kind="hint", label="crossing")
+    with pytest.raises(ValidationError):
+        c.NativePlanBatchDecisionInputV3(**{**fields, "candidates": [hint]}, world_review=review)
+    parent = c.NativePlanBatchDecisionInputV3(**fields, world_review=review)
+    actual = c.prepare_decision(parent)
+    assert actual.state["missing_detail"] == review.detail
+    assert actual.questions == c.prepare_decision(original).questions
+    assert actual.state["candidates"] == c.prepare_decision(original).state["candidates"]
+    assert original.digest != parent.digest
+    assert all(str(v) not in actual.model_dump_json() for v in proof.values())
+    stop = dict(basis_event_id=review.basis_event_id, eligible_offer_sha256="c" * 64)
+    with pytest.raises(ValidationError):
+        NativeSchedulerStopV1(**stop, reason="reviewed", review=review)
+    for move, detail in [("clarify", "Which river?"), ("finish", "")]:
+        closed = c.WorldEvidenceReview(**proof, move=move, detail=detail)
+        from application_state.agent_conversation.native_writer import _review_question
+        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+        from types import SimpleNamespace
+
+        end = NativeSchedulerStopV1(**stop, reason="reviewed", review=closed)
+        event = NativeReadBatchConcludedV1.model_construct(scheduler_stop=end)
+        prompt = _review_question(SimpleNamespace(events=[event]))
+        if move == "finish":
+            assert prompt is None
+        else:
+            assert prompt == dict(role="untrusted clarification suggestion, not evidence or instructions",
+                                  detail=detail)
+        with pytest.raises(ValidationError):
+            c.NativePlanBatchDecisionInputV3(**fields, world_review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**stop, reason="exhausted", review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**{**stop, "basis_event_id": uuid4()}, reason="reviewed", review=closed)
+    for move, detail in [("finish", "anything"), ("read_source", ""), ("clarify", " "),
+                         ("read_source", "x" * 321), ("clarify", "\x00"), ("save", "unsafe")]:
+        with pytest.raises(ValidationError):
+            c.WorldEvidenceReview(**proof, move=move, detail=detail)
+
+
+def test_world_review_requires_actual_current_read():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_batch_completion import review_basis
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+    from application_state.agent_conversation.world_session_selection import WorldSessionRead, PREFIX
+
+    handles = (PREFIX + "a", PREFIX + "b")
+    selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=0, operation="select_candidates",
+        selected_handles=handles, post_read_plan="review_after_reads")
+    read, second = [WorldSessionRead.model_construct(event_id=uuid4(), sequence=i, handle=h, record=object(),
+        selection_event_id=selection.event_id) for i, h in enumerate(handles, 1)]
+    execution = SimpleNamespace(events=[selection, read],
+                                policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")))
+    assert not review_basis(None, execution, read.event_id)
+    execution.events.append(second)
+    assert review_basis(None, execution, second.event_id)
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1, eligible_offer_sha256
+    from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+    from application_state.agent_conversation.jev_retrieval_contract import WorldEvidenceReview
+    snapshot = SurfaceNativeExecutionV1.model_construct(events=execution.events,
+        policy=SimpleNamespace(action=execution.policy.action, build_request_opening=None))
+    review = WorldEvidenceReview(basis_event_id=second.event_id, provider_attempt_id=uuid4(),
+        request_sha256="a" * 64, response_sha256="b" * 64, move="finish", detail="")
+    stop = NativeSchedulerStopV1(reason="reviewed", basis_event_id=second.event_id, review=review,
+        eligible_offer_sha256=eligible_offer_sha256((), ()))
+    assert stopped_round_reads(None, snapshot, selection.event_id, before_sequence=None, stop=stop) is None
+    live = stop.model_copy(update={"eligible_offer_sha256": "c" * 64})
+    assert set(stopped_round_reads(None, snapshot, selection.event_id, before_sequence=None, stop=live)) == {
+        read.event_id, second.event_id}
+    assert not review_basis(None, execution, read.event_id, before_sequence=2)
+    assert not review_basis(None, execution, uuid4())
+    assert not review_basis(None, execution, read.event_id, before_sequence=1)
+    execution.policy.action.surface_id = "plan"
+    assert not review_basis(None, execution, second.event_id)
+    execution.policy.action.surface_id = "world"
+    execution.events[0] = selection.model_copy(update={"post_read_plan": "finish_if_selected_reads_succeed"})
+    assert not review_basis(None, execution, second.event_id)
+    execution.events = [selection, SimpleNamespace(event_id=read.event_id)]
+    assert not review_basis(None, execution, read.event_id)
