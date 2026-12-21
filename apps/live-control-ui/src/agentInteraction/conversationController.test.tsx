@@ -7,7 +7,7 @@ import {useConversationComposerDrafts, composerDraftStorageKey} from "./conversa
 import {useSyncExternalStore} from "react";
 import {act, cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it, vi} from "vitest";
-import {createConversation, type Delivery, type Origin, type SavedReply, type Submit} from "./conversationController";
+import {createConversation, workspaceIntake, type Delivery, type Origin, type SavedReply, type Submit} from "./conversationController";
 
 const prep: Origin = {surface:"plan", instance:"prep-1"};
 const play: Origin = {surface:"play", instance:"run-2"};
@@ -288,6 +288,21 @@ it.each(["build","plan","play"] as const)("restores unsent %s prose after naviga
   mounted.unmount();
   render(host(surface));
   expect(input()).toHaveValue("Unfinished idea");
+});
+
+it("adopts an unscoped Send once before binding and keeps its original identity",async()=>{
+  const {controller,calls}=deferred();
+  const message=workspaceIntake("Keep going.","admission-home");
+  expect(controller.adopt(message)).toBe(message.key);
+  expect(controller.adopt({...message,text:"Changed"})).toBeNull();
+  await Promise.resolve();
+  expect(calls).toHaveLength(0);
+  controller.bind(bound);
+  expect(controller.adopt(workspaceIntake("Later","other"))).toBeNull();
+  await Promise.resolve();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]!.delivery.message).toMatchObject({...message,observedReply:null});
+  calls[0]!.resolve(saved(calls[0]!.delivery));
 });
 
 it("keeps repeated messages distinct and cancels only undispatched work", async () => {

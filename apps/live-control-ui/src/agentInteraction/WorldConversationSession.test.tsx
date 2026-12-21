@@ -127,6 +127,33 @@ it("does not inspect a failing editor to accept independent discussion", async (
   expect(post.mock.calls[0][0].primary_work).toBeNull();
 });
 
+it.each([false,true])("rechecks a paused destination on a later Send without replay or refocus (Enter %s)",async enter=>{
+  vi.useFakeTimers();
+  try {
+    history.mockRejectedValue(new TypeError("history and pointer unavailable"));
+    const view=render(host("build"));
+    send("The ferry cannot stop.",!enter);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(180_000);});
+    expect(screen.getByRole("button",{name:"Check conversation"})).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
+
+    history.mockClear();
+    serveHistory(page);
+    view.rerender(host("plan"));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(20_000);});
+    expect(history).not.toHaveBeenCalled();
+    send("Who notices first?",enter);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+    expect(post.mock.calls.map(([r])=>[r.message,r.surface.surface_id])).toEqual([
+      ["The ferry cannot stop.","build"],["Who notices first?","plan"],
+    ]);
+    expect(post.mock.calls.every(([r])=>r.conversation_baseline.expected_active_conversation_id===id)).toBe(true);
+    expect(new Set(post.mock.calls.map(([r])=>r.turn_id)).size).toBe(2);
+    expect(screen.getByText("Answer 2")).toBeVisible();
+    expect(screen.queryByRole("button",{name:"Check conversation"})).toBeNull();
+  } finally {vi.useRealTimers();}
+});
+
 it("keeps intake open on unreadable history without dispatching across Worlds", async () => {
   history.mockImplementation(async () => payload({...page,world_id:"foreign"}));
   render(host(initial));
@@ -469,6 +496,33 @@ async function ready() {
   await waitFor(() => expect(button).toBeEnabled());
   return button;
 }
+
+it("rechecks a paused destination without repeating New or sending to a different thread",async()=>{
+  render(host("play"));
+  const button=await ready();
+  create.mockResolvedValue(created);
+  serveHistory(page); // New succeeds, but history keeps reporting the previous thread.
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(button);
+    send("The bridge is gone.");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(180_000);});
+    expect(screen.getByRole("button",{name:"Check conversation"})).toBeEnabled();
+    expect(create).toHaveBeenCalledOnce();
+    history.mockClear();
+    send("A raft is tied up nearby.",true);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1);});
+    expect(history).toHaveBeenCalledOnce();
+    expect(post).not.toHaveBeenCalled();
+    serveHistory(nextPage);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(800);});
+    expect(create).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledTimes(2);
+    for (const [request] of post.mock.calls) {
+      expect(request.conversation_baseline).toMatchObject({expected_active_conversation_id:nextId,expected_pointer_revision:4});
+    }
+  } finally {vi.useRealTimers();}
+});
 
 it.each([true,false])("refreshes a stale tab only for explicit New conversation (lost response %s)",async lost=>{
   const peer=crypto.randomUUID();
