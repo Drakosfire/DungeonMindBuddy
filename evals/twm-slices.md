@@ -83,3 +83,12 @@ Only an explicit single-loop contract with registered reads may raise that
 limit. Check independent, ordered attempts with distinct evidence bases.
 Only the last review may be incomplete on an interrupted turn. Enforce the
 same ceiling during capture, projection and final reload.
+
+For a single-loop release, supply --registered-reads --single-loop
+--max-reviews N to the offline builder. Use the reviewed release policy
+for N. Zero disables reviews. The corresponding product in the shared
+manifest must include single_loop=true and max_reviews=N. Both capture
+and replay must support these options before preparation can proceed.
+The cap does not grant extra calls. The observer must verify the actual
+remaining budget and distinct evidence at each step. For earlier releases
+omit both loop options, including on the other side of a mixed comparison.

@@ -38,13 +38,35 @@ FROZEN = (
 )
 
 
+def same_record(left, right):
+    # JSON flags and integer ceilings must not compare equal to 1 or 1.0.
+    return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
+
+
+def loop_contract(product):
+    if not {"single_loop", "max_reviews"}.intersection(product):
+        return {}
+    if (
+        product.get("single_loop") is not True
+        or product.get("registered_reads") is not True
+        or type(product.get("max_reviews")) is not int
+        or product["max_reviews"] < 0
+    ):
+        raise ValueError("Invalid single-loop contract")
+    return dict(single_loop=True, max_reviews=product["max_reviews"])
+
+
 def options(product):
+    loop = loop_contract(product)
     result = dict(expected_scheduler=product["scheduler"], projection=True)
     if product["registered_reads"]:
         for fn in (pi_capture.observe, pi_capture.verify):
             if "registered_reads" not in signature(fn).parameters:
                 raise ValueError("Registered read observer required")
+            if not loop.keys() <= signature(fn).parameters.keys():
+                raise ValueError("Single-loop observer required")
         result["registered_reads"] = True
+        result.update(loop)
     return result
 
 
@@ -58,7 +80,9 @@ def products(spec):
     for arm in ARMS:
         row = spec[arm]
         if (
-            set(row) != {"revision", "scheduler", "bundle", "registered_reads"}
+            set(row)
+            != {"revision", "scheduler", "bundle", "registered_reads"}
+            | set(loop_contract(row))
             or type(row["registered_reads"]) is not bool
             or not re.fullmatch("[a-f0-9]{40}", row["revision"])
             or not all(
@@ -203,8 +227,8 @@ def check_receipt(gate, receipt, arm):
         receipt["family"] != family(pair)
         or receipt["status"] != "verified"
         or receipt["actual"] != actual
-        or receipt["frozen"] != record["freeze"]
-        or receipt["plan"]["freeze"] != record["freeze"]
+        or not same_record(receipt["frozen"], record["freeze"])
+        or not same_record(receipt["plan"]["freeze"], record["freeze"])
     ):
         raise ValueError("Unbound shipped release")
     gate.validate(record, receipt["plan"], actual, receipt["frozen"])
@@ -285,7 +309,7 @@ class ReleasePair(c3.LocalPair):
             != self.spec["pins"]
             or (actual, freeze) != (verified["actual"], verified["frozen"])
             or gate.load(self.plan) != verified["plan"]
-            or verified["plan"] != plan(gate, actual, freeze)
+            or not same_record(verified["plan"], plan(gate, actual, freeze))
         ):
             raise ValueError("Release drift after admission")
 
@@ -309,7 +333,7 @@ def main():
             json.dump(expected, out, indent=2)
         return
     name = family(freeze["products"])
-    if gate.load(args.plan) != expected:
+    if not same_record(gate.load(args.plan), expected):
         raise ValueError("Unreviewed release plan")
     evidence = a.ROOT / spec["evidence"]
     with ExitStack() as stack:
@@ -350,9 +374,9 @@ def main():
 
                 folder = args.bind_build.resolve()
                 data = gate.load(folder / "build.json")
-                if gate.load(folder / "release.json") != spec[args.arm] or data["pins"][
-                    "revision"
-                ] != a.git("rev-parse", "HEAD"):
+                if not same_record(
+                    gate.load(folder / "release.json"), spec[args.arm]
+                ) or data["pins"]["revision"] != a.git("rev-parse", "HEAD"):
                     raise ValueError("Unrelated build")
                 verify_build(data, spec[args.arm])
                 workflow.verify_runtime(data["runtime"], folder)
