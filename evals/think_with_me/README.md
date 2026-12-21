@@ -1,5 +1,7 @@
 # Think with me
 
+[Conditional advice diagnostic](advice-2026-12-20.md) · No advancement
+
 [World page and result scorecard](world-page-result-2026-12-20.md) · Hold combined activation
 
 [Integrated release scorecard](release-integration-2026-12-20.md) · Hold creative qualification
