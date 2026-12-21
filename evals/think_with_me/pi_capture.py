@@ -131,6 +131,22 @@ def _review_capture(record, enabled):
         yield
 
 
+def _opening_witness(owner, single_loop):
+    witness = dict(_witness(owner), work=owner.world_work)
+    if single_loop:
+        event = getattr(owner, "selection_event", None)
+        relation = getattr(getattr(event, "revision_response", None), "relation", None)
+        if relation not in (None, "new_topic"):
+            witness.update(
+                original_work=owner.world_work,
+                relation=relation,
+                work="read_source"
+                if relation != "repeat" and event.operation == "discover_more"
+                else "discuss",
+            )
+    return witness
+
+
 @contextmanager
 def observe(
     directory,
@@ -219,7 +235,7 @@ def observe(
             return await decide(owner, *args, **kwargs)
         finally:
             if owner._world_request is not None and owner.adapter.fence is not None:
-                record["openings"].append(dict(_witness(owner), work=owner.world_work))
+                record["openings"].append(_opening_witness(owner, single_loop))
             elif (
                 getattr(owner, "_read_request", None) is not None
                 and owner.authorization
@@ -347,6 +363,7 @@ def _loop_action(rows, owner, work, bound, messages, interrupted):
                 and row["digest"] is None
                 and value.get("owner") == owner
                 and set(value) == {"owner", "outcome"}
+                and (prior != "decide" or value["outcome"] == "declined")
                 and value["outcome"] in ("question", "declined", "committed")
                 and not (preview and value["outcome"] == "committed")
                 and not interrupted,
@@ -413,6 +430,38 @@ def _loop_action(rows, owner, work, bound, messages, interrupted):
             )
         prior = event
     _require(interrupted, "missing receipt")
+
+
+def _loop_writer(material, messages):
+    """Reconstruct Pi's writer input without reserializing numeric source values."""
+
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+    def inject(parts, key, value):
+        _require(
+            isinstance(parts, dict)
+            and key not in parts
+            and all(isinstance(v, str) for v in parts.values()),
+            "writer fields",
+        )
+        joined = {**parts, key: encode(value)}
+        return "{" + ",".join(encode(k) + ":" + joined[k] for k in sorted(joined)) + "}"
+
+    _require(
+        set(material) == {"work", "rules", "evidence"}
+        and isinstance(material["rules"], str),
+        "writer material",
+    )
+    history = [dict(content=m["content"], role=m["role"]) for m in messages[:-1]]
+    return [
+        dict(role="user", content=text)
+        for text in (
+            inject(material["work"], "dialogue_reference", history),
+            material["rules"],
+            inject(material["evidence"], "user_question", messages[-1]["content"]),
+        )
+    ]
 
 
 def _loop_events(record, question, work, interrupted, max_reviews):
@@ -617,6 +666,10 @@ def _loop_events(record, question, work, interrupted, max_reviews):
                 expect("revision_reassess")
     if not revision and expect("context") and expect("write"):
         projected = active[i - 1]["input"]
+        _require(
+            projected == _loop_writer(active[i - 1]["result"], messages),
+            "writer material mismatch",
+        )
     if expect("complete"):
         _require(
             active[-1]["result"] == terminal and i == len(active) and not interrupted,
@@ -1049,7 +1102,19 @@ def verify(
         "writer attempts",
     )
     _require(not writers or ordinary is not None, "writer without selection")
-    if ordinary and "reads" in record["events"][0]:
+    if single_loop and result["revision"]:
+        # A later comparison belongs to resolution, after all read votes.
+        read_ids = {b["provider"] for b in record.get("ballots", [])}
+        _verify_ballots(
+            record,
+            [
+                prompts[0],
+                *(p for p in prompts[1:] if p["provider_attempt_id"] in read_ids),
+            ],
+            bodies,
+            interrupted,
+        )
+    elif ordinary and "reads" in record["events"][0]:
         _verify_ballots(record, prompts, bodies, interrupted)
     if ordinary:
         _require(

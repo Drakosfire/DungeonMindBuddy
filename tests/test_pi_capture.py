@@ -392,6 +392,31 @@ def test_registered_history_result(tmp_path):
     assert pc.verify(**args)["projected"]
 
 
+@pytest.mark.parametrize(
+    "relation,expected",
+    [
+        ("repeat", "discuss"),
+        ("answer", "read_source"),
+        ("new_topic", "read_saved_work_and_source"),
+    ],
+)
+def test_revision_updates_effective_work_only(monkeypatch, relation, expected):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(pc, "_witness", lambda _: {})
+    raw = "read_saved_work_and_source"
+    owner = SimpleNamespace(
+        world_work=raw,
+        selection_event=SimpleNamespace(
+            operation="discover_more",
+            revision_response=SimpleNamespace(relation=relation),
+        ),
+    )
+    assert pc._opening_witness(owner, False) == dict(work=raw)
+    assert pc._opening_witness(owner, True)["work"] == expected
+    assert owner.world_work == raw
+
+
 def test_single_invocation_receipt_chain():
     def row(event, wire, digest=None):
         rows.append(
@@ -414,8 +439,9 @@ def test_single_invocation_receipt_chain():
     vote = dict(work="discuss", revision=False)
     digest = pc._digest([messages, menu, reads, vote])
     row("context", dict(sequence=1, result=vote), digest)
-    row("write", dict(sequence=2, result={}), digest)
-    rows[-1]["input"] = []
+    material = dict(work={}, rules="{}", evidence={})
+    row("write", dict(sequence=2, result=material), digest)
+    rows[-1]["input"] = pc._loop_writer(material, messages)
     row("complete", dict(sequence=3, result="written"))
 
     def verify():
@@ -426,6 +452,12 @@ def test_single_invocation_receipt_chain():
     with pytest.raises(ValueError, match="invocation count"):
         verify()
     record["starts"].pop()
+    saved = rows[2]["wire"]
+    rows[2]["result"] = dict(material, rules="changed")
+    rows[2]["wire"] = json.dumps(dict(sequence=2, result=rows[2]["result"]))
+    with pytest.raises(ValueError, match="writer material mismatch"):
+        verify()
+    rows[2].update(result=material, wire=saved)
     rows[1]["result"] = dict(vote, work="read_source")
     with pytest.raises(ValueError, match="changed host input"):
         verify()
@@ -454,6 +486,20 @@ def test_registered_receipt_needs_the_original_owner(outcome):
     if outcome == "committed":
         with pytest.raises(ValueError, match="action receipt"):
             verify("preview_prepare_combat")
+    start = dict(
+        owner="prepare_combat",
+        offer=dict(name="pick", choices=dict(pick=["one"])),
+        nextOffer=None,
+    )
+    rows.insert(
+        2, dict(event="decide", result=start, digest=pc._digest(["a" * 64, start]))
+    )
+    if outcome == "declined":
+        assert verify("prepare_combat") == outcome
+    else:
+        with pytest.raises(ValueError, match="action receipt"):
+            verify("prepare_combat")
+    rows.pop(2)
     rows[-1]["result"]["owner"] = "another_owner"
     with pytest.raises(ValueError, match="action receipt"):
         verify("prepare_combat")
