@@ -204,7 +204,16 @@ class PlayerSheetPin(BaseModel):
     initiative_bonus: int | None = Field(strict=True, ge=-99999, le=99999)
 
 
+class CompanionLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    controller_id: str = Field(min_length=1, max_length=128)
+    initiative: Literal["after", "independent"]
+
+
 class CombatEntity(BaseModel):
+    companion: CompanionLink | None = Field(default=None, exclude_if=lambda value: value is None)
+
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=128)
@@ -315,6 +324,9 @@ class CombatEncounterDraft(BaseModel):
         if len(orders) != len(set(orders)):
             raise ValueError("combatant order values must be unique")
         id_set = set(ids)
+        controllers = {actor.id for actor in self.entities if actor.companion is None}
+        if any(actor.companion and actor.companion.controller_id not in controllers for actor in self.entities):
+            raise ValueError("companions require a top-level controller in this encounter")
         if self.effects is not None:
             self.effects.check_roster(id_set)
         if self.active_turn_entity_id is not None and self.active_turn_entity_id not in id_set:

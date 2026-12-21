@@ -17,6 +17,8 @@ def build_schema():
     for key, node in [("", schema), *schema['$defs'].items()]:
         if 'properties' in node:
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
+            if key == 'CombatEntity':
+                optional.add('companion')
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'Lifetime':
