@@ -517,12 +517,17 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     assert events.count("world") == 1 and "handoff" not in events
 
 
-@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "invalid", "revoked"])
+@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "second", "invalid", "revoked"])
 def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
     from tests.page_fixtures import create_page_fixture, save_page
     from apps.live_control_server.services import pi_world_loop as pi
 
     destination = "adventure" if move == "invalid" else "build"
+    if move == "second":
+        remaining = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Meadow",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, remaining.document_id, "Unused evidence.")
     for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
                         ("Forest", "The unhelpful first read.")]:
         page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
@@ -551,6 +556,8 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
 
     monkeypatch.setattr(EvidenceReview, "offer", check_size)
 
+    reviews = []
+
     async def witnessed(self):
         from hashlib import sha256
 
@@ -559,7 +566,10 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         review = await decide(self)
         assert review.request_sha256 == sha256(self.prepared.body).hexdigest()
         assert str(review.provider_attempt_id) == self.prepared.attempt_id
-        assert review.move == move
+        assert review.move == (("finish" if reviews else "read_source") if move == "second" else move)
+        assert all(review.basis_event_id != prior.basis_event_id and review.provider_attempt_id != prior.provider_attempt_id
+                   for prior in reviews)
+        reviews.append(review)
         # A second decision, a substituted decision and a changed grant must all fail closed.
         with pytest.raises(ValueError, match="pending"):
             await decide(self)
@@ -579,7 +589,8 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         assert "write" not in events and events.count("review") == 1
         return
     assert events == ["world", "read", "choose", "read", "review",
-                      *(["read", "choose", "read"] if move == "read_source" else []),
+                      *(["read", "choose", "read"] if move in ("read_source", "second") else []),
+                      *(["review"] if move == "second" else []),
                       "context", "write", "complete"]
 
 
@@ -1125,6 +1136,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     sheet = evidence in {"sheet", "sheet_stale", "sheet_offline"}
     research = published or source or evidence == "unavailable" or world_page or sheet
     reply_relation = None
+    second_review = review_move == "second"
+    if second_review:
+        review_move = "read_source"
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
@@ -1265,7 +1279,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
                     choice = "finish_if_selected_reads_succeed" if published or source or (
-                        world_page and (not review_move or len(self.calls) > 2)) or (
+                        world_page and (not review_move or (len(self.calls) > 2 and not second_review))) or (
                         session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
@@ -1311,13 +1325,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             packet = json.loads(req.content)
             if packet["text"]["format"]["name"] == "world_evidence_review":
                 assert review_move and not self.calls
+                reconsider = second_review and len(decisions.calls) == 3
                 assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
                 if session_kind:
                     assert "The ferryman joined." in req.content.decode()
                 else:
-                    assert ("silver bell" in req.content.decode()) == (review_move != "read_source")
+                    assert ("silver bell" in req.content.decode()) == (reconsider or review_move != "read_source")
                 assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
-                result = json.dumps(dict(move=review_move, detail="" if review_move == "finish" else "Which canal?"))
+                response_move = "finish" if reconsider else review_move
+                result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else "Which canal?"))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
                     output=[dict(type="message",id="msg_review",role="assistant",status="completed",

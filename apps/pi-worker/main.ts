@@ -213,7 +213,9 @@ async function invoke(start: unknown) {
     let binding = "";
     let stage: "opening" | "arguments" | "review" | "choose" | "place" | "reply" | "revision" | "revision_write" | "revision_reassess" | "done" = "opening";
     const seen = new Set<string>();
-    let reviewed = false;
+    let reviews = 0;
+    const maxReviews = 2;
+    let settledBatch = false;
     let sourceScope = false;
     type Observation = {observation: string, offers: string[]};
     function readTool(name: string, request = false): AgentTool {
@@ -227,7 +229,7 @@ async function invoke(start: unknown) {
             const {observation, offers} = result;
             if (typeof observation !== "string" || !observation || !Array.isArray(offers)) throw Error();
             const review = JSON.stringify(offers) === '["read_source","clarify","finish"]';
-            if (review ? (!sourceScope || reviewed) :
+            if (review ? (!sourceScope || !settledBatch || reviews >= maxReviews) :
                 offers.length === 1 || (offers.length && !offers.includes("finish_retrieval"))
                 || offers.some(k => !["discover_more", "select_candidates", "finish_retrieval"].includes(k))
                 || new Set(offers).size !== offers.length) throw Error();
@@ -366,6 +368,7 @@ async function invoke(start: unknown) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
           allowed = result.offers;
+          settledBatch = false;
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
         }
         if (stage === "reply" && pendingProposal) stage = "place";
@@ -454,8 +457,8 @@ async function invoke(start: unknown) {
       } else if (stage === "place") {
         call = placement.name;
       } else if (stage === "review") {
-        if (reviewed || !sourceScope) throw Error();
-        reviewed = true;
+        if (!sourceScope || reviews >= maxReviews) throw Error();
+        reviews++;
         const result = await ask("review", binding);
         fields(result, "move", "detail");
         const {move, detail} = result;
@@ -475,7 +478,10 @@ async function invoke(start: unknown) {
             || typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)) throw Error();
         binding = digestOf([binding, result]);
         if (operation === "finish_retrieval") stage = revising ? "revision" : "reply";
-        else call = operation;
+        else {
+          settledBatch = operation === "select_candidates";
+          call = operation;
+        }
       } else if (stage === "reply") {
         if (await ask("write", binding, textEntries(context.messages)) !== "written") throw Error();
         stage = "done";
