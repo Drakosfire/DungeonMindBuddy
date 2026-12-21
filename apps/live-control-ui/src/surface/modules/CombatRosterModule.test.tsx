@@ -1626,6 +1626,28 @@ describe("CombatRosterModule", () => {
     expect(screen.getByLabelText('HP for Ephanna')).toBeVisible();
   });
 
+  it('labels shared removal and ends the same effect across both rows',async()=>{
+    const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage'},{...entity,id:'ally',name:'Knight'}],
+      effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+        id:'fog',name:'Fog',source_id:entity.id,target_ids:[entity.id,'ally'],owner_id:null,summon_ids:[],
+        concentration:false,notes:'',rounds_left:2,instructions:[],
+      }]}}});
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const end=await screen.findByLabelText('End Fog for all targets from Knight');
+    expect(screen.getByLabelText('End Fog for all targets from Mage')).toBeVisible();
+    fireEvent.click(end);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryAllByText('◇ Fog')).toHaveLength(0);
+    click('Undo effect');
+    expect(screen.getAllByText('◇ Fog')).toHaveLength(2);
+  });
+
   it('chains departure checks and stops on arrival with a new start check',async()=>{
     const initial=record({draft:{...record().draft,entities:[entity],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
@@ -1795,8 +1817,17 @@ describe("CombatRosterModule", () => {
     fireEvent.click(screen.getByText('Notes, owner & summons'));
     await userEvent.selectOptions(screen.getByLabelText('Owner'),'Ends with Bardic Inspiration · Mage');
     click('Add');
+    click('End Encore for Mage');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
+    expect(screen.getByLabelText('End Bardic Inspiration for Mage')).toBeVisible();
+    click('Undo effect');
+    click('End Bardic Inspiration for Mage');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
     expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
+    click('Undo effect');
+    expect(screen.getByLabelText('End Encore for Mage')).toBeVisible();
     click('◇ Bardic Inspiration');
     expect(screen.getByText('Ends Bardic Inspiration, Encore.')).toBeVisible();
     click('End Bardic Inspiration');
