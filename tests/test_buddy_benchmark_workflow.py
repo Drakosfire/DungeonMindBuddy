@@ -2106,6 +2106,42 @@ def test_first_requested_work_requires_matching_provider_receipt():
         "status": "observed", "requested_work": "clarify_request", "attempt": 1,
         "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
     }
+    material = ordered["observations"][2]["materials"][0]
+    material["text"] = json.dumps({"answers": {
+        "requested_work": {"kind": "choice", "selected": "revise_passage"},
+        "requested_result": {"kind": "choice", "selected": "develop_in_chat"},
+    }})
+    assert first_requested_work([ordered]) == {
+        "status": "observed", "requested_work": "revise_passage", "requested_result": "develop_in_chat",
+        "attempt": 1, "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
+    }
+    native = dict(material, item_id="unvalidated-native-retrieval-result:choice-attempt",
+                  role="assistant", state="model_context")
+    snapshot = dict(sequence=3, kind="context_snapshot", stage="after", materials=[native])
+    def observed(*rows):
+        return first_requested_work([dict(attempt=1, observations=rows)])
+    assert observed(receipt, snapshot) == first_requested_work([ordered])
+    historical = dict(native, text=json.dumps({"answers": {
+        "requested_work": {"kind": "choice", "selected": "read_source"},
+    }}))
+    assert observed(receipt, dict(snapshot, materials=[historical])) == {
+        "status": "observed", "requested_work": "read_source",
+        "attempt": 1, "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
+    }
+    assert observed(snapshot) == {"status": "unknown"}
+    assert observed(receipt, dict(snapshot, stage="before")) == {"status": "unknown"}
+    assert observed(receipt, dict(snapshot, materials=[dict(native, role="user")])) == {"status": "unknown"}
+    empty = dict(native, item_id="unvalidated-native-retrieval-result:")
+    assert observed(dict(receipt, provider_attempt_id=""), dict(snapshot, materials=[empty])) == {"status": "unknown"}
+    for change in (dict(provider_attempt_id="other"), dict(provider="openai"),
+                   dict(sequence=5), dict(outcome="authorized")):
+        assert observed(dict(receipt, **change), snapshot) == {"status": "unknown"}
+    for change in (dict(state="other"), dict(item_id=native["item_id"] + ":extra"),
+                   dict(text="not JSON")):
+        assert observed(receipt, dict(snapshot, materials=[dict(native, **change)])) == {"status": "unknown"}
+    assert first_requested_work([dict(attempt=1, observations=[receipt]),
+                                 dict(attempt=2, observations=[snapshot])]) == {"status": "unknown"}
+
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
