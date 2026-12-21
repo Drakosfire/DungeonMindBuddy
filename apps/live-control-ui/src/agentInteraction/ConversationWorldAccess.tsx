@@ -103,10 +103,13 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
   },[]);
   useEffect(()=>{
-    if (!discovering || !needsCheck || !pending.messages.length) return;
-    window.addEventListener("online",checkAgain);
-    return ()=>window.removeEventListener("online",checkAgain);
-  },[discovering,needsCheck,pending.messages.length,checkAgain]);
+    if (!discovering || !pending.messages.length || (!needsCheck && choices && !chosen)) return;
+    // A reconnect can precede the failed connection's timeout. Replace its
+    // outstanding read with a fresh one, keeping any choice being verified.
+    const reconnect=()=>needsCheck ? checkAgain() : retry(n=>n+1);
+    window.addEventListener("online",reconnect);
+    return ()=>window.removeEventListener("online",reconnect);
+  },[discovering,needsCheck,pending.messages.length,choices,chosen,checkAgain]);
 
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;

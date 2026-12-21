@@ -2920,6 +2920,8 @@ it("asks in conversation when two Worlds could match and rechecks the chosen Wor
   openDock();
   send("Which threats did I actually run last session?");
   const choose=await screen.findByRole("button",{name:"Test World"});
+  fireEvent(window,new Event("online"));
+  expect(listWorldContainers).toHaveBeenCalledOnce();
   expect(history).not.toHaveBeenCalled();
   expect(getHostedWorldContainer).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
@@ -2971,6 +2973,23 @@ it.each([false,true])("rechecks unavailable World access on a later Send and kee
   expect(requests.map(r=>r.message)).toEqual(["Keep the ferry moving.","Who sees it first?"]);
   expect(new Set(requests.map(r=>r.turn_id)).size).toBe(2);
   expect(requests.every(r=>r.owner_scope.world_id==="world")).toBe(true);
+});
+
+it("replaces a stalled World lookup on reconnect without accepting its late result",async()=>{
+  worldAccess(false);
+  let late!:()=>void;
+  vi.mocked(listWorldContainers).mockImplementationOnce(()=>new Promise(resolve=>{
+    late=()=>resolve({...catalog,records:[sibling]});
+  }));
+  render(app("/"));
+  openDock();
+  send("Where are we?");
+  fireEvent(window,new Event("online"));
+  await screen.findByText("Reply saved.");
+  await act(async()=>late());
+  expect(listWorldContainers).toHaveBeenCalledTimes(2);
+  expect(getHostedWorldContainer).toHaveBeenCalledOnce();
+  expect(requests.map(r=>r.owner_scope.world_id)).toEqual(["world"]);
 });
 
 it("rechecks an empty World list on reconnect only while a message is waiting",async()=>{

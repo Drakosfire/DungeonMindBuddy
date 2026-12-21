@@ -605,7 +605,7 @@ Local Chromium at 1420 and 390 pixels exercised Archive from the rendered conver
 
 ### Shared conversation regression checks
 
-Before there is a thread to check, an unscoped dock can lose its World lookup. The [host tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover a failed or empty list, verification failure and a stalled read. A new Send or Enter checks again. Reconnection does the same when a message is waiting. Active checks and a valid choice list stay in place. If the intended World disappears, the conversation requires a new choice even when only one other World remains.
+Before there is a thread to check, an unscoped dock can lose its World lookup. The [host tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) cover a failed or empty list, verification failure and a stalled read. A new Send or Enter checks again. Reconnection does the same when a message is waiting. A reconnect replaces an outstanding read from the old connection. A valid choice list stays in place. If the intended World disappears, the conversation requires a new choice even when only one other World remains.
 
 In Chromium on Home without a selected World, the built application used a controlled local session, a failed list and then one available World. At 1420 and 390 pixels, two messages reached the verified thread once each. The replies fit in the dock and focus returned to the composer. The page selector still offered **Choose World** because conversation discovery did not change the page selection. No provider was contacted.
 
