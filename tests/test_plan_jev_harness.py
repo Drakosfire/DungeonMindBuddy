@@ -812,7 +812,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
         if getattr(self.parent, "world_opening_version", None):
             self.parent = self.parent.model_copy(update={"suggestion_origin":"build", "draft_origin":"build"})
 
-    def bind(adapter, proof, rules):
+    def bind(adapter, proof, rules, *, pi_project):
         if "build_suggestion" in proof:
             assert interrupted and observed == [proof["build_suggestion"]]
             if interrupted == "revoked":
@@ -820,7 +820,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
                     observed.append("denied")
                     return False
                 adapter.authorize_saved_context = revoked
-            return writer(adapter, proof, rules)
+            return writer(adapter, proof, rules, pi_project=pi_project)
         turn = adapter.fence.turn
         execution = turn.graph_context_execution
         opening = build_opening(execution)
@@ -860,7 +860,8 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
             with pytest.raises(ApplicationStateValidationError, match="admission"):
                 binding.model_copy(update=dict(baseline=stale)).require_turn(conn, turn, lambda _: None)
         observed.append(binding)
-        return writer(adapter, dict(proof, build_suggestion=binding), rules)
+        assert pi_project is not None
+        return writer(adapter, dict(proof, build_suggestion=binding), rules, pi_project=pi_project)
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(play_jev_harness, "PlanJevWriter", bind)

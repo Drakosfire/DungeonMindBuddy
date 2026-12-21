@@ -824,9 +824,15 @@ class PlanJevDispatch:
                 if self._world_request is not None:
                     # Retain the raw vote in the receipt. For work with no read, use
                     # the admitted action (a split effect vote stays in discussion).
-                    from application_state.agent_conversation.surface_action_catalog import opening_choice
+                    from application_state.agent_conversation.surface_action_catalog import (
+                        SUGGESTIONS_WITH_SOURCE, opening_choice,
+                    )
                     if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
                         self.world_work = result.answers["requested_work"].selected
+                        # Source lookup can survive a split vote on proposing an edit.
+                        # Only the retained action authorizes placement.
+                        if self.world_work in SUGGESTIONS_WITH_SOURCE and not event.world_action:
+                            self.world_work = "read_source"
                     else:
                         # A preview without a registered proposal stays in chat.
                         self.world_work = opening_choice(event) or "discuss"

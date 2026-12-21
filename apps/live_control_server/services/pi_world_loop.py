@@ -168,7 +168,7 @@ def _bind(previous, result):
     return sha256(_encode([previous, result])).hexdigest()
 
 
-async def _serve_reads(worker, rounds, binding, measure, reviewer):
+async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_request="context"):
     """Respond to Pi with the actual authorized ballot or its sealed result.
 
     The opening selected the first tool. Only a bound read event can execute
@@ -179,6 +179,14 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer):
         rounds.apply()
         current = rounds.current
         if current is None:
+            if terminal_request == "place":
+                # Bind completion to this read before placement. The final
+                # authorized passages will be supplied at writer projection.
+                result = dict(observation=_encode(dict(closed=True, selection=sha256(
+                    selected.model_dump_json().encode()).hexdigest())).decode(), offers=[])
+                binding = _bind(binding, result)
+                worker.reply(result, terminal_request, binding)
+                return binding, False
             # Return the final tool observation when the native projection
             # supplies the authorized excerpts, before any provider dispatch.
             return binding, True
@@ -206,29 +214,35 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer):
         binding = _bind(binding, choice)
         terminal = event.operation == "finish_retrieval"
         with measure("pi_read_selection"):
-            worker.reply(choice, "context" if terminal else "read", binding)
+            worker.reply(choice, terminal_request if terminal else "read", binding)
         if terminal:
             rounds.apply()
             return binding, False
 
 
-async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer):
+async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place):
     """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
     from application_state.agent_conversation.surface_action_catalog import (
-        DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE,
+        DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS,
     )
 
     opening = rounds.current
     menu = opening.world_menu()
     messages = _messages(dialogue, adapter.request.message)
     reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
-    start = _encode(dict(phase="world", messages=messages, menu=menu, reads=reads))
+    proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
+    basis = [messages, menu, reads]
+    options = dict(phase="world", messages=messages, menu=menu, reads=reads)
+    if proposals:
+        options["proposals"] = proposals
+        basis.append(proposals)
+    start = _encode(options)
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
     with _lease() as worker:
         with measure("pi_world_start"):
-            worker.exchange(start, "world", sha256(_encode([messages, menu, reads])).hexdigest())
+            worker.exchange(start, "world", sha256(_encode(basis)).hexdigest())
         try:
             await rounds.decide()
             event = opening.selection_event
@@ -242,27 +256,41 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
             _stop(worker, exc)
             raise
         with measure("pi_world_selection"):
-            binding = sha256(_encode([messages, menu, reads, choice])).hexdigest()
-            ordinary = not choice["revision"] and (work == "discuss" or work in reads)
+            binding = sha256(_encode([*basis, choice])).hexdigest()
+            proposal = not choice["revision"] and work in WORLD_SUGGESTIONS
+            ordinary = not choice["revision"] and (work == "discuss" or work in reads or proposal)
             if ordinary and work == "discuss" and len(messages) > 1:
                 binding = _bind(binding, {"conversation": messages[:-1]})
-            request = "read" if work in reads else "context"
+            terminal_request = "place" if proposal else "context"
+            request = "read" if work in reads or work in SUGGESTIONS_WITH_SOURCE else terminal_request
             worker.reply(choice, request if ordinary else "handoff", binding)
         if not ordinary:
             worker.reply("transferred", "complete")
             return True, event
 
         try:
-            if selected(event) or getattr(event, "world_action", None):
-                raise PiUnavailable("World read cannot dispatch an action")
+            action = getattr(event, "world_action", None)
+            if selected(event) or action != (work if proposal else None):
+                raise PiUnavailable("World selection differs from its admitted action")
+            if proposal and not callable(place):
+                raise PiUnavailable("Missing World proposal owner")
             pending_read = False
             if request == "read":
-                binding, pending_read = await _serve_reads(worker, rounds, binding, measure, reviewer)
+                binding, pending_read = await _serve_reads(
+                    worker, rounds, binding, measure, None if proposal else reviewer, terminal_request=terminal_request)
             else:
                 rounds.apply()
             if rounds.current is not None:
                 raise PiUnavailable("Unfinished retrieval cannot write")
             projected = False
+
+            async def resolve_target(proof):
+                nonlocal binding
+                with measure("pi_world_placement"):
+                    bound = await place(proof)
+                    result = dict(bound=bound)
+                    binding = _bind(binding, result)
+                    worker.reply(result, "context", binding)
 
             def project(material):
                 nonlocal projected, binding
@@ -279,7 +307,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
                                            "write", binding, writer_input=True)
 
             with measure("pi_world_write"):
-                completed = await deliver(project)
+                completed = await deliver(project, resolve_target if proposal else None)
             if not projected:
                 raise PiUnavailable("Missing Pi writer input")
             if isinstance(completed, RevisionReassessment):
@@ -292,7 +320,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
 
 
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None,
-                           reviewer=None):
+                           reviewer=None, place=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
@@ -307,7 +335,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
             await rounds.close()
         await compare(adapter, opening, transport=transport, api_key=api_key)
 
-    async def deliver(project=None):
+    async def deliver(project=None, resolve_target=None):
         if rounds is not None:
             await rounds.close()
         from application_state.agent_conversation.revision_replay import recalled
@@ -316,12 +344,14 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
             from .revision_selection import complete_replay
             return complete_replay(adapter)
         proof = driver.measured_proof() if driver is not None else None
+        if resolve_target is not None:
+            await resolve_target(proof)
         return await write(proof, project=project) if project is not None else await write(proof)
 
     try:
         parent = getattr(getattr(rounds, "current", None), "parent", None)
         if getattr(parent, "world_opening_version", None):
-            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer)
+            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place)
             if not transferred:
                 return result
             if selected(result):

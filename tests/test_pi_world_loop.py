@@ -145,7 +145,7 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
     assert run(None, AsyncMock(return_value="committed")) == "committed"
 
 
-def _world_turn(work, *, dialogue=(), dispatch=None):
+def _world_turn(work, *, dialogue=(), dispatch=None, place=None):
     from types import SimpleNamespace
 
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
@@ -164,7 +164,8 @@ def _world_turn(work, *, dialogue=(), dispatch=None):
     writer = AsyncMock(side_effect=write)
 
     def send():
-        return asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=dialogue, write=writer, transport=None))
+        return asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=dialogue, write=writer,
+                                               transport=None, place=place))
 
     return send, rounds, writer
 
@@ -381,3 +382,48 @@ def test_world_duplicate_observation_stops_before_redispatch(workers):
     assert rounds.decide.await_count == 2
     writer.assert_not_called()
     assert _world_turn("discuss")[0]() == "saved"
+
+
+@pytest.mark.parametrize("mode", ["direct", "chat", "missing", "source", "closed", "mismatch", "cancel"])
+def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
+    from types import SimpleNamespace
+
+    source = mode in {"source", "closed"}
+    name = "propose_build_edit_with_source" if source else "propose_adventure_edit"
+    chat = mode == "chat"
+    place = AsyncMock(return_value=mode != "missing")
+    send, rounds, writer = _world_turn("discuss" if chat else name, place=place)
+    rounds.current.world_menu = lambda: ("discuss", "read_source", name)
+    rounds.current.selection_event = SimpleNamespace(
+        world_action=None if chat or mode == "mismatch" else name, model_dump_json=lambda: "selected")
+    if mode == "source":
+        following = iter([_ballot("entry", "finish_retrieval"), None])
+        rounds.apply.side_effect = lambda: setattr(rounds, "current", next(following))
+    if mode == "cancel":
+        place.side_effect = asyncio.CancelledError()
+    events = []
+    pi.prestart_worker()
+    exchange = workers[0].exchange
+
+    def observe(*args, **kwargs):
+        event = exchange(*args, **kwargs)
+        events.append("write" if kwargs.get("writer_input") else event)
+        return event
+
+    monkeypatch.setattr(workers[0], "exchange", observe)
+    monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("second invocation"))
+    if mode in {"mismatch", "cancel"}:
+        with pytest.raises(pi.PiUnavailable if mode == "mismatch" else asyncio.CancelledError):
+            send()
+        assert place.await_count == int(mode == "cancel")
+        writer.assert_not_called()
+        assert _world_turn("discuss")[0]() == "saved"
+        return
+
+    assert send() == "saved"
+    assert len(workers) == 1
+    reads = ["read", "choose"] if mode == "source" else ["read"] if source else []
+    assert events == ["world", *reads, *([] if chat else ["place"]), "context", "write", "complete"]
+    assert place.await_count == int(not chat)
+    assert rounds.decide.await_count == 1 + int(mode == "source")
+    writer.assert_awaited_once()
