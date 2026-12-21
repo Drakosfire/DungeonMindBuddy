@@ -18,4 +18,8 @@
 
 Only A06 changed from the raw choice to a different effective route. The work vote alone cleared the majority threshold. A04 illustrates that an independent read does not require action authority. No actor or successful retrieval can be inferred for Combat. No live preview was selected. Preview behavior, ties, split votes and discovery vetoes were exercised offline.
 
-Receipt ff19f4fc0f2f6e75d3c067c2 completed with nine original sends, verified raw response votes and exact request hashes. Historical input/output tokens were 9,242/1,254 and candidate 10,484/1,640. Total tokens increased 15.5%. Median HTTP time was 243 vs 282 ms and summed times 2.322 vs 2.705 seconds. No price was reported. These are single observations at different times and exclude UI delivery.
+Receipt ff19f4fc0f2f6e75d3c067c2 completed with nine original sends, verified raw response votes and exact request hashes. Historical input/output tokens were 9,242/1,254 and candidate 10,484/1,640. Total tokens increased 15.5%. Median HTTP time was 243 vs 282 ms and summed times 2.322 vs 2.705 seconds. Gateway-reported cost increased from 0.000388164 to 0.000440328. Currency and actual billing are unconfirmed. These are single observations at different times and exclude UI delivery.
+
+## Correction to earlier cost reporting
+
+The archived gateway metadata contains a cost field overlooked in the [screen](screen-result-2026-12-20.md) and [card operation](addition-result-2026-12-20.md) reports. The screen totals were 0.000370776 and 0.000388164. The card operation totals were 0.000154182 and 0.000186438. Sum provider_metadata.gateway.cost once per response. Other fields repeat the same figure. The reused screen candidate is historical and incurred no additional charge here. Preserve the historical reports at their registered digests.
