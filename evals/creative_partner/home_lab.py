@@ -22,6 +22,9 @@ from .home import steps
 
 def templates(pins):
     verify_capture_environment(LOCAL)
+    fields = {"host", "port", "database", "oid", "system_identifier"}
+    if set(pins) != {"app", "core"} or any(set(pin) != fields for pin in pins.values()):
+        raise ValueError("Expected only template identity fields")
     app, core = pins["app"], pins["core"]
     distinct(app, core)
     owner = fixture._database(app)

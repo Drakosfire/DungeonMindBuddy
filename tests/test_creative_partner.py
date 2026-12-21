@@ -399,6 +399,8 @@ def test_home_rejects_shared_template(monkeypatch):
         oid="5",
         database="benchmark_run_1",
     )
+    with pytest.raises(ValueError, match="identity fields"):
+        lab.templates(dict(app=pin, core=dict(pin, dsn="must not be persisted")))
     with pytest.raises(ValueError, match="separate templates"):
         lab.templates(dict(app=pin, core=pin))
     monkeypatch.setenv("DMB_AUTH_MODE", "hosted")
