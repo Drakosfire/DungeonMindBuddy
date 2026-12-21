@@ -227,3 +227,21 @@ An explicit retry, linked successor or later product attempt cannot rescue a
 failed turn. Keep the original outcome and report any assisted continuation
 separately. Independently requested repeats have their own original client
 keys. Continue auditing the Send log for unlinked operator resubmissions.
+
+### Free-choice GM rehearsal · saved card to encounter
+
+Use [handoff.verify](handoff.py) offline on a private evidence packet for each successful creation, reuse or additive preparation. This is an evidence check within a separately admitted rehearsal. It never opens a session or dispatches a model. Use the GM’s own words, opponents, counts and chosen edits. Keep the fixed eight-to-nine exercise separate.
+
+1. Before preparation, privately retain `world`, the GM’s chosen Adventure and scene, and `intended`, a list of `{snapshot, count}` for the actual desired saved creature sheets. Obtain the full saved override snapshots from independent authorized records. Preserve the GM’s approval or clarification separately. Never infer the intended lineup from Tracker.
+2. Capture `before`, the full scene-template view or null for creation. For an existing encounter retain `prior_actors`, the actors map from its most recent preparation receipt, including when Tracker has saved manual changes since then. Preserve ordering. After the GM’s final edit obtain `markdown` and `pin` from the independently verified committed Adventure revision at dispatch. Check the original Send, any save fence and clarification against that choice. The original link binding can be older.
+3. Retain the typed domain `command` in JSON form, or reconstruct it independently from the saved inputs and actual selection trace, including operation ID, title, prior version and ordered text ranges. Compare the whole command against the digest in `receipt`, the matching combat.scene_roster_receipt row with UUIDs serialized as strings. Its digest differs from the template creation digest. Never guess missing fields or substitute the proposed response. Retain `saved` from the historical World turn and `after` from the scene-template read at that exact encounter revision.
+4. Run privately with the locked Buddy Python environment and repository root and src on PYTHONPATH. Keep validation failures private because they may include campaign text.
+
+```python
+from evals.think_with_me.handoff import verify
+summary = verify(packet)
+```
+
+[Examples and negative controls](../../tests/test_think_handoff.py) exercise the real roster assembler with synthetic sheets. The managed count excludes manually added allies. The historical total includes them. Reductions, conflicting edits and refusal paths need separate review. Missing evidence is unknown. A mismatched receipt or changed actor fails the handoff. Never reconstruct a success by resending.
+
+Separately check the original conversation and reloaded transcript, counted card link, Tracker view, permissions and transient effects. A consistent packet cannot prove provenance, authorize an edit, certify a quotation’s meaning or show that a human used the UI. Record the GM’s kept decisions, corrections, outside tools, handoff failures and usefulness judgment in their own words. Retain all disagreements. No automatic release credit.

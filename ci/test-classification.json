@@ -14,6 +14,7 @@
       "tests/test_think_scope.py",
       "tests/test_think_action.py",
       "tests/test_think_addition.py",
+      "tests/test_think_handoff.py",
       "tests/test_think_memory.py",
       "tests/test_think_reader_audit.py",
       "tests/test_think_recap.py",
