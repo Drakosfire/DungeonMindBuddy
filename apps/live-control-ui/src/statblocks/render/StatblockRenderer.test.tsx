@@ -1,3 +1,4 @@
+import {creatureReference} from "./CreatureReference";
 import { within, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -150,6 +151,8 @@ describe("StatblockRenderer", () => {
       },
     };
     render(<StatblockRenderer candidate={withDefinition({}, [spellcasting])} />);
+    const ref=creatureReference(buildStatblockViewModel(withDefinition({},[spellcasting])));
+    expect(ref.evidence.spans.some(span=>/Group L3 · 1 slots · .+: Fear/.test(span.text))).toBe(true);
     expect(screen.getByText("Innate Spellcasting")).toBeTruthy();
     expect(screen.getByText(/Casting mode: innate/)).toBeTruthy();
     expect(screen.getByText(/Save DC: 13/)).toBeTruthy();
