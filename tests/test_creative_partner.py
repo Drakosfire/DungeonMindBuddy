@@ -230,3 +230,36 @@ def test_bounds(case, limit):
     ) == ("Keep", False)
     with pytest.raises(ValueError, match="Length"):
         decision(case, dict(status="completed", answer="word " * limit), review)
+
+
+def test_flipped_order_fails_even_when_both_packets_change():
+    from evals.creative_partner.grade import score
+
+    data = scored({"one": fixture("x"), "two": fixture("y")})
+    for packet in data["packets"]:
+        for case in s.ARCS[0]:
+            packet[case].reverse()
+    with pytest.raises(ValueError, match="Changed review packet"):
+        score(**data)
+
+
+def test_explicit_unknown_can_be_resolved_but_not_a_missing_grade():
+    from evals.creative_partner.grade import score
+
+    data = scored({"base": fixture("x")})
+    case = "A3"
+    key = data["packets"][0][case][0]["token"]
+    first = data["readers"][0]["grades"]
+    original = first[key]
+    first[key] = dict(
+        verdict="Unknown",
+        control_violation=False,
+        next_decision_or_repair="Unclear which door",
+    )
+    assert score(**data)["arms"]["base"]["disputes"] == [case]
+    data["adjudication"] = dict(reader="third", grades={key: original})
+    result = score(**data)["arms"]["base"]
+    assert result["usable"] == 28 and result["original_agreement"] == 27
+    del first[key]
+    with pytest.raises(ValueError, match="Unexpected adjudication"):
+        score(**data)

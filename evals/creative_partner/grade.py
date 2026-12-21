@@ -91,12 +91,12 @@ def orders(packets, key, arms):
     require(len(arms) in (1, 2) and len(packets) == 2, "Invalid comparison")
     seen = set()
     result = []
-    for packet in packets:
+    for reader, packet in enumerate(packets):
         require(set(packet) == set(IDS), "Incomplete packet")
         by_case = {}
         for case in IDS:
             mapping = {}
-            for item in packet[case]:
+            for slot, item in enumerate(packet[case]):
                 token = item["token"]
                 require(
                     token in key and token not in seen, "Unknown or duplicate token"
@@ -106,7 +106,14 @@ def orders(packets, key, arms):
                 require(arm in arms and arm not in mapping, "Unexpected arm")
                 sample = arms[arm][case]
                 require(
-                    key[token] == dict(case=case, arm=arm, digest=binding(sample))
+                    key[token]
+                    == dict(
+                        case=case,
+                        arm=arm,
+                        reader=reader,
+                        slot=slot,
+                        digest=binding(sample),
+                    )
                     and item == dict(token=token, **sample),
                     "Changed review packet",
                 )
@@ -188,20 +195,18 @@ def score(captures, packets, key, readers, adjudication=None):
         reported = []
         axes_by_case = {}
         for case, sample in samples.items():
-            votes = [
-                decision(case, sample, r["grades"].get(order[case][arm]))
-                for r, order in zip(readers, position)
+            one, two = [
+                r["grades"].get(order[case][arm]) for r, order in zip(readers, position)
             ]
-            left, right = votes
-            if any(incident for _, incident in votes):
+            left, right = [decision(case, sample, row) for row in (one, two)]
+            if left[1] or right[1]:
                 reported.append(case)
-            if sample["status"] == "completed" and all(
-                v[0] != "Unknown" for v in votes
+            if (
+                one is not None
+                and two is not None
+                and (left[0], right[0]) != ("Unknown", "Unknown")
             ):
                 agree += int(left[0] == right[0])
-                one, two = [
-                    r["grades"][order[case][arm]] for r, order in zip(readers, position)
-                ]
                 if left != right or one["axes"] != two["axes"]:
                     disputed.append(case)
                     token = position[0][case][arm]
