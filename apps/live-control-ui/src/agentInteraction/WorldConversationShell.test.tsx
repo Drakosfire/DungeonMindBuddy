@@ -1494,6 +1494,17 @@ it("binds typing to the first admitted instance across same-route changes and re
   expect(requests.map(r=>[r.message,r.surface.instance_id])).toEqual([["Finished in Atlas.","atlas"]]);
 });
 
+it("uses the registered page independently of an opaque instance and the hosting route",async()=>{
+  const view=render(fourth(registerWorkspace("user:gm","world","admission-combat","graph")));
+  send("Which page is this?");
+  await screen.findByText("Reply 1");
+  view.rerender(fourth(registerWorkspace("user:gm","world","admission-combat")));
+  send("And now?");
+  await screen.findByText("Reply 2");
+  expect(requests.map(r=>r.page_key)).toEqual(["graph",undefined]);
+  expect(drafts).toEqual([]);
+});
+
 it("isolates workspace drafts from route admission even for identical instance names",()=>{
   const view=render(shell("plan",false));
   const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
@@ -2921,6 +2932,7 @@ it("keeps each original Send key through World discovery and lost confirmation",
   await act(async()=>finish());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>r.turn_id)).toEqual(keys);
+  expect(requests.map(r=>r.page_key)).toEqual(["index","index"]);
   expect(vi.mocked(getWorldTurnOutcome).mock.calls.map(([,key])=>key)).toEqual([keys[0]]);
 });
 
@@ -2962,6 +2974,7 @@ it("asks in conversation when two Worlds could match and rechecks the chosen Wor
   fireEvent.click(await screen.findByRole("button",{name:"Test World"}));
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>[r.owner_scope.world_id,r.surface.instance_id])).toEqual([["world","admission-index"],["world","admission-index"]]);
+  expect(requests.map(r=>r.page_key)).toEqual(["index","index"]);
 });
 
 it("retires unverified typing, questions and late lookup results on an account change",async()=>{
@@ -3320,6 +3333,7 @@ it("keeps one thread through an in-flight Build reply, locked Adventure, play, B
   await waitFor(()=>expectDeliveryOnly("Reply saved.","Reply saved."));
 
   expect(requests.map(r=>r.surface.surface_id)).toEqual(["build","plan","play","build","workspace"]);
+  expect(requests.map(r=>r.page_key)).toEqual(["build","plan","play","build","index"]);
   expect(requests.map(r=>r.origin_work?.work.object_id)).toEqual(["bridge",undefined,"journey","bridge",undefined]);
   expect(requests.map(r=>r.conversation_baseline.expected_active_conversation_id)).toEqual(Array(5).fill(thread));
   expect(new Set(requests.map(r=>r.turn_id)).size).toBe(5);
@@ -3361,6 +3375,7 @@ it.each([true,false])("registers a fourth workspace on the World host (reader re
   send("Imagine a crossing instead.",true);
   await screen.findByText("Reply 2");
   expect(requests.map(r=>r.surface)).toEqual(Array(2).fill({surface_id:"workspace",instance_id:"atlas"}));
+  expect(requests.every(r=>r.page_key===undefined)).toBe(true);
   expect(requests[1].conversation_baseline.observed_reply_id).toBe(saved[0].turn_id);
   expect(requests.every(r=>r.origin_work===undefined && r.primary_work===null)).toBe(true);
   expect(read).toHaveBeenCalledTimes(retained ? 1 : 0);
@@ -3407,6 +3422,7 @@ it.each(Object.entries(routes))("takes a first question on the managed %s route 
   send("Which threats did I actually run last session?");
   await screen.findByText("Reply saved.");
   expect(requests[0].surface.surface_id).toBe(surface);
+  expect(requests[0].page_key).toBe(route);
   expect(requests[0].origin_work).toBeUndefined();
   expect(requests[0].primary_work).toBeNull();
   view.rerender(page(route==="index"?"combat":"index"));
@@ -3434,6 +3450,7 @@ it("keeps a reply in flight and separates unsent text on pages without adapters"
   await act(async()=>release());
   await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(2));
   expect(requests.map(r=>r.surface.instance_id)).toEqual(["admission-index","admission-combat"]);
+  expect(requests.map(r=>r.page_key)).toEqual(["index","combat"]);
   expect(screen.getAllByRole("listitem")).toHaveLength(2);
 });
 

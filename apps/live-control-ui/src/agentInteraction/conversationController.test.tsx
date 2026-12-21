@@ -292,7 +292,7 @@ it.each(["build","plan","play"] as const)("restores unsent %s prose after naviga
 
 it("adopts an unscoped Send once before binding and keeps its original identity",async()=>{
   const {controller,calls}=deferred();
-  const message=workspaceIntake("Keep going.","admission-home");
+  const message=workspaceIntake("Keep going.","admission-home","index");
   expect(controller.adopt(message)).toBe(message.key);
   expect(controller.adopt({...message,text:"Changed"})).toBeNull();
   await Promise.resolve();

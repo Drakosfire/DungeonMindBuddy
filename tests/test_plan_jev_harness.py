@@ -284,6 +284,22 @@ def test_world_discussion_with_failed_offer(application_state_dsn, monkeypatch, 
     assert "prepare_combat" in caplog.text and "private registration detail" not in caplog.text
 
 
+@pytest.mark.parametrize("surface,key,page", [
+    ("workspace", "index", "Home"), ("workspace", "combat", "Combat Tracker"),
+    ("workspace", "graph", "Graph"), ("workspace", "players", "Players"),
+    ("build", "build", "Build"), ("plan", "plan", "Adventure"), ("play", "play", "Adventure"),
+    ("workspace", "private/unknown", None), ("workspace", {"bad": "registration"}, None),
+    ("plan", "combat", None),
+])
+def test_world_page_at_send(application_state_dsn, monkeypatch, tmp_path, request, surface, key, page):
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
+                             message_override="Now?", page_key=key)
+    intent = turn.graph_context_execution.policy.action.intent
+    assert intent.page_at_send == page
+    assert intent.page_key == (key if page else None)
+    assert not intent.origin_work and not turn.provenance.owner_reply and not turn.graph_write_receipt
+
+
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
@@ -824,7 +840,7 @@ def _placement_reply(event, mode):
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None):
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None, page_key=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -933,6 +949,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, origin_work=saved_origin, surface=dict(surface_id=surface, instance_id="empty"),
+        page_key=page_key,
         message=message_override if message_override is not None else
                 "What feels off in the selected paragraph?" if wants_draft else
                 "No lookup. Say hello." if evidence in {"direct", "abandon", "draft_skipped"} else
@@ -2079,6 +2096,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert replay["plan_context"]["delivery_replay"] is True
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+    assert "page_key" not in work and "page_at_send" not in work
     if not wants_draft:
         assert work.get("current_draft") == draft
     else:

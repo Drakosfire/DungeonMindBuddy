@@ -12,6 +12,7 @@ export type Thread = Readonly<Pick<Baseline, "expected_active_conversation_id" |
 export type Origin = Readonly<{
   surface: import("../api/types").DiscussionSurface;
   instance: string;
+  pageKey?: string;
   saved?: import("../api/buildConstructionStream").SavedDiscussionOrigin;
   pendingScene?: import("../api/buildConstructionStream").PendingScene;
 }>;
@@ -31,8 +32,8 @@ export type Message = Readonly<{
 }>;
 // A message accepted before the account has a verified World. Keep only
 // local workspace text and its original identity until that check finishes.
-export function workspaceIntake(text:string, instance:string) {
-  return {key:clientKey(),text,origin:{surface:"workspace",instance}} as const;
+export function workspaceIntake(text:string, instance:string, pageKey?:string) {
+  return {key:clientKey(),text,origin:{surface:"workspace",instance,pageKey}} as const;
 }
 
 export type SavedReply = Readonly<{
@@ -296,7 +297,7 @@ export function createConversation(
       // Only the initial, unbound owner can take the local queue. Never
       // import an action, reference, draft reader or observed reply with it.
       if (thread || rows.some(row=>row.key===key)) return null;
-      return enqueue(text,{surface:"workspace",instance:origin.instance},null,{},key);
+      return enqueue(text,{surface:"workspace",instance:origin.instance,pageKey:origin.pageKey},null,{},key);
     },
     cancel(key: string) {
       const row = rows.find(item => item.key === key);

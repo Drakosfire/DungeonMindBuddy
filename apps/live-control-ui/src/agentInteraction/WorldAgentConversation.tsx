@@ -463,9 +463,10 @@ function ScopedRegistration({surface,account,worldId,pendingRoute,workspace,work
   const current = registered ? {...registered,draftKey:registeredDraftKey(workspaceRoute,registered.draftKey),
       admissionDraftKey:empty.draftKey,draftReader:lease?.draftReader}
     : {...registration,admissionDraftKey:empty.draftKey};
-  // No page capability until admission. Keep the original route's composer
-  // available while the editor publishes its final document identity.
-  return <BoundWorldConversation workspace={current}/>;
+  // A page can identify itself before it has a document or any capability.
+  // Never derive a registered workspace's name from its instance or its host route.
+  const pageKey = registered ? workspace?.origin.pageKey : workspaceRoute;
+  return <BoundWorldConversation workspace={{...current,origin:{...current.origin,pageKey}}}/>;
 }
 
 export function BoundWorldConversation({workspace}:{workspace:WorkspaceBinding}) {

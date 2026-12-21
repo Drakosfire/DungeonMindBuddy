@@ -22,6 +22,23 @@ A reply made entirely of discussion must not acquire a technical search warning 
 
 Use completed exchanges to carry the GM’s ideas, corrections and references across pages. The current request determines the work. An earlier edit or draft request grants no standing permission to repeat it. Keep explicit replies to pending choices bound to their original question. [Check both creative continuation and factual recall after an edit](DESIGN-world-conversation-cutover-inventory.md#c3--separate-the-current-request-from-earlier-work).
 
+### Screen, focus and evidence
+
+Freeze the registered screen with each message when the GM presses Send. Navigating during delivery changes the next message. Retrying an interrupted discussion keeps its original screen. Keep the client key and the screen together while World access is unresolved. Omit an unknown or incompatible registration. Conversation remains available.
+
+| Public screen | What the page is for | What needs separate evidence |
+| --- | --- | --- |
+| Home | Choose a World or continue the conversation | An open document, current session or campaign fact |
+| Build | Write and organize campaign material | The page, selected passage or unsaved changes |
+| Adventure | Prepare or play the adventure | The inspected scene, live scene and what actually happened |
+| Graph | Explore people, places, events and their relationships | The inspected object, a link between objects and its sources |
+| Players | Review the party and character sheets | The specific player, sheet revision and values |
+| Combat Tracker | Prepare encounters and run turns | The encounter, roster, current turn, conditions and actual participation |
+
+A screen describes the interface. It cannot establish a selection, a World fact or permission. Use a registered reference and an authorized reader for a claim about specific content. Keep invented possibilities distinct from records. For example, explaining what Graph shows needs no campaign search. Explaining why two characters are enemies may need their sources. Explaining Combat Tracker needs no roster. Naming the next actor requires the turn order. A prepared roster alone cannot show who fought last session.
+
+The opening decision owns whether the question needs screen context. Supply only relevant public descriptions to the writer. Keep opaque instances, internal keys, routing metadata and permission checks on the host. Preserve the same discussion, lookup and action options on a page with no registration. A screen can never redirect a World question to the open document.
+
 ### Finding saved pages
 
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.
@@ -52,7 +69,7 @@ Exercise each signed-in route with the same authorized fixture, including an unm
 | Buddy server | Authorize request and current access, bind origin, perform idempotent admission, dispatch runtime, persist outcome, project history and retry eligibility. | The same public saved-turn representation from terminal success, lookup and history. |
 | Dock and domain views | Render one message per logical turn, citations, optional progress and review controls. A domain view handles its own typed details. | User intent to check, retry, open a citation or review a specific action. Applying an edit remains a separate authorized domain operation. |
 
-The [World host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) currently registers surfaces and loads the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Move shared lifecycle ownership to the existing agentInteraction area. The existing [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) are the initial server integration points. Introduce a new service or table only if an owning contract cannot be met using those paths.
+The signed-in [World host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) mounts the [shared session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx) above page selection. The guest entry is separate. The existing [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) are the initial server integration points. Introduce a new service or table only if an owning contract cannot be met using those paths.
 
 ## G0 admission boundaries
 

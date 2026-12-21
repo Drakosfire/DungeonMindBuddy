@@ -139,7 +139,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       <ConversationComposer origin={origin} text={pending.drafts[draftKey] ?? ""}
         setText={text=>setPending(previous=>({...previous,drafts:{...previous.drafts,[draftKey]:text}}))}
         owner={{accept(text) {
-          const message=workspaceIntake(text,origin.instance);
+          const message=workspaceIntake(text,origin.instance,route);
           setPending(previous=>({...previous,messages:[...previous.messages,message]}));
           if (needsCheck) checkAgain();
           return message.key;
