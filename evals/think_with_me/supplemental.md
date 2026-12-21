@@ -72,7 +72,14 @@ limitation alongside the results.
 
 The [original measurement](pi-conversation-2026-12-21.md) used Slice 2.
 Its historical launcher and admission remain pinned to that release.
-The new launch measures the shipped Slice 3 runtime separately.
+[Slice 3](pi-read-loop-2026-12-21.md) stays at its historical commit and receipt.
+Measure the shipped Slice 4 runtime at `b0b2e1b54f1e465be990412acfc134ea1a187a40`
+in the new `buddy-pi-single-loop-supplemental` family. Run only
+`--series supplemental`. Keep the reviewed paired comparison separate.
+Require one invocation per completed Send and allow up to two reviews with
+distinct evidence. The scheduler and registered observer must both agree.
+Report all 59 outcomes against retained Slice 3. No hosted permission,
+causal or promotion claim follows from this diagnostic run.
 
 1. In an isolated checkout of the candidate in `supplemental_run.PRODUCT`, overlay only
    the reviewed `evals/think_with_me` tree from Buddy and commit once locally.
@@ -112,17 +119,17 @@ The new launch measures the shipped Slice 3 runtime separately.
    separately from independent answer review. Reapply recall.cjs, quality.py
    and the implicit creative rubric. Preserve the hosted limitation above.
 
-## Slice 3 release measurement
+## Historical Slice 3 registration
 
 Use the single-parent evaluation overlay on Buddy `ecf284fcc4514c92b9f5cee334446b5efd54706c`.
 The earlier Slice 2 run is preserved at its original overlay and admission.
-The launcher now requires `--series supplemental` or `--series proof` for
+Only the historical launcher accepts `--series supplemental` or `--series proof` for
 each prepare, check and run operation. Each has an independent reviewed
 registration and fresh receipt. The supplemental digest must still match
 the exact 59 Send schedule from Slice 2. Score it under the same rubrics.
 Neither series permits a repeated Send or changes the promotion hold.
 
-Use three additional fresh Worlds for the proof, all mounted on Adventure
+Slice 3 used three additional fresh Worlds for the proof, all mounted on Adventure
 with the same saved ferry scene. One World has a page about Lysandro. The
 second has a different person in its only saved page. Ask the identical
 question on both. Verify opened text and citation, or a specific statement of

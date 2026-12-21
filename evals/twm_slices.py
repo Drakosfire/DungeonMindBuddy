@@ -38,6 +38,41 @@ FROZEN = (
 )
 
 
+SLICE_FOUR = (
+    "ecf284fcc4514c92b9f5cee334446b5efd54706c",
+    "b0b2e1b54f1e465be990412acfc134ea1a187a40",
+)
+SLICE_FOUR_FILES = (
+    "evals/buddy_benchmark/old_mill_decisions.py",
+    "evals/creative_partner/baseline.py",
+    "evals/creative_partner/grade.py",
+    "evals/creative_partner/home.py",
+    "evals/creative_partner/suite.py",
+    "evals/creative_partner/v1/Review.csv",
+    "evals/creative_partner/v1/cases.jsonl",
+    "evals/families/families.psv",
+    "evals/families/inventory.py",
+    "evals/families/meat-mind-v1.jsonl",
+    "evals/families/registrations.psv",
+    "evals/families/registrations.py",
+    "evals/families/routes.psv",
+    "evals/families/scorecard.py",
+    "evals/families/suites.psv",
+)
+
+
+def check_overlay(releases, arm, paths):
+    extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
+    if releases != SLICE_FOUR or arm != "control":
+        if extra:
+            raise ValueError("Unrelated evaluator change")
+        return
+    if extra != SLICE_FOUR_FILES or a.git(
+        "diff", "--name-only", SLICE_FOUR[1], "HEAD", "--", *extra
+    ):
+        raise ValueError("Unbound Slice 4 evaluation files")
+
+
 def same_record(left, right):
     # JSON flags and integer ceilings must not compare equal to 1 or 1.0.
     return json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True)
@@ -112,8 +147,7 @@ def products(spec):
             for p in paths
             if not p.endswith(".md") or p.startswith((ROOT, "evals/twm"))
         ]
-        if any(not (p.startswith(ROOT) or p.startswith("evals/twm")) for p in paths):
-            raise ValueError("Unrelated evaluator change")
+        check_overlay(tuple(spec[k]["revision"] for k in ARMS), arm, paths)
         result[arm] = dict(
             row,
             apps=tree("apps"),
