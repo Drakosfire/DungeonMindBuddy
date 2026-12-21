@@ -1,3 +1,5 @@
+import type {OngoingEffect} from './ongoingEffects';
+import {expiredIds} from './effectResolution';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CombatPicker, creature} from './CombatPicker';
@@ -6,7 +8,9 @@ import type {CombatEntity} from './combatTypes';
 type Mode=NonNullable<CombatEntity['companion']>['initiative'];
 export interface CompanionControls {
   roster: CombatEntity[];
-  add:(rows:CombatEntity[])=>string|void;
+  effects:OngoingEffect[];
+  activeGroup:boolean;
+  add:(rows:CombatEntity[],effect?:string)=>string|void;
   replace:(row:CombatEntity)=>boolean;
   collapsed:boolean;
   toggle:()=>void;
@@ -23,6 +27,9 @@ export function CompanionDialog({actor,controls,worldId,close}:{
   const {roster}=controls;
   const controller=roster.find(row=>row.id===actor.companion?.controller_id);
   const available=roster.filter(row=>row!==actor&&!row.companion&&!roster.some(c=>c.companion?.controller_id===row.id));
+  const [effect,link]=useState('');
+  const expired=expiredIds(controls.effects);
+  const options=controls.effects.filter(item=>item.source_id===actor.id&&!expired.has(item.id));
   const slots=100-roster.length;
   useEffect(()=>{
     const dialog=ref.current!;
@@ -32,7 +39,7 @@ export function CompanionDialog({actor,controls,worldId,close}:{
   },[]);
   function add(rows:CombatEntity[]){
     const refusal=controls.add(rows.map(row=>({...row,team:actor.team==='pc'?'ally' as const:actor.team,
-      companion:{controller_id:actor.id,initiative:mode}})));
+      companion:{controller_id:actor.id,initiative:mode}})),effect);
     if(refusal)return refusal;
     close();
   }
@@ -52,6 +59,13 @@ export function CompanionDialog({actor,controls,worldId,close}:{
       <button onClick={()=>replace({...actor,companion:{controller_id:controller.id,initiative:mode}})}>Save turn</button>{' '}
       <button onClick={()=>{const row={...actor};delete row.companion;replace(row);}}>Detach from {controller.name}</button>
     </p>:<>
+      {!!options.length&&tab!=='Attach existing'&&<details>
+        <summary>Summon duration{effect?' · linked':''}</summary>
+        <label>Review when <select value={effect} onChange={e=>link(e.target.value)}>
+          <option value="">No linked effect</option>
+          {options.map(item=><option key={item.id} value={item.id}>{item.name} ends</option>)}
+        </select></label>
+      </details>}
       <nav>{['Quick create','Find creature','Attach existing'].map(t=>
         <button key={t} aria-pressed={tab===t} onClick={()=>{select(t);warn('');}}>{t}</button>)}</nav>
       {tab==='Quick create'&&<form onSubmit={e=>{

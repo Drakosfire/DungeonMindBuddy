@@ -1,3 +1,4 @@
+import {removeParticipant} from './companions';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AnyCombatDraft} from './ManualCombatTypes';
@@ -85,6 +86,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       .slice(0,advancing?1:undefined).map(row=><Decision advancing={advancing} key={row.id} draft={draft} row={row} change={change}/>)}
     {!turn&&<>
     {!!state?.review_summons.length&&<p>Review summons · {state.review_summons.map(name).join(', ')}. Creatures remain on the roster.
+      {draft.schema==='dmb_combat_encounter_draft_v1'&&state.review_summons.map(id=>
+        <button key={id} onClick={()=>change(()=>removeParticipant(draft,id))}>Dismiss {name(id)}</button>)}
       <button onClick={()=>change(()=>withEffects(draft,{...state,review_summons:[]}))}>Reviewed</button></p>}
     {shown.map(item=><article key={item.id}>
       <strong>{item.name}</strong> · {name(item.source_id)} {item.concentration&&'· Concentration'}

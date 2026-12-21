@@ -33,7 +33,7 @@ import {isManualCombatRecord,type AnyCombatRecord,type ManualCombatRecord} from 
 import type { CombatEncounterDraft, CombatEncounterRecord, CombatEntity } from "../../combat/combatTypes";
 import { CombatMechanicsAdoption } from '../../combat/CombatMechanicsAdoption';
 import {CompanionDialog,type CompanionControls} from '../../combat/CompanionDialog';
-import {groupCompanions,detachChildren} from '../../combat/companions';
+import {groupCompanions,moveNeighbor,removeParticipant,linkSummons} from '../../combat/companions';
 import {CombatPickerPanel} from '../../combat/CombatPicker';
 import {handoff} from '../../players/CombatPlayers';
 import {CombatRosterWorkspace, type CombatProjectionControl} from '../../combat/CombatRosterWorkspace';
@@ -180,13 +180,13 @@ function RosterRow({
         <button type="button" aria-label={`Move ${entity.name} later`} disabled={disabled || !canMoveLater} onClick={() => onMove("later")}>↓</button>
       </td>
       <td role="cell" className="combat-roster-init" data-column="Init">
-        <input aria-label={`Initiative for ${entity.name}`} type="number" disabled={disabled} placeholder="—" value={asInput(entity.init)}
-          onChange={event => update({init: numberOrNull(event.target.value)})}/>
+        {entity.companion?.initiative==='after'?<span title={'After '+owner?.name} aria-label={'Acts after '+owner?.name}>↳</span>:<input aria-label={`Initiative for ${entity.name}`} type="number" disabled={disabled} placeholder="—" value={asInput(entity.init)}
+          onChange={event => update({init: numberOrNull(event.target.value)})}/>}
       </td>
       <th role="rowheader" scope="row" className="combat-roster-participant">
         <div className="combat-inline-actor">
         {!!following.length&&isCombatantInAction(entity)&&<button type="button" className="companion-toggle"
-          aria-label={'Companions of '+entity.name} aria-expanded={!companions.collapsed}
+          disabled={companions.activeGroup} title={companions.activeGroup?'A companion is taking its turn':undefined} aria-label={'Companions of '+entity.name} aria-expanded={!companions.collapsed}
           onClick={companions.toggle}>{companions.collapsed?'▸':'▾'} {following.length}</button>}
         {owner&&<button className="companion-owner" type="button" aria-label={'Manage companion '+entity.name+' of '+owner.name}
           disabled={disabled} title={'Controlled by '+owner.name} onClick={()=>manage(true)}>
@@ -430,6 +430,13 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   const worldListLoading = worldId !== null && (loading || loadedWorldId !== worldId);
   const dirty = Boolean(visibleRecord && visibleDraft && !combatDraftEqual(visibleRecord.draft, visibleDraft));
   const active = useMemo(() => activeActor(visibleDraft), [visibleDraft]);
+  const reveal=active?.companion?.initiative==='after'?active.companion.controller_id:null;
+  useEffect(()=>{
+    if(reveal)fold(ids=>{
+      if(!ids.has(reveal))return ids;
+      const next=new Set(ids);next.delete(reveal);return next;
+    });
+  },[reveal,active?.id]);
   const next = useMemo(() => nextActor(visibleDraft), [visibleDraft]);
 
   function updateDraft(update: (current: CombatEncounterDraft) => CombatEncounterDraft): boolean {
@@ -640,31 +647,14 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function removeEntity(entityId: string) {
-    updateDraft((current) => {
-      const index = current.entities.findIndex((entity) => entity.id === entityId);
-      if (index < 0) return current;
-      const successor = [...current.entities.slice(index + 1), ...current.entities.slice(0, index)]
-        .find(isCombatantInAction)?.id ?? null;
-      return {
-        ...current,
-        entities: detachChildren(current.entities,entityId).filter((entity) => entity.id !== entityId)
-          .map((entity, order) => ({ ...entity, order: order + 1 })),
-        groups: current.groups.flatMap((group) => {
-          const member_ids = group.member_ids.filter((id) => id !== entityId);
-          return member_ids.length ? [{ ...group, member_ids }] : [];
-        }),
-        active_turn_entity_id: current.active_turn_entity_id === entityId ? successor : current.active_turn_entity_id,
-        round_start_entity_id: current.round_start_entity_id === entityId ? null : current.round_start_entity_id,
-      };
-    });
+    updateDraft(current=>removeParticipant(current,entityId));
   }
 
-  function moveEntity(entityId: string, direction: 'earlier' | 'later') {
-    updateDraft(current => {
-      const participating = current.entities.filter(isCombatantInAction);
-      const index = participating.findIndex(entity => entity.id === entityId);
-      const neighbor = participating[index + (direction === 'earlier' ? -1 : 1)];
-      if (index < 0 || !neighbor) return current;
+  function moveEntity(entityId:string,direction:'earlier'|'later'){
+    updateDraft(current=>{
+      const actor=current.entities.find(row=>row.id===entityId);
+      const neighbor=actor&&moveNeighbor(current.entities,actor,direction);
+      if(!neighbor)return current;
       const entities = [...current.entities];
       const from = entities.findIndex(entity => entity.id === entityId);
       const to = entities.findIndex(entity => entity.id === neighbor.id);
@@ -692,6 +682,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       ...current,
       entities: (rollEnemies ? rollEnemyInitiative(current.entities) : [...current.entities])
         .sort((left, right) => {
+          if(left.companion?.initiative==='after'||right.companion?.initiative==='after'){
+            if(left.companion?.initiative===right.companion?.initiative)return left.order-right.order;
+            return left.companion?.initiative==='after'?1:-1;
+          }
           const leftInit = numericValue(left.init);
           const rightInit = numericValue(right.init);
           if (leftInit === null && rightInit !== null) return 1;
@@ -785,13 +779,17 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   function togglePicker(trigger:HTMLElement){
     setAnchor(current=>current===trigger?null:trigger);
   }
-  function appendEntities(entities:CombatEntity[]){
+  function appendEntities(entities:CombatEntity[],summon?:{controller:string;effect:string}){
     const current=draftRef.current;
     if(!current||replacingDraft)return 'Encounter is unavailable.';
     if(current.entities.length+entities.length>100)return 'This encounter holds up to 100 combatants.';
-    const proposed = {...current,
+    let proposed = {...current,
       entities:[...current.entities,...entities].map((entity,index)=>({...entity,order:index+1})),
     };
+    if(summon){
+      try{proposed=linkSummons(proposed,summon.controller,summon.effect,entities.map(row=>row.id));}
+      catch(error){return String(error);}
+    }
     if(new TextEncoder().encode(JSON.stringify(proposed)).byteLength>700*1024)
       return 'These copies exceed the encounter’s 700 KiB storage capacity. Reduce copies before adding; your draft is unchanged.';
     if(!updateDraft(()=>proposed))return 'Combat draft could not be retained. Your prior draft and assembly inputs are unchanged.';
@@ -984,9 +982,11 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
                           companions={{
-                            roster:visibleDraft.entities,add:appendEntities,
+                            roster:visibleDraft.entities,effects:visibleDraft.effects?.active??[],
+                            add:(rows,effect)=>appendEntities(rows,effect?{controller:entity.id,effect}:undefined),
                             replace:row=>updateEntity(row.id,row),
-                            collapsed:folded.has(entity.id),
+                            collapsed:folded.has(entity.id)&&reveal!==entity.id,
+                            activeGroup:reveal===entity.id,
                             toggle:()=>fold(previous=>{
                               const result=new Set(previous);
                               if(result.has(entity.id))result.delete(entity.id);else result.add(entity.id);
@@ -994,12 +994,12 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                             }),
                             hidden:entity.companion?.initiative==='after'&&isCombatantInAction(entity)&&
                               livingOrder.includes(entity.companion.controller_id)&&folded.has(entity.companion.controller_id)
-                              &&entity.id!==visibleDraft.active_turn_entity_id,
+                              &&entity.companion.controller_id!==reveal,
                           }}
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
-                          canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
-                          canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
+                          canMoveEarlier={!!moveNeighbor(visibleDraft.entities,entity,'earlier')}
+                          canMoveLater={!!moveNeighbor(visibleDraft.entities,entity,'later')}
                           disabled={replacingDraft}
                           editCondition={effects.editCondition} effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}

@@ -1521,6 +1521,77 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('Dismiss Avatar 1')).toBeNull();
   });
 
+  it('moves a controller block, sorts an independent sprite, reveals and resolves a follower turn',async()=>{
+    const initial=record();
+    const link={controller_id:entity.id,initiative:'after' as const};
+    initial.draft.entities.push(
+      {...entity,id:'fey',name:'Ogonob',order:2,init:2,companion:link},
+      {...entity,id:'sprite',name:'Sprite',order:3,init:18,companion:{...link,initiative:'independent'}});
+    initial.draft.effects={cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
+      id:'stun',name:'Stunned',source_id:'fey',target_ids:['fey'],owner_id:null,summon_ids:[],
+      concentration:false,notes:'',rounds_left:10,instructions:[{action:'save',timing:'start',whose:'target',
+        instruction:'Resist',amount:'',dc:12,ends_on_success:true}],
+    }]};
+    const roll=vi.fn(()=>11);
+    rollEnemyInitiative(initial.draft.entities,roll);
+    expect(roll).toHaveBeenCalledTimes(2);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');await screen.findByLabelText('HP for Ogonob');
+    const order=()=>screen.getAllByLabelText(/^Name for /).map(row=>(row as HTMLInputElement).value);
+    click('Move Geomantic Drake later');
+    expect(order()).toEqual(['Sprite','Geomantic Drake','Ogonob']);
+    click('Move Geomantic Drake earlier');
+    expect(order()).toEqual(['Geomantic Drake','Ogonob','Sprite']);
+    click('Sort initiative');
+    expect(order()).toEqual(['Sprite','Geomantic Drake','Ogonob']);
+    click('Companions of Geomantic Drake');
+    expect(screen.getByLabelText('HP for Ogonob')).not.toBeVisible();
+    expect(screen.getByLabelText('HP for Sprite')).toBeVisible();
+    click('Next turn');
+    expect(screen.getByLabelText('HP for Ogonob')).toBeVisible();
+    expect(screen.getByLabelText('HP for Ogonob').closest('tr')).toHaveClass('combat-roster-active-row');
+    click('Next turn');
+    expect(screen.getByLabelText('This instruction')).toHaveValue('Resist');
+    click('Success');
+    expect(screen.getByLabelText('HP for Sprite').closest('tr')).toHaveClass('combat-roster-active-row');
+    click('Defeated: Geomantic Drake');
+    expect(screen.getByLabelText('HP for Ogonob')).toBeVisible();
+    click('Next turn');
+    expect(screen.getByLabelText('HP for Ogonob').closest('tr')).toHaveClass('combat-roster-active-row');
+  });
+
+  it('links a new ally to concentration and waits for explicit dismissal on review',async()=>{
+    const initial=record();
+    initial.draft.entities=[{...entity,team:'pc',name:'Ephanna'}];
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');await screen.findByLabelText('HP for Ephanna');
+    click('Concentration for Ephanna');
+    fireEvent.contextMenu(screen.getByLabelText('Name for Ephanna'));
+    fireEvent.click(screen.getByRole('menuitem',{name:'Add companion'}));
+    fireEvent.change(screen.getByLabelText('Companion name'),{target:{value:'Ogonob'}});
+    fireEvent.click(screen.getByText('Summon duration'));
+    await userEvent.selectOptions(screen.getByLabelText(/Review when/),'Concentration ends');
+    click('Add');
+    expect(screen.getByLabelText('Team for Ogonob')).toHaveValue('ally');
+    click('Concentration for Ephanna');
+    expect(screen.getByLabelText('HP for Ogonob')).toBeVisible();
+    click('Review summons');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Dismiss Ogonob'}));
+    click('Close effects');
+    expect(screen.queryByLabelText('HP for Ogonob')).toBeNull();
+    expect(screen.getByLabelText('HP for Ephanna')).toBeVisible();
+  });
+
   it('chains departure checks and stops on arrival with a new start check',async()=>{
     const initial=record({draft:{...record().draft,entities:[entity],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{
