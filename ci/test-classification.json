@@ -30,6 +30,7 @@
       "tests/test_pi_execution_ownership.py",
       "tests/test_twm_c3.py",
       "tests/test_twm_pi_pair.py",
+      "tests/test_twm_loop_ballot.py",
       "tests/test_twm_veto.py",
       "tests/test_twm_reload.py",
       "tests/test_twm_interruption.py",

@@ -99,3 +99,11 @@ A written reply requires writer evidence. A question, committed action or
 decline can finish without a writer. Inspect the independent effect journal
 for actual mutations. Interruptions never earn delivery credit. The observer
 owns worker frame validation, authorization and observation ordering.
+
+In the single-loop opening, only a full Adventure or Build suggestion menu
+carries requested_result. Preserve both distributions on the same attempt.
+A fresh proposal needs a majority for the selected work and for use_action.
+When either fails, a source-backed request keeps its lookup and a direct
+request stays in chat. A pending revision follows its existing objective.
+Keep effective work and actual effects separate from either vote. Earlier
+Pi registrations use their original result-less opening.

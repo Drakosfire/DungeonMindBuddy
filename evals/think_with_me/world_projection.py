@@ -27,7 +27,17 @@ def payload(directory, prompt):
     return json.loads(raw)
 
 
-def project(arm, question, vote, opening, execution, writers, *, pi_summary=None):
+def project(
+    arm,
+    question,
+    vote,
+    opening,
+    execution,
+    writers,
+    *,
+    pi_summary=None,
+    single_loop=False,
+):
     """Distinguish input identity, raw choice, resolved work and emitted purpose."""
     active = arm == "candidate" and pi_summary is None
     page = "Adventure" if active else None
@@ -35,6 +45,17 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     menu = opening["questions"]
     intent = execution["policy"]["action"]["intent"]
     purpose = vote.get("requested_result")
+    if single_loop:
+        from . import veto_projection
+
+        veto_projection.validate(arm, question, vote, opening, single_loop=True)
+        if (
+            pi_summary is None
+            or {"page_key", "screen_key", "page_at_send", "screen_at_send"}
+            & intent.keys()
+        ):
+            raise ValueError("Unbound single-loop intent")
+    result_menu = "requested_result" in menu if single_loop else active
     if (
         arm not in ("control", "candidate")
         or state["user_utterance"] != question
@@ -42,8 +63,8 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
         or state.get("page_at_send") != page
         or intent.get("page_key") != ("plan" if active else None)
         or vote["requested_work"] not in menu["requested_work"]["criteria"]
-        or ("requested_result" in menu) != active
-        or ("requested_result" in vote) != active
+        or ("requested_result" in menu) != result_menu
+        or ("requested_result" in vote) != result_menu
         or (active and purpose not in menu["requested_result"]["criteria"])
     ):
         raise ValueError("Unbound World opening")
@@ -56,7 +77,7 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     if pi_summary is not None:
         from .pi_pair import check_choice
 
-        check_choice(pi_summary, vote, selected)
+        check_choice(pi_summary, vote, selected, single_loop=single_loop)
     effective = {
         k: selected.get(k)
         for k in (
@@ -72,11 +93,17 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     if ("pending_revision" in state) != (revision is not None):
         raise ValueError("Unbound pending revision")
     relation = revision["relation"] if revision else None
-    expected = purpose == "develop_in_chat" and relation in (None, "new_topic")
+    expected = (
+        not single_loop
+        and purpose == "develop_in_chat"
+        and relation in (None, "new_topic")
+    )
     frames = []
     for packet in writers:
         content = packet["input"][0]["content"]
         frame = json.loads(content)
+        if single_loop:
+            check_loop_frame(frame)
         if frame.get("page_at_send") != page or frame.get("requested_result") != (
             "develop_in_chat" if effective["creative_response"] else None
         ):
@@ -239,7 +266,19 @@ def _review_proof(events, *, interrupted):
     )
 
 
-def partial(directory, vote, prompts, *, veto=False):
+def check_loop_frame(frame):
+    if {
+        "page_at_send",
+        "requested_result",
+        "creative_response",
+        "page_key",
+        "screen_key",
+        "screen_at_send",
+    } & frame.keys():
+        raise ValueError("Unexpected single-loop writer fields")
+
+
+def partial(directory, vote, prompts, *, veto=False, single_loop=False):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
     for prompt in prompts:
@@ -249,6 +288,8 @@ def partial(directory, vote, prompts, *, veto=False):
         }
         if prompt["api_mode"] == "responses":
             frame = json.loads(body["input"][0]["content"])
+            if single_loop:
+                check_loop_frame(frame)
             if veto:
                 row["writer_context"] = {
                     key: frame[key]
@@ -277,6 +318,7 @@ def partial(directory, vote, prompts, *, veto=False):
 
 
 def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=None):
+    single_loop = pi and (pi_options or {}).get("single_loop") is True
     if veto and pi:
         raise ValueError("Ambiguous World contract")
     with readonly(os.environ[APP_DSN]) as conn:
@@ -308,9 +350,15 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
             if pi:
                 from . import c3_capture, pi_pair, veto_projection
 
-                # Both Pi builds use the result-less menu of the earlier control.
+                # Only a single-loop suggestion menu adds the second question.
                 vote = veto_projection.attach(
-                    "control", question, directory, vote, attempts, prompts
+                    arm if single_loop else "control",
+                    question,
+                    directory,
+                    vote,
+                    attempts,
+                    prompts,
+                    single_loop=single_loop,
                 )
                 summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
                 if pi_options is not None:
@@ -333,7 +381,9 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                         arm=arm,
                         turn_id=tid,
                         **evidence,
-                        **partial(directory, vote, prompts, veto=veto),
+                        **partial(
+                            directory, vote, prompts, veto=veto, single_loop=single_loop
+                        ),
                     ),
                 )
                 continue
@@ -362,7 +412,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 payload(directory, first),
                 row["execution"],
                 writers,
-                **({"pi_summary": summary} if pi else {}),
+                **({"pi_summary": summary, "single_loop": single_loop} if pi else {}),
             )
             if pi:
                 pi_pair.check_revision(
