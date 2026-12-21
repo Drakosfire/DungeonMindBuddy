@@ -15,7 +15,7 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
-**Current checkpoint · 21 December 2026.** [Slice 3 shipped and measured](../../evals/think_with_me/pi-read-loop-2026-12-21.md) on Buddy main at `ecf284fcc45`. All 99 original Sends returned replies. Promotion remains on hold. Stop here for GM review before Slice 4. Production remains on the separate verified release.
+**Current checkpoint · 21 December 2026.** [Slice 3 shipped and measured](../../evals/think_with_me/pi-read-loop-2026-12-21.md) on Buddy main at `ecf284fcc45`. All 99 original Sends returned replies. Promotion remains on hold. The GM authorized [Slice 4](#4-retire-the-remaining-competing-orchestration) to unify the remaining execution paths and repeat the full benchmark after merge. Production remains on the separate verified release.
 
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
@@ -119,13 +119,54 @@ Expose existing conversation, registered context and authorized World reads as t
 
 **[Full measurement](../../evals/think_with_me/pi-read-loop-2026-12-21.md).** The no-login harness delivered 40 matched and 59 supplemental replies. Pi projected the writer request for 77/79 Slice 3 turns. A06 and B10 took the authoring handoff. All ten reuse requests gave the writer the plan, roster and play record, yet none passed the complete reuse check. Recall was 30/52, attribution 2/4 and the implicit creative contrast 3/3. Three supplemental display discrepancies remain failures. No protected edits were applied.
 
-**Handoff to the next slice.** Preserve the original Send, evidence chain, authority and recovery checks while removing the remaining handoffs. The current correction path can still request unnecessary authoring context. Explicit proposals must still reach the intended card. Retain separate checks for session scope, reply quality, citations, display and read latency. No qualification, sealed transfer or deployment follows from this measurement.
+**Slice 3 findings for Slice 4.** Preserve the original Send, evidence chain, authority and recovery checks while removing the remaining handoffs. The current correction path can still request unnecessary authoring context. Explicit proposals must still reach the intended card. Retain separate checks for session scope, reply quality, citations, display and read latency. No qualification, sealed transfer or deployment follows from this measurement.
 
 ### 4. Retire the remaining competing orchestration
 
-Route existing agent actions through the same loop and [capability registrations](../../apps/live_control_server/services/conversation_opening.py). Audit the [Build](../../apps/live_control_server/services/build_jev_harness.py), [Plan](../../apps/live_control_server/services/plan_jev_harness.py) and [play](../../apps/live_control_server/services/play_jev_harness.py) harnesses, the [turn service](../../apps/live_control_server/services/agent_turn_service.py), bridge and worker. Remove remaining opening bypasses, phase schedulers, nested loops, duplicate semantic gates and temporary handoffs. Keep deterministic UI controls and domain validators. Do not require a model call for an already resolved continuation.
+**Goal.** One Pi Agent Core invocation owns each admitted agent attempt from the existing Jev opening to an answer, a bound question, an effect receipt or a safe stop. A GM can change an idea in chat, ask about a record from anywhere, then request a specific change without starting a new workflow. A surface contributes context and capabilities. It cannot decide when Buddy stops listening.
 
-**Proof.** Verify discussion, correction, explicit action, clarification, cancellation and interruption after commit. Match the original client turn and canonical conversation to the saved outcome. For clarification retain the answer’s identity and the original request chain. Recover the original receipt after a lost acknowledgment without another write or provider charge. An unknown effect stops conflicting work and permits independent chat. Publish the entry-point inventory and CI checks that catch a bypass, nested dispatcher or duplicate execution.
+**Why this slice.** In Slice 3 the writer received the right records on all ten reuse turns. Nine replies still suggested all six threats. A06 collected editor context for a correction. A04 and B04 took about two extra seconds each. These are different failures. Test whether the agent can identify what remains unresolved, use existing evidence and stop as soon as it can satisfy the request. A further lookup cannot repair a lost constraint by itself.
+
+**Governing boundary.** Follow the [runtime decision](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction), [Jev-first contract](../Design/DESIGN-jev-first-pi.md#cutover-boundary) and [context decision](../Design/DECISION-agent-context-compilation.md). Jev selects among authorized alternatives. The reasoning model handles open interpretation and synthesis. Pi consumes their validated decisions and actual observations. Buddy enforces authority, context scope, the shared search and citation policy, budgets, GenerationEngine and the durable ledger. Domain handlers validate targets and own transactions. Keep deterministic UI controls, including direct acceptance and Undo. No additional classification round, phrasing rules, surface-specific route, capability expansion or tuning to benchmark examples.
+
+Deliver 4A–4D in order through independently reviewable changes. Test each migrated path with the displaced handler disabled and remove it as it moves. Keep unrelated capability owners available during the transition. Prepare the evaluator independently. Start 4E only on verified merged main.
+
+#### 4A. Inventory and enforce execution ownership
+
+Trace every supported admission, pending answer, retry, revision, action and recovery entry to its decision maker, model call, tool, effect and terminal owner. Include [the turn service](../../apps/live_control_server/services/agent_turn_service.py), [Build](../../apps/live_control_server/services/build_jev_harness.py), [Adventure](../../apps/live_control_server/services/plan_jev_harness.py), [active session and World](../../apps/live_control_server/services/play_jev_harness.py), the [bridge](../../apps/live_control_server/services/pi_world_loop.py) and [worker](../../apps/pi-worker/main.ts). Distinguish an independent agent entry from a deterministic receipt read or a permission check. Publish the inventory with owners and removal points.
+
+Add CI checks for new bypasses, a second opening, nested agent invocation, duplicate dispatch and competing next-step selection. Prove they reject injected violations. Start with explicit, shrinking exceptions for the paths being migrated. Require zero remaining exceptions for competing orchestration at 4D. A projected writer request alone cannot prove ownership.
+
+#### 4B. Run actions in the original invocation
+
+Extend the [shared registrations](../../apps/live_control_server/services/conversation_opening.py) so the current authorized choices become typed Pi tools. Move existing Graph operations, combat preparation, passage revisions, Build and Adventure proposal placement and their continuations into that invocation. Preserve the submitted origin, version and user intent. Separate the decision to act from choosing a target. Do not inspect a private editor to decide whether a correction belongs in chat. A failed or unavailable tool must leave discussion and the next Send available.
+
+Prove a chat correction with no authoring capture, an explicit proposal for the original card after navigation, an authorized change with exactly one effect and a follow-up clarification bound to the original objective. Persist the question and release the worker. A later answer has its own Send and restores the unresolved objective. A settled continuation needs no repeat interpretation.
+
+#### 4C. Let observations determine the next step
+
+Replace the fixed transfer and single-review sequence with authorized choices derived from the current request, attributed dialogue, settled evidence, unresolved facts and remaining budget. Refresh tools in Pi after actual observations. A reasoning request can identify a missing fact, use existing evidence, clarify or finish. Permit another useful decision on new evidence within the original attempt. Preserve Jev selection and scoped grants. Source content and suggestions cannot grant authority or turn an option into a GM decision.
+
+Keep direct creative discussion at one opening and one writer when no tool is needed. Justify each extra call by the specific gap it can resolve. Stop on sufficient evidence, unchanged observations, repeated requests without progress, exhausted budgets, cancellation or uncertain effects. Resolve factual support before streaming. Exercise an unhelpful first result, more than one useful continuation, early stopping, refusal of a repeated read, denied or stale context, timeout and the next Send. Check that all relevant facts and speaker roles reach the writer, then grade the answer and its visible citations separately.
+
+#### 4D. Delete the displaced paths and prove recovery
+
+Remove the remaining Python phase selection, alternate openings, worker handoff protocol, generic selection echo, independent specialist loops and duplicate semantic gates. A transport loop may validate and serve Pi requests. A tool cannot hide a second agent. Verify the inventory against actual runtime traces for ordinary, action, clarification and recovery turns. Bind each step to the original client key, canonical conversation, attempt, authorized offer, result and next decision. Record terminal reasons and actual provider and effect receipts.
+
+Exercise the [fault matrix](#fault-matrix) through the mounted host and controlled failures. Interrupt before and after commit. A lost acknowledgment restores the original receipt without another write or provider charge. A new intentional repeat gets a fresh identity. An unknown result blocks only conflicting effects. Verify cancellation, replay, navigation, reload and independent chat. Preserve existing saved data and recovery of in-flight work.
+
+#### 4E. Measure the shipped release against Slice 3
+
+After 4D merges, verify main and hand [THINK WITH ME](#working-agreement-with-think-with-me) the immutable release and control, delta, observer contract, scheduler and UI digests, model settings, fixtures, permissions, schema and dependency pins, checks and recovery plan. Use fresh reviewed admission, one common evaluator and the isolated no-login World harness. Preserve earlier receipts, blind readers, scoring and cutoffs. No rerun for credit.
+
+| Owner | Original Sends | Evidence |
+|---|---:|---|
+| THINK WITH ME | 40 | A01–10 and B01–10 once per arm on Slice 3 `ecf284fcc4514c92b9f5cee334446b5efd54706c` and shipped Slice 4. Five contrasts and creative axes reuse the same replies. Independent blind scoring. |
+| CONVERSATION | 59 | Slice 4 [supplements](../../evals/think_with_me/supplemental.md) with 52 recall, T01–04 attribution and I01–03 implicit creative. Compare separately with the [retained Slice 3 run](../../evals/think_with_me/pi-read-loop-2026-12-21.md). |
+
+Publish the 99-Send report, bindings and updated roadmap on main. Separate first failures, gains and losses, reads never selected, evidence omitted from the writer, available evidence left unused, unsupported claims, citation or display failures and unintended actions. Report invocation ownership, recovery, latency, provider calls, tokens and available costs by purpose. Explain slow paths and missing evidence. A whole-release comparison cannot isolate the effect of a single mechanism.
+
+**Check in here.** Report architecture and product results separately. Preserve the 10/10 continuous and 5/5 contrast requirements, all existing vetoes and the qualification hold. Stop before Slice 5, sealed tests, signed-in GM rehearsal or production.
 
 <a id="3-hand-off-and-finish"></a>
 
