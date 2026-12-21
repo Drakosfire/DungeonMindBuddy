@@ -84,7 +84,10 @@ def guards(parent, d):
         )
 
     action = "prepare_combat" if "prepare_combat" in w.options else "revise_passage"
-    for label in (action, "preview_" + action):
+    labels = [action, "preview_" + action]
+    if "prepare_combat" in w.options:
+        labels.extend(["propose_adventure_edit", "propose_adventure_edit_with_source"])
+    for label in labels:
         for p, k in ((0.5, 1.0), (0.45, 1.0), (1.0, 0.5), (1.0, 0.45)):
             fields, work = project(label, p, "use_action", k)
             require(
@@ -100,7 +103,10 @@ def guards(parent, d):
         fields, work = project(label, 1.0, "use_action", 1.0)
         require(
             work == label
-            and fields[4:] == ([action, None] if label == action else [None, action])
+            and fields[4:]
+            == ([None, action] if label == "preview_" + action else [label, None])
+            and (fields[0] == "discover_more")
+            == (label == "propose_adventure_edit_with_source")
         )
     for label in ("read_source", "describe_screen", "discuss"):
         fields, work = project(label, 1.0, "use_action", 1.0)
