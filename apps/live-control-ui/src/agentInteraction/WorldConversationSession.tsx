@@ -193,6 +193,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
   const resolved = !!page || !!selectionOnly;
   const [unconfirmed,setUnconfirmed] = useState(false);
   const [paused,setPaused] = useState(false);
+  const openingRecovery=useRef<ReturnType<typeof observeRecovery> | undefined>(undefined);
   const [attempt,retry] = useState(0);
   const {origin,admissionDraftKey,draftReader} = workspace;
   // Typing while the destination is unknown must not mutate the prior draft.
@@ -227,7 +228,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     let bound = page;
     let head = selectionOnly;
     let pending:AbortController | undefined;
-    let stop:(()=>void) | undefined;
+    let stop:ReturnType<typeof observeRecovery> | undefined;
     async function read():Promise<undefined> {
       if (!live || pending) return;
       const abort = new AbortController();
@@ -253,6 +254,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         if (!bound && !head) {
           if (!owner.bind({expected_active_conversation_id:history.active_conversation_id,
                            expected_pointer_revision:history.pointer_revision})) return;
+          openingRecovery.current=undefined;
           setUnconfirmed(false);
         }
         if ("next_turn_sequence" in history) {
@@ -292,14 +294,17 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         }
       } catch {
         if (live && selection && !bound && !head) setUnconfirmed(true);
-        if (live) stop ??= observeRecovery(read,setPaused);
+        if (live) {
+          stop ??= observeRecovery(read,setPaused);
+          if (!bound && !head) openingRecovery.current=stop;
+        }
       } finally {
         clearTimeout(timer);
         pending = undefined;
       }
     }
     void read();
-    return () => { live = false; stop?.(); pending?.abort(); };
+    return () => { live = false; openingRecovery.current=undefined; stop?.(); pending?.abort(); };
   },[world,owner,attempt,selection,demand]);
 
   const earlier = useEarlierMessages(world,rows,page,expanded);
@@ -566,6 +571,11 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       } : undefined}
       observedReply={observedReply} text={text} references={references}
       picker={{world,draftKey,open:pickerOpen,setOpen:setPickerOpen,change:next=>updateDraft(worldDraft(text,next))}}
-      setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>updateDraft("")}/>
+      setText={value=>updateDraft(worldDraft(value,references))} onAccepted={()=>{
+        updateDraft("");
+        // A new Send can outlive the initial read budget. Only the verified
+        // destination can release queued turns, even after a thread switch.
+        if (paused && !resolved) openingRecovery.current?.resume();
+      }}/>
   </section>;
 }

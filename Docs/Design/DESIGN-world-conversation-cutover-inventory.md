@@ -605,6 +605,10 @@ Local Chromium at 1420 and 390 pixels exercised Archive from the rendered conver
 
 ### Shared conversation regression checks
 
+A later Send or Enter wakes a paused initial conversation check. In the [session tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.test.tsx), both history and selection failed until polling stopped. After service returned, the Build request and Adventure follow-up stayed queued before this change. Both now reach the verified destination once in order. A stale pointer after New conversation keeps both messages local until the intended thread and revision match. The command runs once.
+
+In the built Home dock at 1420 and 390 pixels, Chromium used a simulated local session, unavailable history, a paused network observation and controlled replies. With no focus or reconnect event, the next Send released both questions. Each appeared once, each reply remained readable, and the empty composer kept a visible focus outline. This checks delivery and focus only.
+
 The [short frontend job](../../.github/workflows/test-inventory.yml) runs the [world-conversation-ui contract](../../ci/contracts.json) after discovery. It exercises the mounted test host, controller, saved selection, scoped drafts and delivery on covered PRs. Source-only changes to the World host and its registrations trigger the workflow. The separate query-and-answer contract includes saved-turn recovery, retries and selection identity alongside the shared dispatch checks. Its full job stays manual.
 
 On `1cc5778326e` with the CI changes, the five UI files passed 520 checks. The three selected backend files and dispatcher bypass controls passed 65 checks with disposable PostgreSQL. The workflow and manifest checks passed 26 tests including the missing-file control. The short job also checks exact Vitest file selection to catch stale paths.
