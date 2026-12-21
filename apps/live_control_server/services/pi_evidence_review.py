@@ -43,8 +43,16 @@ def _state(execution, parent):
 
     pages = [dict(role=ROLE, title=visible(r.page.title), text=visible(r.markdown)) for r in records(execution)]
     sessions = writer_records(execution)
-    if not pages and not sessions["records"]:
+    if (not pages and not sessions["records"]) or sessions["truncated"]:
         return None
+    for row in sessions["records"]:
+        # A clipped link may be missing its closing delimiter. Never try to
+        # recover its boundary from a partial writer projection.
+        if row.get("truncated"):
+            return None
+        row["title"] = visible(row["title"])
+        for passage in row["passages"]:
+            passage["text"] = visible(passage["text"])
     return dict(question=parent.question,
                 dialogue_reference=[m.model_dump() for m in parent.dialogue],
                 saved_pages=pages, completed_sessions=sessions,

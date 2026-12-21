@@ -657,10 +657,10 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             probabilities={key:float(key == ADVENTURE_EDIT) for key in criteria})
         return httpx2.Response(200, request=req, json=reply)
 
-    def reserve(adapter, proof, rules):
+    def reserve(adapter, proof, rules, *, pi_project):
         if rules.authoring:
             assert interrupted and observed == [rules.authoring[0].action_id]
-            return writer(adapter, proof, rules)
+            return writer(adapter, proof, rules, pi_project=pi_project)
         turn = adapter.fence.turn
         opening = suggestion_opening(turn.graph_context_execution)
         original, catalog = captured_catalog(selected=True)
@@ -710,7 +710,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
         assert action.authoring_origin.basis == basis
         observed.append(action.action_id)
         rules.authoring = action, capture
-        return writer(adapter, dict(proof, adventure=witness), rules)
+        return writer(adapter, dict(proof, adventure=witness), rules, pi_project=pi_project)
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(Finish, "handle_async_request", choose)
@@ -3128,7 +3128,10 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
     reasoning = kind == "reason"
     if reasoning:
         kind = "review"
-    run = sessions.ended_session("The ferryman joined.", "The Watcher stayed home.")
+    thought = "The Watcher stayed home."
+    if reasoning:
+        thought += " [prior](/adventure?documentId=22222222-2222-4222-8222-222222222222)"
+    run = sessions.ended_session("The ferryman joined.", thought)
     actual = campaign_session.read_campaign_session
     opened = []
 
