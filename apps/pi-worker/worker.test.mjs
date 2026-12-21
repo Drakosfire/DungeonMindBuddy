@@ -375,3 +375,24 @@ test("nested worker dependencies cannot hide a second execution site", t => {
     ["tools/nested.ts", "execute", "runAgentLoop"], ["tools/nested.ts", "execute", "invoke"],
   ]);
 });
+
+test("only the selected proposal can inspect a target, with no transfer on a miss", () => {
+  const work = "propose_adventure_edit";
+  const start = {...lookup, menu:[...lookup.menu, work], proposals:[{name:work,source:false}]};
+  const selected = [start, answer(1, {work, revision:false})];
+  for (const bound of [false, true]) {
+    const frames = exchange([...selected, answer(2,{bound}), answer(3, material), answer(4,"written")]);
+    assert.deepEqual(frames.map(f => f.event), ["world","place","context","write","complete"]);
+    assert.equal(frames[2].digest, chain(frames[1].digest,{bound}));
+  }
+  for (const result of ["cancel", "failed"]) {
+    assert.deepEqual(exchange([...selected, answer(2,result)]).map(f => f.event),
+      ["world","place",result === "cancel" ? "cancelled" : "failed"]);
+  }
+  for (const result of [{bound:1}, {bound:true, target:"other"}]) {
+    assert.deepEqual(exchange([...selected, answer(2,result)],1).map(f => f.event), ["world","place"]);
+  }
+  for (const name of ["discuss", "read_source", "unknown"]) {
+    assert.deepEqual(exchange([{...start,proposals:[{name,source:false}]}],1), []);
+  }
+});

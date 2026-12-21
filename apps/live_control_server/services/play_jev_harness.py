@@ -32,6 +32,12 @@ class _Discussion(GovernedConversationRuntime):
         driver = writer = None
         failed = False
 
+        async def place(proof):
+            from .conversation_placement import prepare
+            await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
+                          api_key=self.decision_api_key)
+            return "build_suggestion" in proof or "adventure" in proof
+
         async def write(proof, *, project=None):
             nonlocal writer
             if driver is None:
@@ -56,10 +62,6 @@ class _Discussion(GovernedConversationRuntime):
                         raise ApplicationStateConflictError("An unstarted writer requires its original reservation")
                     rules.authoring = (action, target)
                     proof["adventure"] = last.adventure
-            elif adapter.request.world_question:
-                from .conversation_placement import prepare
-                await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
-                              api_key=self.decision_api_key)
             writer = PlanJevWriter(adapter, proof, rules, pi_project=project)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
@@ -75,6 +77,7 @@ class _Discussion(GovernedConversationRuntime):
                 transport=self.decision_transport, api_key=self.decision_api_key,
                 reviewer=EvidenceReview(driver, self.writer_transport, self.writer_api_key)
                 if driver and adapter.request.world_question else None,
+                place=place if driver and adapter.request.world_question else None,
             ))
             from .conversation_opening import selected
             if selected(result):

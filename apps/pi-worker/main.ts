@@ -88,7 +88,8 @@ async function invoke(start: unknown) {
   const chained = named && "nextOffer" in start;
   const world = !!start && typeof start === "object" && "menu" in start;
   const registered = world && "reads" in start;
-  fields(start, "phase", "messages", ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  const proposalsOffered = registered && "proposals" in start;
+  fields(start, "phase", "messages", ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
   if (world !== (start.phase === "world") || (world && named)) throw Error();
   let phase = start.phase;
@@ -124,9 +125,16 @@ async function invoke(start: unknown) {
     if (!Array.isArray(reads) || new Set(reads).size !== reads.length ||
         reads.some(k => !supported.includes(k) || !menu.includes(k))) throw Error();
 
-    const initial = (messages: unknown) => registered ? [messages, menu, reads] : [messages, menu];
+    const proposals = proposalsOffered ? start.proposals : [];
+    if (!Array.isArray(proposals) || proposals.some(p => {
+      fields(p, "name", "source");
+      return typeof p.name !== "string" || !menu.includes(p.name) || p.name === "discuss"
+        || reads.includes(p.name) || typeof p.source !== "boolean" || (p.source && !reads.includes("read_source"));
+    }) || new Set(proposals.map(p => p.name)).size !== proposals.length) throw Error();
+    const initial = (messages: unknown) => proposalsOffered ? [messages, menu, reads, proposals]
+      : registered ? [messages, menu, reads] : [messages, menu];
     let binding = "";
-    let stage: "opening" | "review" | "choose" | "reply" | "transfer" | "done" = "opening";
+    let stage: "opening" | "review" | "choose" | "place" | "reply" | "transfer" | "done" = "opening";
     const seen = new Set<string>();
     let reviewed = false;
     let sourceScope = false;
@@ -172,9 +180,29 @@ async function invoke(start: unknown) {
         return {content:[{type:"text",text:JSON.stringify(pairs)}], details:pairs};
       },
     };
+    // The settled opening is the only source of placement authority. The
+    // editor and the reservation stay with the host even after a successful call.
+    let pendingProposal = false;
+    const placement: AgentTool = {
+      name: "place_proposal", label: "Proposal target", replay: "never",
+      description: "Resolve the submitted target for the selected suggestion.", parameters: obj({}),
+      async execute() {
+        if (!pendingProposal) throw Error();
+        try {
+          const result = await ask("place", binding);
+          fields(result, "bound");
+          if (typeof result.bound !== "boolean") throw Error();
+          return {content:[{type:"text", text:JSON.stringify(result)}], details:result};
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
     const withDialogue = registered && prompts.length > 1;
     const initialTools = reads.map(k => readTool(k));
     if (withDialogue) initialTools.push(conversation);
+    if (proposals.length) initialTools.push(placement);
     let admitted: ReturnType<typeof textEntries> | undefined;
     let allowed: string[] = [];
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
@@ -188,13 +216,19 @@ async function invoke(start: unknown) {
           admitted = pairs as ReturnType<typeof textEntries>;
           binding = digestOf([binding, {conversation:admitted}]);
           stage = "reply";
+        } else if (toolResults[0]?.toolName === placement.name) {
+          if (!pendingProposal) throw Error();
+          pendingProposal = false;
+          binding = digestOf([binding, toolResults[0].details]);
+          stage = "reply";
         } else if (toolResults.length) {
           const result = toolResults[0].details as Observation;
           binding = digestOf([binding, result]);
           allowed = result.offers;
           stage = allowed.includes("clarify") ? "review" : allowed.length ? "choose" : "reply";
         }
-        const tools = stage === "review" ? [readTool("read_source", true)]
+        if (stage === "reply" && pendingProposal) stage = "place";
+        const tools = stage === "place" ? [placement] : stage === "review" ? [readTool("read_source", true)]
           : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
@@ -229,12 +263,18 @@ async function invoke(start: unknown) {
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
         binding = digestOf([...opening, {work, revision}]);
-        if (!revision && work && reads.includes(work)) {
+        const proposal = !revision && proposals.find(p => p.name === work);
+        if (proposal) {
+          pendingProposal = true;
+          call = proposal.source ? "read_source" : placement.name;
+        } else if (!revision && work && reads.includes(work)) {
           call = work;
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
         }
         else if (!revision && work === "discuss" && withDialogue) call = conversation.name;
         else stage = !revision && work === "discuss" ? "reply" : "transfer";
+      } else if (stage === "place") {
+        call = placement.name;
       } else if (stage === "review") {
         if (reviewed || !sourceScope) throw Error();
         reviewed = true;

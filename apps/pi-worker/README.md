@@ -84,3 +84,20 @@ admitted speakers. The host verifies the result digest at `context`, then
 checks the projected writer input as usual. This changes no provider wire
 and adds no host request. Empty history bypasses the tool. Source searches
 retain their own admitted dialogue and a separate authorized read chain.
+
+## World suggestion placement
+
+For an offered Build or Adventure suggestion, append the ordered `proposals`
+array of `{name,source}` entries after `reads` in the initial frame and digest.
+Only a retained suggestion can invoke `place_proposal`. A source-backed
+suggestion first completes its authorized read choices in the same invocation.
+If the last read closes the offer, bind that closure to the selected batch.
+The verified writer projection still carries the actual authorized evidence.
+
+At `place`, the host verifies the original selection and resolves the target.
+It returns only `{bound:true}` or `{bound:false}`. Bind that result into
+the digest for both `context` and `write`. A missing, stale or ambiguous
+target can still receive a chat reply. No suggestion applies an edit.
+Neither an ordinary discussion nor a source read grants placement access.
+Writer recovery continues from its retained reservation without another
+placement request.
