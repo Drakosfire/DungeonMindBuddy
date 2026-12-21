@@ -406,7 +406,7 @@ def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
         "first_requested_work",
         lambda _: dict(status="observed", provider_attempt_id="open", attempt=1),
     )
-    monkeypatch.setattr(veto_projection, "attach", lambda *a: a[3])
+    monkeypatch.setattr(veto_projection, "attach", lambda *a, **kw: a[3])
     monkeypatch.setattr(pair, "replay", lambda *a, **kw: summary)
     monkeypatch.setattr(pair, "check_revision", lambda *a, **kw: None)
     # A review has no writer frame. Parsing it as a writer would fail.

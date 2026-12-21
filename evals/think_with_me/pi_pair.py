@@ -71,7 +71,50 @@ def replay(path, arm, request, turn, *, pi_options=None):
     return verified
 
 
-def check_choice(summary, vote, selected):
+def loop_choice(vote, selected, fallback):
+    from application_state.agent_conversation.surface_action_catalog import (
+        SUGGESTIONS_WITH_SOURCE,
+        WORLD_SUGGESTIONS,
+    )
+
+    work = vote["requested_work"]
+    action = selected.get("world_action")
+    operation = selected["operation"]
+    reading = operation == "discover_more"
+    relation = (selected.get("revision_response") or {}).get("relation")
+    if relation not in (None, "new_topic"):
+        if action or selected.get("preview_capability"):
+            raise ValueError("Unexpected action on pending revision")
+        return "read_source" if reading and relation != "repeat" else "discuss"
+    if action in WORLD_SUGGESTIONS and action != work:
+        raise ValueError("Unrequested suggestion")
+    if (
+        work in ("inspect_relationship", "read_source", "discuss")
+        or work in WORLD_SUGGESTIONS
+    ):
+        keep = False
+        if work in WORLD_SUGGESTIONS:
+            keep = vote["requested_result"] == "use_action" and all(
+                vote["answers"][name]["probabilities"][vote[name]] > 0.5
+                for name in ("requested_work", "requested_result")
+            )
+        source = work in SUGGESTIONS_WITH_SOURCE or work in (
+            "inspect_relationship",
+            "read_source",
+        )
+        if (
+            action != (work if keep else None)
+            or operation != ("discover_more" if source else "finish_retrieval")
+            or selected.get("preview_capability")
+            or selected.get("draft_origin")
+            or selected.get("saved_origin")
+        ):
+            raise ValueError("Inconsistent suggestion or source selection")
+        return work if keep else ("read_source" if source else "discuss")
+    return fallback
+
+
+def check_choice(summary, vote, selected, *, single_loop=False):
     from application_state.agent_conversation.surface_action_catalog import CAPABILITIES
 
     # A split action vote may resolve to discussion. Reads preserve the raw choice.
@@ -91,6 +134,8 @@ def check_choice(summary, vote, selected):
                 if expected == "discuss" and owner.proposal_type
                 else "discuss"
             )
+    if single_loop:
+        expected = loop_choice(vote, selected, expected)
     if (
         summary["opening_provider_attempt_id"] != vote["provider_attempt_id"]
         or summary["work"] != expected

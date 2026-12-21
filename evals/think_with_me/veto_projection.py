@@ -25,10 +25,24 @@ def require(test):
         raise ValueError("Unbound integrated World evidence")
 
 
-def validate_request(arm, question, opening):
+def validate_request(arm, question, opening, *, single_loop=False):
     state = opening["state"]
     menu = opening["questions"]
-    active = arm == "candidate"
+    active = arm == "candidate" and not single_loop
+    result = active
+    if single_loop:
+        from application_state.agent_conversation.surface_action_catalog import (
+            ADVENTURE_SUGGESTIONS,
+            BUILD_SUGGESTIONS,
+            WORLD_SUGGESTIONS,
+        )
+
+        offered = WORLD_SUGGESTIONS.intersection(menu["requested_work"]["criteria"])
+        require(
+            not offered
+            or offered in (set(ADVENTURE_SUGGESTIONS), set(BUILD_SUGGESTIONS))
+        )
+        result = bool(offered)
     require(
         arm in {"candidate", "control"}
         and opening["model"] == "jev-1.14.0"
@@ -37,16 +51,16 @@ def validate_request(arm, question, opening):
         and not {"page_at_send", "page_key", "screen_key", "screen_at_send"}
         & state.keys()
         and ("describe_screen" in menu["requested_work"]["criteria"]) == active
-        and ("requested_result" in menu) == active
+        and ("requested_result" in menu) == result
         and bool(menu["requested_work"]["criteria"])
     )
-    if active:
+    if result:
         require(set(menu["requested_result"]["criteria"]) == RESULTS)
+    return result
 
 
-def validate(arm, question, vote, opening):
-    validate_request(arm, question, opening)
-    active = arm == "candidate"
+def validate(arm, question, vote, opening, *, single_loop=False):
+    active = validate_request(arm, question, opening, single_loop=single_loop)
     require(("requested_result" in vote) == active)
     menu = opening["questions"]
     raw = vote["answers"]
@@ -67,12 +81,14 @@ def validate(arm, question, vote, opening):
         )
 
 
-def attach(arm, question, directory, vote, attempts, prompts):
+def attach(arm, question, directory, vote, attempts, prompts, *, single_loop=False):
     (attempt,) = attempts
     require(attempt["attempt"] == 1)
     if prompts:
         require(prompts[0]["api_mode"] == "decision")
-        validate_request(arm, question, payload(directory, prompts[0]))
+        validate_request(
+            arm, question, payload(directory, prompts[0]), single_loop=single_loop
+        )
     if vote["status"] != "observed":
         require(vote["status"] == "unknown")
         return vote
@@ -102,7 +118,9 @@ def attach(arm, question, directory, vote, attempts, prompts):
         )
     ]
     full = dict(vote, answers=json.loads(material["text"])["answers"])
-    validate(arm, question, full, payload(directory, prompts[0]))
+    validate(
+        arm, question, full, payload(directory, prompts[0]), single_loop=single_loop
+    )
     return full
 
 
