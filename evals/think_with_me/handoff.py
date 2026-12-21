@@ -5,6 +5,7 @@ from hashlib import sha256
 from uuid import UUID
 
 from application_state.agent_conversation.action_change import PreparedRoster
+from application_state.combat_encounters.rulesets import DND5E_MANUAL_V1, ruleset_digest
 from application_state.combat_encounters.adoption import numeric_defaults
 from application_state.combat_encounters.scene_roster import (
     PrepareSceneRosterRequest,
@@ -12,6 +13,7 @@ from application_state.combat_encounters.scene_roster import (
 )
 from application_state.combat_encounters.scene_template_types import (
     PlanScenePin,
+    CreateSceneTemplateRequest,
     SceneTemplateView,
 )
 from application_state.combat_encounters.scene_templates import digest
@@ -39,6 +41,7 @@ def actors(view):
         and view.binding.encounter_id == enc.encounter_id,
         "Binding mismatch",
     )
+    require(enc.ruleset_digest == ruleset_digest(enc.ruleset), "Invalid ruleset")
     result = {a.id: a for a in enc.draft.entities}
     require(len(result) == len(enc.draft.entities), "Duplicate actor")
     return result
@@ -126,6 +129,22 @@ def verify(packet):
     previous = {}
     prior = {}
     if cmd.expected is None:
+        creation = CreateSceneTemplateRequest(
+            operation_id=cmd.operation_id,
+            pin=pin,
+            encounter=dict(title=cmd.title, ruleset_id=DND5E_MANUAL_V1.config_id),
+        )
+        require(
+            binding.request_digest
+            == digest(dict(world_id=world, request=creation.model_dump(mode="json"))),
+            "Wrong creation digest",
+        )
+        require(
+            enc.campaign_id is None
+            and enc.session is None
+            and enc.ruleset == DND5E_MANUAL_V1,
+            "Wrong initial encounter scope",
+        )
         require(
             enc.draft.model_dump(exclude={"entities"})
             == CombatEncounterDraft(title=cmd.title).model_dump(exclude={"entities"}),
@@ -144,7 +163,9 @@ def verify(packet):
         previous = actors(before)
         prior = packet["prior_actors"]
         require(
-            isinstance(prior, dict) and prior.keys() <= previous.keys(),
+            isinstance(prior, dict)
+            and (prior or not previous)
+            and prior.keys() <= previous.keys(),
             "Invalid earlier managed actors",
         )
         require(binding.operation_id != cmd.operation_id, "Replayed preparation")
@@ -160,6 +181,12 @@ def verify(packet):
             "Wrong prior encounter",
         )
         changed = enc.draft != before.encounter.draft
+        exclude = {"draft", "revision", "updated_at"} if changed else set()
+        require(
+            before.encounter.model_dump(exclude=exclude)
+            == enc.model_dump(exclude=exclude),
+            "Encounter metadata changed",
+        )
         require(
             enc.revision == cmd.expected.revision + int(changed)
             and roster.outcome == ("updated" if changed else "reused"),

@@ -6,6 +6,9 @@ from uuid import uuid4
 
 import pytest
 
+from application_state.combat_encounters.scene_template_types import (
+    CreateSceneTemplateRequest,
+)
 from application_state.combat_encounters.scene_roster import ResolvedRow
 from application_state.combat_encounters.scene_roster_store import _assemble
 from application_state.combat_encounters.scene_templates import digest
@@ -77,7 +80,16 @@ def case(count=2, existing=False):
         origin=deepcopy(pin),
         operation_id=op,
         encounter_id=enc,
-        request_digest="sha256:" + "f" * 64,
+        request_digest=digest(
+            dict(
+                world_id="pool",
+                request=CreateSceneTemplateRequest(
+                    operation_id=op,
+                    pin=pin,
+                    encounter=dict(title="Gate", ruleset_id=DND5E_MANUAL_V1.config_id),
+                ).model_dump(mode="json"),
+            )
+        ),
         created_at=now,
     )
 
@@ -227,4 +239,33 @@ def test_misdirected_update_with_self_consistent_receipt():
         dict(world_id=p["world"], request=p["command"])
     )
     with pytest.raises(ValueError, match="Wrong saved revision"):
+        verify(p)
+
+
+@pytest.mark.parametrize("count,existing", [(2, False), (1, True), (2, True)])
+@pytest.mark.parametrize(
+    "field", [dict(campaign_id="other"), dict(ruleset_digest="0" * 64)]
+)
+def test_scope(count, existing, field):
+    p = case(count, existing)
+    p["after"]["encounter"].update(field)
+    with pytest.raises(ValueError):
+        verify(p)
+
+
+def test_creation_digest():
+    p = case()
+    p["after"]["binding"]["request_digest"] = "sha256:" + "f" * 64
+    with pytest.raises(ValueError, match="creation digest"):
+        verify(p)
+
+
+def test_manual_only():
+    p = case(2, True)
+    p["prior_actors"].clear()
+    first = p["before"]["encounter"]["draft"]["entities"][0]["id"]
+    del p["receipt"]["actors"][first]
+    p["intended"][0]["count"] = p["command"]["rows"][0]["count"] = 1
+    p["receipt"]["request_digest"] = digest(dict(world_id="pool", request=p["command"]))
+    with pytest.raises(ValueError, match="Invalid earlier managed actors"):
         verify(p)
