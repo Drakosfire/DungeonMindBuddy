@@ -242,3 +242,120 @@ def test_campaign_separate_content_and_evidence():
         reader["digest"] = c.packet_digest(rows)
     with pytest.raises(ValueError, match="Missing answer"):
         c.score(rows, readers, third)
+
+
+def test_campaign_home_is_distinct():
+    import os
+    from evals.creative_partner import home, home_run
+    from evals.families import campaign_cases, campaign_run
+
+    assert home.schedule(campaign=True) == campaign_cases.schedule()
+    assert len(home.schedule(campaign=True)) == 9
+    with pytest.raises(ValueError, match="Unknown Home"):
+        home.steps(home.schedule(campaign=True)[0])
+    with pytest.raises(ValueError, match="Unknown Home"):
+        home.steps(home.schedule()[0], campaign=True)
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = home_run.a.policy()
+    actual = dict(
+        writer="gpt-6-luna",
+        controller="jev-1.14.0",
+        apps="a",
+        src="s",
+        history="nine-independent-threads",
+        surface="mounted-campaign-Home",
+        retrieval="seven-saved-pages-readonly-core",
+    )
+    frozen = dict(sends=9)
+    entry, plan = campaign_run.registration(gate, actual, frozen)
+    gate.validate(entry, plan, actual, frozen)
+    assert "pages" in gate.requirements(entry, actual)
+    with pytest.raises(ValueError, match="Frozen"):
+        gate.validate(entry, plan, actual, dict(sends=28))
+
+
+def test_campaign_wire_order(tmp_path):
+    from evals.creative_partner import home_wire
+
+    wire = home_wire.Wire(tmp_path, order=("M01", "M02"))
+    with pytest.raises(ValueError, match="order"), wire.turn("M02"):
+        pytest.fail("Skipped the first case")
+    with pytest.raises(ValueError, match="order"), wire.turn("P1a"):
+        pytest.fail("Wrong benchmark")
+
+
+def test_campaign_interrupted_writer_strict_terminal():
+    from evals.think_with_me.c3_capture import calls
+
+    def events(key, offset, failed):
+        base = dict(provider_attempt_id=key, provider="openai", model="gpt-6-luna")
+        group = [
+            dict(base, sequence=offset, kind="prompt_reference"),
+            dict(base, sequence=offset + 1, kind="provider_call", outcome="authorized"),
+        ]
+        if not failed:
+            group.append(
+                dict(
+                    base,
+                    sequence=offset + 2,
+                    kind="provider_call",
+                    outcome="response_received",
+                )
+            )
+        group.append(
+            dict(
+                base,
+                sequence=offset + 3,
+                kind="provider_call",
+                outcome="failed" if failed else "response_received",
+                duration_ms=8,
+                input_tokens=6,
+                output_tokens=1,
+            )
+        )
+        return group
+
+    def audit(obs, campaign=True, interrupted=True):
+        row = dict(
+            world_id="w",
+            conversation_id="c",
+            turn_id="t",
+            attempt=1,
+            observations=obs,
+            capture_status="complete",
+            terminal_status="interrupted" if interrupted else "completed",
+        )
+        return calls(
+            dict(world_id="w", turn_id="t", attempts=[row]),
+            "w",
+            "c",
+            "t",
+            interrupted=interrupted,
+            campaign=campaign,
+        )
+
+    obs = events("writer", 0, True)
+    assert audit(obs)["writer"]["outcomes"] == ["authorized", "failed"]
+    with pytest.raises(ValueError):
+        audit(obs, campaign=False)
+    with pytest.raises(ValueError):
+        audit(obs, interrupted=False)
+    with pytest.raises(ValueError):
+        audit(obs + events("after", 5, False))
+    with pytest.raises(ValueError):
+        audit(obs[:2] + events("interleaved", 3, False) + [dict(obs[-1], sequence=7)])
+    assert (
+        audit(events("before", 0, False) + events("last", 5, True))["last"][
+            "output_tokens"
+        ]
+        == 1
+    )
+    for change in (
+        dict(input_tokens=None),
+        dict(sequence=1),
+        dict(duration_ms=None),
+        dict(provider_attempt_id="other"),
+    ):
+        with pytest.raises(ValueError):
+            audit(obs[:-1] + [dict(obs[-1], **change)])

@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from statistics import median
-import sys
+import argparse
 from unittest.mock import patch
 
 from evals.think_with_me import reload_evidence
@@ -54,13 +54,13 @@ def timing(path, row, thread):
     return first, complete
 
 
-def replay(root):
+def replay(root, *, campaign=False):
     groups = []
     usage = Counter()
     events = Counter()
     effects = Counter()
     times = []
-    for i, group in enumerate(home.schedule()):
+    for i, group in enumerate(home.schedule(campaign=campaign)):
         directory = root / f"group-{i:02}"
         delivery = load(directory, "delivery")
         # Run the original verifier with its final write replaced by equality.
@@ -70,7 +70,8 @@ def replay(root):
                 group[: len(delivery)],
                 "candidate",
                 world_host=True,
-                creative_partner=True,
+                creative_partner=not campaign,
+                campaign=campaign,
             )
         requests = []
         for row in delivery:
@@ -107,7 +108,7 @@ def replay(root):
                     )
                 )
         groups.append((load(directory, "final-history"), delivery, requests))
-    records, vetoes = home.project(groups)
+    records, vetoes = home.project(groups, campaign=campaign)
     compare(root, "records", records)
     compare(root, "delivery-vetoes", vetoes)
     return dict(
@@ -122,4 +123,8 @@ def replay(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(replay(Path(sys.argv[1])), indent=2))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--campaign", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(replay(args.root, campaign=args.campaign), indent=2))

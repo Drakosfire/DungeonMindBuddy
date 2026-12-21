@@ -117,25 +117,30 @@ async def capture_draft(mount, scope, receive, send):
     await mount.app(scope, observe, reply)
 
 
-def _valid_call(events, prompts):
+def _valid_call(events, prompts, *, failed_writer=False):
     # Historical captures use their pinned evaluator. This collector separately
     # appends provider_usage after recording the lifecycle response.
     outcomes = [event["outcome"] for event in events]
-    if (
-        outcomes != ["authorized", "response_received", "response_received"]
-        or len(prompts) != 1
-    ):
+    if len(prompts) != 1:
         return False
-    auth, receipt, usage = events
+    if failed_writer:
+        if outcomes != ["authorized", "failed"] or any(
+            (e.get("provider"), e.get("model")) != ("openai", "gpt-6-luna")
+            for e in events
+        ):
+            return False
+    elif outcomes != ["authorized", "response_received", "response_received"]:
+        return False
+    auth, usage = events[0], events[-1]
     prompt = prompts[0]
-    sequence = [e.get("sequence") for e in (prompt, auth, receipt, usage)]
+    sequence = [e.get("sequence") for e in (prompt, *events)]
     fields = ("input_tokens", "output_tokens", "duration_ms")
     duration = usage.get("duration_ms")
     return (
         all(type(n) is int and n >= 0 for n in sequence)
         and sequence == sorted(set(sequence))
         and all(prompt.get(k) == auth[k] for k in ("provider", "model"))
-        and all(e.get(k) is None for e in (auth, receipt) for k in fields)
+        and all(e.get(k) is None for e in events[:-1] for k in fields)
         and all(type(usage.get(k)) is int for k in fields[:2])
         and type(duration) in (int, float)
         and 0 <= duration < float("inf")
@@ -285,7 +290,7 @@ def _review_attempt(observations, key, *, interrupted):
 
 
 def calls(
-    trace, world, thread, turn, *, accounting=None, interrupted=False, max_reviews=1
+    trace, world, thread, turn, *, accounting=None, interrupted=False, max_reviews=1, campaign=False
 ):
     attempts = trace["attempts"]
     if (
@@ -359,13 +364,27 @@ def calls(
                 )
             ):
                 raise ValueError("Invalid usage-only call")
+    provider_events = [
+        e for e in row["observations"] if e["kind"] in ("provider_call", "prompt_reference")
+    ]
     if (
         row.get("capture_status") != "complete"
         or row.get("terminal_status") != ("interrupted" if interrupted else "completed")
         or not found
         or not prompts.keys() <= found.keys()
         or any(
-            not _valid_call(group, prompts.get(key, []))
+            not _valid_call(
+                group, prompts.get(key, []),
+                failed_writer=campaign and interrupted and accounting is None
+                and group[-1]["outcome"] == "failed"
+                and provider_events[-3:] == prompts[key] + group
+                and all(
+                    type(e.get("sequence")) is int
+                    and type(prompts[key][0].get("sequence")) is int
+                    and e["sequence"] < prompts[key][0]["sequence"]
+                    for e in provider_events[:-3]
+                ),
+            )
             for key, group in events.items()
             if key in prompts
         )
@@ -401,7 +420,7 @@ def option_limit(options):
     return 1
 
 
-def observe(session, dest, history, request, answer, turn, visible, trace, *, creative_partner=False):
+def observe(session, dest, history, request, answer, turn, visible, trace, *, creative_partner=False, campaign=False):
     mount, client, route, process = session
     thread = history["active_conversation_id"]
     key = request["turn_id"]
@@ -420,7 +439,7 @@ def observe(session, dest, history, request, answer, turn, visible, trace, *, cr
 
         projection(visible, turn, mount.arm, world_host=uses_world(mount))
         inventory = verify(dest, turn, max_reviews=review_limit(mount),
-                           creative_partner=creative_partner)
+                           creative_partner=creative_partner, campaign=campaign)
         if uses_world(mount):
             active = active_messages(client, route)
             immutable_save(dest, "interrupted-world", active)

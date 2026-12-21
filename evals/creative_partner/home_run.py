@@ -23,7 +23,7 @@ SCHEDULER = "77ffb980388149eff00b730d914dacd824cbbb393c7a461eb3354a0f4b2f160d"
 EVIDENCE = suite.ROOT / "baseline-2026-12-21.md"
 
 
-def identity(gate, bundle):
+def identity(gate, bundle, *, campaign=False):
     workflow.verify_capture_environment(LOCAL)
     node = Path(os.environ["DMB_BENCHMARK_NODE"]).resolve()
     actual, frozen = a.inspect(gate)
@@ -75,6 +75,20 @@ def identity(gate, bundle):
         sends=28,
         max_requests_per_send=home_wire.LIMIT,
     )
+    if campaign:
+        from evals.families import campaign_cases, campaign_pages
+
+        actual.update(
+            history="nine-independent-threads",
+            surface="mounted-campaign-Home",
+            retrieval="seven-saved-pages-readonly-core",
+        )
+        frozen.update(
+            schedule=suite.binding(campaign_cases.schedule()),
+            cases=suite.binding(campaign_cases.targets()),
+            sources=suite.binding(campaign_pages.sources()),
+            sends=9,
+        )
     return actual, frozen
 
 
@@ -136,7 +150,7 @@ def registration(gate, actual, frozen):
     return entry, plan
 
 
-def capture(session, root, group, wire):
+def capture(session, root, group, wire, *, campaign=False):
     mounted = session[0]
     journal = mounted.journal.capture
 
@@ -169,35 +183,49 @@ def capture(session, root, group, wire):
         requests.append(source)
 
     with patch.object(mounted.journal, "capture", bounded):
-        sent = home.record(session, root, group)
+        sent = home.record(session, root, group, campaign=campaign)
     ledger(root, mounted.record, sent)
     return load(root, "final-history"), load(root, "delivery"), requests
 
 
 def execute(args):
+    campaign = args.campaign
+    family, evidence, register = FAMILY, EVIDENCE, registration
+    if campaign:
+        from evals.families import campaign_run
+
+        family, evidence, register = (
+            campaign_run.FAMILY,
+            campaign_run.EVIDENCE,
+            campaign_run.registration,
+        )
+
     gate = a.policy()
-    actual, frozen = identity(gate, args.bundle)
-    entry, plan = registration(gate, actual, frozen)
+    actual, frozen = identity(gate, args.bundle, campaign=campaign)
+    entry, plan = register(gate, actual, frozen)
     if args.mode == "prepare":
         save(args.plan.parent, "registration", entry)
         save(args.plan.parent, args.plan.stem, plan)
         return
     if (
         gate.load(args.plan) != plan
-        or gate.load(gate.ROOT / "catalog.json")[FAMILY] != entry
+        or gate.load(gate.ROOT / "catalog.json")[family] != entry
     ):
         raise ValueError("Unreviewed registration or plan")
     if args.mode == "check":
-        with gate.experiment(FAMILY, args.plan, EVIDENCE, actual, frozen, check=True):
+        with gate.experiment(family, args.plan, evidence, actual, frozen, check=True):
             return
     if args.mode != "run" or not args.output or not args.templates:
         raise ValueError("Expected private output and templates")
-    groups = home.schedule()
-    folder = gate.ROOT / "receipts" / gate.fingerprint(FAMILY, actual, frozen)
+    groups = home.schedule(campaign=campaign)
+    folder = gate.ROOT / "receipts" / gate.fingerprint(family, actual, frozen)
     unused(folder, gate)
     pins = gate.load(args.templates)
     seen = set()
-    wire = home_wire.Wire(args.output / "wire")
+    wire = home_wire.Wire(
+        args.output / "wire",
+        order=tuple(k for g in groups for k, _ in g) if campaign else None,
+    )
     captures = []
     with ExitStack() as stack:
         stack.enter_context(wire.observe())
@@ -208,7 +236,9 @@ def execute(args):
         def open_one(i, local):
             path = args.output / f"group-{i:02}"
             return local.enter_context(
-                home_lab.open_group(pins, args.bundle, path, groups[i], seen)
+                home_lab.open_group(
+                    pins, args.bundle, path, groups[i], seen, campaign=campaign
+                )
             ), path
 
         def construct():
@@ -226,31 +256,34 @@ def execute(args):
                 sends=sum(map(len, groups)),
                 app_clone=1,
                 readonly_core=1,
+                **({"pages": len(session[0].record["sources"])} if campaign else {}),
                 browser_ready=1,
                 empty_thread=1,
             )
 
         ready = []
         with gate.experiment(
-            FAMILY, args.plan, EVIDENCE, actual, frozen, construct=construct
+            family, args.plan, evidence, actual, frozen, construct=construct
         ) as receipt:
             verified = gate.load(receipt)
             if (
                 verified["status"] != "verified"
-                or verified["family"] != FAMILY
+                or verified["family"] != family
                 or verified["actual"] != actual
                 or verified["frozen"] != frozen
                 or verified["plan"] != plan
-                or identity(gate, args.bundle) != (actual, frozen)
+                or identity(gate, args.bundle, campaign=campaign) != (actual, frozen)
             ):
                 raise ValueError("Unverified worker")
             save(args.output, "verified", dict(id=receipt.stem, receipt=verified))
             for i, group in enumerate(groups):
                 with first if i == 0 else ExitStack() as local:
                     session, path = ready.pop() if i == 0 else open_one(i, local)
-                    captures.append(capture(session, path, group, wire))
+                    captures.append(
+                        capture(session, path, group, wire, campaign=campaign)
+                    )
                 print("Closed", i, flush=True)
-            records, vetoes = home.project(captures)
+            records, vetoes = home.project(captures, campaign=campaign)
             save(args.output, "records", records)
             save(args.output, "delivery-vetoes", vetoes)
             stack.close()
@@ -259,6 +292,7 @@ def execute(args):
 if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser()
+    parser.add_argument("--campaign", action="store_true")
     parser.add_argument("mode", choices=("prepare", "check", "run"))
     for key in ("bundle", "plan", "templates", "output"):
         parser.add_argument("--" + key, type=Path, required=key in ("bundle", "plan"))

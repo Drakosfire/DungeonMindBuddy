@@ -65,8 +65,8 @@ def seed(app, core, reader):
 
 
 @contextmanager
-def open_group(pins, bundle, directory, group, seen):
-    schedule = steps(group)
+def open_group(pins, bundle, directory, group, seen, *, campaign=False):
+    schedule = steps(group, campaign=campaign)
     owner, reader = templates(pins)
     admin = owner._replace(path="/postgres").geturl()
     root = directory.with_name(directory.name + "-data")
@@ -100,6 +100,13 @@ def open_group(pins, bundle, directory, group, seen):
             )
         )
         record = seed(app, core, reader._replace(path="/" + core["database"]).geturl())
+        if campaign:
+            from evals.families import campaign_pages
+
+            record.update(
+                sources=campaign_pages.populate(app, record["world"]),
+                source_text=campaign_pages.sources(),
+            )
         session = stack.enter_context(
             mount.browser(
                 bundle,
@@ -121,4 +128,8 @@ def open_group(pins, bundle, directory, group, seen):
         seen.add(key)
         session[0].journal = journal.install(app)
         immutable_save(directory, "fixture", dict(record=record, app=app, core=core))
+        if campaign:
+            campaign_pages.verify(record["world"], record["sources"])
         yield session
+        if campaign:
+            campaign_pages.verify(record["world"], record["sources"])

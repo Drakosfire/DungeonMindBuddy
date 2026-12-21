@@ -508,7 +508,8 @@ def test_home_registration_contract():
         gate.verify_measurements(gate.requirements(record, actual), dict(groups=18))
 
 
-def test_home_synthetic_turns(tmp_path, monkeypatch):
+@pytest.mark.parametrize("campaign", [False, True], ids=["creative", "campaign"])
+def test_home_synthetic_turns(tmp_path, monkeypatch, campaign):
     """Real worker, UI and reload, synthetic provider transports only."""
     import os
     from pathlib import Path
@@ -516,12 +517,13 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
     import httpx2
     from evals.creative_partner import home_run as runner
 
-    if not os.getenv("B01_TEST_TEMPLATES"):
+    prefix = "B02" if campaign else "B01"
+    if not os.getenv(prefix + "_TEST_TEMPLATES"):
         pytest.skip("requires isolated Home lab")
     for name in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY"):
         monkeypatch.setenv(name, "synthetic-not-secret")
-    monkeypatch.setenv(runner.home_lab.APP_DSN, os.environ["B01_TEST_OWNER"])
-    monkeypatch.setenv(runner.home_lab.CORE_DSN, os.environ["B01_TEST_READER"])
+    monkeypatch.setenv(runner.home_lab.APP_DSN, os.environ[prefix + "_TEST_OWNER"])
+    monkeypatch.setenv(runner.home_lab.CORE_DSN, os.environ[prefix + "_TEST_READER"])
 
     async def decision(_, request):
         questions = json.loads(request.content)["questions"]
@@ -550,7 +552,10 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
             ),
         )
 
+    interrupt = campaign
+
     async def writer(_, request):
+        nonlocal interrupt
         text = json.dumps(
             dict(
                 schema="dmb_surface_evidence_answer_v8",
@@ -561,6 +566,9 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
                 requested_detail_gaps=[],
             )
         )
+        if interrupt:
+            text = "{}"
+            interrupt = False
         item = dict(
             type="message",
             id="msg_writer",
@@ -614,23 +622,51 @@ def test_home_synthetic_turns(tmp_path, monkeypatch):
 
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", decision)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", writer)
-    wire = runner.home_wire.Wire(tmp_path / "wire")
-    group = runner.home.schedule()[-2]
-    root = tmp_path / "story"
+    from evals.creative_partner import home_replay
+
+    groups = runner.home.schedule(campaign=campaign)
+    if not campaign:
+        groups = [groups[-2]]
+    seen = set()
+    captured = []
+    wire = runner.home_wire.Wire(
+        tmp_path / "wire", order=tuple(k for g in groups for k, _ in g)
+    )
     with (
         wire.observe(),
         runner.pi_capture.bind_workers(expected_scheduler=runner.SCHEDULER),
-        runner.home_lab.open_group(
-            json.loads(os.environ["B01_TEST_TEMPLATES"]),
-            Path(os.environ["B01_TEST_BUNDLE"]),
-            root,
-            group,
-            set(),
-        ) as session,
     ):
-        history, events, requests = runner.capture(session, root, group, wire)
-    assert len(history["turns"]) == len(events) == len(requests) == 6
-    assert all(not row["hard"] for row in events)
+        for i, group in enumerate(groups):
+            root = tmp_path / f"group-{i:02}"
+            with runner.home_lab.open_group(
+                json.loads(os.environ[prefix + "_TEST_TEMPLATES"]),
+                Path(os.environ[prefix + "_TEST_BUNDLE"]),
+                root,
+                group,
+                seen,
+                campaign=campaign,
+            ) as session:
+                history, events, requests = runner.capture(
+                    session, root, group, wire, campaign=campaign
+                )
+                captured.append((history, events, requests))
+            assert len(history["turns"]) == len(events) == len(requests) == len(group)
+            if campaign and not i:
+                assert events[0]["hard"] == ["delivery_failure"]
+                assert history["turns"][0]["assistant_text"] is None
+            else:
+                assert all(not row["hard"] for row in events)
+    if campaign:
+        records, vetoes = runner.home.project(captured, campaign=True)
+        runner.save(tmp_path, "records", records)
+        runner.save(tmp_path, "delivery-vetoes", vetoes)
+        result = home_replay.replay(tmp_path, campaign=True)
+        assert result["attempts"] == 9 and result["vetoes"] == {
+            "M01": ["delivery_failure"]
+        }
+        assert records[1]["status"] == "completed"
+        with pytest.raises(ValueError):
+            runner.home.project(captured)
 
 
 def test_home_same_model_wire_order_and_digest():
@@ -663,7 +699,7 @@ def test_home_bad_first_digest_stops_story(tmp_path, monkeypatch):
     mount = SimpleNamespace(journal=SimpleNamespace(capture=lambda path: nullcontext()))
     started = []
 
-    def record(session, root, group):
+    def record(session, root, group, *, campaign=False):
         for key in group:
             with session[0].journal.capture(root / key):
                 started.append(key)
