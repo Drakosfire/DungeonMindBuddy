@@ -230,6 +230,12 @@ def specification(frozen):
     return actual, plan
 
 
+def check_counts(gate, actual, counts):
+    record = gate.load(gate.ROOT / "catalog.json")[FAMILY]
+    gate.verify_measurements(gate.requirements(record, actual), counts)
+    return counts
+
+
 def execute(mode, run, plan_path, out):
     gate = admission.policy()
     frozen, jobs = inspect(gate, run)
@@ -257,7 +263,7 @@ def execute(mode, run, plan_path, out):
         construct=construct,
     ) as receipt:
         if not live:
-            print(construct())
+            print(check_counts(gate, actual, construct()))
             return
         verified = gate.load(receipt)
         if (

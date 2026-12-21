@@ -73,3 +73,20 @@ def test_no_unbound_history():
     )
     with pytest.raises(ValueError):
         a.present(p, "B09", [])
+
+
+def test_check_mode_requires_registered_metrics(tmp_path):
+    from types import SimpleNamespace
+
+    def verify(required, counts):
+        if not required <= counts.keys():
+            raise ValueError("Missing metric")
+
+    gate = SimpleNamespace(
+        ROOT=tmp_path,
+        load=lambda path: {a.FAMILY: {}},
+        requirements=lambda record, actual: {"changed_wires"},
+        verify_measurements=verify,
+    )
+    with pytest.raises(ValueError, match="Missing metric"):
+        a.check_counts(gate, {}, {"changed_wire": 4})
