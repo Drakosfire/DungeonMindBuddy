@@ -23,6 +23,8 @@ def build_schema():
                 optional.add('effects')
             if key == 'CombatEncounterDraft':
                 optional.add('pools')
+            if key == 'OngoingEffect':
+                optional.add('stages')
             if key == 'Lifetime':
                 optional.add('stop_after')
             if key == 'EncounterEffects':

@@ -34,6 +34,7 @@ function due(h:History, number:number|null, active: OngoingEffect[], timing: Eff
   const expired = expiredIds(active);
   for (const effect of active) {
     if (expired.has(effect.id)) continue;
+    if(effect.stages&&effect.stages.phase!=='repeat')continue;
     if (timing === 'end' && effect.end_queued_for === turn) continue;
     if (timing === 'round' && effect.round_queued) continue;
     effect.instructions.forEach((step, index) => {

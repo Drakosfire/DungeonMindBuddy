@@ -1,3 +1,6 @@
+import * as playersApi from '../../players/api';
+import {fromFields} from '../../players/importSheet';
+import {playerActor} from '../../players/CombatPlayers';
 import {rollEnemyInitiative} from '../../combat/combatTurn';
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -128,6 +131,37 @@ describe("CombatRosterModule", () => {
       },
     };
   }
+
+  it('commits the live resource and prompts together before resolving the initial save',async()=>{
+    const sheet={pc_id:'p',operation_id:crypto.randomUUID(),revision:1,digest:'a'.repeat(64),
+      created_at:'',sheet:fromFields([{CharacterName:'Pilot','CLASS  LEVEL':'Pilot 6'}])};
+    const initial=record();
+    const pc=playerActor(sheet,'w');
+    initial.draft.entities.push({...pc,order:2});
+    initial.draft.active_turn_entity_id=pc.id;
+    localStorage.setItem(combatSelectionKey(initial.world_id),initial.encounter_id);
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_id,revision,draft)=>({...initial,revision:revision+1,draft}));
+    vi.spyOn(playersApi,'roster').mockResolvedValue({native_world_id:'w',sheets:[sheet]} as playersApi.Catalog);
+    vi.spyOn(playersApi,'companion').mockResolvedValue(null);
+    vi.spyOn(playersApi,'readCharacter').mockResolvedValue({reading:{interpretation:{version:'v',review:'accepted'},
+      evidence:{spans:[{page:1,id:'s',text:'Sleep',locator:{field:'spellName1'}}]}}} as playersApi.SavedReading);
+    vi.spyOn(playersApi,'stagedOffer').mockResolvedValue({name:'Sleep',occurrence:'s',version:'v',sequence:1,remaining:2,
+      pool:{id:'pact',level:3,capacity:2,label:'Pact',refresh:'Rest'},dc:15,save:'Wisdom',rounds:10,initial:'Incapacitated',
+      final:'Unconscious',description:'Choose targets.',guidance:'Check immunity',ends_on_damage:true,concentration:true,repeat:'target.end'});
+    mount(undefined,true);
+    fireEvent.click(await screen.findByLabelText('Open player sheet for Pilot'));
+    fireEvent.click(await screen.findByRole('button',{name:'Sleep'}));
+    fireEvent.click(await screen.findByRole('checkbox',{name:entity.name}));
+    fireEvent.click(screen.getByRole('button',{name:/Cast · Level 3/}));
+    const dialog=await screen.findByRole('dialog',{name:'Ongoing effects'});
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][3].pools?.[0].remaining).toBe(1);
+    expect(save.mock.calls[0][3].effects?.pending[0].actor_id).toBe(entity.id);
+    fireEvent.click(within(dialog).getByText('Failure'));
+    expect(await screen.findByText(/◇ Incapacitated/)).toBeVisible();
+  });
 
   it('resumes the remembered encounter only in its World and skips stale selections', async () => {
     const saved = record();

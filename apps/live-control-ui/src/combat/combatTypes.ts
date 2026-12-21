@@ -104,6 +104,7 @@ export interface CombatEncounterProvenance {
 }
 
 export interface CombatEncounterDraft {
+  pools?: import("./stagedSave").Receipt[];
   effects?: EncounterEffects | null;
   schema: "dmb_combat_encounter_draft_v1";
   title: string;
