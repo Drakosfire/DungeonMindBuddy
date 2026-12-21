@@ -29,17 +29,23 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Priority | Gap | Exit test |
 | --- | --- | --- |
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
-| Next · C1 and C2 together | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Linked summon cleanup covers only part of the request | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
+| Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Later · design needed | Reusable World definitions and reviewed Rules Ingestion mappings | Demonstrate a versioned manual and book-backed definition producing equivalent prompts with citations, GM overrides and safe handling of unsupported mechanics |
 
-### Companion delivery goal · C1 and C2
+### Companion delivery goal · C1 and C2 shipped
 
-Deliver one standard Tracker release for standalone and Play encounters. Any top-level combatant can control creatures. Save a one-level controller link separately from group membership and summon duration. Preserve flat encounters, recovery, and independent combatant identity.
+The standard Tracker supports companions in standalone and Play encounters. Any top-level combatant can control creatures. Save a one-level controller link separately from group membership and summon duration. Preserve flat encounters, recovery, and independent combatant identity.
 
 - **C1.** Add a named companion from a row, create several copies, or attach an existing participant including a creature added through the statblock picker. Collapse compact sub-rows. Edit HP, conditions and notes independently. Duplicate, detach or dismiss without changing siblings.
 - **C2.** Default to consecutive real turns after the controller. Allow independent initiative with a controller reference. Preserve order through sorting and manual moves. Reveal the active companion, resolve its own checks and survive controller defeat. Ending a linked summon queues GM review without deleting creatures.
 - **Exit.** Verify a summoned ally, a second companion and a batch of enemy minions. Check save, reload, turn boundaries, linked dismissal and independent removal. Review the release and test signed in using disposable data only.
 - **Later · C3.** Persistent character associations, automatic preparation and reuse across sessions remain in #7678. Manual turn profiles, permissions, rule execution and permanent graph writes are outside this release.
+
+**How to use it.** Right-click the controller or open its turn and HP editor, then choose **Add companion**. Use **Quick create** for 1–20 copies, **Find creature** for a saved or World creature, or **Attach existing** for a participant already present. Choose **Independent initiative** to place a creature separately and enter its score on the roster. Open the companion’s controller marker to change modes or detach. For a new summon, start the source effect first and choose **Summon duration**. Ending the effect offers a review. Dismiss only after resolving other active effects involving that creature.
+
+**Release evidence.** [Contract #8206](https://github.com/Drakosfire/DungeonMindBuddy/pull/8206), [roster #8208](https://github.com/Drakosfire/DungeonMindBuddy/pull/8208) and [turns #8209](https://github.com/Drakosfire/DungeonMindBuddy/pull/8209) shipped together in [#8211](https://github.com/Drakosfire/DungeonMindBuddy/pull/8211). [Image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50724596533) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50724883181) confirmed 3538f329aef1. Use forward recovery after saving companion links.
+
+Signed-in standalone verification covered six enemy avatars, distinct HP through reload, automatic reveal on turn entry, detachment through reload, an allied summon linked to concentration, explicit dismissal and an independent sprite retaining initiative 19. The disposable roster was restored at revision 40. Standard roster tests cover sorting, moving, attachment, controller defeat and a follower save. Live Play was not separately exercised. On the release head 102 focused server cases and 640 frontend cases passed, plus three mechanics display cases with the cold-load retry isolated. The broader local run lacked an assigned CI database for 48 setup cases.
 
 ### Fictional time in play
 
