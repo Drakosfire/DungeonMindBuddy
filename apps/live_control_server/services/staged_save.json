@@ -1,0 +1,20 @@
+{
+  "schema": "staged-save.v1",
+  "source": "bb82d30895cd1da116dfb94d6bee210805888516be79b8247a625d16f29621ff",
+  "pages": [154, 159, 317],
+  "name": "Sleep",
+  "reference": "PHB-2024 317",
+  "grant": "Archfey Spells (Always Prepared)",
+  "requires": {"spellCastingClass0":"Warlock","spellHeader3":"=== 3rd LEVEL ===","spellSlotHeader3":"2 Pact OO"},
+  "dc": {"field":"spellSaveDC0","scope":"page","minimum":1,"maximum":100},
+  "pool": {"id":"pact","label":"Pact Magic","capacity":2,"level":3,"refresh":"Short or long rest"},
+  "description": "Choose creatures in a 5-foot-radius sphere within 60 feet. A failed Wisdom save incapacitates a target. If it fails again at the end of its next turn, it falls unconscious.",
+  "guidance": "Creatures that never sleep or are immune to Exhaustion automatically succeed. Damage or an action to shake a target within 5 feet wakes it.",
+  "save": "Wisdom",
+  "initial": "Incapacitated",
+  "final": "Unconscious",
+  "repeat": "target.end",
+  "rounds": 10,
+  "concentration": true,
+  "ends_on_damage": true
+}

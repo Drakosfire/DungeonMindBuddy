@@ -105,6 +105,7 @@ export function validManualDraft(record:ManualCombatRecord, draft:ManualCombatDr
 }
 function validLinks(draft:AnyCombatDraft) {
   if(draft.schema!=='dmb_combat_encounter_draft_v1')return true;
+  if(draft.pools&&new Set(draft.pools.map(r=>JSON.stringify([r.native,r.pc,r.pool]))).size!==draft.pools.length)return false;
   const roots=new Set(draft.entities.filter(actor=>!actor.companion).map(actor=>actor.id));
   return new Set(draft.entities.map(actor=>actor.id)).size===draft.entities.length &&
     draft.entities.every(actor=>!actor.companion_card||(actor.source==="manual"&&!actor.player_sheet&&!actor.mechanics_snapshot&&!actor.world_identity))&&

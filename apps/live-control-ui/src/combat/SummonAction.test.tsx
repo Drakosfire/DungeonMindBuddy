@@ -130,3 +130,78 @@ it('never offers the action on another occurrence or on Hex',async()=>{
   expect(await screen.findByText(/^Rules .*Multiple editions/)).toBeTruthy();
   expect(screen.queryByText('Summon')).toBeNull();
 });
+
+import {applyPool,type SaveCard} from './stagedSave';
+import {damageCheck,resolvePrompt} from './effectResolution';
+import {prepareTurn} from './effectTiming';
+const staged:SaveCard={name:'Sleep',occurrence:'sleep',version:offer.version,sequence:0,remaining:null,
+  pool:{id:'pact',label:'Pact Magic',capacity:2,level:3,refresh:'Short or long rest'},
+  rounds:10,dc:15,save:'Wisdom',concentration:true,initial:'Incapacitated',final:'Unconscious',
+  ends_on_damage:true,repeat:'target.end',guidance:'Check immunity',description:'Choose creatures.'};
+const foe={...actor,id:'foe',order:2,name:'Creature',player_sheet:null};
+const scene={...draft,entities:[actor,foe]};
+function decide(d:CombatEncounterDraft,result:'failure'|'success'){
+  return resolvePrompt(d,d.effects!.pending[0].id,{result});
+}
+function advance(d:CombatEncounterDraft){
+  return effectBoundary(d,stepCombatTurn(d,'next'));
+}
+it('spends once for many targets, resolves separate saves and wakes only the damaged target',()=>{
+  const cast=applyPool(scene,actor,staged,'cast',2,['foe',actor.id]);
+  expect(cast.pools?.[0].remaining).toBe(1);
+  expect(cast.effects?.pending).toHaveLength(2);
+  expect(isCombatRecoveryDraft(JSON.parse(JSON.stringify(cast)))).toBe(true);
+  const malformed=structuredClone(cast);
+  malformed.effects!.active[1].owner_id=null;
+  expect(isCombatRecoveryDraft(malformed)).toBe(false);
+  expect(isCombatRecoveryDraft({...cast,pools:[...cast.pools!,...cast.pools!]})).toBe(false);
+  expect(prepareTurn(cast,stepCombatTurn(cast,'next'))).toBe(cast);
+  const failed=decide(decide(cast,'failure'),'failure');
+  expect(failed.effects?.active.map(e=>e.name)).toEqual(['Sleep','Incapacitated','Incapacitated']);
+  const next=advance(failed);
+  expect(next.effects?.pending).toHaveLength(0);
+  const held=prepareTurn(next,stepCombatTurn(next,'next'))!;
+  expect(held.effects?.pending.map(p=>p.actor_id)).toEqual(['foe']);
+  const asleep=decide(held,'failure');
+  expect(asleep.effects?.active[1].name).toBe('Unconscious');
+  const awake=damageCheck(asleep,'foe',1);
+  expect(awake.effects?.active.map(e=>e.name)).toEqual(['Sleep','Incapacitated']);
+  const back=advance(awake);
+  const repeat=prepareTurn(back,stepCombatTurn(back,'next'))!;
+  expect(repeat.effects?.pending[0].actor_id).toBe(actor.id);
+  expect(decide(repeat,'success').effects?.active).toHaveLength(0);
+  expect(awake.pools).toEqual(cast.pools);
+});
+it('handles automatic success, concentration replacement, lost focus, waking and expiry',()=>{
+  const initial=applyPool(scene,actor,staged,'cast',1,['foe']);
+  expect(decide(initial,'success').effects?.active).toHaveLength(0);
+  expect(()=>applyPool(scene,actor,staged,'cast',0,['foe'])).toThrow();
+  const failed=decide(initial,'failure');
+  expect(()=>applyPool(failed,actor,staged,'cast',2,['foe'])).toThrow(/concentration/);
+  expect(decide(damageCheck(failed,actor.id,8),'failure').effects?.active).toHaveLength(0);
+  expect(endEffect(failed,failed.effects!.active[1].id).effects?.active).toHaveLength(0);
+  const asleep=decide(advance(advance(failed)),'failure');
+  expect(asleep.effects?.active[1].name).toBe('Unconscious');
+  let current=asleep;
+  for(let i=0;i<18;i++)current=advance(current);
+  expect(current.effects?.active).toHaveLength(0);
+  expect(current.effects?.pending).toHaveLength(0);
+  expect(current.pools?.[0].remaining).toBe(0);
+});
+it('casts from the accepted occurrence only after selecting targets and a starting count',async()=>{
+  vi.spyOn(api,'roster').mockResolvedValue({sheets:[record],native_world_id:'w'} as api.Catalog);
+  vi.spyOn(api,'companion').mockResolvedValue(null);
+  vi.spyOn(api,'stagedOffer').mockResolvedValue(staged);
+  vi.spyOn(api,'readCharacter').mockResolvedValue({reading:{interpretation:{version:offer.version,review:'accepted'},
+    evidence:{spans:[{page:1,id:'sleep',text:'Sleep',locator:{field:'spellName1'}}]}}} as api.SavedReading);
+  const spend=vi.fn(async()=>{}),close=vi.fn();
+  render(<CombatPlayerSheet world="test" pin={actor.player_sheet!} actor={actor} draft={scene} spend={spend} close={close}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Sleep'}));
+  const submit=await screen.findByRole('button',{name:/Cast · Level 3/});
+  expect(submit).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Creature'));
+  fireEvent.change(screen.getByLabelText(/Slots left before casting/),{target:{value:'2'}});
+  fireEvent.click(submit);
+  await waitFor(()=>expect(close).toHaveBeenCalledTimes(1));
+  expect(spend).toHaveBeenCalledWith(scene,expect.objectContaining({pools:[expect.objectContaining({remaining:1})]}),true);
+});
