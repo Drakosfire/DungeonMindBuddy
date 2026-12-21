@@ -89,7 +89,11 @@ class Position:
         )
 
         if (
-            history["active_conversation_id"] != self.conversation
+            history["world_id"] != WORLD
+            or history["conversation_state"] != "active"
+            or history["conversation_id"] != self.conversation
+            or history["active_conversation_id"] != self.conversation
+            or history.get("next_before_sequence") is not None
             or type(history["pointer_revision"]) is not int
             or history["pointer_revision"] != self.pointer
             or history["turns"] != []

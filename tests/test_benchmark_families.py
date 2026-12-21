@@ -547,7 +547,12 @@ def b03_send(monkeypatch):
     def schedule(route):
         pos = routes.Position(route, "Q01", *(str(uuid4()) for _ in range(3)), 5)
         history = dict(
-            active_conversation_id=pos.conversation, pointer_revision=5, turns=[]
+            world_id="elderwyld",
+            conversation_state="active",
+            conversation_id=pos.conversation,
+            active_conversation_id=pos.conversation,
+            pointer_revision=5,
+            turns=[],
         )
         return pos, cases, history, pos.request(cases)
 
@@ -589,6 +594,10 @@ def test_b03_world_positions(b03_send, route):
         with pytest.raises(ValueError, match="Send"):
             pos.validate_send(cases, history, changed)
     for drift in [
+        dict(world_id="other"),
+        dict(conversation_state="absent"),
+        dict(conversation_id=pos.client),
+        dict(next_before_sequence=1),
         dict(turns=[{}]),
         dict(pointer_revision=6),
         dict(active_conversation_id=pos.client),
