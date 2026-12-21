@@ -1,0 +1,91 @@
+# Mechanical ticks in fictional time
+
+**Proposed · 20 December 2026** · [Combat delivery goal](../Roadmaps/ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal)
+
+A GM should see exactly when the first check will happen before adding an effect. A routine Add takes one click after entering the name. Correcting the past takes one extra disclosure. Advancing a turn never waits for graph retrieval, AI or a rules service.
+
+## Where time lives
+
+Keep the [three clocks](EXPLORATION-tick-ledger-and-temporal-adjudication.md) distinct. A mechanical tick marks a meaningful occurrence in fiction. A save revision orders edits. A scene or beat locates play. A single edit can record several past moments. Saving, sorting, opening a panel and changing narrative position emit zero mechanical ticks.
+
+Buddy owns local fictional positions and GM decisions. WorldKeeper carries typed temporal scopes. The [current domain](../Contracts/vnext/dungeonbuddy_world_domain_contract_v2.json) registers fictional_anchor_v1. [Recap placement](../../apps/live_control_server/services/native_recap_preparation.py) accepts only session bounds, and [chronology](../../apps/live-control-ui/src/nativeGraphDemo/graphChronologyModel.ts) reads that shape. Preserve those readers, existing episode references and assertion identities.
+
+Propose a sibling domain reference `dungeonbuddy.time:mechanical_anchor_v1` in the next Buddy domain revision. Extend the [runtime descriptor](../../src/graph_memory/vnext/domain_runtime.py) and pinned contract together. Check admission and existing World compatibility before publishing. Leave wall-clock validity fields empty. A session link is optional context, never a fabricated date.
+
+| Scope payload | Meaning |
+| --- | --- |
+| stream_id, start, kind = point | One event at a position in a single runtime |
+| stream_id, start, kind = interval, stop? | True from start up to but excluding stop. Omitted stop means open |
+| parent? | Reference to a known campaign timeline placement, subject to access checks |
+
+A position references a stable tick ID plus an optional ordered insertion after it. Use a stable insertion ID and persisted local order for multiple corrections in one gap. Publish enough ordering data to compare positions without fetching the live roster. Reject reversed bounds and unrelated streams. Never compare independent encounters by round number. Standalone encounters can acquire a parent later.
+
+## Shared contracts, version 1
+
+| Record | Required meaning |
+| --- | --- |
+| Tick | stream_id, tick_id, ordered position, kind, cause_id, optional subject_id and typed context. One stream per run of an encounter, including fresh runs of the same template |
+| Effect instance | Stable instance ID, definition ID and version, effective interval, optional source, recipient IDs, optional parent effect, recording revision and provenance. Snapshot the chosen instructions and GM overrides |
+| Subscription | Stable step ID, tick kind, subject selector, recipients, first occurrence policy, response mode, instruction and termination scope |
+| Occurrence | Keyed by stream, effect instance, step, tick and recipient. Persist status and any decision, resulting changes and recording revision together |
+
+The producer assigns identity once per logical event. Retrying a cause reuses its tick IDs by kind and ordinal. Distinct damage events stay distinct. Position order comes from the recorded sequence, never the clock, initiative rank or display name. A correction inserts a position without renumbering keys. Preserve both effective position and recording revision.
+
+Combat supplies turn ID, actor ID and optional round ID. A repeated turn by the same actor gets a new turn ID. Other consumers can define their own context and namespaced kinds without inventing turns.
+
+| Initial kind | Producer and matching rule |
+| --- | --- |
+| effect.applied | Once per activation. Only the new instance's application steps match |
+| turn.start | Once upon entering a real turn |
+| turn.end | Once when requesting departure, while the actor is still active |
+| round.end | After departure decisions, before duration expiry and the next start. Explicit GM close for roundless play |
+
+For turn ticks, match each affected actor to itself, source to all selected recipients, or every turn to all selected recipients. Round and application steps run once per recipient. Deduplicate recipients by ID. Keep damage-triggered concentration on its existing explicit event path with the same blocking queue. HP edits produce no check.
+
+Response modes are passive display, optional action, advisory reminder and required decision. Only unresolved required decisions block. Preserve existing prompts requiring acknowledgement as required on import. Allow configured check, damage, healing or acknowledgement. Default success has no termination unless configured. Distinguish releasing one recipient from ending the entire linked effect. Preserve existing whole-effect success, concentration loss and dependent cleanup. Plain Grappled carries no inferred save.
+
+### Example binding
+
+Illustrative IDs are local to one stream. The instance binds the Hybrid as source and Caelynn as recipient. The tick below comes from the recorded history, even if the GM creates the subscription later.
+
+```json
+{
+  "version": 1,
+  "tick": {"stream_id":"bath-run","tick_id":"t71","position":71,"cause_id":"advance-35","kind":"turn.start","subject_id":"caelynn","context":{"round_id":"r7","turn_id":"c7"}},
+  "instance": {"id":"g1","definition_id":"gm-grapple","version":1,"source":"hybrid","recipients":["caelynn"],"effective":{"stream_id":"bath-run","kind":"interval","start":{"tick_id":"t64","position":64,"after":"application-g1","order":1}},"recorded_revision":90,"provenance":"manual"},
+  "subscription": {"step_id":"escape","kind":"turn.start","selector":"affected","recipients":"matching","first":"next_match","mode":"required","instruction":"save","on_success":"end_instance"},
+  "occurrence": {"key":["bath-run","g1","escape","t71","caelynn"],"status":"pending","recorded_revision":90}
+}
+```
+
+A required occurrence moves from pending to resolved, skipped or cancelled. Historical assumption is a separate terminal status. A second submission against a terminal key cannot mutate resources. Changing instructions preserves past receipts and starts a new step version with its own ID.
+
+## Fast path and recovery
+
+1. Index active steps by kind and subject. Evaluate only matching buckets in stable application, step and recipient order. Match only inside the effective interval. Default to the first matching tick at or after activation. “Also check now” adds one application occurrence without shifting recurrence or doubling an application step.
+2. Prepare turn end, drain required work, then prepare round close if wrapping. Drain again, decrement configured round counters once, expire effects, enter the next turn and evaluate start. A round counter counts closes, including the current round. Preview that expiry. Never infer seconds per round.
+3. Hold departure on any required work, including follow-up concentration. Dismissal preserves the count. Recheck eligibility after each decision. Cancel outstanding work invalidated by termination. Preserve the shipped explicit Next turn after resolution. Never repeat a completed phase. If a new end step is added during a hold, reconcile it against that open boundary once.
+4. Commit phase, keys, pending work, resources and receipts in one encounter change using existing save and conflict handling. Reject stale decisions. Recover interrupted saves before retry. Back and replay reuse recorded positions. Undo restores the whole change. A new run clears prior execution markers. Disable unsupported definitions with an explanation, preserving readable evidence.
+
+Keep the live path local. Persist compact boundary history separately from the bounded recent display list. Keep deduplication evidence across compaction. Respect existing size and prompt limits. Reject overflow before partial application. If historical positions are unavailable, show the known range and offer a GM-attested starting state. Never extrapolate missed checks from today's initiative order.
+
+## Caelynn at the table
+
+Example uses a GM-configured required start save with success ending Grappled. The Hybrid is the source. Caelynn is the recipient. The initiating row defaults the recipient. Source and parent effect are separate choices.
+
+| Added halfway through Caelynn's R7 turn | Preview and result |
+| --- | --- |
+| Began now | Active now. First save at Caelynn's next turn start. Offer “Also check now” |
+| End trigger instead | First save at this turn's end |
+| Began on Hybrid's R6 turn | One missed R7 start. Resolve now, record an actual outcome or skip |
+| Began on Hybrid's R4 turn, after Caelynn | Recorded starts R5, R6 and R7. Show “3 missed · Assume still active · Review 3” |
+
+Hide history under **Began now**. Offer recent turns, then earlier positions. Preview counts without writes. Assume still active acknowledges R5 and R6 as historical assumptions, preserving R7 as due. Never fabricate failed rolls. Review walks occurrences in order, supports recorded outcomes and explicit skips, and stops at the first terminating result. If already expired, show the historical interval without reviving it. Require explicit adjudication for uncertain dependencies. Never replay previous actions or automatically charge historical damage. A cancelled preview changes nothing.
+
+## Graph projection and future rules
+
+After durable save, project an application event, a scoped relationship and any closing event through Buddy's governed graph write path. Use stable stream, instance and occurrence references for retry and supersession. A corrected interval supersedes the open assertion with traceable evidence. Preserve previous evidence and visibility. Resolve roster IDs through verified World bindings only. Unbound or unapproved material stays local. Projection failure is retryable and cannot stall play. Never publish every cursor move as campaign lore.
+
+For Caelynn, link the Hybrid's application to the Grappled instance and recipient. A successful R7 escape closes the interval at that decision. A query immediately before escape returns active, one at escape returns inactive. The GM's later recording time remains discoverable.
+
+Manual, World and future reviewed rules definitions use the same subscription schema. Capture book, edition, passage, definition version and overrides when available. Retrieval annotations alone cannot execute. Defer cross-stream conversion, autonomous rules promotion and other time consumers.
