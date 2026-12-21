@@ -189,3 +189,11 @@ grants, caster context, printed details and citation. Use the reading for
 that revision. Keep manually entered spell text accessible when evidence
 is absent. Reuse the same disclosure in Combat and on creature statblocks.
 Keep inspection separate from casting authority. See the [Combat milestone](../Roadmaps/ROADMAP-combat.md#rb6-and-rb7--inspect-every-spell-in-place).
+
+### Spellbook · Explain each occurrence
+
+Expand one spell in place on parchment. Lead with its effect, then the
+verified grant and printed casting facts. Keep the exact sheet and book
+references under Rules & sources. Preserve repeats and source uncertainty.
+Use the shared disclosure in Combat and creature references, with no new
+casting authority or model call. Verify narrow layouts and reduced motion.
