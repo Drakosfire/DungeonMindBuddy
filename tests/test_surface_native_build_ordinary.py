@@ -157,8 +157,17 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         lane, tmp_path, monkeypatch, entry_refusal, *, anchored_question=None, editor_snapshot=False):
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
-    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn, pi_world_loop
 
+    events_seen = []
+    exchange = pi_world_loop._Worker.exchange
+
+    def record(worker, payload, *args, **kwargs):
+        reply = exchange(worker, payload, *args, **kwargs)
+        events_seen.append((worker, reply))
+        return reply
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", record)
     traces = []
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
@@ -232,6 +241,8 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
             assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
+    assert [event for _, event in events_seen] == ["document", "document_work", "revision_write", "complete"]
+    assert len({worker for worker, _ in events_seen}) == 1
     writer_wire = case.writer.calls[0].content.decode()
     if editor_snapshot:
         assert 'An unsaved orchid possibility.' in writer_wire
@@ -987,12 +998,26 @@ def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(applicat
 
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
+    from apps.live_control_server.services import pi_world_loop
+
+    terminals = []
+    reply = pi_world_loop._Worker.reply
+
+    def record(worker, result, expected, *args):
+        event = reply(worker, result, expected, *args)
+        if event == "complete":
+            terminals.append(result)
+        return event
+
+    monkeypatch.setattr(pi_world_loop._Worker, "reply", record)
     request = ("Insert a reference to the selected object on the separate Lanterns page."
                if disposition == "different_page"
                else "Insert a reference to the selected object after the orchid paragraph in East.")
     _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True, contextual="unique",
                 message=request,
                 graph_reference=disposition, read_optional_page=True)
+    if disposition in ("ready", "wrong_kind"):
+        assert terminals == ["committed" if disposition == "ready" else "question"]
 
 
 @pytest.mark.parametrize(("message", "disposition"), [
