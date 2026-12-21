@@ -103,10 +103,16 @@ export function validManualDraft(record:ManualCombatRecord, draft:ManualCombatDr
   }
   return validEffectState(draft) && draft.title===draft.title.trim();
 }
+function validLinks(draft:AnyCombatDraft) {
+  if(draft.schema!=='dmb_combat_encounter_draft_v1')return true;
+  const roots=new Set(draft.entities.filter(actor=>!actor.companion).map(actor=>actor.id));
+  return new Set(draft.entities.map(actor=>actor.id)).size===draft.entities.length &&
+    draft.entities.every(actor=>!actor.companion||roots.has(actor.companion.controller_id));
+}
 export const isCombatRecoveryRecord = (value: unknown) => valid(value, root)
-  && validEffectState((value as AnyCombatRecord).draft)
+  && validLinks((value as AnyCombatRecord).draft) && validEffectState((value as AnyCombatRecord).draft)
   && (!object(value)||!object(value.ruleset)||value.ruleset.schema!=='dmb_combat_profile_v2'
     || validManualDraft(value as unknown as ManualCombatRecord,(value as unknown as ManualCombatRecord).draft));
-export const isCombatRecoveryDraft = (value: unknown) => valid(value, {anyOf:[{$ref:'#/$defs/CombatEncounterDraft'},{$ref:'#/$defs/ManualEncounterDraft'}]}) && validEffectState(value as AnyCombatDraft);
+export const isCombatRecoveryDraft = (value: unknown) => valid(value, {anyOf:[{$ref:'#/$defs/CombatEncounterDraft'},{$ref:'#/$defs/ManualEncounterDraft'}]}) && validLinks(value as AnyCombatDraft) && validEffectState(value as AnyCombatDraft);
 
 export const isEffectShape = (value: unknown) => valid(value, {$ref:'#/$defs/EncounterEffects'});
