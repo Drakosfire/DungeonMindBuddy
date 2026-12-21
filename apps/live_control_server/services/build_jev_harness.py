@@ -240,6 +240,10 @@ class BuildJevHarness:
             return AgentBuildGraphTurnResponseV1.model_validate(payload)
 
     def execute(self, adapter):
+        with ExitStack() as stack:
+            return self._execute(adapter, stack)
+
+    def _execute(self, adapter, stack):
         self.calls, self.timings, self._inflight = [], [], {}
         self.output_limit_exceeded = False
         self.adapter = adapter
@@ -279,15 +283,36 @@ class BuildJevHarness:
                 adapter.last_provider_attempt_id = driver.selection.controller_attempt_id
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
+            from .conversation_opening import dispatch as dispatch_capability, registered_actions, selected
+            from .pi_world_loop import document_invocation
+
+            dialogue = list(dialogue_messages(history))
+            if driver._native:
+                reviewed = driver.reviewed_binding is not None
+                admission = driver.selection if reviewed else driver._selection_intent
+                menu = [driver.operation] if reviewed else list(next(
+                    q.options for q in admission.questions if q.name == "requested_work"
+                ))
+                driver.document = stack.enter_context(document_invocation(
+                    dialogue=dialogue, question=adapter.request.message, menu=menu,
+                    actions=[] if reviewed else registered_actions(adapter, menu),
+                    basis=digest(admission.model_dump(mode="json")), trace=getattr(adapter, "trace", None)))
+                if reviewed:
+                    driver.document.select(driver.operation, admission)
             if driver._selection_intent is not None:
                 opening = self._opening_decision(adapter, driver)
                 if opening is not None:
-                    from application_state.agent_conversation.dialogue_projection import dialogue_messages
-                    from .conversation_opening import dispatch as dispatch_capability
-                    return dispatch_capability(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
-                                                self.calls, self.decision_transport)
+                    from application_state.agent_conversation.surface_action_catalog import opening_choice
+
+                    def invoke(event, **options):
+                        return dispatch_capability(adapter, event, dialogue, self.calls, self.decision_transport, **options)
+
+                    work = opening_choice(opening)
+                    return driver.document.select(work, opening, owner=selected(opening, work=work), invoke=invoke)
+            if driver._native and driver.document.binding is None:
+                driver.document.select(driver.selection.requested_work, driver.selection)
             if adapter.turn is not None and adapter.turn.status == "completed":
-                return adapter.turn
+                return driver.document.settle(driver.document_outcome, adapter.turn)
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
                 from application_state.errors import ApplicationStateError
                 from . import hosted_auth
@@ -318,7 +343,7 @@ class BuildJevHarness:
                         world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
                         expected_revision=turn.revision, owner=owner, asset_owner=asset_owner, admit=admit,
                     )
-                    return adapter.turn
+                    return driver.document.settle("committed", adapter.turn)
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="build_generated_image_conflict", status_code=exc.status_code,
@@ -345,7 +370,7 @@ class BuildJevHarness:
                         expected_revision=turn.revision, **driver.image_move_opening_proof,
                         admit=admit_image_move,
                     )
-                    return adapter.turn
+                    return driver.document.settle("committed", adapter.turn)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_image_move_conflict", status_code=409) from exc
             if getattr(driver.selection, "typed_graph_reference", None) == "place_existing_reference":
@@ -362,7 +387,7 @@ class BuildJevHarness:
                     )
                     reference_driver = BuildGraphReferenceDriver(adapter, nomination)
                     asyncio.run(self._decide(adapter, reference_driver))
-                    return reference_driver.completed
+                    return driver.document.settle("committed", reference_driver.completed)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_graph_reference_conflict", status_code=409) from exc
             capability = adapter.request.build_write_capability
@@ -701,7 +726,8 @@ class BuildJevHarness:
                 return await writer.deliver(transport=self.writer_transport)
 
             return asyncio.run(run_conversation(retrieval, adapter=adapter, dialogue=dialogue, write=write,
-                                              transport=self.decision_transport, observe_round=observe))
+                                              transport=self.decision_transport, observe_round=observe,
+                                              document=getattr(work_driver, "document", None)))
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
@@ -865,10 +891,12 @@ class BuildJevHarness:
                     raise ValueError("Build source handling requires its saved intent")
                 if selected(intent):
                     return intent
+                driver.document.select(intent.requested_work, intent)
                 from application_state.agent_conversation.revision_replay import recalled
                 if recalled(intent):
                     from .revision_selection import complete_replay
                     complete_replay(adapter)
+                    driver.document_outcome = "replayed"
                     return
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
@@ -885,6 +913,7 @@ class BuildJevHarness:
                         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
                             "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
                         ))
+                        driver.document_outcome = "committed"
                         return
                 if intent.discussion_scope == "unresolved":
                     from .agent_turn_service import AgentTurnServiceError

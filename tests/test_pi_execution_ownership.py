@@ -24,7 +24,8 @@ BOUNDARIES = {
     "services/play_jev_harness._Discussion.execute": "run_conversation",
     "services/play_jev_harness._Discussion.execute.invoke": "conversation_opening.dispatch",
     # Temporary specialist entries. See DESIGN-pi-execution-ownership.md.
-    "services/build_jev_harness.BuildJevHarness.execute": "_opening_decision conversation_opening.dispatch",
+    "services/build_jev_harness.BuildJevHarness._execute": "_opening_decision document_invocation",
+    "services/build_jev_harness.BuildJevHarness._execute.invoke": "conversation_opening.dispatch",
     "services/build_jev_harness.BuildJevHarness._native_completion": "run_conversation",
     "services/plan_jev_harness.PlanJevHarness._execute": "requested_work requested_work _run_decision document_invocation resolve_document_target",
     "services/plan_jev_harness.PlanJevHarness._execute.invoke": "conversation_opening.dispatch",

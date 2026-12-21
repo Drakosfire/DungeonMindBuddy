@@ -157,8 +157,17 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         lane, tmp_path, monkeypatch, entry_refusal, *, anchored_question=None, editor_snapshot=False):
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
-    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn, pi_world_loop
 
+    events_seen = []
+    exchange = pi_world_loop._Worker.exchange
+
+    def record(worker, payload, *args, **kwargs):
+        reply = exchange(worker, payload, *args, **kwargs)
+        events_seen.append((worker, reply))
+        return reply
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", record)
     traces = []
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
@@ -232,6 +241,8 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
             assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
+    assert [event for _, event in events_seen] == ["document", "document_work", "revision_write", "complete"]
+    assert len({worker for worker, _ in events_seen}) == 1
     writer_wire = case.writer.calls[0].content.decode()
     if editor_snapshot:
         assert 'An unsaved orchid possibility.' in writer_wire
