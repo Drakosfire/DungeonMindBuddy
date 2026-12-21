@@ -97,15 +97,21 @@ def blind(captures):
         if len(names) == 2 and randbelow(2):
             names.reverse()
         for case in group:
-            for packet in packets:
+            for reader, packet in enumerate(packets):
                 slots = []
-                for name in names:
+                for slot, name in enumerate(names):
                     sample = verified[name][case]
                     token = token_hex(16)
                     if token in key:
                         raise ValueError("Duplicate anonymous version")
                     slots.append(dict(token=token, **sample))
-                    key[token] = dict(case=case, arm=name, digest=binding(sample))
+                    key[token] = dict(
+                        case=case,
+                        arm=name,
+                        reader=reader,
+                        slot=slot,
+                        digest=binding(sample),
+                    )
                 packet[case] = slots
                 names.reverse()
     return packets, key
