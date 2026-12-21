@@ -212,6 +212,11 @@ test("only the admitted revision can compare, replay or reassess once", () => {
   assert.deepEqual(exchange([opening,answer(1,{work:"read_source",revision:true}),
     answer(2,{observation:"result",offers:[]}),answer(3,resolution),answer(4,"written")]).map(e=>e.event),
     ["world","read","revision","revision_write","complete"]);
+  const comparison = exchange([opening,answer(1,{work:"read_source",revision:true}),
+    answer(2,ballot),answer(3,select),answer(4,{...ballot,observation:"second"}),
+    answer(5,finish),answer(6,resolution),answer(7,"written")]);
+  assert.deepEqual(comparison.map(e=>e.event),
+    ["world","read","choose","read","choose","revision","revision_write","complete"]);
 });
 
 test("World rejects unoffered votes, retries, extra fields and changed sequence", () => {
