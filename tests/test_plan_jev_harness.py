@@ -492,9 +492,23 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
 
+    from apps.live_control_server.services import pi_world_loop as pi
+    events = []
+    exchange = pi._Worker.exchange
+
+    def capture(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        events.append("write" if kwargs.get("writer_input") else event)
+        return event
+
+    monkeypatch.setattr(pi._Worker, "exchange", capture)
+    monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("World read left Pi"))
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
         _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
                           message_override="What did Névé hide?", hosted=boundary)
+    assert events[:4] == ["world", "read", "choose", "read"]
+    assert events[-3:] == ["context", "write", "complete"]
+    assert events.count("world") == 1 and "handoff" not in events
 
 
 def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):

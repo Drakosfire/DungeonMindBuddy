@@ -309,6 +309,7 @@ class PlanJevDispatch:
         self.selection = None
         self.selection_event = None
         self._world_request = None
+        self._read_request = None
         self.world_work = None
         self.call = None
         self.response_received = False
@@ -380,6 +381,14 @@ class PlanJevDispatch:
             raise ValueError("World opening requires a fresh ballot")
         self._world_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
         return next(q.options for q in self._world_request.questions if q.name == "requested_work")
+
+    def world_observation(self):
+        """Expose the exact model-safe ballot, never its authority or private handles."""
+        if (self._read_request is not None or self._world_request is not None
+                or getattr(self.parent, "world_opening_version", None)):
+            raise ValueError("World read requires a fresh retrieval ballot")
+        self._read_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
+        return self._read_request.state
 
     def _native_accounting(self):
         if self.adapter.fence is None:
@@ -884,6 +893,8 @@ class PlanJevDispatch:
                     )
                     if self._world_request is not None:
                         request = self._world_request
+                    elif self._read_request is not None:
+                        request = self._read_request
                     elif type(self.parent) is NativePlanAuthorScopeParentV1:
                         request = prepare_author_scope_decision(self.parent)
                     else:

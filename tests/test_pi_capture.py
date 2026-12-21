@@ -280,3 +280,61 @@ def test_preclaim_failure_preserves_cause(tmp_path, monkeypatch, error):
         ):
             asyncio.run(PlanJevDispatch.run(owner))
     assert json.loads((tmp_path / "pi-capture.json").read_bytes())["openings"] == []
+
+
+def test_world_read_chain_verifies_continuity():
+    messages = [dict(role="user", content="Which place?")]
+    menu = ["discuss", "read_source"]
+    reads = ["read_source"]
+    opening = [messages, menu, reads]
+    choice = dict(work="read_source", revision=False)
+    result = dict(
+        observation="unavailable", offers=["select_candidates", "finish_retrieval"]
+    )
+    stop = dict(operation="finish_retrieval", selection="a" * 64)
+    rows = [
+        dict(
+            event="world",
+            pid=1,
+            sequence=1,
+            digest=pc._digest(opening),
+            messages=messages,
+            menu=menu,
+            reads=reads,
+        )
+    ]
+    bound = pc._digest([*opening, choice])
+    for name, response in [("read", choice), ("choose", result), ("context", stop)]:
+        if name != "read":
+            bound = pc._digest([bound, response])
+        rows.append(
+            dict(
+                event=name, pid=1, sequence=len(rows) + 1, digest=bound, result=response
+            )
+        )
+    rows.extend(
+        [
+            dict(event="write", pid=1, sequence=5, digest=bound, input=["reply"]),
+            dict(event="complete", pid=1, sequence=6, digest=None, result="written"),
+        ]
+    )
+
+    def check(prefix=rows):
+        return pc._events(
+            json.loads(json.dumps(prefix, sort_keys=True)),
+            "Which place?",
+            True,
+            len(prefix) < 6,
+            "read_source",
+        )
+
+    assert check() == (messages, True, ["reply"])
+    for i in range(2, 5):
+        assert check(rows[:i]) == (messages, True, None)
+    stop["operation"] = "discover_more"
+    with pytest.raises(ValueError, match="unoffered"):
+        check()
+    stop["operation"] = "finish_retrieval"
+    result["observation"] = "different"
+    with pytest.raises(ValueError, match="binding"):
+        check()

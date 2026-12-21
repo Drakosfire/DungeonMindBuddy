@@ -151,7 +151,7 @@ def _world_turn(work, *, dialogue=(), dispatch=None):
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
     opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
                               selection_event=object(), world_work=work,
-                              world_menu=lambda: ("discuss", "read_source"))
+                              world_menu=lambda: ("discuss", "read_source", "prepare_combat"))
     rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
     driver = Mock(prepare_rounds=Mock(return_value=rounds))
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
@@ -169,7 +169,7 @@ def _world_turn(work, *, dialogue=(), dispatch=None):
     return send, rounds, writer
 
 
-@pytest.mark.parametrize("work", ["discuss", "read_source"])
+@pytest.mark.parametrize("work", ["discuss", "read_source", "prepare_combat"])
 def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, work):
     pi.prestart_worker()
     exchange = workers[0].exchange
@@ -182,7 +182,7 @@ def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, wor
 
     monkeypatch.setattr(workers[0], "exchange", lose_terminal)
     send, rounds, writer = _world_turn(work)
-    if work == "discuss":
+    if work in ("discuss", "read_source"):
         assert send() == "saved"
         writer.assert_awaited_once()
     else:
@@ -327,3 +327,57 @@ def test_writer_frame_must_belong_to_this_lease(workers, monkeypatch, before, af
     assert pi._IDLE.empty()
     follow_up, _, _ = _world_turn("discuss")
     assert follow_up() == "saved"
+
+
+def _ballot(label, operation):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        parent=SimpleNamespace(allowed_operations=("select_candidates", "finish_retrieval")),
+        world_observation=lambda: dict(candidates=[dict(label=label)]),
+        selection_event=SimpleNamespace(operation=operation, model_dump_json=lambda: operation),
+    )
+
+
+def test_pi_read_refresh_and_finish(workers, monkeypatch):
+    send, rounds, writer = _world_turn("read_source")
+    following = iter([_ballot("dry well", "select_candidates"),
+                      _ballot("well journal", "finish_retrieval"), None])
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", next(following))
+    events = []
+    pi.prestart_worker()
+    exchange = workers[0].exchange
+
+    def capture(*args, **kwargs):
+        event = exchange(*args, **kwargs)
+        events.append("write" if kwargs.get("writer_input") else event)
+        return event
+
+    monkeypatch.setattr(workers[0], "exchange", capture)
+    monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("Second loop"))
+    assert send() == "saved"
+    assert events == ["world", "read", "choose", "read", "choose", "context", "write", "complete"]
+    assert rounds.decide.await_count == rounds.apply.call_count == 3
+    writer.assert_awaited_once()
+
+
+@pytest.mark.parametrize("error", [PermissionError(), TimeoutError(), asyncio.CancelledError()])
+def test_world_read_interrupted_before_second_batch(workers, error):
+    send, rounds, writer = _world_turn("read_source")
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", _ballot("closed", "select_candidates"))
+    rounds.decide.side_effect = [None, error]
+    with pytest.raises(type(error)):
+        send()
+    rounds.apply.assert_called_once()
+    writer.assert_not_called()
+    assert _world_turn("discuss")[0]() == "saved"
+
+
+def test_world_duplicate_observation_stops_before_redispatch(workers):
+    send, rounds, writer = _world_turn("read_source")
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", _ballot("same", "select_candidates"))
+    with pytest.raises(pi.PiUnavailable):
+        send()
+    assert rounds.decide.await_count == 2
+    writer.assert_not_called()
+    assert _world_turn("discuss")[0]() == "saved"

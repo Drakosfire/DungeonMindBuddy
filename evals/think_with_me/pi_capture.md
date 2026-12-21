@@ -39,3 +39,17 @@ With a built candidate worker and isolated App test assignment, also run
 `tests/test_pi_capture_app.py` for real IPC with synthetic providers and
 private, byte-verified decision and writer evidence. Neither check authorizes
 provider dispatch or earns benchmark credit.
+
+## World read chains
+
+Slice 3 includes the ordered read registration on the opening. Validate the
+exact menu subset and bind each observation and decision in worker sequence
+order. A read can close with no remaining offer. An open ballot requires
+another bound choice. A completed read path has exactly one projected writer
+input. A failed or cancelled prefix cannot qualify as a completed reply.
+Historical Slice 2 captures keep their original opening and handoff path.
+
+The IPC record proves control flow and projection. Pair it with the native
+authorization, selected handles, actual read events, provider attempts,
+visible reply, reloaded history and reopened passages to assess evidence
+use. A ballot or a tool request alone cannot establish that a passage was read.

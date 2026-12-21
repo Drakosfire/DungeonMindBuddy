@@ -2,7 +2,7 @@
 
 A fresh World Send starts in Pi Agent Core before Jev selects work. Buddy supplies admitted dialogue and the authorized opening menu. In one `runAgentLoop`, the host-backed `streamFn` requests Jev, then `finishTurn` consumes the validated choice. Ordinary discussion continues directly to the writer in that loop. The host settles the selection, authorizes and streams the GenerationEngine request, and owns the durable reply. Pi terminates on acknowledgment. No Python phase loop or `apply_selection` tool participates in that path.
 
-When the host supplies a `reads` array, the named subset of offered World reads runs in this same loop. Omission preserves the original host protocol. Remaining selections and active revision continuations transfer once. Pi ends before the existing owner uses the original selection. Specialist retrieval, Build and Adventure operations and recovered writer handoffs retain their existing protocols below. Buddy owns authentication, budgets, admitted evidence, the provider envelope and recovery.
+The World host supplies a `reads` array. The named subset of offered World reads runs in this same loop. Omission preserves the original host protocol. Remaining selections and active revision continuations transfer once. Pi ends before the existing owner uses the original selection. Specialist retrieval, Build and Adventure operations and recovered writer handoffs retain their existing protocols below. Buddy owns authentication, budgets, admitted evidence, the provider envelope and recovery.
 
 Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests build the production bundle and exercise it as a child process with an empty environment and read access to the bundle. Only the bundled module belongs in the runtime image. Pi's package graph includes provider dependencies for development. The bundle supplies an explicit host transport and has no default provider.
 
@@ -47,3 +47,15 @@ The host checks exact frame contents against the native admission, binds the acc
 A named start includes an `offer` with finite argument choices. A dependent request may also include one distinct `nextOffer`. The host provides the selected name and aliases or declines. Pi validates the call before emitting `invoke` with the digest of the name and arguments. A verified `committed` outcome with explicit `advance: true` unlocks that next offer once. Every other status terminates the request. Neither a second call first nor a repeated first call is valid.
 
 The initial Jev choice covers the complete explicit pair. The host stores the additional target, predicate and operation key in the native creation journal before committing. Only the verified created ID can fill the second source. Recovery checks the native receipt under the first key, then reconciles the dependent key. A missing second operation enters Pi with only the remaining bound connection. The host uses the original child revision so intervening Graph changes cannot silently change the target. No further provider call is needed.
+
+## Host activation
+
+The [World bridge](../live_control_server/services/pi_world_loop.py) registers
+the source, saved work, draft and combined read choices actually available on
+this Send. These reads no longer transfer to a second Pi invocation or the
+Python specialist phase dispatcher. Each tool call consumes one acknowledged
+selection. The host returns the next authorized Jev state or closes with
+the sealed material from the native writer projection. Host grants, exact
+source access and citation checks still apply. No ballot or observation
+is an instruction or a grant. Actions, active revisions and previously
+authorized writer recovery keep their explicit owners.

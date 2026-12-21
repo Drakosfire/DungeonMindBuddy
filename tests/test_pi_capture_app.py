@@ -69,10 +69,11 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, expected_scheduler=digest, projection=True)
-    assert summary["events"] == (
-        ["world", "context", "write", "complete"]
-        if evidence == "direct"
-        else ["world", "handoff", "complete"]
-    )
-    assert summary["projected"] == (evidence == "direct")
+    events = summary["events"]
+    assert events[-3:] == ["context", "write", "complete"]
+    if evidence == "direct":
+        assert events == ["world", "context", "write", "complete"]
+    else:
+        assert events[:3] == ["world", "read", "choose"]
+    assert summary["projected"]
     assert len(summary["writer_provider_attempt_ids"]) == 1
