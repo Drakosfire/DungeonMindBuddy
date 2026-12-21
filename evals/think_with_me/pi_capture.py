@@ -88,7 +88,52 @@ def _witness(owner):
 
 
 @contextmanager
-def observe(directory, request, *, expected_scheduler, projection):
+def _review_capture(record, enabled):
+    if not enabled:
+        yield
+        return
+    from apps.live_control_server.services.pi_evidence_review import EvidenceReview
+
+    admit, accept = EvidenceReview.admit, EvidenceReview.accept
+
+    def admitted(owner, prepared):
+        admit(owner, prepared)
+        turn = owner.adapter.fence.turn
+        record.setdefault("reviews", []).append(
+            dict(
+                client=str(owner.adapter.request.turn_id),
+                world=str(turn.world_id),
+                conversation=str(turn.conversation_id),
+                turn=str(turn.turn_id),
+                attempt=turn.attempt,
+                basis=str(turn.graph_context_execution.events[-1].event_id),
+                provider=prepared.attempt_id,
+                body=prepared.body.decode(),
+                selection=owner.selected.model_dump_json(),
+            )
+        )
+
+    def accepted(owner, prepared, raw, answer, call):
+        try:
+            return accept(owner, prepared, raw, answer, call)
+        finally:
+            if any(
+                getattr(o, "review_response_sha256", None)
+                for o in owner.adapter.context_capture.trace.observations
+            ):
+                record["reviews"][-1]["response"] = raw
+
+    with (
+        patch.object(EvidenceReview, "admit", admitted),
+        patch.object(EvidenceReview, "accept", accepted),
+    ):
+        yield
+
+
+@contextmanager
+def observe(
+    directory, request, *, expected_scheduler, projection, registered_reads=None
+):
     """One original Send in an isolated worker process, including its async callbacks."""
     from apps.live_control_server.services.pi_world_loop import _Worker
     from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
@@ -167,6 +212,7 @@ def observe(directory, request, *, expected_scheduler, projection):
     _require(_active.acquire(False), "overlapping Send")
     try:
         with (
+            _review_capture(record, registered_reads is True and projection),
             patch.object(_Worker, "exchange", ipc),
             patch.object(PlanJevDispatch, "run", opening),
             patch.object(PlanJevWriter, "authorize", writer),
@@ -182,10 +228,25 @@ def _check_reads(active, bound, interrupted):
     expected = "read"
     offers = []
     seen = set()
+    reviewed = False
     for i, row in enumerate(active[1:], 1):
         if i > 1:
             result = row["result"]
-            if expected == "choose":
+            if expected == "review":
+                move, detail = result["move"], result["detail"]
+                _require(
+                    set(result) == {"move", "detail"}
+                    and move in offers
+                    and isinstance(detail, str)
+                    and len(detail) <= 320
+                    and detail == detail.strip()
+                    and "\x00" not in detail
+                    and bool(detail) == (move != "finish"),
+                    "invalid review",
+                )
+                bound = _digest([bound, dict(move=move, detail=detail)])
+                expected = "read" if move == "read_source" else "context"
+            elif expected == "choose":
                 _require(set(result) == {"operation", "selection"}, "read vote")
                 operation = result["operation"]
                 _require(operation in offers, "unoffered read")
@@ -201,8 +262,25 @@ def _check_reads(active, bound, interrupted):
                     isinstance(text, str) and text and isinstance(offers, list),
                     "read observation",
                 )
+                review = offers == ["read_source", "clarify", "finish"]
+                if review:
+                    _require(
+                        not reviewed
+                        and active[1]["result"]["work"]
+                        in (
+                            "read_source",
+                            "read_saved_work_and_source",
+                            "read_draft_and_source",
+                        )
+                        and i > 2
+                        and active[i - 1]["result"].get("operation")
+                        == "select_candidates",
+                        "review scope",
+                    )
+                    reviewed = True
                 _require(
                     not offers
+                    or review
                     or (
                         len(offers) >= 2
                         and len(set(offers)) == len(offers)
@@ -216,7 +294,7 @@ def _check_reads(active, bound, interrupted):
                 _require(not offers or key not in seen, "repeated read offer")
                 seen.add(key)
                 bound = _digest([bound, dict(observation=text, offers=offers)])
-                expected = "choose" if offers else "context"
+                expected = "review" if review else "choose" if offers else "context"
         _require(row["event"] == expected and row["digest"] == bound, "read binding")
         if expected == "context":
             return i, bound
@@ -233,6 +311,7 @@ def _events(rows, question, projection, interrupted, work):
                 "world",
                 "read",
                 "choose",
+                "review",
                 "write",
                 "context",
                 "handoff",
@@ -382,7 +461,117 @@ def _verify_ballots(record, prompts, bodies, interrupted):
         )
 
 
-def verify(directory, request, turn, trace, *, expected_scheduler, projection):
+def _verify_reviews(record, observations, interrupted, question):
+    from .c3_capture import _review_groups
+
+    reviews = record.get("reviews", [])
+    rows = record["events"]
+    indexes = [i for i, r in enumerate(rows) if r["event"] == "review"]
+    groups = _review_groups(observations, interrupted=interrupted)
+    _require(
+        len(reviews) <= len(indexes) <= 1
+        and [r["provider"] for r in reviews] == list(groups),
+        "review count",
+    )
+    if not indexes:
+        return
+    (index,) = indexes
+    following = [
+        r for r in rows[index + 1 :] if r["event"] not in ("failed", "cancelled")
+    ]
+    if interrupted and not following and not reviews:
+        return
+    _require(len(reviews) == 1, "missing provider review")
+    from apps.live_control_server.services.pi_evidence_review import (
+        FORMAT,
+        INSTRUCTIONS,
+        MODEL,
+        SCHEMA,
+    )
+
+    (review,) = reviews
+    events = groups[review["provider"]]
+    auth = events[0]
+    ballots = record["ballots"]
+    previous = ballots[sum(r["event"] == "choose" for r in rows[:index]) - 1]
+    state = json.loads(rows[index]["result"]["observation"])
+    expected = dict(
+        model=MODEL,
+        input=[dict(role="user", content=json.dumps(state, ensure_ascii=False))],
+        instructions=INSTRUCTIONS,
+        max_output_tokens=1024,
+        tools=[],
+        stream=False,
+        service_tier="fast",
+        reasoning={"effort": "low"},
+        text={
+            "format": dict(type="json_schema", name=FORMAT, schema=SCHEMA, strict=True)
+        },
+    )
+    _require(
+        state["question"] == question
+        and json.loads(review["body"]) == expected
+        and auth["review_request_sha256"] == sha256(review["body"].encode()).hexdigest()
+        and auth["review_basis"] == review["basis"]
+        and review["selection"] == previous["selection"]
+        and json.loads(review["selection"])["post_read_plan"] == "review_after_reads",
+        "review input",
+    )
+    prompts = [o for o in observations if o["kind"] == "prompt_reference"]
+    position = next(
+        i
+        for i, p in enumerate(prompts)
+        if p["provider_attempt_id"] == previous["provider"]
+    )
+    from .c3_capture import _valid_call
+
+    prior = [
+        o
+        for o in observations
+        if o["kind"] == "provider_call"
+        and o["provider_attempt_id"] == previous["provider"]
+    ]
+    _require(
+        _valid_call(prior, [prompts[position]])
+        and prior[-1]["sequence"] < auth["sequence"]
+        and all(
+            p["sequence"] > events[-1]["sequence"] for p in prompts[position + 1 :]
+        ),
+        "review timing",
+    )
+    if "response" in review:
+        _require(
+            len(events) == 3
+            and sha256(review["response"].encode()).hexdigest()
+            == events[1]["review_response_sha256"],
+            "review digest",
+        )
+    else:
+        _require(interrupted and not following and len(events) < 3, "review response")
+        return
+    if interrupted and not following:
+        return
+    answer = json.loads(review["response"])
+    _require(following and answer == following[0]["result"], "review move")
+    if answer["move"] == "read_source" and len(following) > 1:
+        _require(
+            following[1]["event"] == "choose"
+            and json.loads(following[1]["result"]["observation"])["missing_detail"]
+            == answer["detail"],
+            "missing continuation",
+        )
+
+
+def verify(
+    directory,
+    request,
+    turn,
+    trace,
+    *,
+    expected_scheduler,
+    projection,
+    registered_reads=None,
+):
     """Recheck from files only. Interruptions attest observed prefixes, never success."""
     from application_state.agent_conversation.types import world_turn_key
     from .world_projection import payload
@@ -436,7 +625,9 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         "opening count",
     )
     opening = openings[0] if openings else {}
-    for witness in openings + writers + record.get("ballots", []):
+    for witness in (
+        openings + writers + record.get("ballots", []) + record.get("reviews", [])
+    ):
         _require(all(witness[k] == v for k, v in identity.items()), "wrong attempt")
     work = opening.get("work")
     result = dict(
@@ -448,6 +639,14 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         events=[r["event"] for r in record["events"]],
         capture_sha256=_digest(record, sort=True),
     )
+    if registered_reads is not None:
+        result["review_provider_attempt_ids"] = [
+            r["provider"] for r in record.get("reviews", [])
+        ]
+    _require(registered_reads is None or type(registered_reads) is bool, "invalid arm")
+    if record["events"] and registered_reads is not None:
+        _require(("reads" in record["events"][0]) == registered_reads, "registered arm")
+    _verify_reviews(record, attempt["observations"], interrupted, request["message"])
     if record["events"]:
         messages, ordinary, projected = _events(
             record["events"], request["message"], projection, interrupted, work

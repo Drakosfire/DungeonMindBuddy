@@ -53,3 +53,17 @@ The IPC record proves control flow and projection. Pair it with the native
 authorization, selected handles, actual read events, provider attempts,
 visible reply, reloaded history and reopened passages to assess evidence
 use. A ballot or a tool request alone cannot establish that a passage was read.
+
+## Reviewing authorized evidence
+
+Use `projection=True` for both release builds and set `registered_reads`
+explicitly only for the new arm. A discussion with admitted history binds
+the local conversation tool result before the writer. For an open search,
+the optional reasoning request is a structured call. Its trace records the
+basis and hashes separately from writer prompt references. The private
+observer retains the exact request and response, the selected batch and
+the original attempt. The verifier checks the provider identity, schema,
+observation, move, missing detail and next ballot in order. A failed
+request can attest only an interrupted prefix. Keep this evidence private.
+The release summary separates review IDs and writer IDs. Never infer actual
+source use from a vote or charge a review as a second writer.
