@@ -34,7 +34,7 @@ function Decision({draft,row,change,advancing}:{advancing?:boolean;draft:AnyComb
     {action==='save'&&<label>DC <input type="number" min={0} max={9999} placeholder="GM" value={edited.dc??''}
       onChange={e=>set({...edited,dc:e.target.value?Number(e.target.value):null})}/></label>}
     {row.instruction_index===null?<small>On failure · {consequence(draft,parent.id)}</small>:
-      parent.instructions[row.instruction_index].ends_on_success&&<small>On success · {parent.instructions[row.instruction_index].ends_on_success==='recipient'&&parent.target_ids.length>1
+      parent.instructions[row.instruction_index].ends_on_success&&<small>On success · {parent.stages||(parent.instructions[row.instruction_index].ends_on_success==='recipient'&&parent.target_ids.length>1)
         ?'Ends for this entity only':consequence(draft,parent.id)}</small>}
     {action==='save'?<><button onClick={()=>apply('success')}>Success</button>
       <button onClick={()=>apply('failure')}>Failure</button></>:<button onClick={()=>apply('applied')}>{amount?'Apply':'Done'}</button>}
@@ -98,7 +98,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
       {item.notes&&<div>{item.notes}</div>}
       {item.stages&&<button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>Wake {name(item.target_ids[0])}</button>}
       {!expired.has(item.id)&&(!item.stages||item.stages.phase==='repeat')&&item.instructions.map((step,i)=><div key={i}>Next · {trigger(step)} · {step.action} {step.amount} {step.instruction}
-        {step.dc!==null&&' DC '+step.dc}{step.ends_on_success==='recipient'?' · Success ends for this entity':step.ends_on_success&&' · Success ends entire effect'}</div>)}
+        {step.dc!==null&&' DC '+step.dc}{item.stages||step.ends_on_success==='recipient'?' · Success ends for this entity':step.ends_on_success&&' · Success ends entire effect'}</div>)}
       {item.concentration&&!expired.has(item.id)&&source===item.source_id&&<details>
         <summary>Damage recorded elsewhere</summary>
         <input aria-label="Damage taken" type="number" min={1} value={damage} onChange={e=>enter(e.target.value)}/>
