@@ -296,3 +296,16 @@ def mechanics_adoption_history_route(
     require_combat_encounter_access(request, world_id)
     owner=_verified_world(world_id)
     return _adoption_call(lambda:adoption.history(world_id=owner,encounter_id=encounter_id,before_operation_id=before_operation_id,limit=limit))
+
+
+@router.get("/{encounter_id}/effect-history")
+def saved_effect_history(encounter_id: UUID, world_id: Annotated[str, Query(min_length=1, max_length=63)],
+                         request: Request, response: Response):
+    from apps.live_control_server.services.combat_time_projection import project
+    require_combat_encounter_access(request, world_id)
+    record = _adoption_call(lambda: combat_encounters.get_world_combat_encounter(
+        world_id=_verified_world(world_id), encounter_id=str(encounter_id)))
+    result = _adoption_call(lambda: project(record))
+    require_combat_encounter_access(request, world_id)
+    response.headers["Cache-Control"] = "no-store"
+    return result

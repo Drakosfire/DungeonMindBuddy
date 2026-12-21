@@ -490,3 +490,19 @@ def build_dungeonbuddy_read_context(
         domain_policy=policy,
         source_reader=source_reader,
     )
+
+
+MECHANICAL_SCHEMA = "dungeonbuddy.time:mechanical_anchor_v1"
+MECHANICAL_DIGEST = "228dd83aa4e3f353a0b9fe359e6a58d86dd86319b17dc47b97b1972523308b11"
+
+
+def mechanical_domain() -> DomainContractDescriptor:
+    """Read projection descriptor only. Published Worlds retain their pinned domain."""
+    base = dungeonbuddy_world_domain_contract()
+    value = DomainContractDescriptor.model_validate({
+        **base.model_dump(), "domain_revision": "3",
+        "temporal_extension_schemas": [*base.temporal_extension_schemas, MECHANICAL_SCHEMA],
+    })
+    if canonical_sha256(value.model_dump(mode="json")) != MECHANICAL_DIGEST:
+        raise DungeonBuddyDescriptorError("descriptor_drift", "Mechanical time descriptor drift")
+    return value

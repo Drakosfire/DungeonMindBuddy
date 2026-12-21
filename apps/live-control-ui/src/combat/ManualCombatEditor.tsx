@@ -1,3 +1,4 @@
+import {SavedEffectHistory} from './SavedEffectHistory';
 import {guardLinks,useEffectControls} from './useEffectControls';
 import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
@@ -150,7 +151,8 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
   const newSide=draft.sides.some(side=>side.id===additionSide)?additionSide:null;
   useEffect(()=>{if(projection&&!projected?.mechanics_snapshot)closeProjection();},[projection,projected?.mechanics_snapshot]);
   const disabled=blocked||!!state.current.pending&&!saving;
-  const effects=useEffectControls(draft,disabled,(before,next)=>state.current.draft===before&&update(next));
+  const effects=useEffectControls(draft,disabled,(before,next)=>state.current.draft===before&&update(next),
+    base&&<SavedEffectHistory key={JSON.stringify([base.world_id,base.encounter_id,base.revision])} record={base} scope={scope}/>);
   function turnChange(next:ManualCombatDraft) {
     try {
       const same=(draft.turn.kind==='side'||draft.turn.kind==='spotlight')

@@ -208,6 +208,7 @@
       "apps/live-control-ui/src/combat/combatRecovery.test.ts",
       "apps/live-control-ui/src/combat/EffectPanel.test.tsx",
       "apps/live-control-ui/src/combat/ongoingEffects.test.ts",
+      "apps/live-control-ui/src/fictionalTime/mechanical.test.ts",
       "apps/live-control-ui/src/combat/ManualCombatRecovery.test.ts",
       "apps/live-control-ui/src/combat/ManualCombatEditor.test.tsx",
       "apps/live-control-ui/src/combat/ManualCombatSides.test.ts",
