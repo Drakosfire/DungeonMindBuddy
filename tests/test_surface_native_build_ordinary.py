@@ -998,12 +998,26 @@ def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(applicat
 
 @pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
+    from apps.live_control_server.services import pi_world_loop
+
+    terminals = []
+    reply = pi_world_loop._Worker.reply
+
+    def record(worker, result, expected, *args):
+        event = reply(worker, result, expected, *args)
+        if event == "complete":
+            terminals.append(result)
+        return event
+
+    monkeypatch.setattr(pi_world_loop._Worker, "reply", record)
     request = ("Insert a reference to the selected object on the separate Lanterns page."
                if disposition == "different_page"
                else "Insert a reference to the selected object after the orchid paragraph in East.")
     _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True, contextual="unique",
                 message=request,
                 graph_reference=disposition, read_optional_page=True)
+    if disposition in ("ready", "wrong_kind"):
+        assert terminals == ["committed" if disposition == "ready" else "question"]
 
 
 @pytest.mark.parametrize(("message", "disposition"), [

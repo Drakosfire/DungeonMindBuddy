@@ -239,6 +239,15 @@ class BuildJevHarness:
         with reply_projection_phase("fresh_reply_response_validation"):
             return AgentBuildGraphTurnResponseV1.model_validate(payload)
 
+    @staticmethod
+    def _settled_document(driver, turn):
+        from application_state.agent_conversation.collaboration import ProposedQuestions
+
+        completion = turn.completion
+        question = (completion.answer_context_status == "clarification_required"
+                    or isinstance(getattr(completion, "collaboration", None), ProposedQuestions))
+        return driver.document.settle("question" if question else "committed", turn)
+
     def execute(self, adapter):
         with ExitStack() as stack:
             return self._execute(adapter, stack)
@@ -312,7 +321,9 @@ class BuildJevHarness:
             if driver._native and driver.document.binding is None:
                 driver.document.select(driver.selection.requested_work, driver.selection)
             if adapter.turn is not None and adapter.turn.status == "completed":
-                return driver.document.settle(driver.document_outcome, adapter.turn)
+                if getattr(driver, "replayed", False):
+                    return driver.document.settle("replayed", adapter.turn)
+                return self._settled_document(driver, adapter.turn)
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
                 from application_state.errors import ApplicationStateError
                 from . import hosted_auth
@@ -343,7 +354,7 @@ class BuildJevHarness:
                         world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
                         expected_revision=turn.revision, owner=owner, asset_owner=asset_owner, admit=admit,
                     )
-                    return driver.document.settle("committed", adapter.turn)
+                    return self._settled_document(driver, adapter.turn)
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="build_generated_image_conflict", status_code=exc.status_code,
@@ -370,7 +381,7 @@ class BuildJevHarness:
                         expected_revision=turn.revision, **driver.image_move_opening_proof,
                         admit=admit_image_move,
                     )
-                    return driver.document.settle("committed", adapter.turn)
+                    return self._settled_document(driver, adapter.turn)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_image_move_conflict", status_code=409) from exc
             if getattr(driver.selection, "typed_graph_reference", None) == "place_existing_reference":
@@ -387,7 +398,7 @@ class BuildJevHarness:
                     )
                     reference_driver = BuildGraphReferenceDriver(adapter, nomination)
                     asyncio.run(self._decide(adapter, reference_driver))
-                    return driver.document.settle("committed", reference_driver.completed)
+                    return self._settled_document(driver, reference_driver.completed)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_graph_reference_conflict", status_code=409) from exc
             capability = adapter.request.build_write_capability
@@ -896,7 +907,7 @@ class BuildJevHarness:
                 if recalled(intent):
                     from .revision_selection import complete_replay
                     complete_replay(adapter)
-                    driver.document_outcome = "replayed"
+                    driver.replayed = True
                     return
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
@@ -913,7 +924,6 @@ class BuildJevHarness:
                         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
                             "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
                         ))
-                        driver.document_outcome = "committed"
                         return
                 if intent.discussion_scope == "unresolved":
                     from .agent_turn_service import AgentTurnServiceError
