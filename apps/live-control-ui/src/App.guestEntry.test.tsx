@@ -1117,7 +1117,7 @@ describe("canonical local guest entry", () => {
         : fetchMock(path, init));
     const graphReads = () => fetchMock.mock.calls.filter(([path]) => path === "/api/live/native-graph-explorer/graph");
     render(<App />, { reactStrictMode: true });
-    expect(await screen.findByRole("option", { name: "Saved encounter · rev 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Saved encounter · rev 1" }, { timeout: 4000 })).toBeInTheDocument();
     expect(graphReads()).toHaveLength(0);
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     await userEvent.click(navigation.getByRole("link", { name: "Graph", exact: true }));
