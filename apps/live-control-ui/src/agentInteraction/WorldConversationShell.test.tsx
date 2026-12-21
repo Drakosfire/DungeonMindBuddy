@@ -1158,6 +1158,55 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(textBetween).not.toHaveBeenCalled();
 });
 
+it.each(["hint","reference only","refusal"])("recovers a peer switch despite a hidden workspace draft (%s)",async signal=>{
+  const peer=peerChannel();
+  const view=render(shell("build"));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  await chooseGate();
+  const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const draft=signal==="reference only" ? "" : "Keep this unfinished Build idea.";
+  if (draft) fireEvent.change(composer(),{target:{value:draft}});
+  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+  history.mockClear();
+  if (signal!=="refusal") {
+    await peer.hint();
+    expect(history).not.toHaveBeenCalled();
+    expect(composer()).toHaveValue(draft);
+    expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  }
+  view.rerender(signal==="hint" ? shell("plan") : fourth());
+  expect(composer()).toHaveValue("");
+  const refused="Only for my original conversation.";
+  if (signal==="refusal") {
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+    vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("changed",409,{code:"conversation_changed"}));
+    send(refused,true);
+    await screen.findByText(/Buddy kept your unsent text/);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(getWorldTurnOutcome).mock.calls[0][2]).toBe(thread);
+  }
+  await waitFor(()=>expect(history).toHaveBeenCalledTimes(1));
+  expect(requests).toHaveLength(0);
+  send("What could happen at dusk?",signal==="hint");
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+  expect(requests[0].authored_references).toBeUndefined();
+  if (draft) expect(JSON.stringify(requests)).not.toContain(draft);
+  expect(apiFetch).toHaveBeenCalledTimes(signal==="refusal"?2:1);
+  view.rerender(shell("build"));
+  expect(composer()).toHaveValue(draft);
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  if (signal==="refusal") {
+    fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+    expect(screen.getAllByText(refused)).toHaveLength(1);
+  }
+});
+
 it("retires an open picker before navigation can start another catalog read",async()=>{
   const objects=vi.mocked(getNativeGraphObjects);
   objects.mockImplementation(()=>new Promise(()=>{}));

@@ -459,7 +459,9 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
     rows.some(row=>row.observation!=="settled" && row.observation!=="cancelled")
       || earlier.messages.some(item=>!terminal(item.status)),select);
   const idle=expanded && resolved && !pickerOpen && !questionDrafts.size && !library.open && !handoff?.pending.messages.length
-    && !Object.values(drafts.composerDrafts).some(Boolean) && !Object.values(staged).some(Boolean)
+    // Protect the visible composer (including reference-only drafts). A draft
+    // parked on another page cannot keep this tab on a stale conversation.
+    && !draft && !Object.values(staged).some(Boolean)
     // A refused send can displace a stale view even when old history is
     // still running. select() keeps exact lookups with the retired owner.
     && !earlier.loading && (conflict || !earlier.messages.some(item=>!terminal(item.status)))
