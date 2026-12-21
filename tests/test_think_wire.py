@@ -70,6 +70,23 @@ def test_wire(tmp_path):
             )
         ).encode(),
     )
+    from generationengine.decision_dispatch import PreparedDecisionDispatch
+    from uuid import uuid4
+    from dataclasses import replace
+
+    p = PreparedDecisionDispatch(
+        str(uuid4()),
+        "typesafe",
+        "vercel_ai_gateway",
+        wire.MODEL,
+        "POST",
+        "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+        p.body,
+        wire.sha256(p.body).hexdigest(),
+        len(p.body),
+    )
+    with pytest.raises(ValueError):
+        asyncio.run(wire.Wire(d).authorize(replace(p, url="https://example.invalid")))
     probe = wire.Wire(d)
     assert asyncio.run(probe.authorize(p))
     with pytest.raises(ValueError):
@@ -77,3 +94,10 @@ def test_wire(tmp_path):
     with pytest.raises(ValueError):
         asyncio.run(wire.Wire(d, "wrong", tmp_path).authorize(p))
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("key", ["request", "screen"])
+def test_changed_projection(key):
+    row = dict(request={}, screen=None, operations={"x": []})
+    with pytest.raises(ValueError):
+        wire.bind(row, dict(row, **{key: "other"}), {"choice": "x"})

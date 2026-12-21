@@ -64,6 +64,12 @@ class Wire:
         self.raw = None
 
     async def authorize(self, p):
+        from application_state.agent_conversation.jev_retrieval_contract import (
+            validate_prepared_identity,
+        )
+
+        validate_prepared_identity(p)
+        self.destination = (p.method, p.url)
         require(self.body is None and p.model == MODEL)
         self.body = p.body
         (q,) = self.request.questions
@@ -99,7 +105,8 @@ class Wire:
 
     async def handle_async_request(self, request):
         require(
-            request.content == self.body
+            (request.method, str(request.url)) == self.destination
+            and request.content == self.body
             and self.raw is None
             and self.events == ["sending"]
         )
@@ -167,15 +174,37 @@ async def decision(packet, expected=None, target=None):
     return w.pin, vote
 
 
-def project(root, items):
+def check_root(root, arm):
+    require(
+        subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, text=True
+        ).strip()
+        == screen.PINS[arm]
+        and not subprocess.check_output(["git", "status", "--porcelain"], cwd=root)
+    )
+
+
+def bind(row, expected, vote):
+    require(
+        row["request"] == expected["request"] and row["screen"] == expected["screen"]
+    )
+    return row["operations"][vote["choice"]]
+
+
+def project(root, arm, items):
+    check_root(root, arm)
     raw = subprocess.check_output(
         [sys.executable, "-B", str(Path(__file__).resolve()), "project"],
         cwd=root,
-        input=json.dumps(items),
+        input=json.dumps([(job, vote) for job, vote, _ in items]),
         text=True,
         env={"PYTHONPATH": "src:.", "LANG": "C.UTF-8"},
     )
-    return json.loads(raw)
+    check_root(root, arm)
+    return [
+        bind(row, expected, vote)
+        for row, (_, vote, expected) in zip(json.loads(raw), items, strict=True)
+    ]
 
 
 def prepare(gate, paths):
@@ -187,12 +216,14 @@ def prepare(gate, paths):
     for i, arm in ORDER:
         pin, vote = asyncio.run(decision(arms[arm][i]["request"]))
         pins.append(pin)
-        probes[arm].append((jobs[i], vote))
+        probes[arm].append((jobs[i], vote, arms[arm][i]))
     for arm, rows in enumerate(probes):
-        values = project(paths[arm], rows)
+        values = project(paths[arm], arm, rows)
         require(
             len(values) == 9
-            and all(v == ["finish_retrieval", None, None, None, None] for v in values)
+            and all(
+                v == ["finish_retrieval", None, None, None, None, None] for v in values
+            )
         )
     import generationengine
     import typesafe_sdk
@@ -283,12 +314,13 @@ def main(mode, paths, manifest=None, out=None):
         out.mkdir(mode=0o700)
         (out / "receipt.json").write_text(json.dumps(dict(path=str(receipt))))
         for index, (i, arm) in enumerate(ORDER):
+            check_root(paths[arm], arm)
             folder = out / f"{index:02d}-{i + 1}-{arm}"
             folder.mkdir()
             pin, vote = asyncio.run(
                 decision(arms[arm][i]["request"], frozen["wires"][index], folder)
             )
-            (effective,) = project(paths[arm], [(jobs[i], vote)])
+            (effective,) = project(paths[arm], arm, [(jobs[i], vote, arms[arm][i])])
             (folder / "selection.json").write_text(
                 json.dumps(dict(wire=pin, raw_vote=vote, selectors=effective))
             )
@@ -299,7 +331,7 @@ if __name__ == "__main__":
         print(
             json.dumps(
                 [
-                    next(screen.worker([item], vote))["operations"][vote["choice"]]
+                    next(screen.worker([item], vote))
                     for item, vote in json.load(sys.stdin)
                 ]
             )

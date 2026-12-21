@@ -182,6 +182,17 @@ def worker(items, vote=None):
                 contract.selected_draft_origin(parent, result),
                 contract.selected_world_action(parent, result),
             ]
+            if vote is not None:
+                from application_state.agent_conversation.native_retrieval import (
+                    revision_response,
+                )
+                from application_state.agent_conversation.surface_action_catalog import (
+                    preview_capability,
+                )
+
+                operations[label].append(
+                    preview_capability(label, revision_response(parent, result))
+                )
         yield dict(
             request=d.model_dump(mode="json"),
             screen=parent.screen_key,
