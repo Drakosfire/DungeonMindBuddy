@@ -107,3 +107,21 @@ When either fails, a source-backed request keeps its lookup and a direct
 request stays in chat. A pending revision follows its existing objective.
 Keep effective work and actual effects separate from either vote. Earlier
 Pi registrations use their original result-less opening.
+
+## Recheck a Slice 4 Send offline
+
+Use the registered observer against each original request, final history row
+and context trace. Pass `projection=True` and `registered_reads=True` for
+both releases. Pass `single_loop=True, max_reviews=2` only for Slice 4.
+Bind the scheduler for the chosen release before starting a worker.
+The observer retains the ordered input bytes in private storage because the
+sorted audit file alone cannot reconstruct the worker's digest. A step digest
+covers the whole exchange, including the worker's digest when present.
+
+Run `tests/test_pi_capture.py` and, with a disposable App database,
+`tests/test_pi_capture_app.py`. The latter exercises a correction, placement,
+a second review, a third read and a provider timeout without live inference.
+The failure prefix ends at the second review. The first provider's response
+must never stand in for the failed request. Recheck the independent journal,
+shown text and reloaded turn separately. Keep raw messages, requests, traces
+and saved outcomes private.
