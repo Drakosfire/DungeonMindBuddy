@@ -92,21 +92,22 @@ def blind(captures):
     verified = {name: replay(rows) for name, rows in captures.items()}
     packets = [{}, {}]
     key = {}
-    for case in IDS:
+    for group in PAIRS + ARCS:
         names = list(verified)
         if len(names) == 2 and randbelow(2):
             names.reverse()
-        for packet in packets:
-            slots = []
-            for name in names:
-                sample = verified[name][case]
-                token = token_hex(16)
-                if token in key:
-                    raise ValueError("Duplicate anonymous version")
-                slots.append(dict(token=token, **sample))
-                key[token] = dict(case=case, arm=name, digest=binding(sample))
-            packet[case] = slots
-            names.reverse()
+        for case in group:
+            for packet in packets:
+                slots = []
+                for name in names:
+                    sample = verified[name][case]
+                    token = token_hex(16)
+                    if token in key:
+                        raise ValueError("Duplicate anonymous version")
+                    slots.append(dict(token=token, **sample))
+                    key[token] = dict(case=case, arm=name, digest=binding(sample))
+                packet[case] = slots
+                names.reverse()
     return packets, key
 
 

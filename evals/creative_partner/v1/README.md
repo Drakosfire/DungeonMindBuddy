@@ -58,7 +58,8 @@ Use `blind` with one or two independently verified captures. Store the
 returned key privately. Send each reviewer only their own packet. Reviewers
 see the exact prior exchange for each answer. Separate histories can diverge
 after the first arc turn. Compare whole arcs, not isolated causal effects.
-For one version leave preference blank. For two versions the anonymous tokens
+For one version leave preference blank. For two versions the display order stays fixed within each contrast and arc.
+The anonymous tokens
 map each reply to its original case and arm in the private key. Use one
 worksheet per reviewer and display position. Record the token in
 anonymous_version. The [earlier pairing helper](../../think_with_me/blind.py)

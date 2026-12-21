@@ -84,3 +84,15 @@ def test_blind_pairs_and_baseline():
     )
     packets, key = s.blind({"baseline": arms["control"]})
     assert len(key) == 56 and all(len(p["A1"]) == 1 for p in packets)
+
+
+def test_fixed_positions_through_blocked_arc(monkeypatch):
+    draws = iter([0, 1] * 5)
+    monkeypatch.setattr(s, "randbelow", lambda _: next(draws))
+    packets, key = s.blind({"one": fixture("x", {"A2"}), "two": fixture("y")})
+    for packet in packets:
+        for group in s.PAIRS + s.ARCS:
+            for column in (0, 1):
+                assert len({key[packet[k][column]["token"]]["arm"] for k in group}) == 1
+    assert packets[0]["A6"][0]["status"] == "blocked"
+    assert packets[1]["A6"][1]["status"] == "blocked"
