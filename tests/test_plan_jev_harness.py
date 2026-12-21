@@ -329,9 +329,9 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
     events = []
     exchange = pi._Worker.exchange
 
-    def observe(worker, payload, expected, digest=None):
-        event = exchange(worker, payload, expected, digest)
-        events.append(event)
+    def observe(worker, payload, expected, digest=None, **options):
+        event = exchange(worker, payload, expected, digest, **options)
+        events.append("write" if options.get("writer_input") else event)
         return event
 
     if split_vote:
@@ -347,6 +347,36 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
             return httpx2.Response(200, request=req, json=body)
 
         monkeypatch.setattr(Finish, "handle_async_request", split)
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from application_state.agent_conversation import retained_conversation
+    compose, authorize = PlanJevWriter._compose_packet, PlanJevWriter.authorize
+
+    def without_legacy_history(writer, *args, **kwargs):
+        with monkeypatch.context() as guard:
+            guard.setattr(retained_conversation, "dialogue_messages", no_phase_loop)
+            return compose(writer, *args, **kwargs)
+
+    def verify_wire(writer, prepared):
+        from dataclasses import replace
+        from hashlib import sha256
+        from copy import deepcopy
+
+        body = json.loads(prepared.body)
+        assert body["input"] == writer.messages
+        assert writer._pi_input_sha256
+        body["input"][0]["content"] = "{}"
+        forged = json.dumps(body).encode()
+        request = replace(prepared, body=forged, body_size=len(forged), body_sha256=sha256(forged).hexdigest())
+        with pytest.raises(ValueError, match="actual request differs"):
+            authorize(writer, request)
+        with monkeypatch.context() as guard:
+            guard.setattr(writer, "messages", deepcopy(body["input"]))
+            with pytest.raises(ValueError, match="changed after validation"):
+                authorize(writer, request)
+        return authorize(writer, prepared)
+
+    monkeypatch.setattr(PlanJevWriter, "_compose_packet", without_legacy_history)
+    monkeypatch.setattr(PlanJevWriter, "authorize", verify_wire)
     monkeypatch.setattr(pi, "run_loop", no_phase_loop)
     monkeypatch.setattr(pi._Worker, "exchange", observe)
     monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected)
@@ -357,7 +387,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
-    assert events == ["world", "write", "complete"]
+    assert events == ["world", "context", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 

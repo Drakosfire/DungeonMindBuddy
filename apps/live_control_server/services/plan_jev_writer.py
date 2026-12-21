@@ -487,15 +487,33 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
     return default
 
 
+def _pi_world_input(project, work, rules, evidence):
+    """Only host-authorized fragments travel back to Pi. Dialogue stays in its loop."""
+    def fragments(frame, omitted):
+        return {key: canonical_bytes(value).decode() for key, value in frame.items() if key != omitted}
+
+    messages = project(dict(work=fragments(work, "dialogue_reference"),
+                            rules=canonical_bytes(rules).decode(),
+                            evidence=fragments(evidence, "user_question")))
+    # Compare against the frozen native frames, never substitute them for Pi's result.
+    if not isinstance(messages, list) or len(messages) != 3 or any(
+        item != {"role": "user", "content": canonical_bytes(frame).decode()}
+        for item, frame in zip(messages, (work, rules, evidence))
+    ):
+        raise ValueError("Pi writer input differs from admitted World context")
+    return messages
+
+
 class PlanJevWriter:
-    def __init__(self, adapter, proof, rules, *, dialogue=()):
+    def __init__(self, adapter, proof, rules, *, dialogue=(), pi_project=None):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         self.prior_empty_wording = None
+        self._pi_input_sha256 = None
         self.calls = []
         with measure("writer_packet_composition"):
-            self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
+            self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure, pi_project=pi_project)
 
-    def _compose_packet(self, adapter, proof, rules, *, dialogue, measure):
+    def _compose_packet(self, adapter, proof, rules, *, dialogue, measure, pi_project):
         self.adapter, self.proof, self.rules = adapter, proof, rules
         self.failure_stage = 'prepare'
         native_budget = getattr(adapter.fence.turn.graph_context_execution.policy,'writer_context_budget',None)
@@ -556,6 +574,8 @@ class PlanJevWriter:
                     self._composed_build_work = _ComposedBuildWork(turn, canonical_sha256(self.work_frame))
             from application_state.agent_conversation import revision_output
             if revision_output.eligible(execution):
+                if pi_project is not None:
+                    raise ValueError("Revision writer requires a specialist handoff")
                 from .revision_selection import revision_authority
 
                 authority = revision_authority(adapter)
@@ -636,8 +656,14 @@ class PlanJevWriter:
         self.compact_plan_editor_prose = None
         self.compact_plan_graph_qualifications = None
         self.deduplicate_plan_recap_prose = None
-        self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
-        if self.shared and getattr(rules, 'authoring', None) is None:
+        if pi_project is not None:
+            if not self.shared or receipt.work_context.surface_id != "world" or self._resumed_writer is not None:
+                raise ValueError("Pi projection requires an ordinary World request")
+            self.messages = _pi_world_input(pi_project, *frames)
+            self._pi_input_sha256 = canonical_sha256(self.messages)
+        else:
+            self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
+        if pi_project is None and self.shared and getattr(rules, 'authoring', None) is None:
             from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
             if type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3):
                 from application_state.agent_conversation.native_evidence_view import render_plan_evidence
@@ -660,7 +686,7 @@ class PlanJevWriter:
         from application_state.agent_conversation.native_plan_work_view import selection_only
         limited = self.shared and selection_only(turn.graph_context_execution)
         retained_dialogue, history = None, []
-        if not limited:
+        if pi_project is None and not limited:
             from application_state.agent_conversation.retained_conversation import dialogue_messages
             retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
             history = retained_dialogue if retained_dialogue is not None else [
@@ -874,6 +900,8 @@ class PlanJevWriter:
     def _expected_request(self):
         from application_state.agent_conversation.native_writer import output_request_fields
 
+        if self._pi_input_sha256 is not None and canonical_sha256(self.messages) != self._pi_input_sha256:
+            raise ValueError("Pi writer input changed after validation")
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
             **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
             'tools': [], 'stream': self._reply_sink is not None,
@@ -1207,7 +1235,7 @@ class PlanJevWriter:
                 original = self.provider_frame
                 self.prior_empty_wording = reply.text
                 with measure("writer_packet_composition"):
-                    self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure)
+                    self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure, pi_project=None)
                 if self.provider_frame != original or self.output_format != revision_output.output_format(reassessing=True):
                     raise ValueError("Revision target changed during reassessment")
                 return await self.deliver(transport=original_transport, api_key=api_key)
