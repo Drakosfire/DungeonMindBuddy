@@ -380,7 +380,13 @@ class PlanJevDispatch:
         if self._world_request is not None or not getattr(self.parent, "world_opening_version", None):
             raise ValueError("World opening requires a fresh ballot")
         self._world_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
-        return next(q.options for q in self._world_request.questions if q.name == "requested_work")
+        from application_state.agent_conversation.surface_action_catalog import (
+            DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS,
+        )
+        menu = next(q.options for q in self._world_request.questions if q.name == "requested_work")
+        reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
+        proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
+        return menu, reads, proposals
 
     def world_observation(self):
         """Expose the exact model-safe ballot, never its authority or private handles."""

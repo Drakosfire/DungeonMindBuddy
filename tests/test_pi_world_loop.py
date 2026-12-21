@@ -151,7 +151,7 @@ def _world_turn(work, *, dialogue=(), dispatch=None, place=None):
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
     opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
                               selection_event=object(), world_work=work,
-                              world_menu=lambda: ("discuss", "read_source", "prepare_combat"))
+                              world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), []))
     rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
     driver = Mock(prepare_rounds=Mock(return_value=rounds))
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
@@ -393,7 +393,7 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     chat = mode == "chat"
     place = AsyncMock(return_value=mode != "missing")
     send, rounds, writer = _world_turn("discuss" if chat else name, place=place)
-    rounds.current.world_menu = lambda: ("discuss", "read_source", name)
+    rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)])
     rounds.current.selection_event = SimpleNamespace(
         world_action=None if chat or mode == "mismatch" else name, model_dump_json=lambda: "selected")
     if mode == "source":

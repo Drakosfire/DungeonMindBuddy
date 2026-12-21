@@ -222,15 +222,9 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
 
 async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place):
     """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
-    from application_state.agent_conversation.surface_action_catalog import (
-        DRAFT_ONLY, DRAFT_WITH_SOURCE, SAVED_ONLY, SAVED_WITH_SOURCE, SUGGESTIONS_WITH_SOURCE, WORLD_SUGGESTIONS,
-    )
-
     opening = rounds.current
-    menu = opening.world_menu()
+    menu, reads, proposals = opening.world_menu()
     messages = _messages(dialogue, adapter.request.message)
-    reads = tuple(k for k in menu if k in ("read_source", SAVED_ONLY, SAVED_WITH_SOURCE, DRAFT_ONLY, DRAFT_WITH_SOURCE))
-    proposals = [dict(name=k, source=k in SUGGESTIONS_WITH_SOURCE) for k in menu if k in WORLD_SUGGESTIONS]
     basis = [messages, menu, reads]
     options = dict(phase="world", messages=messages, menu=menu, reads=reads)
     if proposals:
@@ -257,12 +251,13 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
             raise
         with measure("pi_world_selection"):
             binding = sha256(_encode([*basis, choice])).hexdigest()
-            proposal = not choice["revision"] and work in WORLD_SUGGESTIONS
+            placement = next((p for p in proposals if p["name"] == work), None)
+            proposal = not choice["revision"] and placement is not None
             ordinary = not choice["revision"] and (work == "discuss" or work in reads or proposal)
             if ordinary and work == "discuss" and len(messages) > 1:
                 binding = _bind(binding, {"conversation": messages[:-1]})
             terminal_request = "place" if proposal else "context"
-            request = "read" if work in reads or work in SUGGESTIONS_WITH_SOURCE else terminal_request
+            request = "read" if work in reads or (placement and placement["source"]) else terminal_request
             worker.reply(choice, request if ordinary else "handoff", binding)
         if not ordinary:
             worker.reply("transferred", "complete")
