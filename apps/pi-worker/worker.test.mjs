@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import test from "node:test";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import ts from "typescript";
 
 const path = resolve("dist/worker.mjs");
 const user = content => ({ role: "user", content });
@@ -316,4 +319,59 @@ test("Discussion consumes admitted speakers once through the local conversation 
   const single = exchange([{...lookup,messages:[world.messages.at(-1)]},
     answer(1,choice),answer(2,material),answer(3,"written")]);
   assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
+});
+
+function executionSites(file, tree) {
+  const sites = [];
+  function visit(node, owner) {
+    if (ts.isFunctionLike(node)) owner = node.name?.getText(tree) ?? "<callback>";
+    if (ts.isImportDeclaration(node) && node.moduleSpecifier.text === "@earendil-works/pi-agent-core") {
+      const imports = node.importClause?.namedBindings;
+      assert.ok(imports && ts.isNamedImports(imports) && !node.importClause.name);
+      for (const item of imports.elements) {
+        if (!item.isTypeOnly && !node.importClause.isTypeOnly) {
+          assert.equal(item.propertyName, undefined);
+          assert.equal(item.name.text, "runAgentLoop");
+        }
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.getText(tree);
+      if (name === "runAgentLoop" || name === "invoke") sites.push([file, owner, name]);
+    }
+    ts.forEachChild(node, child => visit(child, owner));
+  }
+  visit(tree, "<module>");
+  return sites;
+}
+
+function workerSites(root) {
+  const program = ts.createProgram([resolve(root, "main.ts")], {
+    module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+    allowJs: true, types: [], noLib: true,
+  });
+  return program.getSourceFiles()
+    .filter(file => !file.isDeclarationFile && !program.isSourceFileFromExternalLibrary(file))
+    .flatMap(file => executionSites(relative(root, file.fileName), file));
+}
+
+test("only the World and retiring specialist branches can start Pi", () => {
+  assert.deepEqual(workerSites("."), [
+    ["main.ts", "invoke", "runAgentLoop"],
+    ["main.ts", "invoke", "runAgentLoop"], // Remove with the specialist branch.
+    ["main.ts", "serve", "invoke"],
+  ]);
+});
+
+test("nested worker dependencies cannot hide a second execution site", t => {
+  const root = mkdtempSync(resolve(tmpdir(), "pi-import-"));
+  t.after(() => rmSync(root, {recursive:true, force:true}));
+  mkdirSync(resolve(root, "tools"));
+  writeFileSync(resolve(root, "main.ts"), 'import "./tools/nested.js";');
+  writeFileSync(resolve(root, "tools/nested.ts"),
+    "async function execute() { await runAgentLoop(); await invoke(); }");
+  assert.deepEqual(workerSites(root), [
+    ["tools/nested.ts", "execute", "runAgentLoop"], ["tools/nested.ts", "execute", "invoke"],
+  ]);
 });
