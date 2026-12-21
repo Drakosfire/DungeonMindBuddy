@@ -51,3 +51,12 @@ it('checks pending effects against active links before rendering recovered comba
     {cursor:3}, {pending:[{...check,damage:'invalid'}]},
   ]) expect(isCombatRecoveryDraft({...draft,effects:{...effects,...change}})).toBe(false);
 });
+
+it('recovers only single-level companion links to this roster',()=>{
+  const child={...actor,id:'fey',order:2,companion:{controller_id:actor.id,initiative:'after'}};
+  const valid=(...entities:unknown[])=>isCombatRecoveryDraft({...draft,entities});
+  expect(valid(actor,child)).toBe(true);
+  expect(valid(actor,{...child,companion:null})).toBe(false);
+  expect(valid(child)).toBe(false);
+  expect(valid(actor,child,{...child,id:'sprite',order:3,companion:{controller_id:'fey',initiative:'independent'}})).toBe(false);
+});

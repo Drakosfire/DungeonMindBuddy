@@ -17,7 +17,7 @@ type Choice = {
   target?: CombatWorldIdentity;
   load?: () => Promise<CombatMechanicsSnapshot>;
 };
-type Props = AssemblyProps & { entities: CombatEntity[] };
+type Props = AssemblyProps & { entities: CombatEntity[]; companions?:boolean };
 
 export function CombatPickerPanel({
   anchor,
@@ -78,7 +78,7 @@ export function CombatPickerPanel({
   );
 }
 
-function creature(choice: Choice, sheet: CombatMechanicsSnapshot | null, count: number): CombatEntity[] {
+export function creature(choice: Choice, sheet: CombatMechanicsSnapshot | null, count: number): CombatEntity[] {
   const { armor, maximum } = stats(sheet);
   if (!choice.name.trim() || [...choice.name.trim()].length + (count > 1 ? String(count).length + 1 : 0) > 160)
     throw Error('Use a shorter name including copy numbers (160 characters maximum).');
@@ -383,7 +383,7 @@ export function CombatPicker(props: Props) {
     );
   const term = query.trim().toLowerCase();
   const matches = (name: string) => name.toLowerCase().includes(term);
-  const party = (players?.sheets ?? [])
+  const party = (props.companions?[]:players?.sheets ?? [])
     .filter((p) => matches(p.sheet.name))
     .sort((a, b) => Number(b.operation_id === target) - Number(a.operation_id === target));
   const present = (id: string) =>
@@ -393,7 +393,7 @@ export function CombatPicker(props: Props) {
   const missing = party.filter((p) => !present(p.pc_id));
   const all = [...(saved ?? []), ...(world ?? [])].filter((c) => matches(c.name));
   const favorites = term ? [] : recent.flatMap((key) => all.filter((c) => c.key === key));
-  const custom = { key: 'custom', name: query.trim(), detail: 'Custom enemy' };
+  const custom = { key: 'custom', name: query.trim(), detail: props.companions?'Custom companion':'Custom enemy' };
   const option = (item: Choice) => (
     <CreatureOption
       key={item.key === 'custom' ? item.name : item.key}
@@ -445,7 +445,7 @@ export function CombatPicker(props: Props) {
         </small>
       )}
       <div className="combat-picker-results">
-        {remainingSlots > 0 && <CombatEncounterAssembly {...props} disabled={disabled || busy} />}
+        {!props.companions && remainingSlots > 0 && <CombatEncounterAssembly {...props} disabled={disabled || busy} />}
         {term && option(custom)}
         {target && players && !players.sheets.some((s) => s.operation_id === target) && (
           <p>That sheet has changed. Choose the current version.</p>

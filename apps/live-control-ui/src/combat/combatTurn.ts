@@ -5,7 +5,7 @@ export function isCombatantInAction(entity: CombatEntity): boolean {
 }
 
 export function rollsEnemyInitiative(entity: CombatEntity): boolean {
-  return entity.team === "enemy" && isCombatantInAction(entity);
+  return entity.companion?.initiative!=="after" && entity.team === "enemy" && isCombatantInAction(entity);
 }
 
 export function rollEnemyInitiative(entities: CombatEntity[], d20 = () => Math.floor(Math.random() * 20) + 1): CombatEntity[] {
