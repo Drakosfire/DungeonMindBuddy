@@ -70,3 +70,18 @@ The [June plan](../Plans/PLAN-command-board-combat-statblock-generator-roadmap.m
 Open branches need a fresh comparison before reuse. [Quiet roster overlay #7607](https://github.com/Drakosfire/DungeonMindBuddy/pull/7607) overlaps shipped controls. [Optional proficiency #3668](https://github.com/Drakosfire/DungeonMindBuddy/pull/3668), [saved encounter attachments #4411](https://github.com/Drakosfire/DungeonMindBuddy/pull/4411) and [authored statblocks #4441](https://github.com/Drakosfire/DungeonMindBuddy/pull/4441) need owner disposition against current adoption, conversation and authoring paths. None is a prerequisite for MT1.
 
 Update this page when a Combat capability lands. Identify the merge, serving commit and actual verification separately. Keep proposed work here until its acceptance evidence exists.
+
+### RB3 · Character capability binding
+
+Goal for December 21, 2026. Given a Combat sheet pin and authorized Players
+reading, resolve a reviewed capability without a model or game-specific code.
+Use the [Players projection](../Plans/ROADMAP-players.md#rb3--bind-accepted-capabilities)
+and a digest-pinned RulesIngestion profile. Return source identity, typed
+inputs with evidence, outstanding choices and specific gaps. Keep the result
+read-only and scoped to this revision and accepted interpretation version.
+
+Verify the private level-five case against the 2024 Summon Fey definition.
+Expect attack +7, DC 15, proficiency +3, supported slot 3 and three unselected
+moods. Exercise another rules vocabulary through the same path. Reject ambiguous
+matches, stale revisions and conflicting evidence. RB4 owns preview, RB5 the
+button, confirmation and encounter changes. No graph admission or spending.

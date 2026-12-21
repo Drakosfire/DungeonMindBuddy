@@ -145,3 +145,16 @@ and INSERT on the three Players tables. It does not create a role. Keep
 the same restricted grants when provisioning a runtime after migration.
 Rehearse with the role present and verify UPDATE and DELETE are refused.
 Preserve the ACLs and private records during forward recovery.
+
+## RB3 · Bind accepted capabilities
+
+Extend interpretation with a read-only projection over the accepted reading.
+Preserve the saved format and reuse evidence spans, known integer facts and
+owner-scoped history. Resolve indexed ability, source and context fields on
+the same page. Keep global statistics separate. Cite each contributing span.
+Fail closed on duplicate, disputed, stale or missing evidence. Recompute after
+corrections. Never substitute the latest sheet for the pinned revision.
+
+[Combat acceptance goal](../Roadmaps/ROADMAP-combat.md#rb3--character-capability-binding)
+covers a private sheet and a synthetic example. Player sheets and source
+coordinates stay private. Printed capacity cannot establish remaining uses.
