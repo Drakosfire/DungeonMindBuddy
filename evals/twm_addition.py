@@ -227,7 +227,7 @@ def main(mode, manifest=None, out=None):
         baseline="world-page-result-held",
         evidence_sha256=gate.digest(REFERENCE),
         question="Can a single separate operation choice distinguish additions, replacements and discussion without losing target accuracy?",
-        prior_work="B10 lost original text in #8187 and added two sentences in #8158. #8203 only tested a supplied insertion. No retained operation vote.",
+        prior_work="B10 proposed a replacement omitting original text in #8187 and added two sentences in #8158. #8203 only tested a supplied insertion. No retained operation vote.",
         decision="Consider anchor diagnostics only with eight correct operations and no scope loss. No product credit.",
         success="Insert rows 1-3, replace 4-6, unresolved 7-8. Preserve correct target choices and reject any new whole-card authorization. Investigate total tokens or median HTTP increases over 20%.",
         repeat_reason="First operation contrast on synthetic captures. Never rerun.",
