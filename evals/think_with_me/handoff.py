@@ -106,7 +106,21 @@ def verify(packet):
         and receipt["roster_count"] == len(current),
         "Wrong receipt",
     )
-    roster = PreparedRoster.model_validate(packet["saved"]["prepared_roster"])
+    saved = packet["saved"]
+    client = packet.get("client_turn_id")
+    conversation = packet.get("conversation_id")
+    require(
+        isinstance(client, str)
+        and bool(client.strip())
+        and len(client) <= 128
+        and isinstance(conversation, str)
+        and str(UUID(conversation)) == conversation
+        and saved.get("status") == "completed"
+        and saved.get("client_turn_id") == client
+        and saved.get("conversation_id") == conversation,
+        "Unconfirmed preparation turn",
+    )
+    roster = PreparedRoster.model_validate(saved["prepared_roster"])
     require(
         packet["saved"]["world_id"] == world
         and UUID(packet["saved"]["turn_id"]) == cmd.operation_id,

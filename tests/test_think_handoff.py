@@ -61,6 +61,7 @@ def snapshot():
 def case(count=2, existing=False):
     sheet = snapshot()
     op, enc = uid(), uid()
+    client, conversation = uid(), uid()
     quote = f"{count} scouts"
     body = f"🐉 {quote} guard the arch.\n"
     md = (
@@ -166,7 +167,12 @@ def case(count=2, existing=False):
             request_digest=digest(dict(world_id="pool", request=cmd)),
             actors=actors,
         ),
+        client_turn_id=client,
+        conversation_id=conversation,
         saved=dict(
+            status="completed",
+            client_turn_id=client,
+            conversation_id=conversation,
             world_id="pool",
             turn_id=op,
             prepared_roster=dict(
@@ -268,4 +274,28 @@ def test_manual_only():
     p["intended"][0]["count"] = p["command"]["rows"][0]["count"] = 1
     p["receipt"]["request_digest"] = digest(dict(world_id="pool", request=p["command"]))
     with pytest.raises(ValueError, match="Invalid earlier managed actors"):
+        verify(p)
+
+
+@pytest.mark.parametrize("key", ["client_turn_id", "conversation_id", "status"])
+@pytest.mark.parametrize("missing", [True, False])
+def test_unconfirmed_saved_turn(key, missing):
+    p = case(2, False)
+    if missing:
+        del p["saved"][key]
+    else:
+        p["saved"][key] = "interrupted" if key == "status" else uid()
+    with pytest.raises(ValueError, match="Unconfirmed preparation turn"):
+        verify(p)
+
+
+@pytest.mark.parametrize("key", ["client_turn_id", "conversation_id"])
+@pytest.mark.parametrize("value", [None, "  ", "x" * 129])
+def test_missing_or_invalid_send(key, value):
+    p = case(1, True)
+    if value is None:
+        del p[key]
+    else:
+        p[key] = p["saved"][key] = value
+    with pytest.raises(ValueError):
         verify(p)
