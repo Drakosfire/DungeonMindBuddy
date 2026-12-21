@@ -73,7 +73,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       let id=chosen;
       if (id) intended.current=id;
       if (!id || mode==="local_operator") {
-        const {records}=await listWorldContainers(signal);
+        const {records}=await listWorldContainers(signal,attempt ? "recheck" : undefined);
         if (signal.aborted) return;
         if (records.some(item=>!item.world_id.trim() || !item.name.trim())
           || new Set(records.map(item=>item.world_id)).size!==records.length) throw new Error("Invalid World list");
@@ -97,6 +97,20 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
     return ()=>{clearTimeout(deadline);request.abort();};
   },[discovering,requested,chosen,attempt,mode]);
 
+  const needsCheck=failed || choices?.length===0;
+  const checkAgain=useCallback(()=>{
+    // Preserve intended.current. A changed World still needs an explicit choice.
+    setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
+  },[]);
+  useEffect(()=>{
+    if (!discovering || !pending.messages.length || (!needsCheck && choices && !chosen)) return;
+    // A reconnect can precede the failed connection's timeout. Replace its
+    // outstanding read with a fresh one, keeping any choice being verified.
+    const reconnect=()=>needsCheck ? checkAgain() : retry(n=>n+1);
+    window.addEventListener("online",reconnect);
+    return ()=>window.removeEventListener("online",reconnect);
+  },[discovering,needsCheck,pending.messages.length,choices,chosen,checkAgain]);
+
   const origin:Origin={surface:"workspace",instance:"admission-"+route};
   const draftKey="workspace:"+origin.instance;
   const handoff=implicit && destination && pending!==empty
@@ -112,12 +126,10 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
       onFocusCapture={()=>setPending(previous=>({...previous,focused:true}))}
       onBlurCapture={()=>setPending(previous=>({...previous,focused:false}))}>
       <ol>{pending.messages.map(message=><li key={message.key}>{message.text}</li>)}</ol>
-      {failed || choices?.length===0 ? <>
+      {needsCheck ? <>
         <p role="status">{failed ? "Buddy couldn’t verify World access." : "I couldn’t find an available World."}
           {pending.messages.length>0 && " Your messages are still here."}</p>
-        <button type="button" onClick={()=>{
-          setFailed(false);setChoices(undefined);choose(undefined);retry(n=>n+1);
-        }}>Check Worlds again</button>
+        <button type="button" onClick={checkAgain}>Check Worlds again</button>
       </> : choices && !chosen ? <fieldset>
         <legend>{pending.messages.length ? "Which World should receive these messages?" : "Which World do you mean?"}</legend>
         {choices.map(item=><button type="button" key={item.world_id} onClick={()=>choose(item.world_id)}>
@@ -129,6 +141,7 @@ export function ConversationWorldAccess({route,mode,children}:Props) {
         owner={{accept(text) {
           const message={key:clientKey(),text,origin};
           setPending(previous=>({...previous,messages:[...previous.messages,message]}));
+          if (needsCheck) checkAgain();
           return message.key;
         }}}/>
     </section>}

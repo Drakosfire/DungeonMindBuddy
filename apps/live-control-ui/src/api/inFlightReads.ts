@@ -1,6 +1,6 @@
 /** Pending transport sharing only: no response, error or TTL survives settlement. */
 type Entry<T> = { promise: Promise<T>; controller: AbortController; subscribers: number; settled: boolean };
-const pending = new Map<string, Entry<unknown>>();
+const pending = new Map<string | symbol, Entry<unknown>>();
 const MAX_TRACKED_READS = 64;
 let readWaveVersion = 0;
 const readWaveListeners = new Set<() => void>();
@@ -20,7 +20,7 @@ export function startReadWave(): void {
 }
 
 export function shareInFlightRead<T>(
-  key: string,
+  key: string | symbol,
   loader: (signal: AbortSignal) => Promise<T>,
   signal?: AbortSignal | null,
   copyForSubscriber?: (value: T) => T,
