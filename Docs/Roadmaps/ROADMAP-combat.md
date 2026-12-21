@@ -40,7 +40,7 @@ Deliver RB1 and RB2 together in [RulesIngestion](https://github.com/Drakosfire/R
 2. **RB2.** Independently check the 2024 PHB Summon Fey and Fey Spirit definitions against the book. Pin both owners and their relationship. Reproduce a level 3 cast with attack +7, save DC 15 and proficiency +3. Expect AC 15, HP 30, one +7 attack for 2d6+6, and movement and mood effects. Test higher levels, all choices, invalid inputs, source drift, concentration, ordering and termination. Keep private sources local.
 3. **Exit.** The same offline verifier validates both examples. Document review findings, corrections and residual gaps. A successful check confers no authority to write a graph or change an encounter.
 
-Precision L remains the reviewed SRD retrieval baseline. This PHB case does not change retrieval or infer executable links from search hits. Follow the [graph admission decision](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md). RB3 binds typed sheet facts. RB4 plans and validates a derived encounter-local statblock. RB5 owns confirmed casting, time subscriptions and C1/C2 integration. RB6 checks portability with a second real summon and another ruleset. Slot consumption and permanent World publication remain separate.
+Precision L remains the reviewed SRD retrieval baseline. This PHB case does not change retrieval or infer executable links from search hits. Follow the [graph admission decision](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/architecture/DECISION-rules-evidence-and-graph-admission.md). RB3 binds typed sheet facts. RB4 plans and validates a derived encounter-local statblock. RB5 owns confirmed casting, time subscriptions and C1/C2 integration. Portability remains a separate gate with a second real summon and another ruleset. Slot consumption and permanent World publication remain separate.
 
 ### Companion delivery goal · C1 and C2 shipped
 
@@ -108,3 +108,22 @@ preserve it. The creation effect uses 600 round boundaries. Zero HP ends the
 link, and ending the effect queues the linked creature for GM review.
 An explicit dismissal ends its own creation effect. Use forward repair once
 cards have been saved because older readers reject the new field.
+
+### RB6 and RB7 · Inspect every spell in place
+
+Deliver one milestone through Players and both structured creature layouts.
+RB6 preserves individual spell occurrences, group usage and source context.
+RB7 relates each occurrence to a reviewed book and entry when evidence is
+sufficient. Show printed facts or supplied text even if identification fails.
+Disclose alternatives and unknown references. Never silently substitute a
+different edition. Opening a spell makes no changes and calls no model.
+
+Replace the separate summon button with the existing controls inside the
+resolved spell. Only the authorized, pinned Combat sheet can confirm a cast.
+Verify repeated grants, ambiguous references, missing sources, both creature
+layouts, pinned identity and the working summon. Keep conversation available
+when a sheet or source is unavailable. Deploy and verify signed in.
+
+RB8 generalizes mechanical definitions. RB9 applies Hex to a target. RB10
+subscribes to contextual events. RB11 carries durations across encounters.
+A second summon and another ruleset remain required for portability.
