@@ -114,3 +114,12 @@ export async function acceptUpload(world:string,c:Catalog,s:Snapshot,preview:Pre
   if(stored.reading.interpretation.review==="draft")
     await acceptReading(world,acceptance(c,s,stored,[]),signal);
 }
+
+import type {Offer} from '../combat/summon';
+export type Capability=Offer|{needs_reading:true}|{title:string;gaps:Record<string,string>}|null;
+export async function companion(world:string,c:Catalog,s:Snapshot,signal:AbortSignal,expected?:string):Promise<Capability>{
+  const params=new URLSearchParams(Object.entries(readingPin(c,s)).map(([k,v])=>[k,String(v)]));
+  params.set('companion_operation',s.operation_id);
+  if(expected)params.set('expected_reading',expected);
+  return (await api(world,'/reading?'+params,{signal,cache:'no-store'})).json();
+}

@@ -46,6 +46,7 @@ export function duplicateCombatant(actor: CombatEntity, roster: CombatEntity[], 
     init: null,
   };
   delete copy.waiting_to_enter;
+  delete copy.companion_card;
   if (unlinked || customCopy(actor)) {
     delete copy.player_sheet;
     delete copy.deleted_mechanics;

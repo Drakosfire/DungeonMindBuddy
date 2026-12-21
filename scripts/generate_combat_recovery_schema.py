@@ -18,7 +18,7 @@ def build_schema():
         if 'properties' in node:
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
             if key == 'CombatEntity':
-                optional.add('companion')
+                optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
             if key == 'Lifetime':

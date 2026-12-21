@@ -100,3 +100,11 @@ zero HP and ending through existing effect and GM dismissal controls.
 Verify a named summon, all moods, save and reload, turn order, end handling,
 source drift and cancel. Preserve ordinary creature sheets. No automatic
 slot spending, permanent World writes or generated statblock publication.
+
+Implementation uses the [RulesIngestion card export](https://github.com/Drakosfire/RulesIngestion/pull/60).
+The optional companion card is a bounded plain-text encounter reference,
+never an authority for Players or World reads. Standard Save and recovery
+preserve it. The creation effect uses 600 round boundaries. Zero HP ends the
+link, and ending the effect queues the linked creature for GM review.
+An explicit dismissal ends its own creation effect. Use forward repair once
+cards have been saved because older readers reject the new field.
