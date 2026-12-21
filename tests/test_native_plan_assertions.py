@@ -1932,8 +1932,9 @@ def prep_pi_phases(monkeypatch):
     exchange = pi_world_loop._Worker.exchange
 
     def observe(worker, payload, expected, digest=None):
-        exchange(worker, payload, expected, digest)
-        phases.append(expected)
+        event = exchange(worker, payload, expected, digest)
+        phases.append(event)
+        return event
 
     monkeypatch.setattr(pi_world_loop._Worker, "exchange", observe)
     return phases
@@ -1950,10 +1951,10 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
         prep_pi_phases):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
     if failure is None:
-        assert prep_pi_phases[-2:] == ["write", "complete"]
-        assert prep_pi_phases.count("write") == 1
-        decisions = prep_pi_phases.count("decide")
-        assert prep_pi_phases == ["decide", "apply"] * decisions + ["write", "complete"]
+        assert prep_pi_phases[-2:] == ["revision_write", "complete"]
+        assert prep_pi_phases.count("revision_write") == 1
+        decisions = prep_pi_phases.count("choose")
+        assert prep_pi_phases == ["choose", "read"] * decisions + ["revision_write", "complete"]
         if not (qualified or unavailable or mixed):
             assert decisions >= 1
 
@@ -1981,9 +1982,9 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
                           native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recovery else None,
                           writer_interruption=recovery if recovery in {'writer', 'lost_ack'} else None)
-    assert prep_pi_phases[-2:] == ["write", "complete"]
+    assert prep_pi_phases[-2:] == ["revision_write", "complete"]
     assert prep_pi_phases.count("complete") == 1
-    assert "decide" not in prep_pi_phases
+    assert "choose" not in prep_pi_phases
     if recovery in {"writer", "lost_ack"}:
         assert full_frame_validation == [True]
     elif recovery is None:

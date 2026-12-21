@@ -1298,15 +1298,22 @@ class PlanJevDriver:
         return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key, calls=self.calls)
 
     async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
+        from .pi_world_loop import run_loop
+
         rounds = self.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round, opening=opening)
-        if rounds is not None:
-            try:
-                while rounds.current is not None:
-                    await rounds.decide()
-                    rounds.apply()
-            finally:
-                await rounds.close()
-        return self.measured_proof()
+        if rounds is None or rounds.current is None:
+            return self.measured_proof()
+
+        async def proof():
+            # No proof can be issued until the last provider session closes.
+            await rounds.close()
+            return self.measured_proof()
+
+        try:
+            return await run_loop(dialogue=self.dialogue, question=self.adapter.request.message,
+                                  rounds=rounds, write=proof, trace=getattr(self.adapter, "trace", None))
+        finally:
+            await rounds.close()
 
     def measured_proof(self):
         measure_interval = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)

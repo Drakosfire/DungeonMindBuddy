@@ -28,8 +28,16 @@ def run(rounds, write, question="Who is there?"):
     return asyncio.run(pi.run_loop(dialogue=dialogue, question=question, rounds=rounds, write=write, trace=None))
 
 
+def ballot():
+    parent = Mock(allowed_operations=("select_candidates", "finish_retrieval"), digest="1"*64)
+    selection = Mock(operation="select_candidates")
+    selection.model_dump_json.return_value = '{"operation":"select_candidates"}'
+    from types import SimpleNamespace
+    return SimpleNamespace(parent=parent, selection_event=selection)
+
+
 def test_reuse_and_writer_handoff(workers):
-    rounds = Mock(decide=AsyncMock(), current=object())
+    rounds = Mock(decide=AsyncMock(), current=ballot())
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
     write = AsyncMock(return_value="committed")
     assert run(rounds, write) == "committed"
@@ -45,7 +53,7 @@ def test_worker_loss_after_decision_cannot_apply_or_write(workers):
         workers[0].process.kill()
         workers[0].process.wait(timeout=3)
 
-    rounds = Mock(decide=AsyncMock(side_effect=selected), current=object())
+    rounds = Mock(decide=AsyncMock(side_effect=selected), current=ballot())
     write = AsyncMock()
     with pytest.raises((OSError, pi.PiUnavailable)):
         run(rounds, write)
@@ -57,7 +65,7 @@ def test_worker_loss_after_decision_cannot_apply_or_write(workers):
 
 @pytest.mark.parametrize("error", [asyncio.CancelledError(), RuntimeError("host refusal")])
 def test_stop_preserves_host_failure(workers, error):
-    rounds = Mock(decide=AsyncMock(), current=object())
+    rounds = Mock(decide=AsyncMock(), current=ballot())
     rounds.apply.side_effect = error
     write = AsyncMock()
     with pytest.raises(type(error)) as raised:
@@ -69,7 +77,7 @@ def test_stop_preserves_host_failure(workers, error):
 
 def test_dialogue_digest_mismatch_cannot_dispatch(workers, monkeypatch):
     monkeypatch.setattr(pi, "sha256", lambda _: Mock(hexdigest=lambda: "0" * 64))
-    rounds = Mock(decide=AsyncMock(), current=object())
+    rounds = Mock(decide=AsyncMock(), current=ballot())
     write = AsyncMock()
     with pytest.raises(pi.PiUnavailable):
         run(rounds, write)
@@ -94,7 +102,7 @@ def test_reassessment_consumes_only_the_host_continuation(workers):
     assert run(None, write) == "committed"
     write.assert_awaited_once()
     resume.assert_awaited_once()
-    assert workers[0].sequence == 4
+    assert workers[0].sequence == 3
 
 
 @pytest.mark.parametrize("cancel", [True, False])

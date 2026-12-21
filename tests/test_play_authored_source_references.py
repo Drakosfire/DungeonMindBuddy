@@ -1144,7 +1144,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     def observe_start(worker, payload, expected, digest=None):
         result = exchange(worker, payload, expected, digest)
         if b'"phase":' in payload:
-            starts.append(expected)
+            starts.append(result)
         return result
 
     monkeypatch.setattr(pi_world_loop._Worker, 'exchange', observe_start)
@@ -1253,7 +1253,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert refused.value.code == 'native_source_access_denied'
         assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
-    assert starts == (["decide", "write"] if recover_writer else ["decide"])
+    assert starts == (["choose", "revision_write"] if recover_writer else ["choose"])
     if recover_writer:
         assert wire.adapter.turn.attempt == interrupted.attempt
         prefix = interrupted.graph_context_execution.events

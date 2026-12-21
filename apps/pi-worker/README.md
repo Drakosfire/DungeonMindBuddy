@@ -8,9 +8,9 @@ Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests 
 
 ## Host contract
 
-Lease one process exclusively until its terminal frame. Each line is one UTF-8 JSON object. Host frames and worker control replies are bounded to 1 MiB before LF. The single writer input reply can use up to 4 MiB for the two admitted frames and nested JSON escaping. Provider budgets still apply. Start a fresh World turn with `{"phase":"world","messages":[{"role":"user","content":"…"}],"menu":["discuss","read_source"]}` using the exact ordered Jev options. Specialist retrieval can start at `decide` without a menu. Prepend complete user/assistant pairs in chronological order. Start at `write` only if the host has already authorized that handoff. Never send credentials, receipts, record IDs or raw tool results.
+Lease one process exclusively until its terminal frame. Each line is one UTF-8 JSON object. Host frames and worker control replies are bounded to 1 MiB before LF. The single writer input reply can use up to 4 MiB for the two admitted frames and nested JSON escaping. Provider budgets still apply. Start a fresh World turn with `{"phase":"world","messages":[{"role":"user","content":"…"}],"menu":["discuss","read_source"]}` using the exact ordered Jev options. Outstanding work uses `resume` with the original ballot digest and its operations, or a pending revision digest. A named action alone may start at `decide` with a finite offer. Prepend complete user/assistant pairs in chronological order. An empty resume offer with no pending revision continues only the authorized writer. Never send credentials, receipts, record IDs or raw tool results.
 
-Worker frames contain an event and a process-wide sequence starting at 1. Reply once per request with the same sequence, for example `{"sequence":1,"result":"selected"}`. For World, bind `world` to the SHA-256 hex digest of compact UTF-8 JSON `[messages,menu]`. Append the registered lists in order (`reads`, `proposals`, `actions`, `responses`), then the optional revision objective digest, omitting absent fields. Append the choice to this same array for the selection digest. The choice has `work` (an offered label, or null only for an already resolved pending answer) and `revision` (true for continuation). Reject any mismatch before dispatch. Other starts bind model requests to ordered role and content pairs. Validate phase, sequence and digest before dispatch. Use Buddy's authoritative inputs and existing provider checks. The digest checks fidelity and grants no authority.
+Worker frames contain an event and a process-wide sequence starting at 1. Reply once per request with the same sequence, for example `{"sequence":1,"result":"written"}`. For World, bind `world` to the SHA-256 hex digest of compact UTF-8 JSON `[messages,menu]`. Append the registered lists in order (`reads`, `proposals`, `actions`, `responses`), then the optional revision objective digest, omitting absent fields. Append the choice to this same array for the selection digest. The choice has `work` (an offered label, or null only for an already resolved pending answer) and `revision` (true for continuation). Reject any mismatch before dispatch. Other starts bind model requests to ordered role and content pairs. Validate phase, sequence and digest before dispatch. Use Buddy's authoritative inputs and existing provider checks. The digest checks fidelity and grants no authority.
 
 | Event | Host work | Allowed success result |
 | --- | --- | --- |
@@ -20,13 +20,13 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 | revision | Compare only the admitted objective, or recover its verified receipt. | selection digest or replayed |
 | revision_write | Use the authorized revision writer or reply to the pending offer. | written or reassess |
 | revision_reassess | Resolve a confirmed no-effect wording response on the unchanged target. | written |
-| decide | Run one authorized Jev ballot. Retain the typed selection in the host. | selected |
-| apply | Validate and apply only that selection. Prepare the next ballot or seal evidence. | decide or write |
-| specialist write | Run the authorized writer and retain its outcome. | written or reassess |
+| choose on resume | Run the exact offered ballot. | operation and selection digest |
+| read on resume | Apply the bound operation and refresh available tools. | offers, basis and objective |
+| decide | Resolve one authorized named tool. | name and arguments or declined |
 
 Reply with `cancel` or `failed` to terminate at any request boundary. Terminal events are `complete`, `cancelled` and `failed`. Never acknowledge a terminal event. On a protocol violation, process loss, in-flight cancellation or timeout discard the lease. Reconcile through Buddy's ledger. A lost terminal event cannot invalidate a saved outcome or authorize another dispatch.
 
-The host can request reassessment once per invocation after confirming that the first wording response had no effect. World keeps the bound revision selection digest. The earlier specialist path returns through `apply` to `write` with the original dialogue digest. The host continuation owns fresh validation and changed input. The worker never receives proof or invokes a provider. Ordinary completions, failure and cancellation cannot resume.
+The host can request reassessment once per invocation after confirming that the first wording response had no effect. World keeps the bound revision selection digest. Resumed work uses the same revision writer and reassessment boundary. Bind its original role and content pairs to the initial grant, then chain each choice and renewed grant into the digest. The host continuation owns fresh validation and changed input. The worker never receives proof or invokes a provider. Ordinary completions, failure and cancellation cannot resume.
 
 ## Registered World reads
 
