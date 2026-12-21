@@ -110,3 +110,56 @@ def test_meat_mind_user_messages_only():
         dict(role="user", content="\n".join(line[2:] for line in block.splitlines()))
         for block in prompts
     ]
+
+
+def test_campaign_contract(tmp_path):
+    from evals.families import campaign_pages as campaign
+    from shutil import copytree
+
+    assert len(campaign.sources()) == 7
+    relative = "evals/campaign_memory_development"
+    target = tmp_path / relative
+    copytree(campaign.ROOT / relative, target)
+    (target / "benchmark.json").write_text("{}")
+    with pytest.raises(ValueError, match="contract"):
+        campaign.sources(tmp_path)
+
+
+def test_campaign_pages_in_disposable_home(tmp_path, monkeypatch):
+    import os
+    import json
+    from pathlib import Path
+    from evals.creative_partner import home, home_lab as lab
+    from evals.families import campaign_pages as campaign
+
+    if not os.getenv("B02_TEST_TEMPLATES"):
+        pytest.skip("requires explicit local App and Core test templates")
+    for key in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(lab.APP_DSN, os.environ["B02_TEST_OWNER"])
+    monkeypatch.setenv(lab.CORE_DSN, os.environ["B02_TEST_READER"])
+    seed = lab.seed
+
+    def setup(app, core, reader):
+        record = seed(app, core, reader)
+        world = record["world"]
+        pins = campaign.populate(app, world)
+        with pytest.raises(ValueError, match="empty"):
+            campaign.populate(app, world)
+        title = next(iter(pins))
+        changed = {**pins, title: dict(pins[title], revision_id="wrong")}
+        with pytest.raises(ValueError, match="saved campaign"):
+            campaign.verify(world, changed)
+        return dict(record, campaign=pins)
+
+    monkeypatch.setattr(lab, "seed", setup)
+    with lab.open_group(
+        json.loads(os.environ["B02_TEST_TEMPLATES"]),
+        Path(os.environ["B02_TEST_BUNDLE"]),
+        tmp_path / "group",
+        home.schedule()[0],
+        set(),
+    ) as session:
+        record = session[0].record
+        campaign.verify(record["world"], record["campaign"])
+        assert session[0].pending is None
