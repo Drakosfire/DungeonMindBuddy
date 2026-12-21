@@ -3,6 +3,7 @@
 from hashlib import sha256
 import json
 import os
+import re
 from uuid import UUID
 
 from evals.buddy_benchmark import workflow
@@ -97,6 +98,73 @@ def project(arm, question, vote, opening, execution, writers, *, pi_summary=None
     )
 
 
+def review_evidence(observations, summary, *, registered_reads, interrupted):
+    """Join freshly verified observer IDs to typed calls, never to writer prompts."""
+    reviews = summary.get(
+        "review_provider_attempt_ids", None if registered_reads else []
+    )
+    prompts = [e for e in observations if e["kind"] == "prompt_reference"]
+    writers = [
+        p["provider_attempt_id"] for p in prompts if p["api_mode"] == "responses"
+    ]
+    fields = ("review_basis", "review_request_sha256", "review_response_sha256")
+    events = [
+        e
+        for e in observations
+        if e["kind"] == "provider_call" and any(e.get(k) is not None for k in fields)
+    ]
+    if (
+        not isinstance(reviews, list)
+        or len(reviews) > int(registered_reads)
+        or any(not isinstance(key, str) or not key.strip() for key in reviews + writers)
+        or writers != summary.get("writer_provider_attempt_ids")
+        or len(set(writers)) != len(writers)
+        or any(p["provider_attempt_id"] in reviews for p in prompts)
+        or [e["provider_attempt_id"] for e in events if e["outcome"] == "authorized"]
+        != reviews
+        or any(e["provider_attempt_id"] not in reviews for e in events)
+    ):
+        raise ValueError("Unbound Pi review or writer")
+    if not events:
+        return []
+    auth = events[0]
+    outcomes = [e["outcome"] for e in events]
+    if outcomes != ["authorized", "response_received"] and not (
+        interrupted and outcomes in (["authorized"], ["authorized", "failed"])
+    ):
+        raise ValueError("Invalid review lifecycle")
+    for event in events:
+        if (
+            event["provider"] != "openai"
+            or not event.get("review_basis")
+            or event["review_basis"] != auth["review_basis"]
+            or event.get("review_request_sha256") != auth.get("review_request_sha256")
+            or not re.fullmatch(
+                "[0-9a-f]{64}", event.get("review_request_sha256") or ""
+            )
+            or (
+                event["outcome"] == "response_received"
+                and not re.fullmatch(
+                    "[0-9a-f]{64}", event.get("review_response_sha256") or ""
+                )
+            )
+            or (
+                event["outcome"] != "response_received"
+                and event.get("review_response_sha256") is not None
+            )
+        ):
+            raise ValueError("Changed review proof")
+    return [
+        dict(
+            provider_attempt_id=reviews[0],
+            review_basis=auth["review_basis"],
+            review_request_sha256=auth["review_request_sha256"],
+            review_response_sha256=events[-1].get("review_response_sha256"),
+            outcome=outcomes[-1],
+        )
+    ]
+
+
 def partial(directory, vote, prompts, *, veto=False):
     """Preserve the available request witnesses even without a terminal selection."""
     requests = []
@@ -154,6 +222,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
+            evidence = {}
             projector = project
             if veto:
                 from . import veto_projection
@@ -170,6 +239,13 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                     "control", question, directory, vote, attempts, prompts
                 )
                 summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
+                if pi_options is not None:
+                    evidence["evidence_reviews"] = review_evidence(
+                        attempts[0]["observations"],
+                        summary,
+                        registered_reads=pi_options.get("registered_reads", False),
+                        interrupted=turn["lifecycle_status"] == "interrupted",
+                    )
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,
@@ -177,6 +253,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
                     dict(
                         arm=arm,
                         turn_id=tid,
+                        **evidence,
                         **partial(directory, vote, prompts, veto=veto),
                     ),
                 )
@@ -210,4 +287,6 @@ def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=No
             )
             if pi:
                 pi_pair.check_revision(path, summary, result["revision_relation"])
-            immutable_save(path, "opening-evidence", dict(result, turn_id=tid))
+            immutable_save(
+                path, "opening-evidence", dict(result, turn_id=tid, **evidence)
+            )

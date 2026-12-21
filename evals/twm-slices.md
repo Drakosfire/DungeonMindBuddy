@@ -71,3 +71,10 @@ next choice, writer input and persisted outcome separately. Preserve interrupted
 prefixes without awarding delivery. Use the observer's typed proof in addition
 to source and effect journals. Never infer attention from evidence availability.
 No hosted, sealed or supplemental cases are included.
+
+For registered reads the observer must supply review_provider_attempt_ids
+(zero or one) and writer_provider_attempt_ids, even on interruption. Match
+review IDs to typed provider calls and writer IDs to Responses prompt
+references. Preserve the basis, request digest, receipt digest when available
+and outcome in evidence_reviews. Keep the private review body in Pi capture.
+A review alone earns no delivery credit. Usage accounting remains independent.

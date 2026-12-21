@@ -348,3 +348,176 @@ def test_unrelated_local_overlay_is_rejected(monkeypatch):
     )
     with pytest.raises(ValueError, match="overlay"):
         s.inspect_pair(None, {}, "control")
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_review_before_ballot_is_not_writer(tmp_path, monkeypatch, interrupted):
+    from contextlib import nullcontext
+    import json
+    from evals.think_with_me import veto_projection
+    from evals.think_with_me import world_projection as w
+
+    rows = [("decision", "open"), ("decision", "next")]
+    if not interrupted:
+        rows.append(("responses", "writer"))
+    prompts = [
+        dict(
+            kind="prompt_reference",
+            api_mode=m,
+            provider_attempt_id=k,
+            payload_sha256=k + "-hash",
+        )
+        for m, k in rows
+    ]
+    prompts[1:1] = review_events()
+    turn = dict(
+        turn_id="turn",
+        user_text="question",
+        lifecycle_status="interrupted" if interrupted else "completed",
+    )
+    saved = {
+        "request": {},
+        "history-after": dict(turns=[turn], active_conversation_id="thread"),
+        "context-trace": dict(body=dict(attempts=[dict(observations=prompts)])),
+    }
+    summary = dict(
+        review_provider_attempt_ids=["review"],
+        writer_provider_attempt_ids=[] if interrupted else ["writer"],
+    )
+    monkeypatch.setattr(w, "load", lambda path, name: saved[name])
+    monkeypatch.setenv(w.APP_DSN, "offline")
+    conn = SimpleNamespace(
+        execute=lambda *a: SimpleNamespace(fetchall=lambda: [dict(execution={})])
+    )
+    monkeypatch.setattr(w, "readonly", lambda _: nullcontext(conn))
+    monkeypatch.setattr(
+        w.workflow,
+        "first_requested_work",
+        lambda _: dict(status="observed", provider_attempt_id="open", attempt=1),
+    )
+    monkeypatch.setattr(veto_projection, "attach", lambda *a: a[3])
+    monkeypatch.setattr(pair, "replay", lambda *a, **kw: summary)
+    monkeypatch.setattr(pair, "check_revision", lambda *a: None)
+    # A review has no writer frame. Parsing it as a writer would fail.
+    monkeypatch.setattr(w, "payload", lambda d, p: dict(kind=p["provider_attempt_id"]))
+    monkeypatch.setattr(
+        w, "project", lambda *a, **kw: dict(writers=a[5], revision_relation=None)
+    )
+    w.retain(
+        tmp_path,
+        [("A04", "question")],
+        "candidate",
+        dict(world="world"),
+        pi=True,
+        pi_options=dict(projection=True, registered_reads=True),
+    )
+    output = json.loads((tmp_path / "A04/opening-evidence.json").read_bytes())
+    if interrupted:
+        assert output["interrupted"] and "writers" not in output
+        assert [r["provider_attempt_id"] for r in output["requests"]] == [
+            "open",
+            "next",
+        ]
+    else:
+        assert output["writers"] == [{"kind": "writer"}]
+    assert output["evidence_reviews"] == [
+        dict(
+            provider_attempt_id="review",
+            review_basis="batch",
+            review_request_sha256="a" * 64,
+            review_response_sha256="b" * 64,
+            outcome="response_received",
+        )
+    ]
+
+
+def review_events():
+    auth = dict(
+        kind="provider_call",
+        provider="openai",
+        provider_attempt_id="review",
+        outcome="authorized",
+        review_basis="batch",
+        review_request_sha256="a" * 64,
+    )
+    return [
+        auth,
+        dict(auth, outcome="response_received", review_response_sha256="b" * 64),
+        dict(
+            kind="provider_call",
+            provider="openai",
+            provider_attempt_id="review",
+            outcome="response_received",
+            input_tokens=42,
+        ),
+    ]
+
+
+def audit_review(events, *, interrupted=False, reads=True, ids=("review",)):
+    return world_projection.review_evidence(
+        events,
+        dict(review_provider_attempt_ids=list(ids), writer_provider_attempt_ids=[]),
+        registered_reads=reads,
+        interrupted=interrupted,
+    )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("review_basis", "foreign"),
+        ("provider_attempt_id", "foreign"),
+        ("review_request_sha256", "c" * 64),
+        ("review_response_sha256", None),
+        ("provider", "other"),
+    ],
+)
+def test_mismatched_review(field, value):
+    events = review_events()
+    events[1][field] = value
+    with pytest.raises(ValueError):
+        audit_review(events)
+
+
+def test_review_interruption_and_role_conflicts():
+    auth, receipt, usage = review_events()
+    for prefix in ([auth], [auth, dict(auth, outcome="failed")]):
+        assert (
+            audit_review(prefix, interrupted=True)[0]["review_response_sha256"] is None
+        )
+        with pytest.raises(ValueError):
+            audit_review(prefix)
+    prompt = dict(
+        kind="prompt_reference", api_mode="decision", provider_attempt_id="review"
+    )
+    for events in (
+        [],
+        [receipt, auth],
+        [auth, receipt, receipt],
+        [auth, auth],
+        [auth, receipt, prompt],
+    ):
+        with pytest.raises(ValueError):
+            audit_review(events)
+    for opts in (dict(reads=False), dict(ids=()), dict(ids=("review", "extra"))):
+        with pytest.raises(ValueError):
+            audit_review([auth, receipt, usage], **opts)
+
+
+def test_legacy_response_roles():
+    prompts = [
+        dict(kind="prompt_reference", api_mode="responses", provider_attempt_id="w")
+    ]
+    summary = dict(writer_provider_attempt_ids=["w"])
+    assert (
+        world_projection.review_evidence(
+            prompts, summary, registered_reads=False, interrupted=False
+        )
+        == []
+    )
+    with pytest.raises(ValueError):
+        world_projection.review_evidence(
+            prompts, summary, registered_reads=True, interrupted=False
+        )
+    with pytest.raises(ValueError):
+        audit_review(prompts, ids=())
