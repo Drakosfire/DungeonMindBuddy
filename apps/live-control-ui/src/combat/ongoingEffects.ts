@@ -112,7 +112,7 @@ export type Boundary = {
 };
 export type Lifetime = {
   effect: string; name: string; source: string; targets: string[];
-  applied: number; began: number; ended: number | null;
+  applied: number; began: number; ended: number | null; stop_after?: number;
 };
 export type DecisionRecord = {
   id: string; effect: string; step: number; at: number; actor: string;
@@ -134,6 +134,7 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
     if (i.began>i.applied || ticks[i.applied]?.kind!=='effect.applied' ||
         ticks[i.applied].actor!==i.source || new Set(i.targets).size!==i.targets.length) return false;
     const active=state.active.find(a=>a.id===i.effect);
+    if (i.stop_after!==undefined && (i.ended===null || i.stop_after<i.began || i.stop_after>=i.applied)) return false;
     if (i.ended===null) {
       if (!active || active.source_id!==i.source || JSON.stringify(active.target_ids)!==JSON.stringify(i.targets)) return false;
     } else if (active || i.ended<i.began || ticks[i.ended]?.kind!=='effect.ended' || ticks[i.ended].actor!==i.source) return false;
@@ -148,6 +149,7 @@ function validHistory(state: EncounterEffects, history: MechanicalHistory) {
     if (!span || !span.targets.includes(d.actor) || d.at<span.began) return false;
     const effect=live.get(d.effect);
     if (effect && d.step>=effect.instructions.length) return false;
+    if (span.stop_after!==undefined && d.at>span.stop_after) return false;
     if (span.ended!==null && d.at>=span.ended && d.result!=='cancelled') return false;
     keys.add(key);
     ids.add(d.id);

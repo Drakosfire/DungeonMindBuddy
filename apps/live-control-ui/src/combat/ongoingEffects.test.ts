@@ -353,6 +353,9 @@ it('reconciles only recorded turns and separates assumptions from current decisi
   expect(escaped.effects!.active).toEqual([]);
   expect(escaped.effects!.pending).toEqual([]);
   expect(escaped.effects!.history!.decisions).toHaveLength(1);
+  expect(escaped.effects!.history!.intervals[0].stop_after).toBe(rows[0].at);
+  const expired=applyTimed(draft,{...grapple,rounds_left:1},undefined,1,false,{},true);
+  expect(expired.effects!.history!.intervals[0].stop_after).toBeLessThan(rows[0].at);
   expect(applyTimed(draft,grapple,undefined,null,true,{},false).effects!.pending).toHaveLength(1);
   expect(applyTimed(draft,grapple,undefined,null,false,{},false).effects!.pending).toHaveLength(0);
   expect(draft.effects!.history!.decisions).toEqual([]);

@@ -11,7 +11,8 @@ export function preview(draft:AnyCombatDraft,item:OngoingEffect,began:number|nul
   const rows:Missed[]=[];
   let remaining=item.rounds_left;
   let expired=false;
-  if (!h || began===null || began<0) return {rows,remaining,expired};
+  let expiration=-1;
+  if (!h || began===null || began<0) return {rows,remaining,expired,expiration};
   let current=h.ticks.length;
   const actor=draft.schema==='dmb_combat_encounter_draft_v1'?draft.active_turn_entity_id:draft.turn.active_actor_id;
   for(let at=h.ticks.length-1;at>=0;at--) {
@@ -29,9 +30,9 @@ export function preview(draft:AnyCombatDraft,item:OngoingEffect,began:number|nul
         if(rows.length<=500)rows.push({key:JSON.stringify(key),at,actor:key[4],step,current:at>=current});
       }
     });
-    if(t.kind==='round.end' && remaining!==null && --remaining===0){expired=true;break;}
+    if(t.kind==='round.end' && remaining!==null && --remaining===0){expired=true;expiration=at;break;}
   }
-  return {rows,remaining,expired};
+  return {rows,remaining,expired,expiration};
 }
 
 export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:string|undefined,
@@ -41,7 +42,11 @@ export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:strin
     throw new Error('Return to the current turn and choose a recorded start.');
   if(began!==null && (item.owner_id||item.concentration||item.summon_ids.length))
     throw new Error('Record linked effects and concentration now. Review earlier links separately.');
-  const {rows,remaining,expired}=preview(draft,item,began);
+  if(began!==null && h){
+    const boundary=[...h.ticks].reverse().find(t=>t.kind==='turn.start'||t.kind==='round.end');
+    if(boundary?.kind==='round.end' && boundary.number!==null)throw new Error('Finish closing this round before backdating.');
+  }
+  const {rows,remaining,expired,expiration}=preview(draft,item,began);
   if(rows.length>500)throw new Error('Choose a more recent turn or fewer targets.');
   const started=beginEffect(draft,{...item,rounds_left:remaining||null},replace);
   const state=started.effects!;
@@ -67,5 +72,11 @@ export function applyTimed(draft:AnyCombatDraft,item:OngoingEffect,replace:strin
   if(expired && pending.length)throw new Error('Resolve the open round before correcting this duration.');
   const next=withEffects(started,{...state,history:{...history,decisions:[...history.decisions,...records]},
     pending:[...state.pending,...pending]});
-  return ended||expired?endEffect(next,item.id):next;
+  if(!ended&&!expired)return next;
+  const closed=endEffect(next,item.id);
+  const final=closed.effects!;
+  const stop=ended?records[records.length-1].at:expiration;
+  return withEffects(closed,{...final,history:{...final.history!,intervals:final.history!.intervals.map(i=>
+    i.effect===item.id?{...i,stop_after:stop}:i)}});
+
 }

@@ -123,9 +123,13 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
     </select></label>
     {began===null&&item.instructions.map((step,i)=>{
       const own=step.whose==='each'||(step.whose==='source'?latest===item.source_id:!!latest&&targets.includes(latest));
-      return <small key={i}>First {step.action} · {immediate?'Now':step.timing==='round'?'Round close':
+      const expires=item.rounds_left===1 && step.timing==='start' && latest && own &&
+        step.whose!=='each' && (step.whose==='source'||targets.length===1) &&
+        (draft.schema==='dmb_combat_encounter_draft_v1'||draft.turn.kind==='ordered_rounds');
+      return <small key={i}>First {step.action} · {immediate?'Now':expires?'Expires before next start':step.timing==='round'?'Round close':
         step.timing==='end'&&latest&&own?'End of this turn':(step.timing==='start'?'Start':'End')+' of next matching turn'}</small>;
     })}
+    {item.rounds_left!==null&&<small>Expires after {item.rounds_left} round close(s), including this round.</small>}
     {began===null&&item.instructions.length>0&&<label><input type="checkbox" checked={immediate}
       onChange={e=>setImmediate(e.target.checked)}/> Also check immediately</label>}
     <details><summary>{began===null?'Began now':'Began '+position(began)}</summary>
