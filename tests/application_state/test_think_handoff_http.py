@@ -56,12 +56,19 @@ def test_saved_http(selected, world_chat, monkeypatch, case, revision_case):  # 
     complete = roster_commit.complete
 
     def observe(*args, **kwargs):
-        seen.append((kwargs["request"], kwargs["admission"].client_turn_id))
+        admission = kwargs["admission"]
+        seen.append(
+            (
+                kwargs["request"],
+                admission.client_turn_id,
+                admission.conversation.conversation_id,
+            )
+        )
         return complete(*args, **kwargs)
 
     monkeypatch.setattr(roster_commit, "complete", observe)
     dispatch(world_chat, selected, monkeypatch, case)
-    ((request, client_id),) = seen
+    ((request, client_id, conversation_id),) = seen
     outcome = _outcome(world_chat.client, WORLD, str(client_id))
     assert outcome.status_code == 200
     saved = outcome.json()["saved_turn"]
@@ -81,8 +88,17 @@ def test_saved_http(selected, world_chat, monkeypatch, case, revision_case):  # 
         before=before,
         after=read(selected).json(),
         receipt=receipt,
+        client_turn_id=str(client_id),
+        conversation_id=str(conversation_id),
         saved=saved,
     )
+    for change in (
+        dict(status="interrupted"),
+        dict(client_turn_id=str(uuid4())),
+        dict(conversation_id=str(uuid4())),
+    ):
+        with pytest.raises(ValueError, match="Unconfirmed preparation turn"):
+            verify(dict(packet, saved=dict(saved, **change)))
     assert request.rows[0].locator == (manual if choice else base).locator
     with pytest.raises(ValueError, match="Wrong selection"):
         verify(dict(packet, intended=rejected))
