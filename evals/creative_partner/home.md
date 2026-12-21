@@ -33,3 +33,25 @@ Interruption verification explicitly selects the frozen Creative Partner
 messages during both initial capture and final group closure. The default
 verifier still accepts only the original Think With Me IDs. Include
 tests/test_twm_interruption.py in the offline checks for both contracts.
+
+## Empty Home lab
+
+Use home_lab.open_group inside a dedicated worker process. Start from two
+fresh migrated templates on a disposable loopback PostgreSQL cluster,
+App 20261220_0293 and Core 0029_deletion_decision. Both must be empty
+of campaign data. Use the [template, role and browser prerequisites](../think_with_me/supplemental.md#registered-measurement).
+Do not publish a Build page or import source fixtures for this schedule.
+Create only the empty World graph before switching to the restricted Core
+reader. Pass the same set of observed thread IDs across all groups.
+The context manager owns both database children. It records removal in
+the sibling group data directory after browser shutdown. The enclosing
+operator owns the templates and cluster.
+
+For the no-Send integration check, provide B01_TEST_TEMPLATES as JSON with
+app and core identity maps, B01_TEST_OWNER as the private App template URL,
+B01_TEST_READER as the private Core reader URL and B01_TEST_BUNDLE as
+the absolute UI build path. Use both local_operator auth modes, both local
+environment settings and the pinned browser tool paths. Run
+tests/test_creative_partner.py::test_empty_home_mount under the managed
+test runner. The test removes provider keys and opens two separate groups.
+It does not admit a research run or measure answer quality.

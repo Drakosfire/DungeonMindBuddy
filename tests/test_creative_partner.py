@@ -384,3 +384,49 @@ def test_home_rejects_unbound(change):
         requests.append(request)
     with pytest.raises(ValueError):
         home.project(groups)
+
+
+def test_home_rejects_shared_template(monkeypatch):
+    from evals.creative_partner import home_lab as lab
+
+    for name, value in lab.LOCAL.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("DMB_AGENT_GRAPH_LOCAL_PROFILE", raising=False)
+    pin = dict(
+        host="127.0.0.1",
+        port=5432,
+        system_identifier="1",
+        oid="5",
+        database="benchmark_run_1",
+    )
+    with pytest.raises(ValueError, match="separate templates"):
+        lab.templates(dict(app=pin, core=pin))
+    monkeypatch.setenv("DMB_AUTH_MODE", "hosted")
+    with pytest.raises(ValueError, match="Runtime qualification"):
+        lab.templates(dict(app=pin, core=pin))
+
+
+def test_empty_home_mount(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    from evals.creative_partner import home_lab as lab, home
+
+    if not os.environ.get("B01_TEST_TEMPLATES"):
+        pytest.skip("requires disposable App/Core templates and built Home")
+    for name in ("OPENAI_API_KEY", "TYPESAFE_JEV_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    pins = json.loads(os.environ["B01_TEST_TEMPLATES"])
+    monkeypatch.setenv(lab.APP_DSN, os.environ["B01_TEST_OWNER"])
+    monkeypatch.setenv(lab.CORE_DSN, os.environ["B01_TEST_READER"])
+    seen = set()
+    for i, group in enumerate(home.schedule()[:2]):
+        directory = tmp_path / f"group-{i}"
+        with lab.open_group(
+            pins, Path(os.environ["B01_TEST_BUNDLE"]), directory, group, seen
+        ) as session:
+            assert session[0].journal.tables
+            assert session[0].pending is None
+            assert lab.load(directory, "opened")["path"] == "/"
+        for label in ("app", "core"):
+            assert (tmp_path / f"group-{i}-data" / (label + "-removed.json")).is_file()
+    assert len(seen) == 2
