@@ -105,12 +105,25 @@ def options(product):
     return result
 
 
+def check_release_options(spec):
+    if tuple(spec[k]["revision"] for k in ARMS) == SLICE_FOUR:
+        for arm in ARMS:
+            expected = (
+                {"single_loop": True, "max_reviews": 2} if arm == "candidate" else {}
+            )
+            if spec[arm].get("registered_reads") is not True or not same_record(
+                loop_contract(spec[arm]), expected
+            ):
+                raise ValueError("Unexpected Slice 4 observer contract")
+
+
 def products(spec):
     """Reconstruct the complete pair from Git, never from the active branch name."""
     if set(spec) != {*ARMS, "evidence"} or not re.fullmatch(
         r"evals/think_with_me/[a-z0-9_-]+\.md", spec["evidence"]
     ):
         raise ValueError("Invalid slice manifest")
+    check_release_options(spec)
     result = {}
     for arm in ARMS:
         row = spec[arm]

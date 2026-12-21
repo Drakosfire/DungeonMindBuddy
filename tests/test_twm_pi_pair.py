@@ -634,6 +634,31 @@ def test_loop_terminals_and_ordered_steps():
             )
 
 
+@pytest.mark.parametrize(
+    "arm,options",
+    [
+        ("control", {"registered_reads": False}),
+        ("candidate", {"registered_reads": False}),
+        ("candidate", {}),
+        ("control", {"single_loop": True, "max_reviews": 2}),
+        ("candidate", {"single_loop": True, "max_reviews": 1}),
+        ("candidate", {"single_loop": True, "max_reviews": 3}),
+    ],
+)
+def test_release_observer_settings(arm, options):
+    from evals import twm_slices as s
+
+    spec = {
+        k: dict(revision=rev, registered_reads=True)
+        for k, rev in zip(s.ARMS, s.SLICE_FOUR)
+    }
+    spec["candidate"].update(single_loop=True, max_reviews=2)
+    s.check_release_options(spec)
+    spec[arm] = {"revision": spec[arm]["revision"], "registered_reads": True, **options}
+    with pytest.raises(ValueError):
+        s.check_release_options(spec)
+
+
 def test_release_overlay_requires_the_complete_exact_shipped_delta(monkeypatch):
     from evals import twm_slices as s
 
