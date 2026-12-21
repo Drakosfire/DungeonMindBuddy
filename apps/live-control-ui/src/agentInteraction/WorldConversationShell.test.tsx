@@ -1129,6 +1129,13 @@ it("announces a verified New only once without any World or thread data",async()
   expect(peer.post).toHaveBeenCalledTimes(1);
 });
 
+function switchFromAnotherTab() {
+  return vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
+    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
+    expected_active_conversation_id:thread,expected_pointer_revision:3,
+  });
+}
+
 it.each(placements)("refreshes idle %s from authorized history before a new submission",async place=>{
   const peer=peerChannel();
   render(placed(place));
@@ -1141,10 +1148,7 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(history).not.toHaveBeenCalled();
   await peer.hint();
   expect(screen.getByText("Reply 1")).toBeVisible();
-  const created=await vi.mocked(postWorldAgentNewConversation).getMockImplementation()!("world",{
-    schema:"dmb_agent_new_conversation_v1",command_id:crypto.randomUUID(),
-    expected_active_conversation_id:thread,expected_pointer_revision:3,
-  });
+  const created=await switchFromAnotherTab();
   await peer.hint();
   expect(screen.queryByText("Reply 1")).toBeNull();
   expect(screen.getByRole("textbox",{name:"Message DungeonBuddy"})).toHaveFocus();
@@ -1156,6 +1160,77 @@ it.each(placements)("refreshes idle %s from authorized history before a new subm
   expect(requests[1].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
     expected_pointer_revision:4,observed_reply_id:null});
   expect(textBetween).not.toHaveBeenCalled();
+});
+
+it.each(["hint","reference only","refusal"])("recovers a peer switch despite a hidden workspace draft (%s)",async signal=>{
+  const peer=peerChannel();
+  const view=render(shell("build"));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  await chooseGate();
+  const composer=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  const draft=signal==="reference only" ? "" : "Keep this unfinished Build idea.";
+  if (draft) fireEvent.change(composer(),{target:{value:draft}});
+  const created=await switchFromAnotherTab();
+  history.mockClear();
+  if (signal!=="refusal") {
+    await peer.hint();
+    expect(history).not.toHaveBeenCalled();
+    expect(composer()).toHaveValue(draft);
+    expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  }
+  view.rerender(signal==="hint" ? shell("plan") : fourth());
+  expect(composer()).toHaveValue("");
+  const refused="Only for my original conversation.";
+  if (signal==="refusal") {
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"unseen"});
+    vi.mocked(apiFetch).mockRejectedValueOnce(new LiveApiError("changed",409,{code:"conversation_changed"}));
+    send(refused,true);
+    await screen.findByText(/Buddy kept your unsent text/);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(getWorldTurnOutcome).mock.calls[0][2]).toBe(thread);
+  }
+  await waitFor(()=>expect(history).toHaveBeenCalledTimes(1));
+  expect(requests).toHaveLength(0);
+  send("What could happen at dusk?",signal==="hint");
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].conversation_baseline).toEqual({expected_active_conversation_id:created.conversation_id,
+    expected_pointer_revision:4,observed_reply_id:null});
+  expect(requests[0].authored_references).toBeUndefined();
+  if (draft) expect(JSON.stringify(requests)).not.toContain(draft);
+  expect(apiFetch).toHaveBeenCalledTimes(signal==="refusal"?2:1);
+  view.rerender(shell("build"));
+  expect(composer()).toHaveValue(draft);
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
+  if (signal==="refusal") {
+    fireEvent.click(screen.getByText(/Unsent text from earlier conversations/));
+    expect(screen.getAllByText(refused)).toHaveLength(1);
+  }
+});
+
+it("keeps the selected empty draft on a peer refresh without inheriting a hidden reference",async()=>{
+  const peer=peerChannel();
+  const view=render(admittedSession());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"New conversation"})).toBeEnabled());
+  await chooseGate();
+  const input=()=>screen.getByRole("textbox",{name:"Message DungeonBuddy"});
+  view.rerender(admittedSession("run","world",false,false));
+  fireEvent.change(input(),{target:{value:"Session idea"}});
+  view.rerender(admittedSession());
+  expect(input()).toHaveValue("Session idea");
+  fireEvent.change(input(),{target:{value:""}});
+  const created=await switchFromAnotherTab();
+  const before=input();
+  await peer.hint();
+  await waitFor(()=>expect(before).not.toBeInTheDocument());
+  expect(screen.queryByRole("button",{name:"Remove reference Gate"})).toBeNull();
+  send("What might happen next?",true);
+  await screen.findByText("Reply saved.");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].conversation_baseline.expected_active_conversation_id).toBe(created.conversation_id);
+  expect(requests[0].authored_references).toBeUndefined();
+  fireEvent.click(screen.getByRole("button",{name:"Return to Adventure draft"}));
+  expect(screen.getByRole("button",{name:"Remove reference Gate"})).toBeVisible();
 });
 
 it("retires an open picker before navigation can start another catalog read",async()=>{
