@@ -558,3 +558,18 @@ label.combat-inline-hp { font-size:.78rem; padding-left:.28rem; }
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font:inherit;
 }
 .combat-condition-pills button.combat-effect-name:hover { text-decoration:underline; }
+
+.combat-roster-table tr[hidden] {display:none}
+.combat-roster-table .combat-inline-actor :is(.companion-toggle,.companion-owner) {
+  color:#a7c9ee;border:0;background:transparent;padding:.1rem .2rem;font-size:.77rem;
+  max-width:6rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.combat-roster-table [data-companion=after] .combat-inline-actor {
+  margin-inline-start:.6rem;border-inline-start:1px solid #476480;padding-inline-start:.3rem;
+}
+.combat-roster-table [data-companion=after] .combat-inline-actor input {font-weight:400;color:#c5d7ee}
+.companion-dialog nav {display:flex;gap:.3rem;flex-wrap:wrap;margin-block:.6rem}
+.companion-dialog nav [aria-pressed=true] {border-color:#e6b45c;color:#e6b45c}
+.companion-dialog form input[name=name] {flex:1;min-width:8rem}
+.companion-dialog form button {margin-inline-start:auto}
+.companion-dialog select {max-width:85%}

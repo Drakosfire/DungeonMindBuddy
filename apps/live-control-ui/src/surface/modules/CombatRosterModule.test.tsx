@@ -1478,6 +1478,49 @@ describe("CombatRosterModule", () => {
   });
 
 
+  it('adds a batch under a controller, folds, detaches, reattaches and dismisses independently',async()=>{
+    const initial=record();
+    vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
+    vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
+    const save=vi.spyOn(combatApi,'saveWorldCombatEncounter').mockImplementation(async(_w,_i,revision,draft)=>({...initial,revision:revision+1,draft}));
+    mount();await screen.findByRole('option',{name:'Mireward Gate · rev 1'});
+    await userEvent.selectOptions(screen.getByRole('combobox',{name:'Encounter'}),initial.encounter_id);
+    const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}));
+    click('Open');
+    const owner=await screen.findByLabelText('Name for Geomantic Drake');
+    function add(){
+      fireEvent.contextMenu(owner);
+      fireEvent.click(screen.getByRole('menuitem',{name:'Add companion'}));
+    }
+    add();
+    const modal=within(screen.getByRole('dialog'));
+    for(const [name,value] of [['Companion name','Avatar'],['Quantity','2'],['HP','10']])
+      fireEvent.change(modal.getByLabelText(name),{target:{value}});
+    click('Add');
+    fireEvent.change(screen.getByLabelText('HP for Avatar 1'),{target:{value:'4'}});
+    expect(screen.getByLabelText('HP for Avatar 2')).toHaveValue('10');
+    click('Companions of Geomantic Drake');
+    expect(screen.getByLabelText('HP for Avatar 1')).not.toBeVisible();
+    click('Companions of Geomantic Drake');
+    click('Manage companion Avatar 1 of Geomantic Drake');
+    click('Detach from Geomantic Drake');
+    click('Save');
+    await waitFor(()=>expect(save).toHaveBeenCalled());
+    const rows=save.mock.calls.at(-1)![3].entities;
+    expect(rows.find(row=>row.name==='Avatar 1')).not.toHaveProperty('companion');
+    expect(rows.find(row=>row.name==='Avatar 2')?.companion?.controller_id).toBe(entity.id);
+    await screen.findByRole('option',{name:'Mireward Gate · rev 2'});
+    add();
+    click('Attach existing');
+    fireEvent.click(screen.getByRole('button',{name:/Avatar 1 · .*HP 4/}));
+    click('Dismiss Avatar 2');
+    expect(screen.queryByLabelText('HP for Avatar 2')).toBeNull();
+    expect(screen.getByLabelText('HP for Avatar 1')).toHaveValue('4');
+    click('Remove Geomantic Drake from encounter draft');
+    expect(screen.getByLabelText('HP for Avatar 1')).toBeVisible();
+    expect(screen.queryByLabelText('Dismiss Avatar 1')).toBeNull();
+  });
+
   it('chains departure checks and stops on arrival with a new start check',async()=>{
     const initial=record({draft:{...record().draft,entities:[entity],
       effects:{cursor:0,processed:0,pending:[],recent:[],review_summons:[],active:[{

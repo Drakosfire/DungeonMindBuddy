@@ -32,6 +32,8 @@ import {ManualCombatProfileForm} from "../../combat/ManualCombatProfileForm";
 import {isManualCombatRecord,type AnyCombatRecord,type ManualCombatRecord} from "../../combat/ManualCombatTypes";
 import type { CombatEncounterDraft, CombatEncounterRecord, CombatEntity } from "../../combat/combatTypes";
 import { CombatMechanicsAdoption } from '../../combat/CombatMechanicsAdoption';
+import {CompanionDialog,type CompanionControls} from '../../combat/CompanionDialog';
+import {groupCompanions,detachChildren} from '../../combat/companions';
 import {CombatPickerPanel} from '../../combat/CombatPicker';
 import {handoff} from '../../players/CombatPlayers';
 import {CombatRosterWorkspace, type CombatProjectionControl} from '../../combat/CombatRosterWorkspace';
@@ -79,7 +81,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,effectButton,concentrationButton,editCondition,
+  companions,onChange,effectButton,concentrationButton,editCondition,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -92,6 +94,7 @@ function RosterRow({
   worldId: string | null;
   active: boolean;
   disabled: boolean;
+  companions:CompanionControls;
   effectButton?:React.ReactNode;
   editCondition?:(id:string,value:string,anchor:HTMLElement)=>void;
   concentrationButton?:React.ReactNode;
@@ -104,6 +107,10 @@ function RosterRow({
   canMoveEarlier: boolean;
   canMoveLater: boolean;
 }) {
+  const [managing,manage]=useState(false);
+  const owner=companions.roster.find(row=>row.id===entity.companion?.controller_id);
+  const following=companions.roster.filter(row=>row.companion?.controller_id===entity.id&&row.companion.initiative==='after'&&isCombatantInAction(row));
+  const action=owner?'Manage companion':'Add companion';
   const [menu,setMenu]=useState<MenuPosition|null>(null);
   const [damage, setDamage] = useState("1");
   const [heal, setHeal] = useState("1");
@@ -155,7 +162,7 @@ function RosterRow({
   const meterValue = hp !== null && maximum !== null && Number.isSafeInteger(maximum) && maximum > 0 && hp >= 0
     ? Math.min(hp, maximum) : null;
   return (
-    <tr hidden={projection.hidden} role="row" onContextMenu={event=>{
+    <tr data-companion={entity.companion?.initiative} hidden={projection.hidden||companions.hidden} role="row" onContextMenu={event=>{
       const trigger=event.target as HTMLElement;
       if(disabled||trigger.closest('dialog')||event.shiftKey)return;
       event.preventDefault();
@@ -178,6 +185,13 @@ function RosterRow({
       </td>
       <th role="rowheader" scope="row" className="combat-roster-participant">
         <div className="combat-inline-actor">
+        {!!following.length&&isCombatantInAction(entity)&&<button type="button" className="companion-toggle"
+          aria-label={'Companions of '+entity.name} aria-expanded={!companions.collapsed}
+          onClick={companions.toggle}>{companions.collapsed?'▸':'▾'} {following.length}</button>}
+        {owner&&<button className="companion-owner" type="button" aria-label={'Manage companion '+entity.name+' of '+owner.name}
+          disabled={disabled} title={'Controlled by '+owner.name} onClick={()=>manage(true)}>
+          {entity.companion?.initiative==='after'&&isCombatantInAction(owner)&&isCombatantInAction(entity)?'└':owner.name}
+        </button>}
         <input aria-label={`Name for ${entity.name}`} maxLength={160} value={nameInput ?? entity.name} disabled={disabled}
           onBlur={() => setNameInput(null)}
           onChange={event => {
@@ -234,8 +248,8 @@ function RosterRow({
           title={entity.defeated ? "Return to action" : "Mark defeated"} disabled={disabled}
           onClick={() => update({defeated: !entity.defeated})}>{entity.defeated ? 'Restore' : '☠︎'}</button>
         {concentrationButton}
-        <button type="button" className="combat-icon" aria-label={`Remove ${entity.name} from encounter draft`}
-          title="Remove from encounter" disabled={disabled} onClick={onRemove}>×</button>
+        <button type="button" className="combat-icon" aria-label={owner?'Dismiss '+entity.name:`Remove ${entity.name} from encounter draft`}
+          title={owner?'Dismiss companion':'Remove from encounter'} disabled={disabled} onClick={onRemove}>×</button>
         {entity.deleted_mechanics && <span title="Statblock deleted" role="img" aria-label="Statblock deleted">⚠</span>}
         {projection.available && <button type="button" className="combat-icon combat-sheet" title="Open sheet" aria-label={entity.mechanics_snapshot ? `Keep statblock open for ${entity.name}` : `Open corpus sheet for ${entity.name}`}
           aria-pressed={projection.selected} aria-controls={projection.selected ? projection.regionId : undefined}
@@ -244,7 +258,8 @@ function RosterRow({
             <path d="M5 2h9l5 5v15H5zM14 2v6h5M8 12h8M8 16h6"/>
           </svg>
         </button>}
-        {menu&&!disabled&&<CombatDuplicateMenu actor={entity} position={menu} close={()=>setMenu(null)} duplicate={onDuplicate}/>}
+        {menu&&!disabled&&<CombatDuplicateMenu actor={entity} position={menu} close={()=>setMenu(null)} duplicate={onDuplicate} companion={()=>manage(true)}/>}
+        {managing&&!disabled&&worldId&&<CompanionDialog actor={entity} worldId={worldId} controls={companions} close={()=>manage(false)}/>}
         <dialog ref={editor} className="combat-mechanics-dialog combat-roster-actor-editor" aria-label={`Edit ${entity.name}`}
           onClose={() => {
             setEditing(false);
@@ -255,6 +270,7 @@ function RosterRow({
             <strong>{entity.name}</strong>
             <button type="button" onClick={() => editor.current?.close()}>Done</button>
           </header>
+          <button type="button" disabled={disabled} onClick={()=>{editor.current?.close();manage(true);}}>{action}</button>
           {entity.player_sheet && <p className="module-muted">Player sheet v{entity.player_sheet.revision} · Initiative bonus {entity.player_sheet.initiative_bonus??"—"}</p>}
           {editing && worldId && entity.player_sheet && <CombatReference world={worldId} pin={entity.player_sheet}/>}
           {(entity.world_identity || entity.statblock_title || entity.statblock_artifact_id) &&
@@ -399,6 +415,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
 
   const visibleRecord = record?.world_id === worldId ? record : null;
   const visibleDraft = visibleRecord ? draft : null;
+  useEffect(()=>fold(new Set()),[worldId,visibleRecord?.encounter_id,scope?.runScope?.runId,scope?.runScope?.sceneId]);
   const livingOrder = visibleDraft?.entities.filter(isCombatantInAction).map(entity => entity.id) ?? [];
   useLayoutEffect(() => {
     const rail = turnRailRef.current, panel = panelRef.current;
@@ -422,7 +439,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
       if (adoptionBlocked) throw new Error('Resolve the pending mechanics adoption before editing.');
       if (availableRecovery) throw new Error('Recover or discard the retained Combat draft before editing.');
       if (pendingSave.current && busy !== 'save') throw new Error('The previous Save outcome is unknown. Retry the same Save or explicitly reload; local edits are retained.');
-      const nextDraft = update(current);
+      const nextDraft = groupCompanions(update(current));
       guardLinks(nextDraft);
       recoverySession.current.write(base, nextDraft, pendingSave.current);
       effects.track(current,nextDraft);
@@ -630,7 +647,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
         .find(isCombatantInAction)?.id ?? null;
       return {
         ...current,
-        entities: current.entities.filter((entity) => entity.id !== entityId)
+        entities: detachChildren(current.entities,entityId).filter((entity) => entity.id !== entityId)
           .map((entity, order) => ({ ...entity, order: order + 1 })),
         groups: current.groups.flatMap((group) => {
           const member_ids = group.member_ids.filter((id) => id !== entityId);
@@ -759,6 +776,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           }}/>
     </>
   );
+  const [folded,fold]=useState<Set<string>>(()=>new Set());
   const [anchor,setAnchor]=useState<HTMLElement|null>(null);
   const addTrigger=useRef<HTMLButtonElement>(null);
   useLayoutEffect(()=>{
@@ -965,6 +983,19 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           key={entity.id}
                           entity={entity}
                           active={entity.id === visibleDraft.active_turn_entity_id}
+                          companions={{
+                            roster:visibleDraft.entities,add:appendEntities,
+                            replace:row=>updateEntity(row.id,row),
+                            collapsed:folded.has(entity.id),
+                            toggle:()=>fold(previous=>{
+                              const result=new Set(previous);
+                              if(result.has(entity.id))result.delete(entity.id);else result.add(entity.id);
+                              return result;
+                            }),
+                            hidden:entity.companion?.initiative==='after'&&isCombatantInAction(entity)&&
+                              livingOrder.includes(entity.companion.controller_id)&&folded.has(entity.companion.controller_id)
+                              &&entity.id!==visibleDraft.active_turn_entity_id,
+                          }}
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
