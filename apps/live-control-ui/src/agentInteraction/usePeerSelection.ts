@@ -10,6 +10,24 @@ export type PeerSelection = {
   retained?:boolean;
 };
 
+const peerKey="buddy-conversation-selection";
+
+// Either tab may lack BroadcastChannel. Signal those listeners too, but
+// avoid a second history read when both tabs have the channel.
+function notifyPeers(channel:BroadcastChannel|undefined) {
+  let signal="refresh";
+  if (channel) {
+    try {
+      channel.postMessage("refresh");
+      signal="broadcast";
+    } catch { /* Fall back to storage for all peers. */ }
+  }
+  try {
+    localStorage.setItem(peerKey,signal);
+    localStorage.removeItem(peerKey);
+  } catch { /* Neither transport is required for admission. */ }
+}
+
 // The channel carries no authority or user data. Only this tab's authenticated
 // history can supply a newer destination, and only for future gestures.
 export function usePeerSelection(world:string, revision:number|undefined, idle:boolean,
@@ -24,17 +42,27 @@ export function usePeerSelection(world:string, revision:number|undefined, idle:b
 
   useLayoutEffect(()=>{
     try {
-      const peer=new BroadcastChannel("buddy-conversation-selection");
+      const peer=new BroadcastChannel(peerKey);
       channel.current=peer;
       peer.onmessage=event=>{if (event.data==="refresh") invalidate(n=>n+1);};
-      return ()=>{channel.current=undefined;peer.close();};
-    } catch { /* Peer hints are optional. Admission still verifies the pointer. */ }
+    } catch { /* Listen for the storage signal alone. */ }
+    const onStorage=(event:StorageEvent)=>{
+      if (event.key!==peerKey) return;
+      if (event.newValue==="refresh" || (!channel.current && event.newValue==="broadcast"))
+        invalidate(n=>n+1);
+    };
+    window.addEventListener("storage",onStorage);
+    return ()=>{
+      window.removeEventListener("storage",onStorage);
+      channel.current?.close();
+      channel.current=undefined;
+    };
   },[world]);
 
   useLayoutEffect(()=>{
     if (!announce || announced.current) return;
     announced.current=true;
-    try { channel.current?.postMessage("refresh"); } catch { /* Best effort only. */ }
+    notifyPeers(channel.current);
   },[announce]);
 
   useLayoutEffect(()=>{
