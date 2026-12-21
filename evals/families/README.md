@@ -122,3 +122,5 @@ contract. A registration gives no execution credit or permission to repeat
 a spent schedule. Keep the [stopped attempts](../think_with_me/c3-stopped-2026-12-20.md),
 [retained delivery discrepancy](../think_with_me/c3-retained-stop.md) and
 [interruption](../think_with_me/c3-interrupted-stop.md) separate.
+
+See [B03 qualification inputs](retrieval-inputs.md) for the offline graph and saved document checks.
