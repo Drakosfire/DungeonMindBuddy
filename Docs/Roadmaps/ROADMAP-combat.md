@@ -140,6 +140,7 @@ A second summon and another ruleset remain required for portability.
 
 Start from a saved standard encounter and the accepted player revision.
 Review eligible creatures, the supported slot, DC and concentration change.
+Show only the supported casting level. Check one box per remaining slot or choose None left when setting an empty pool.
 Commit the expenditure with initial Wisdom prompts in one save. Each failed
 first save incapacitates until that target's next turn ends. A second failure
 makes that target unconscious. Damage, waking, duration and concentration
