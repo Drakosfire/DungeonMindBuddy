@@ -23,6 +23,7 @@
       "tests/test_think_with_me_native.py",
       "tests/test_think_with_me_worker.py",
       "tests/test_twm_c3.py",
+      "tests/test_twm_veto.py",
       "tests/test_twm_reload.py",
       "tests/test_twm_interruption.py",
       "tests/test_twm_roles.py",

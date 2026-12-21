@@ -119,7 +119,7 @@ def partial(directory, vote, prompts):
     return dict(interrupted=True, vote=vote, requests=requests)
 
 
-def retain(directory, group, arm, record):
+def retain(directory, group, arm, record, *, veto=False):
     with readonly(os.environ[APP_DSN]) as conn:
         for case, question in group:
             path = directory / case
@@ -136,6 +136,14 @@ def retain(directory, group, arm, record):
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
+            projector = project
+            if veto:
+                from . import veto_projection
+
+                vote = veto_projection.attach(
+                    arm, question, directory, vote, attempts, prompts
+                )
+                projector = veto_projection.project
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,
@@ -161,7 +169,7 @@ def retain(directory, group, arm, record):
                 """,
                 (record["world"], history["active_conversation_id"], tid),
             ).fetchall()
-            result = project(
+            result = projector(
                 arm,
                 question,
                 vote,
