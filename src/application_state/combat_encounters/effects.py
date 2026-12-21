@@ -95,6 +95,7 @@ class Lifetime(_State):
     applied: Counter
     began: Counter
     ended: Counter | None
+    stop_after: Counter | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class DecisionRecord(_State):
@@ -127,6 +128,8 @@ class MechanicalHistory(_State):
                     and self.ticks[item.applied].actor == item.source
                     and len(set(item.targets)) == len(item.targets)):
                 raise ValueError("Invalid mechanical interval")
+            if item.stop_after is not None and (item.ended is None or not item.began <= item.stop_after < item.applied):
+                raise ValueError("Invalid historical termination")
             if item.ended is None:
                 effect = active.get(item.effect)
                 if not effect or effect.source_id != item.source or effect.target_ids != item.targets:
@@ -147,6 +150,8 @@ class MechanicalHistory(_State):
                 raise ValueError("Unbound mechanical decision")
             if row.effect in active and row.step >= len(active[row.effect].instructions):
                 raise ValueError("Unknown mechanical step")
+            if span.stop_after is not None and row.at > span.stop_after:
+                raise ValueError("Decision after historical termination")
             if span.ended is not None and row.at >= span.ended and row.result != "cancelled":
                 raise ValueError("Decision after effect termination")
             keys.add(key)

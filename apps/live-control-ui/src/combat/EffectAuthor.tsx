@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
-import {beginEffect,expiredIds} from './effectResolution';
+import {applyTimed,preview,type Outcome} from './effectCorrection';
+import {expiredIds} from './effectResolution';
 import {planEffectEnd,type EffectInstruction,type OngoingEffect} from './ongoingEffects';
 
 export type Change = (make:()=>AnyCombatDraft)=>boolean;
@@ -90,26 +91,84 @@ function CreaturePicker({draft,ids,set,summons=false}:{
 export function EffectAuthor({draft,source,change,done,condition}:{condition?:string;draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
   const [item,set]=useState<Omit<OngoingEffect,'target_ids'>>(()=>({id:crypto.randomUUID(),source_id:source,name:condition??'',notes:'',
     summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
-  const patch=(partial:Partial<typeof item>)=>set({...item,...partial});
+  const patch=(partial:Partial<typeof item>)=>{
+    answer({});setAssume(false);set({...item,...partial});
+  };
   const active=draft.effects?.active??[];
-  const prior=item.concentration&&active.find(row=>row.source_id===source&&row.concentration);
+  const prior=item.concentration&&active.find(row=>row.source_id===item.source_id&&row.concentration);
   const blocked=expiredIds(active);
   if(prior) planEffectEnd(active,prior.id).ended.forEach(row=>blocked.add(row.id));
   const standard=draft.schema==='dmb_combat_encounter_draft_v1';
   // An explicit empty selection must stay empty. Only default while a step exists.
   const [pickedTargets,pickTargets]=useState<string[]>();
-  const targets=pickedTargets??(item.instructions.length?[source]:[]);
-  const advanced=!!(item.concentration||item.rounds_left!==null||item.instructions.length||
+  const targets=pickedTargets??(item.instructions.length||item.source_id!==source?[source]:[]);
+  const [startId,setStart]=useState('');
+  const [immediate,setImmediate]=useState(false);
+  const [assume,setAssume]=useState(false);
+  const [answers,answer]=useState<Record<string,Outcome>>({});
+  const ticks=draft.effects?.history?.ticks??[];
+  const began=startId?ticks.findIndex(t=>t.id===startId):null;
+  const history=preview(draft,{...item,target_ids:targets},began);
+  const latest=draft.schema==='dmb_combat_encounter_draft_v1'?draft.active_turn_entity_id:draft.turn.active_actor_id;
+  const starts=ticks.flatMap((t,i)=>t.kind==='turn.start'?[i]:[]).reverse();
+  const position=(i:number)=>{
+    const t=ticks[i];
+    return t?(t.number===null?'':'R'+t.number+' · ')+(t.actor?actorLabel(draft,t.actor)??'Removed actor':'Round close')+' · #'+(i+1):'Unknown';
+  };
+  const historical=history.rows.filter(r=>!r.current);
+  const stop=historical.findIndex(r=>answers[r.key]==='success'&&item.instructions[r.step].ends_on_success);
+  const timing=<div className="effect-timing">
+    <label>Source <select aria-label="Effect source" value={item.source_id} onChange={e=>patch({source_id:e.target.value})}>
+      {draft.entities.map(a=><option key={a.id} value={a.id}>{actorLabel(draft,a.id)}</option>)}
+    </select></label>
+    {began===null&&item.instructions.map((step,i)=>{
+      const own=step.whose==='each'||(step.whose==='source'?latest===item.source_id:!!latest&&targets.includes(latest));
+      const expires=item.rounds_left===1 && step.timing==='start' && latest && own &&
+        step.whose!=='each' && (step.whose==='source'||targets.length===1) &&
+        (draft.schema==='dmb_combat_encounter_draft_v1'||draft.turn.kind==='ordered_rounds');
+      return <small key={i}>First {step.action} · {immediate?'Now':expires?'Expires before next start':step.timing==='round'?'Round close':
+        step.timing==='end'&&latest&&own?'End of this turn':(step.timing==='start'?'Start':'End')+' of next matching turn'}</small>;
+    })}
+    {history.remaining!==null&&!history.expired&&(assume||stop<0)&&<small>Expires after {history.remaining} round {history.remaining===1?"close":"closes"}, including this round.</small>}
+    {began===null&&item.instructions.length>0&&<label><input type="checkbox" checked={immediate}
+      onChange={e=>setImmediate(e.target.checked)}/> Also check immediately</label>}
+    <details><summary>{began===null?'Began now':'Began '+position(began)}</summary>
+      <label>Began <select aria-label="Began" value={startId} onChange={e=>{
+        setStart(e.target.value);setImmediate(false);setAssume(false);answer({});
+      }}>
+        <option value="">Now</option>
+        {starts.map(i=><option key={ticks[i].id} value={ticks[i].id}>{position(i)}</option>)}
+      </select></label>
+      <small>{starts.length?'Only recorded turn starts are available.':'No recorded turns yet. Use Now for an existing effect.'}</small>
+    </details>
+    {began!==null&&<>
+      <strong>{history.rows.length>500?'Too many checks. Choose a later start.':history.rows.length+' missed · '+(history.expired?'Already expired':!assume&&stop>=0?'Ended earlier':history.rows.length-historical.length+' due this turn')}</strong>
+      {!!historical.length&&<>
+        <label><input type="checkbox" checked={assume} onChange={e=>setAssume(e.target.checked)}/> Assume still active</label>
+        {!assume&&<details><summary>Review {historical.length} earlier</summary>
+          {historical.map((r,i)=>stop>=0&&i>stop?null:<label key={r.key}>{position(r.at)} · {actorLabel(draft,r.actor)} · {item.instructions[r.step].action}
+            <select value={answers[r.key]??''} onChange={e=>answer({...answers,[r.key]:e.target.value as Outcome})}>
+              <option value="">Choose outcome</option>
+              {item.instructions[r.step].action==='save'&&<><option value="success">Success</option><option value="failure">Failure</option></>}
+              <option value="skipped">Skip</option>
+            </select></label>)}
+          {stop>=0&&<small>Success ends this effect. Later checks are cancelled.</small>}
+        </details>}
+      </>}
+    </>}
+  </div>;
+  const advanced=!!(began!==null||item.source_id!==source||item.concentration||item.rounds_left!==null||item.instructions.length||
     targets.length||item.notes.trim()||item.owner_id||item.summon_ids.length);
   const options=<>
     <label className="effect-focus"><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
     <label>Rounds <input type="number" min={1} max={9999} placeholder="∞" value={item.rounds_left??''}
       onChange={e=>patch({rounds_left:e.target.value?Number(e.target.value):null})}/></label>
-    <CreaturePicker draft={draft} ids={targets} set={pickTargets}/>
+    <CreaturePicker draft={draft} ids={targets} set={ids=>{answer({});setAssume(false);pickTargets(ids);}}/>
     {item.instructions.map((step,i)=><Instruction key={i} step={step}
       set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
       remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
     {item.instructions.length<8&&<button type="button" onClick={()=>patch({instructions:[...item.instructions,blank]})}>+ Recurring step</button>}
+    {timing}
     <details><summary>Notes, owner & summons</summary>
       <textarea aria-label="Notes" maxLength={1000} value={item.notes} onChange={e=>patch({notes:e.target.value})}/>
       <select aria-label="Owner" value={item.owner_id??''} onChange={e=>patch({owner_id:e.target.value||null})}>
@@ -140,9 +199,9 @@ export function EffectAuthor({draft,source,change,done,condition}:{condition?:st
       }
       if(item.instructions.length&&!targets.length) throw new Error('Use Add targets to choose at least one affected creature.');
       if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
-      return beginEffect(base,{...item,name,target_ids:targets,instructions:item.instructions.map(step=>({
+      return applyTimed(base,{...item,name,target_ids:targets,instructions:item.instructions.map(step=>({
         ...step,instruction:step.instruction.trim()||step.action,
-      }))},prior?prior.id:undefined);
+      }))},prior?prior.id:undefined,began,immediate,answers,assume);
     })) done();
   }}>
     <input autoFocus className="effect-name" aria-label={field} placeholder={field} maxLength={160} required

@@ -43,3 +43,7 @@ button.combat-effect-chip {
 .combat-roster-turn-rail button.combat-decisions-due {
   border-color:var(--ui-accent-action); color:var(--ui-accent-action); font-weight:600;
 }
+.combat-effects .effect-timing {display:grid;gap:.35rem;width:100%;min-width:0}
+.combat-effects .effect-timing label {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem}
+.combat-effects .effect-timing select {max-width:100%;min-width:0}
+.combat-effects .effect-timing small {display:block;color:var(--muted,#bac7db)}

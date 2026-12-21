@@ -149,3 +149,37 @@ it('drops the implicit recipient with the last step and respects a different exp
   click('Start effect');
   expect(commit.mock.calls[0][0].effects?.active[0].target_ids).toEqual([draft.entities[1].id]);
 });
+
+it('previews a save and applies a separate source without moving the recipient',()=>{
+  const {draft}=sideCombatRecord();
+  const [recipient,other]=draft.entities;
+  const commit=vi.fn((_next:AnyCombatDraft)=>true);
+  render(<EffectPanel draft={draft} source={recipient.id} close={()=>{}} commit={commit}/>);
+  fill('Effect name','Grappled');
+  click('+ Recurring step');
+  fill('Action','save');
+  fill('Effect source',other.id);
+  expect(screen.getByText(/First save · Start of next matching turn/)).toBeTruthy();
+  click('Also check immediately');
+  expect(commit).not.toHaveBeenCalled();
+  click('Start effect');
+  const state=commit.mock.calls[0][0].effects!;
+  expect(state.active[0]).toMatchObject({source_id:other.id,target_ids:[recipient.id]});
+  expect(state.pending[0].actor_id).toBe(recipient.id);
+});
+
+it('previews only the remaining round closes for a backdated duration',()=>{
+  const {draft}=sideCombatRecord();
+  const actor=draft.entities[0].id;
+  const current={...draft,turn:{...draft.turn,active_actor_id:actor}};
+  let timed=effectBoundary(draft,current);
+  for(let i=0;i<3;i++)timed=effectBoundary(timed,timed,'round');
+  render(<EffectPanel draft={timed} source={actor} close={()=>{}} commit={()=>true}/>);
+  fill('Rounds','4');
+  click('Began now');
+  fill('Began',timed.effects!.history!.ticks.find(t=>t.kind==='turn.start')!.id);
+  expect(screen.getByText(/Expires after 1 round close,/)).toBeTruthy();
+  fill('Rounds','3');
+  expect(screen.queryByText(/Expires after/)).toBeNull();
+  expect(screen.getByText(/Already expired/)).toBeTruthy();
+});

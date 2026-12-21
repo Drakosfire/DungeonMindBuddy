@@ -19,6 +19,8 @@ def build_schema():
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
+            if key == 'Lifetime':
+                optional.add('stop_after')
             if key == 'EncounterEffects':
                 optional.add('history')
             if key == 'OngoingEffect':
