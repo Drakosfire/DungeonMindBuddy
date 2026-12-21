@@ -57,26 +57,28 @@ class _Worker:
         self.channel.settimeout(_TIMEOUT)
         self.channel.sendall(payload + b"\n")
         self.sequence += 1
-        frame = {"event": expected, "sequence": self.sequence}
-        if digest is not None:
-            frame["digest"] = digest
+        events = (expected,) if isinstance(expected, str) else expected
+        binding = {"digest": digest} if digest is not None else {}
         # The worker emits canonical compact JSON. Exact bytes reject duplicate
         # keys, unexpected arguments, excessive frames and out-of-order replies.
-        wanted = _encode(frame) + b"\n"
+        wanted = {_encode({"event": name, "sequence": self.sequence, **binding}) + b"\n": name
+                  for name in events}
         deadline = monotonic() + _TIMEOUT
         received = b""
-        while len(received) < len(wanted):
+        while received not in wanted:
             remaining = deadline - monotonic()
             if remaining <= 0:
                 raise PiUnavailable("Pi worker timed out")
             self.channel.settimeout(remaining)
             chunk = self.channel.recv(256)
             received += chunk
-            if not chunk or not wanted.startswith(received):
+            if not chunk or not any(frame.startswith(received) for frame in wanted):
                 raise PiUnavailable("Pi worker lost or returned an invalid event")
 
+        return wanted[received]
+
     def reply(self, result, expected, digest=None):
-        self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
+        return self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
 
 
 def _reset_after_fork():
@@ -130,6 +132,72 @@ def prestart_worker():
         _LOG.warning("Pi prestart unavailable; first turn will retry")
 
 
+def _messages(dialogue, question):
+    return [{"role": t["role"], "content": t["content"]} for t in dialogue] + [
+        {"role": "user", "content": question}]
+
+
+def _acknowledge(worker, result, measure):
+    # The owner has already returned. A lost Pi acknowledgement cannot undo the effect.
+    try:
+        with measure("pi_terminal"):
+            worker.reply(result, "complete")
+    except (OSError, PiUnavailable):
+        worker.close()
+        _LOG.warning("Pi acknowledgement lost after owner result")
+
+
+async def _world_opening(rounds, adapter, dialogue, deliver, selected):
+    """Serve one Pi opening. Only a bound handoff can leave the ordinary loop."""
+    opening = rounds.current
+    menu = opening.world_menu()
+    messages = _messages(dialogue, adapter.request.message)
+    start = _encode(dict(phase="world", messages=messages, menu=menu))
+    if len(start) > 1024 * 1024:
+        raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
+    measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+    with _lease() as worker:
+        with measure("pi_world_start"):
+            worker.exchange(start, "world", sha256(_encode([messages, menu])).hexdigest())
+        try:
+            await rounds.decide()
+            event = opening.selection_event
+            # A pending answer can resolve to an existing owner before an opening vote.
+            work = opening.world_work
+            if work not in menu and not (work is None and rounds.pending_answer and selected(event)):
+                raise PiUnavailable("Unbound World decision")
+            revision = getattr(event, "revision_response", None)
+            choice = dict(work=work, revision=revision is not None and revision.relation != "new_topic")
+        except BaseException as exc:
+            _stop(worker, exc)
+            raise
+        with measure("pi_world_selection"):
+            request = worker.reply(choice, ("handoff", "write"),
+                                   sha256(_encode([messages, menu, choice])).hexdigest())
+        if request == "handoff":
+            if work == "discuss" and not choice["revision"]:
+                raise PiUnavailable("Ordinary discussion cannot be transferred")
+            worker.reply("transferred", "complete")
+            return True, event
+
+        try:
+            if work != "discuss" or choice["revision"] or selected(event):
+                raise PiUnavailable("Writer requires an ordinary World decision")
+            # Validate and settle the admitted choice before allowing any writer dispatch.
+            rounds.apply()
+            if rounds.current is not None:
+                raise PiUnavailable("Unfinished retrieval cannot write")
+            with measure("pi_world_write"):
+                completed = await deliver()
+            if isinstance(completed, RevisionReassessment):
+                raise PiUnavailable("Discussion cannot reopen a revision")
+        except BaseException as exc:
+            _stop(worker, exc)
+            raise
+        _acknowledge(worker, "written", measure)
+        return False, completed
+
+
 async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
@@ -137,6 +205,7 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round,
                                        opening=opening)
 
+    from .conversation_opening import selected
     from .revision_selection import compare, pending
 
     async def resolve(opening):
@@ -155,13 +224,19 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         return await write(driver.measured_proof() if driver is not None else None)
 
     try:
-        if rounds is not None and (getattr(rounds, "pending_answer", False)
-                                   or getattr(getattr(rounds.current, "parent", None), "capabilities", ())):
-            # Resolve the opening before starting Pi, as for saved work. Keep
-            # the same rounds and client for any subsequent source decisions.
+        parent = getattr(getattr(rounds, "current", None), "parent", None)
+        if getattr(parent, "world_opening_version", None):
+            transferred, result = await _world_opening(rounds, adapter, dialogue, deliver, selected)
+            if not transferred:
+                return result
+            if selected(result):
+                return result
+            rounds.apply()
+        elif rounds is not None and (getattr(rounds, "pending_answer", False)
+                                     or getattr(parent, "capabilities", ())):
+            # Unmigrated specialist openings retain their existing owner.
             await rounds.decide()
             event = rounds.current.selection_event
-            from .conversation_opening import selected
             if selected(event):
                 return event
             rounds.apply()
@@ -217,8 +292,7 @@ class AskUser:
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None, action=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
-    messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
-    messages.append({"role": "user", "content": question})
+    messages = _messages(dialogue, question)
     pairs = [[item["role"], item["content"]] for item in messages]
     digest = sha256(_encode(pairs)).hexdigest()
     def next_step():
@@ -305,13 +379,7 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
             except BaseException as exc:
                 _stop(worker, exc)
                 raise
-        # The owner has already returned. A lost Pi acknowledgement cannot undo the effect.
-        try:
-            with measure("pi_terminal"):
-                worker.reply({"outcome": outcome} if action else "written", "complete")
-        except (OSError, PiUnavailable):
-            worker.close()
-            _LOG.warning("Pi acknowledgement lost after owner result")
+        _acknowledge(worker, {"outcome": outcome} if action else "written", measure)
         return completed
 
 

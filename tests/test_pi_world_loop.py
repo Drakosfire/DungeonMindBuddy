@@ -143,3 +143,40 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
         pi.prestart_worker()
     assert pi._IDLE.empty()
     assert run(None, AsyncMock(return_value="committed")) == "committed"
+
+
+@pytest.mark.parametrize("corrupt", ["duplicate_opening", "wrong_handoff", "unbound_writer"])
+def test_world_worker_must_advance_once_before_writer(workers, monkeypatch, corrupt):
+    """Corrupt the actual second frame before the host can authorize another dispatch."""
+    from types import SimpleNamespace
+
+    seen = []
+    recv = pi.socket.socket.recv
+
+    def replace_request(channel, *args):
+        frame = recv(channel, *args)
+        if workers and channel is workers[0].channel:
+            seen.append(frame)
+            if len(seen) == 2:
+                assert b'"event":"write"' in frame
+                if corrupt == "duplicate_opening":
+                    return frame.replace(b'"write"', b'"world"')
+                if corrupt == "wrong_handoff":
+                    return frame.replace(b'"write"', b'"handoff"')
+                return frame.replace(b'"digest":"', b'"digest":"f')
+        return frame
+
+    monkeypatch.setattr(pi.socket.socket, "recv", replace_request)
+    adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
+    opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
+                              selection_event=object(), world_work="discuss",
+                              world_menu=lambda: ("discuss", "read_source"))
+    rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
+    driver = Mock(prepare_rounds=Mock(return_value=rounds))
+    writer = AsyncMock()
+    with pytest.raises(pi.PiUnavailable):
+        asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=(), write=writer, transport=None))
+    rounds.decide.assert_awaited_once()
+    rounds.apply.assert_not_called()
+    writer.assert_not_called()
+    assert pi._IDLE.empty()

@@ -312,13 +312,43 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
-def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface):
+@pytest.mark.parametrize("split_vote", [False, True])
+def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface, split_vote):
     from apps.live_control_server.services import conversation_graph_write, pi_graph_connect
     from tests.hosted_world_discussion import hosted_discussion
 
     def unexpected(*args, **kwargs):
         pytest.fail("Discussion cannot enter Graph command extraction or execution")
 
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    # Prove the ordinary path is independent of the legacy Python phase loop.
+    def no_phase_loop(*args, **kwargs):
+        pytest.fail("World discussion entered the old phase dispatcher")
+
+    events = []
+    exchange = pi._Worker.exchange
+
+    def observe(worker, payload, expected, digest=None):
+        event = exchange(worker, payload, expected, digest)
+        events.append(event)
+        return event
+
+    if split_vote:
+        original = Finish.handle_async_request
+
+        async def split(self, req):
+            response = await original(self, req)
+            body = response.json()
+            vote = body["answers"]["requested_work"]
+            weights = {"editable_chat_drafts": .45, "discuss": .40, "read_source": .15}
+            vote.update(choice="editable_chat_drafts", confidence=.45,
+                        probabilities={key: weights.get(key, 0.) for key in vote["probabilities"]})
+            return httpx2.Response(200, request=req, json=body)
+
+        monkeypatch.setattr(Finish, "handle_async_request", split)
+    monkeypatch.setattr(pi, "run_loop", no_phase_loop)
+    monkeypatch.setattr(pi._Worker, "exchange", observe)
     monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected)
     monkeypatch.setattr(conversation_graph_write, "execute", unexpected)
     monkeypatch.setattr(pi_graph_connect, "bounded_arguments", unexpected)
@@ -327,6 +357,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
+    assert events == ["world", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 

@@ -53,8 +53,10 @@ class HostFailure extends Error {}
 async function invoke(start: unknown) {
   const named = !!start && typeof start === "object" && "offer" in start;
   const chained = named && "nextOffer" in start;
-  fields(start, "phase", "messages", ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
-  if (start.phase !== "decide" && start.phase !== "write") throw Error();
+  const world = !!start && typeof start === "object" && "menu" in start;
+  fields(start, "phase", "messages", ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
+  if (world !== (start.phase === "world") || (world && named)) throw Error();
   let phase = start.phase;
   if (!Array.isArray(start.messages) || !(start.messages.length % 2)) throw Error();
   const prompts: Message[] = start.messages.map((entry, index) => {
@@ -73,6 +75,57 @@ async function invoke(start: unknown) {
     if (value.result === "cancel") throw new Cancelled();
     if (value.result === "failed") throw new HostFailure();
     return value.result;
+  }
+
+  const digestOf = (value: unknown) =>
+    createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+  if (world) {
+    // A decision is a provider result, not an invocation of a synthetic tool.
+    // Only the reply continues in this run. Transfer other work exactly once.
+    const menu = start.menu;
+    if (!Array.isArray(menu) || !menu.includes("discuss") || menu.some(k => typeof k !== "string" || !k)
+        || new Set(menu).size !== menu.length) throw Error();
+    let selection: { work: string | null; revision: boolean } | undefined;
+    let finished = false;
+    await runAgentLoop(prompts, { messages: [] }, {
+      model,
+      // A synthetic decision completion must never enter the writer dialogue.
+      transformContext: async messages => messages.slice(0, prompts.length),
+      convertToLlm: messages => messages,
+      finishTurn: async ({message}) => {
+        if (message.stopReason !== "stop" || !selection) throw Error();
+        if (finished) return { action: "end" };
+        if (selection.work === "discuss" && !selection.revision) return { action: "continue" };
+        if (await ask("handoff", digestOf([start.messages, menu, selection])) !== "transferred") throw Error();
+        finished = true;
+        return { action: "end" };
+      },
+    }, async () => {}, controller.signal, async (_, context) => {
+      if (finished) throw Error();
+      const dialogue = context.messages.map(m => {
+        if (m.role === "user" && typeof m.content === "string") return {role:m.role, content:m.content};
+        if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
+          return {role:m.role, content:m.content[0].text};
+        throw Error();
+      });
+      if (!selection) {
+        const result = await ask("world", digestOf([dialogue, menu]));
+        fields(result, "work", "revision");
+        const {work, revision} = result;
+        if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
+          throw Error();
+        selection = {work, revision};
+      } else {
+        if (await ask("write", digestOf([dialogue, menu, selection])) !== "written") throw Error();
+        finished = true;
+      }
+      const stream = createAssistantMessageEventStream();
+      stream.push({type: "done", reason: "stop", message: assistant([], "stop")});
+      return stream;
+    });
+    if (!finished) throw Error();
+    return;
   }
 
   let reassessing = false;
@@ -97,8 +150,6 @@ async function invoke(start: unknown) {
   // the selected aliases before the host checks the canonical call digest.
   let continuation: AgentTool[] | undefined;
   let evidence: unknown;
-  const digestOf = (value: unknown) =>
-    createHash("sha256").update(JSON.stringify(value)).digest("hex");
   function offeredTool(offer: unknown): AgentTool {
     fields(offer, "name", "description", "choices");
     const { name, description, choices } = offer;
