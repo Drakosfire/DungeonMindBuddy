@@ -19,6 +19,8 @@ def build_schema():
             optional = {'deleted_mechanics', 'waiting_to_enter', 'player_sheet'}
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
+            if key == 'EncounterEffects':
+                optional.add('history')
             if key == 'OngoingEffect':
                 optional.update({'end_queued_for', 'round_queued'})
             node['required'] = [name for name in node['properties'] if name not in optional]

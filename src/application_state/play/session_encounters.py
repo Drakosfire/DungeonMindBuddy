@@ -214,6 +214,7 @@ def _initialize_effects(body, actor_map):
     state = body.get("effects")
     if state is None:
         return
+    state.pop("history", None)
     state.update(cursor=0, processed=0, pending=[], recent=[], review_summons=[])
     expired = {row["id"] for row in state["active"] if row["rounds_left"] == 0}
     while children := {row["id"] for row in state["active"]
