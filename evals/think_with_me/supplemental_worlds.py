@@ -105,6 +105,7 @@ def _plan(world, title, text):
         expected_world_id=world,
     )
     return dict(
+        object_revision=obj.object_revision,
         document_id=str(obj.work_object_id),
         scene_id=SCENE,
         revision_n=rev.revision_n,
@@ -120,7 +121,7 @@ def _encounter(world, pin, title, names):
             dict(
                 schema_version="dmb_scene_template_create_v1",
                 operation_id=uuid4(),
-                pin=pin,
+                pin={k: v for k, v in pin.items() if k != "object_revision"},
                 encounter=dict(title=title),
             )
         ),
@@ -217,16 +218,55 @@ def verify(clone, record):
     _database(clone)
     world = record["world"]
     page = pages.snapshot_page(record["build"]["document_id"], world_id=world)
-    if page.content_sha256 != record["build"]["sha256"] or page.from_working_copy:
+    if (
+        page.page.object_revision != record["build"]["revision"]
+        or page.content_sha256 != record["build"]["sha256"]
+        or page.from_working_copy
+    ):
         raise ValueError("Build fixture drift")
     sessions = [record[k] for k in ("session", "other") if k in record]
     if {r["sha256"] for r in recent_session_evidence(world_id=world, limit=10)} != {
         s["review"]["sha256"] for s in sessions
     }:
         raise ValueError("Session inventory drift")
+    from application_state.play.service import get_world_play_run_aggregate
+
+    if record["variant"] not in ("bridge", "memory"):
+        foreign = record["foreign"]
+        if foreign["review"]["world_id"] == world:
+            raise ValueError("Missing separate World")
+        sessions.append(foreign)
+        active = get_world_play_run_aggregate(record["active"], world_id=world).run
+        plan = record["plan"]
+        if (
+            str(active.playable_work_object_id) != plan["document_id"]
+            or str(active.playable_work_revision_id) != plan["work_revision_id"]
+            or active.playable_content_sha256 != plan["content_sha256"]
+            or active.playable_revision_n != plan["revision_n"]
+            or session_review.read_review(world_id=world, run_id=record["active"])[
+                "review"
+            ]
+            is not None
+        ):
+            raise ValueError("Active run drift")
+    for item in [dict(plan=record["plan"], review=dict(world_id=world)), *sessions]:
+        pin = item["plan"]
+        origin = service.read_current_world_plan_revision(
+            pin["document_id"],
+            expected_world_id=item["review"]["world_id"],
+            expected_revision=pin["object_revision"],
+            expected_revision_n=pin["revision_n"],
+            expected_content_sha256=pin["content_sha256"],
+        )
+        if (
+            origin.has_divergent_working_copy
+            or str(origin.work_revision_id) != pin["work_revision_id"]
+            or pin["scene_id"] != SCENE
+        ):
+            raise ValueError("Saved plan drift")
     for session in sessions:
         current = read_campaign_session(
-            world_id=world,
+            world_id=session["review"]["world_id"],
             run_id=session["review"]["run_id"],
             review_revision=1,
             include_plan=True,
@@ -234,6 +274,7 @@ def verify(clone, record):
         )
         if (
             current.review != session["review"]
+            or str(current.plan.work_revision_id) != session["plan"]["work_revision_id"]
             or current.plan.content_sha256 != session["plan"]["content_sha256"]
             or [r.template.model_dump(mode="json") for r in current.preparation]
             != ([session["template"]] if session["template"] else [])

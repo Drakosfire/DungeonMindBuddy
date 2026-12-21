@@ -65,6 +65,23 @@ def test_campaign_records(variant, monkeypatch):
             assert record["foreign"]["review"]["world_id"] != record["world"]
         else:
             assert len(review["sources"]) == 1
+        if variant == "standard":
+            from application_state.errors import ApplicationStateNotFoundError
+            from uuid import uuid4
+
+            for keys, replacement in [
+                (("foreign", "review", "run_id"), str(uuid4())),
+                (("build", "revision"), 0),
+                (("active",), record["other"]["review"]["run_id"]),
+                (("plan", "work_revision_id"), str(uuid4())),
+            ]:
+                changed = deepcopy(record)
+                current = changed
+                for key in keys[:-1]:
+                    current = current[key]
+                current[keys[-1]] = replacement
+                with pytest.raises((ApplicationStateNotFoundError, ValueError)):
+                    worlds.verify(clone, changed)
         damaged = deepcopy(record)
         damaged["session"]["review"]["sha256"] = "0" * 64
         with pytest.raises(ValueError, match="inventory drift"):
