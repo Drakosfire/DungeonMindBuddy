@@ -254,7 +254,7 @@ async function invoke(start: unknown) {
         },
       };
     }
-    // Discussion can consult only the speaker pairs already admitted by
+    // Discussion can consult only the speaker history already admitted by
     // this Send. No origin, source, editor or second host request is involved.
     const conversation: AgentTool = {
       name: "read_conversation", label: "Conversation", replay: "never",
@@ -262,7 +262,7 @@ async function invoke(start: unknown) {
       parameters: obj({}),
       async execute() {
         const history = prompts.slice(0, -1);
-        if (!history.length || history.length % 2) throw Error();
+        if (!history.length || (!bound && history.length % 2)) throw Error();
         const pairs = textEntries(history);
         return {content:[{type:"text",text:JSON.stringify(pairs)}], details:pairs};
       },

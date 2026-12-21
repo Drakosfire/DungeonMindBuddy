@@ -241,7 +241,7 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         options["objective"] = sha256(objective.model_dump_json().encode()).hexdigest()
         basis.append(options["objective"])
     if session:
-        options["session"] = opening.parent.digest
+        options["session"] = opening.session_basis
         basis.append(options["session"])
     start = _encode(options)
     if len(start) > 1024 * 1024:
@@ -253,6 +253,11 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
         try:
             await rounds.decide()
             event = opening.selection_event
+            if session and (opening.session_basis != options["session"]
+                            or (opening.authorization is not None and (
+                                opening.authorization.parent_request_sha256 != opening.parent.digest
+                                or event.parent_request_sha256 != opening.parent.digest))):
+                raise PiUnavailable("Session changed during the opening")
             # A pending answer can resolve to an existing owner before an opening vote.
             work = opening.world_work
             if work not in menu and not (work is None and rounds.pending_answer and selected(event)):

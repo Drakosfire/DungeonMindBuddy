@@ -940,7 +940,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
     assert updated.graph_context_execution.policy.max_provider_attempts > 0
 
 
-@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
+@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","changed_session","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
     application_state_dsn,monkeypatch,tmp_path,source_case,mode,request, *, anchored_question=None, recover_writer=False,
 ):
@@ -1213,7 +1213,18 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             return original(turn, event, proof, trace)
 
         monkeypatch.setattr(native_retrieval, "verify_selection", verify_forged_choice)
-    if mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice'}:
+    if mode == "changed_session":
+        from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+        run = PlanJevDispatch.run
+
+        async def change_after_vote(self, *args, **options):
+            result = await run(self, *args, **options)
+            self.parent = self.parent.model_copy(update={"question": "Changed after authorization"})
+            return result
+
+        monkeypatch.setattr(PlanJevDispatch, "run", change_after_vote)
+    if mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice','changed_session'}:
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         kept=service.list_turns(world,wire.adapter.fence.turn.conversation_id)[-1]
         assert kept.status in {'interrupted','failed'} and kept.completion is None

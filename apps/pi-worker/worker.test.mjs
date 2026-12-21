@@ -183,6 +183,13 @@ test("An immutable session shares the opening and binds its writer to the origin
   for (const choice of ["discuss","clarify_request"]) {
     assert.deepEqual(trace([select(choice),answer(2,"written")]),["world","session_write","complete"]);
   }
+  const prior = {role:"assistant",content:"earlier session note"};
+  const retained = {...session,messages:[prior,...session.messages]};
+  const frames = exchange([retained,select("discuss"),answer(2,"written")]);
+  assert.deepEqual(frames.map(e=>e.event),["world","session_write","complete"]);
+  const basis = [retained.messages,session.menu,session.reads,session.responses,session.session,select("discuss").result];
+  const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  assert.equal(frames[1].digest,hash([hash(basis),{conversation:[prior]}]));
   for (const malformed of [{session:""}, {session:1}, {proposals:[]}])
     assert.deepEqual(exchange([{...session,...malformed}],1),[]);
 });

@@ -381,6 +381,15 @@ class PlanJevDispatch:
         from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
         return type(self.parent) is NativePlayIntentDecisionInputV1
 
+    @property
+    def session_basis(self):
+        # The provider ID and scope are assigned during authorization. Everything
+        # else, including the immutable session projection, must already be fixed.
+        if not self.session_opening:
+            return None
+        payload = self.parent.model_dump_json(by_alias=True, exclude={"parent_attempt_id", "scope_sha256"})
+        return sha256(payload.encode()).hexdigest()
+
     def world_menu(self):
         """Give Pi the exact labels of the opening we will authorize and send."""
         session = self.session_opening
