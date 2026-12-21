@@ -32,6 +32,10 @@ class _Discussion(GovernedConversationRuntime):
         driver = writer = None
         failed = False
 
+        def invoke(event, *, receipt=False):
+            from .conversation_opening import dispatch as dispatch_capability
+            return dispatch_capability(adapter, event, dialogue, driver.calls, self.decision_transport, receipt=receipt)
+
         async def place(proof):
             from .conversation_placement import prepare
             await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
@@ -77,12 +81,11 @@ class _Discussion(GovernedConversationRuntime):
                 transport=self.decision_transport, api_key=self.decision_api_key,
                 reviewer=EvidenceReview(driver, self.writer_transport, self.writer_api_key)
                 if driver and adapter.request.world_question else None,
-                place=place if driver and adapter.request.world_question else None,
+                place=place if driver and adapter.request.world_question else None, invoke=invoke,
             ))
             from .conversation_opening import selected
             if selected(result):
-                from .conversation_opening import dispatch as dispatch_capability
-                return dispatch_capability(adapter, result, dialogue, driver.calls, self.decision_transport)
+                return invoke(result)
             return result
         except BaseException:
             failed = True

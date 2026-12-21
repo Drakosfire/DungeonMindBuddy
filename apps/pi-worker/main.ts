@@ -89,7 +89,8 @@ async function invoke(start: unknown) {
   const world = !!start && typeof start === "object" && "menu" in start;
   const registered = world && "reads" in start;
   const proposalsOffered = registered && "proposals" in start;
-  fields(start, "phase", "messages", ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  const actionsOffered = registered && "actions" in start;
+  fields(start, "phase", "messages", ...(actionsOffered ? ["actions"] : []), ...(proposalsOffered ? ["proposals"] : []), ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
   if (world !== (start.phase === "world") || (world && named)) throw Error();
   let phase = start.phase;
@@ -131,8 +132,16 @@ async function invoke(start: unknown) {
       return typeof p.name !== "string" || !menu.includes(p.name) || p.name === "discuss"
         || reads.includes(p.name) || typeof p.source !== "boolean" || (p.source && !reads.includes("read_source"));
     }) || new Set(proposals.map(p => p.name)).size !== proposals.length) throw Error();
-    const initial = (messages: unknown) => proposalsOffered ? [messages, menu, reads, proposals]
-      : registered ? [messages, menu, reads] : [messages, menu];
+    const actions = actionsOffered ? start.actions : [];
+    if (!Array.isArray(actions) || actions.some(a => {
+      fields(a, "work", "owner");
+      return typeof a.owner !== "string" || !/^[a-z][a-z0-9_]*$/.test(a.owner)
+        || (a.work !== null && (typeof a.work !== "string" || !menu.includes(a.work)
+          || (a.work !== a.owner && a.work !== "preview_" + a.owner)
+          || a.work === "discuss" || reads.includes(a.work) || proposals.some(p => p.name === a.work)));
+    }) || new Set(actions.map(a => a.work)).size !== actions.length) throw Error();
+    const initial = (messages: unknown) => [messages, menu, ...(registered ? [reads] : []),
+      ...(proposalsOffered ? [proposals] : []), ...(actionsOffered ? [actions] : [])];
     let binding = "";
     let stage: "opening" | "review" | "choose" | "place" | "reply" | "transfer" | "done" = "opening";
     const seen = new Set<string>();
@@ -199,10 +208,35 @@ async function invoke(start: unknown) {
         }
       },
     };
+    const actionName = (tool: {work:string|null, owner:string}) => tool.work ?? "answer_" + tool.owner;
+    let activeAction: {work:string|null, owner:string} | undefined;
+    function actionTool(tool: {work:string|null, owner:string}): AgentTool {
+      const name = actionName(tool);
+      return {
+        name, label:name, parameters:obj({}), replay:"never",
+        description:"Execute only the admitted operation on its original target.",
+        async execute() {
+          try {
+            if (tool !== activeAction) throw Error();
+            const receipt = await ask("action", binding);
+            fields(receipt, "owner", "outcome");
+            if (receipt.owner !== tool.owner || typeof receipt.outcome !== "string"
+                || !["committed", "declined", "question"].includes(receipt.outcome)
+                || (tool.work === "preview_" + tool.owner && receipt.outcome === "committed")) throw Error();
+            return {content:[{type:"text",text:receipt.outcome}], details:receipt};
+          } catch (error) {
+            controller.abort(error);
+            throw error;
+          }
+        },
+      };
+    }
     const withDialogue = registered && prompts.length > 1;
     const initialTools = reads.map(k => readTool(k));
     if (withDialogue) initialTools.push(conversation);
     if (proposals.length) initialTools.push(placement);
+    initialTools.push(...actions.map(actionTool));
+    if (new Set(initialTools.map(t => t.name)).size !== initialTools.length) throw Error();
     let admitted: ReturnType<typeof textEntries> | undefined;
     let allowed: string[] = [];
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
@@ -241,6 +275,11 @@ async function invoke(start: unknown) {
         controller.signal.throwIfAborted();
         if (message.stopReason === "toolUse") {
           if (toolResults.length !== 1 || toolResults[0].isError || !toolResults[0].details) throw Error();
+          if (activeAction) {
+            if (toolResults[0].toolName !== actionName(activeAction)) throw Error();
+            stage = "done";
+            return {action:"end"};
+          }
           return {action: "continue"};
         }
         if (message.stopReason !== "stop" || toolResults.length) throw Error();
@@ -264,7 +303,11 @@ async function invoke(start: unknown) {
           throw Error();
         binding = digestOf([...opening, {work, revision}]);
         const proposal = !revision && proposals.find(p => p.name === work);
-        if (proposal) {
+        activeAction = actions.find(a => a.work === work);
+        if (activeAction) {
+          if (revision) throw Error();
+          call = actionName(activeAction);
+        } else if (proposal) {
           pendingProposal = true;
           call = proposal.source ? "read_source" : placement.name;
         } else if (!revision && work && reads.includes(work)) {

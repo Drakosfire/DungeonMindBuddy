@@ -145,13 +145,13 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
     assert run(None, AsyncMock(return_value="committed")) == "committed"
 
 
-def _world_turn(work, *, dialogue=(), dispatch=None, place=None):
+def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None):
     from types import SimpleNamespace
 
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
     opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
                               selection_event=object(), world_work=work,
-                              world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), []))
+                              world_menu=lambda: (("discuss", "read_source", "prepare_combat"), ("read_source",), [], []))
     rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
     driver = Mock(prepare_rounds=Mock(return_value=rounds))
     rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
@@ -165,9 +165,54 @@ def _world_turn(work, *, dialogue=(), dispatch=None, place=None):
 
     def send():
         return asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=dialogue, write=writer,
-                                               transport=None, place=place))
+                                               transport=None, place=place, invoke=invoke))
 
     return send, rounds, writer
+
+
+@pytest.mark.parametrize("mode", ["question", "committed", "declined", "lost_ack", "wrong_owner", "missing", "cancel"])
+def test_atomic_call_is_terminal_in_the_opening_invocation(workers, monkeypatch, mode):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    from apps.live_control_server.services.conversation_opening import Resolution
+
+    work = "prepare_combat"
+    turn = SimpleNamespace(status="completed")
+    invoke = Mock(return_value=Resolution(turn, "committed" if mode == "lost_ack" else mode))
+    send, rounds, writer = _world_turn(work, invoke=invoke)
+    event = NativeRetrievalSelectedV1.model_construct(world_action=work)
+    rounds.current.selection_event = event
+    actions = [] if mode == "missing" else [dict(work=work, owner="revise_passage" if mode == "wrong_owner" else work)]
+    rounds.current.world_menu = lambda: (("discuss", work), (), [], actions)
+    pi.prestart_worker()
+    exchange = workers[0].exchange
+    observed = []
+
+    def record(*args, **kwargs):
+        step = exchange(*args, **kwargs)
+        observed.append(step)
+        if mode == "lost_ack" and step == "complete":
+            raise pi.PiUnavailable("lost terminal")
+        return step
+
+    monkeypatch.setattr(workers[0], "exchange", record)
+    monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("second invocation"))
+    if mode in {"wrong_owner", "missing"}:
+        with pytest.raises(pi.PiUnavailable):
+            send()
+        invoke.assert_not_called()
+    elif mode == "cancel":
+        invoke.side_effect = asyncio.CancelledError
+        with pytest.raises(asyncio.CancelledError):
+            send()
+        invoke.assert_called_once_with(event, receipt=True)
+        assert observed == ["world", "action", "cancelled"]
+    else:
+        assert send() is turn
+        invoke.assert_called_once_with(event, receipt=True)
+        assert observed == ["world", "action", "complete"]
+    writer.assert_not_called()
+    rounds.apply.assert_not_called()
 
 
 @pytest.mark.parametrize("work", ["discuss", "read_source", "prepare_combat"])
@@ -393,7 +438,7 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     chat = mode == "chat"
     place = AsyncMock(return_value=mode != "missing")
     send, rounds, writer = _world_turn("discuss" if chat else name, place=place)
-    rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)])
+    rounds.current.world_menu = lambda: (("discuss", "read_source", name), ("read_source",), [dict(name=name, source=source)], [])
     rounds.current.selection_event = SimpleNamespace(
         world_action=None if chat or mode == "mismatch" else name, model_dump_json=lambda: "selected")
     if mode == "source":

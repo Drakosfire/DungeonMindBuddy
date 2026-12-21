@@ -21,7 +21,8 @@ BOUNDARIES = {
     "services/pi_world_loop._serve_reads": "rounds.decide reviewer.decide rounds.apply rounds.apply",
     "services/conversation_opening.dispatch": "_claim_and_dispatch",
     "services/conversation_opening._claim_and_dispatch": "binding.execute",
-    "services/play_jev_harness._Discussion.execute": "run_conversation conversation_opening.dispatch",
+    "services/play_jev_harness._Discussion.execute": "run_conversation",
+    "services/play_jev_harness._Discussion.execute.invoke": "conversation_opening.dispatch",
     # Temporary specialist entries. See DESIGN-pi-execution-ownership.md.
     "services/build_jev_harness.BuildJevHarness.execute": "_opening_decision conversation_opening.dispatch",
     "services/build_jev_harness.BuildJevHarness._native_completion": "run_conversation",

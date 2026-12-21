@@ -376,6 +376,26 @@ test("nested worker dependencies cannot hide a second execution site", t => {
   ]);
 });
 
+test("an action, preview or answer stops on its owner's single receipt", () => {
+  const owner = "revise_passage";
+  const menu = ["discuss", owner, "preview_" + owner];
+  const actions = [owner, "preview_" + owner, null].map(work => ({work,owner}));
+  const opening = {...world, menu, reads:[], actions};
+  for (const {work} of actions) {
+    const frames = [opening, answer(1,{work,revision:false})];
+    const receipt = {owner,outcome:work === owner ? "committed" : "question"};
+    assert.deepEqual(exchange([...frames, answer(2,receipt)]).map(f=>f.event), ["world","action","complete"]);
+    for (const invalid of [{...receipt,owner:"other"}, {...receipt,outcome:"retry"}, {...receipt,advance:true}]) {
+      assert.deepEqual(exchange([...frames, answer(2,invalid)],1).map(f=>f.event), ["world","action"]);
+    }
+  }
+  assert.deepEqual(exchange([opening, answer(1,{work:"preview_" + owner,revision:false}),
+    answer(2,{owner,outcome:"committed"})],1).map(f=>f.event), ["world","action"]);
+  for (const entry of [{work:owner,owner:"wrong"}, {work:null,owner}, {work:"unknown",owner:"unknown"}]) {
+    assert.deepEqual(exchange([{...opening,actions:[...actions,entry]}],1), []);
+  }
+});
+
 test("only the selected proposal can inspect a target, with no transfer on a miss", () => {
   const work = "propose_adventure_edit";
   const start = {...lookup, menu:[...lookup.menu, work], proposals:[{name:work,source:false}]};
