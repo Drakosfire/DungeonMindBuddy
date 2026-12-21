@@ -181,3 +181,11 @@ An owner-authorized accepted reading can also expose a supported action
 through RB3. Revalidate on confirmation. Keep sheet revisions, owner
 corrections and PDF evidence private. Combat owns encounter-local results.
 See the [combined milestone](../Roadmaps/ROADMAP-combat.md#rb4-and-rb5--summon-from-the-pinned-sheet).
+
+## RB6 and RB7 · Shared spell inspection
+
+Preserve each indexed spell occurrence on its PDF page, including repeated
+grants, caster context, printed details and citation. Use the reading for
+that revision. Keep manually entered spell text accessible when evidence
+is absent. Reuse the same disclosure in Combat and on creature statblocks.
+Keep inspection separate from casting authority. See the [Combat milestone](../Roadmaps/ROADMAP-combat.md#rb6-and-rb7--inspect-every-spell-in-place).
