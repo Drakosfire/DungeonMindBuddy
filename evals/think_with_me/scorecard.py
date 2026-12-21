@@ -243,7 +243,7 @@ def audit_saved_pages(run, captures):
                 "buddy-think-release-integration",
             }
             world_candidate = shared_family and arm == "candidate"
-            if receipt["family"] == "buddy-think-world-result":
+            if receipt["family"] == "buddy-think-world-page-result":
                 if receipt["actual"]["apps"] != receipt["frozen"]["products"][arm]["apps"]:
                     raise ValueError("Mismatched World arm")
                 world_candidate = True

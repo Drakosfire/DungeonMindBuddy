@@ -52,6 +52,13 @@ def test_world_contract():
         capture.validate_world(r, record, "How?", history, prefer)
 
     validate(request)
+    for bad in [request,dict(request,page_key="play"),dict(request,page_key="build")]:
+        with pytest.raises(ValueError):
+            capture.validate_world(bad,record,"How?",history,b"return=saved-turn",page=True)
+    from apps.live_control_server.models.agent_turn import AgentTurnRequest
+    if "page_key" in AgentTurnRequest.model_fields:
+        capture.validate_world(dict(request,page_key="plan"),record,"How?",history,
+                               b"return=saved-turn",page=True)
     validate({k: v for k, v in request.items() if k != "origin_work"})
     with pytest.raises(ValueError):
         validate(request, None)
@@ -444,31 +451,77 @@ def test_placement_usage_requires_separate_accounting():
             read(extra, [account])
 
 
-def test_both_world_admission_is_check_only():
+def test_both_world_admission():
     from evals import twm_world as world
     from evals.think_with_me.mount import uses_world
 
     for arm in world.PRODUCTS:
         worker = world.WorldPair(arm, None, None, None, None, None)
         assert worker.arm == arm and uses_world(worker)
-        with pytest.raises(RuntimeError, match="Check-only"):
-            worker.run(None, None)
         old = c3.LocalPair(arm, None, None, None, None, None)
         assert uses_world(old) == (arm == "candidate")
 
 
 def test_world_activation_is_the_only_product_delta():
-    from evals import twm_world as world
+    from evals import twm_world as w
 
-    path = world.ACTIVATION
-    on = '                fields["result_format"] = "chat_or_action"\n'
-    world.check_delta([path, "tests/a.py"], "pass", on + "pass")
-    for paths, new in [
-        ([path, "src/other.py"], on + "pass"),
-        ([path], on + on + "pass"),
-        ([path], on + "different"),
-        ([path], "pass"),
-        (["tests/a.py"], on + "pass"),
+    paths = [w.PAGE, w.ACTIVATION]
+    old = {w.PAGE: '        return WorldQuestionIntentV1(**common,\n', w.ACTIVATION: ''}
+    new = {w.PAGE: '        return WorldQuestionIntentV1(**common, page_key=request.page_key,\n',
+           w.ACTIVATION: '                fields["result_format"] = "chat_or_action"\n'}
+    w.check_delta(paths, old, new)
+    for changed, after in [
+        (paths + ["src/other.py"], new),
+        (paths, {**new,w.ACTIVATION:new[w.ACTIVATION]*2}),
+        (paths, {**new,w.PAGE:old[w.PAGE]}),
+        (paths, old),
+        ([], new),
     ]:
         with pytest.raises(ValueError, match="product delta"):
-            world.check_delta(paths, "pass", new)
+            w.check_delta(changed, old, after)
+
+
+@pytest.mark.parametrize("arm", ["candidate","control"])
+def test_page_projection(arm):
+    from evals.think_with_me.world_projection import project
+
+    active=arm=="candidate"
+    page={"page_at_send":"Adventure"} if active else {}
+    result={"requested_result":"develop_in_chat"} if active else {}
+    vote=dict(provider_attempt_id="a",requested_work="revise_passage",**result)
+    opening=dict(state=dict(surface="world",user_utterance="Now?",**page),
+                 questions=dict(requested_work=dict(criteria={"revise_passage":""})))
+    if active:
+        opening["questions"]["requested_result"]=dict(criteria=result.values())
+    event=dict(kind="native_retrieval_selected_v1",controller_attempt_id="a",
+               operation="finish_retrieval",creative_response=True if active else None)
+    execution=dict(policy=dict(action=dict(intent={"page_key":"plan"} if active else {})),events=[event])
+    import json
+    frame=dict(requested_work="discuss",**page,**result)
+    def check(current):
+        return project(arm,"Now?",vote,opening,execution,[dict(input=[dict(content=json.dumps(current))])])
+    value=check(frame)
+    assert value["vote"]["requested_work"]=="revise_passage"
+    assert value["effective"]["world_action"] is None
+    for key in ("page_at_send","requested_result"):
+        with pytest.raises(ValueError,match="writer frame"):
+            check(dict(frame, **{key:"wrong"}))
+    opening["state"]["page_at_send"]="Home"
+    with pytest.raises(ValueError,match="opening"):
+        check(frame)
+
+
+def test_opening_provider_body_is_bound(tmp_path):
+    import hashlib
+    from evals.think_with_me.world_projection import payload
+
+    directory = tmp_path / "artifacts/out/agent_request_evidence"
+    directory.mkdir(parents=True)
+    ref = dict(evidence_id=str(uuid4()), payload_utf8_bytes=2,
+               payload_sha256=hashlib.sha256(b"{}").hexdigest())
+    packet = directory / (ref["evidence_id"] + ".json")
+    packet.write_bytes(b"{}")
+    assert payload(tmp_path,ref) == {}
+    packet.write_bytes(b"[]")
+    with pytest.raises(ValueError, match="Changed provider"):
+        payload(tmp_path,ref)

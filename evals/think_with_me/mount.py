@@ -84,7 +84,7 @@ class Mounted:
         immutable_save(directory, "request", request)
         if uses_world(self):
             from .c3_capture import validate_world
-            validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"))
+            validate_world(request, self.record, question, history, dict(scope["headers"]).get(b"prefer"), page=self.both_world)
         else:
             parsed = validate_plan_browser_placement(
                 request,

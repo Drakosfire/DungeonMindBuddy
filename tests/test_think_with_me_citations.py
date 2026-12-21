@@ -298,7 +298,7 @@ def test_saved_page_credit_requires_turn_and_correct_passages(
                 json.dumps(dict(record=record, pair={"arm": arm}))
             )
             receipt = dict(
-                family="buddy-think-world-result",
+                family="buddy-think-world-page-result",
                 status="verified",
                 actual=dict(apps=actual),
                 frozen=dict(products=dict(control=dict(apps="off"), candidate=dict(apps="on"))),

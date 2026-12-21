@@ -1,0 +1,136 @@
+"""Collect the original World decision after terminal effects and reload."""
+
+from hashlib import sha256
+import json
+import os
+from uuid import UUID
+
+from evals.buddy_benchmark import workflow
+from evals.buddy_benchmark.artifacts import immutable_save
+from evals.buddy_benchmark.cohort_capture import APP_DSN, readonly
+from .reload_evidence import load
+
+
+def payload(directory, prompt):
+    path = (
+        directory
+        / "artifacts/out/agent_request_evidence"
+        / (str(UUID(prompt["evidence_id"])) + ".json")
+    )
+    raw = path.read_bytes()
+    if (
+        len(raw) != prompt["payload_utf8_bytes"]
+        or sha256(raw).hexdigest() != prompt["payload_sha256"]
+    ):
+        raise ValueError("Changed provider request")
+    return json.loads(raw)
+
+
+def project(arm, question, vote, opening, execution, writers):
+    """Distinguish input identity, raw choice, resolved work and emitted purpose."""
+    active = arm == "candidate"
+    page = "Adventure" if active else None
+    state = opening["state"]
+    menu = opening["questions"]
+    intent = execution["policy"]["action"]["intent"]
+    purpose = vote.get("requested_result")
+    if (
+        arm not in ("control", "candidate")
+        or state["user_utterance"] != question
+        or state["surface"] != "world"
+        or state.get("page_at_send") != page
+        or intent.get("page_key") != ("plan" if active else None)
+        or vote["requested_work"] not in menu["requested_work"]["criteria"]
+        or ("requested_result" in menu) != active
+        or ("requested_result" in vote) != active
+        or (active and purpose not in menu["requested_result"]["criteria"])
+    ):
+        raise ValueError("Unbound World opening")
+    (selected,) = [
+        e
+        for e in execution["events"]
+        if e["kind"] == "native_retrieval_selected_v1"
+        and e["controller_attempt_id"] == vote["provider_attempt_id"]
+    ]
+    effective = {
+        k: selected.get(k)
+        for k in (
+            "operation",
+            "world_action",
+            "preview_capability",
+            "creative_response",
+            "saved_origin",
+            "draft_origin",
+        )
+    }
+    frames = []
+    for packet in writers:
+        content = packet["input"][0]["content"]
+        frame = json.loads(content)
+        if frame.get("page_at_send") != page or frame.get("requested_result") != (
+            "develop_in_chat" if effective["creative_response"] else None
+        ):
+            raise ValueError("Unbound World writer frame")
+        frames.append(
+            {
+                k: frame.get(k)
+                for k in ("page_at_send", "requested_work", "requested_result")
+            }
+        )
+    return dict(
+        arm=arm, opening_page=page, vote=vote, effective=effective, writers=frames
+    )
+
+
+def retain(directory, group, arm, record):
+    with readonly(os.environ[APP_DSN]) as conn:
+        for case, question in group:
+            path = directory / case
+            req = load(path, "request")
+            history = load(path, "history-after")
+            turn = history["turns"][-1]
+            tid = turn["turn_id"]
+            if req["page_key"] != "plan" or turn["user_text"] != question:
+                raise ValueError("Changed page or message")
+            if turn["lifecycle_status"] == "interrupted":
+                # A verified failed delivery need not have a decision or writer.
+                immutable_save(
+                    path,
+                    "opening-evidence",
+                    dict(arm=arm, turn_id=tid, interrupted=True),
+                )
+                continue
+            attempts = load(path, "context-trace")["body"]["attempts"]
+            vote = workflow.first_requested_work(attempts)
+            if vote["status"] != "observed" or vote["attempt"] != 1:
+                raise ValueError("Missing original opening vote")
+            prompts = [
+                e
+                for e in attempts[0]["observations"]
+                if e["kind"] == "prompt_reference"
+            ]
+            (first,) = [
+                p
+                for p in prompts
+                if p["provider_attempt_id"] == vote["provider_attempt_id"]
+                and p["api_mode"] == "decision"
+            ]
+            writers = [
+                payload(directory, p) for p in prompts if p["api_mode"] == "responses"
+            ]
+            (row,) = conn.execute(
+                """
+                SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) AS execution
+                FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND turn_id=%s AND attempt=1
+                """,
+                (record["world"], history["active_conversation_id"], tid),
+            ).fetchall()
+            result = project(
+                arm,
+                question,
+                vote,
+                payload(directory, first),
+                row["execution"],
+                writers,
+            )
+            immutable_save(path, "opening-evidence", dict(result, turn_id=tid))

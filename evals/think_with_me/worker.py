@@ -213,6 +213,9 @@ class Worker:
         ):
             raise ValueError("Paired worker inputs changed while waiting")
 
+    def after_group(self, directory, turns):
+        """Optional evidence after final drain, while the clone is still available."""
+
     def run(self, receipt, turns):
         verified = json.loads(receipt.read_bytes())
         gate = admission.policy()
@@ -233,6 +236,7 @@ class Worker:
             stack, session, directory = self.current if i == 0 else self.open_group(i)
             try:
                 record_group(session, turns[i], directory)
+                self.after_group(directory, turns[i])
             finally:
                 stack.close()
             self.inventory()
