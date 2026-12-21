@@ -52,3 +52,14 @@ With a simulated hosted owner, discussion and conflicting revision and preview
 votes all carried creative purpose to chat. A local operator comparison cannot
 prove the hosted-owner passage regression fixed. Require separate signed-in
 evidence. No synthetic answer earns development credit.
+
+Keep any purpose_mismatch visible as a blocker to promotion. A fresh creative
+vote should reach the selection and writer. A pending revision continuing its
+existing topic is exempt. Preserve available vote and hashed request witnesses
+even when a failed delivery has no writer result.
+
+Recovery after a candidate write requires a forward-compatible reader. The
+integration owner reported that 0954445e252 can display a transcript but
+cannot reconstruct all new rows containing page_key or creative_response.
+Use forward recovery with the compatible readers retained. The comparison
+control is a test pin only. This is not a deployment or recovery rehearsal.

@@ -63,6 +63,11 @@ def project(arm, question, vote, opening, execution, writers):
             "draft_origin",
         )
     }
+    revision = selected.get("revision_response")
+    if ("pending_revision" in state) != (revision is not None):
+        raise ValueError("Unbound pending revision")
+    relation = revision["relation"] if revision else None
+    expected = purpose == "develop_in_chat" and relation in (None, "new_topic")
     frames = []
     for packet in writers:
         content = packet["input"][0]["content"]
@@ -78,8 +83,40 @@ def project(arm, question, vote, opening, execution, writers):
             }
         )
     return dict(
-        arm=arm, opening_page=page, vote=vote, effective=effective, writers=frames
+        arm=arm,
+        opening_page=page,
+        vote=vote,
+        effective=effective,
+        writers=frames,
+        revision_relation=relation,
+        purpose_mismatch=expected != bool(effective["creative_response"]),
     )
+
+
+def partial(directory, vote, prompts):
+    """Preserve the available request witnesses even without a terminal selection."""
+    requests = []
+    for prompt in prompts:
+        body = payload(directory, prompt)
+        row = {
+            k: prompt[k] for k in ("api_mode", "provider_attempt_id", "payload_sha256")
+        }
+        if prompt["api_mode"] == "responses":
+            frame = json.loads(body["input"][0]["content"])
+            row.update(
+                {
+                    k: frame.get(k)
+                    for k in ("page_at_send", "requested_result", "requested_work")
+                }
+            )
+        requests.append(row)
+    if vote["status"] == "observed" and not any(
+        r["api_mode"] == "decision"
+        and r["provider_attempt_id"] == vote["provider_attempt_id"]
+        for r in requests
+    ):
+        raise ValueError("Unbound interrupted vote")
+    return dict(interrupted=True, vote=vote, requests=requests)
 
 
 def retain(directory, group, arm, record):
@@ -92,23 +129,22 @@ def retain(directory, group, arm, record):
             tid = turn["turn_id"]
             if req["page_key"] != "plan" or turn["user_text"] != question:
                 raise ValueError("Changed page or message")
-            if turn["lifecycle_status"] == "interrupted":
-                # A verified failed delivery need not have a decision or writer.
-                immutable_save(
-                    path,
-                    "opening-evidence",
-                    dict(arm=arm, turn_id=tid, interrupted=True),
-                )
-                continue
             attempts = load(path, "context-trace")["body"]["attempts"]
             vote = workflow.first_requested_work(attempts)
-            if vote["status"] != "observed" or vote["attempt"] != 1:
-                raise ValueError("Missing original opening vote")
             prompts = [
                 e
                 for e in attempts[0]["observations"]
                 if e["kind"] == "prompt_reference"
             ]
+            if turn["lifecycle_status"] == "interrupted":
+                immutable_save(
+                    path,
+                    "opening-evidence",
+                    dict(arm=arm, turn_id=tid, **partial(directory, vote, prompts)),
+                )
+                continue
+            if vote["status"] != "observed" or vote["attempt"] != 1:
+                raise ValueError("Missing original opening vote")
             (first,) = [
                 p
                 for p in prompts
