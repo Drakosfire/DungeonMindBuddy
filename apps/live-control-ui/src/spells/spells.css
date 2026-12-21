@@ -7,3 +7,9 @@
 .spell-name span {color:var(--accent,#dca74a)}
 .spell-name small {margin-left:auto;opacity:.8;text-align:right}
 .spell-inspection {margin:.15em .35em .6em;padding:.3em .7em;border-left:2px solid currentColor;overflow-wrap:anywhere}
+
+/* The player sheet is parchment, even inside the dark combat dialog. */
+.pc .pc-paper .sheet-spells small {color:inherit}
+.pc .pc-paper .spell-name span {color:#812f27}
+.pc .pc-paper .spell-inspection a {color:#812f27;text-decoration:underline}
+.pc .pc-paper .spell-name small {opacity:1;font-size:.88em}
