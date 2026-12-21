@@ -9,6 +9,7 @@
       "tests/test_character_interpretation.py",
       "tests/test_visual_reader.py",
       "tests/test_right_action_smoke.py",
+      "tests/test_think_scope.py",
       "tests/test_think_with_me_score.py",
       "tests/test_think_with_me_blind.py",
       "tests/test_think_with_me_citations.py",
