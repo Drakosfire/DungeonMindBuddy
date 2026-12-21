@@ -4,6 +4,7 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {manualCombatRecord,sideCombatRecord} from './ManualCombat.testSupport';
 import type {AnyCombatDraft} from './ManualCombatTypes';
+import {effectBoundary} from './effectTiming';
 import {EffectPanel} from './EffectPanel';
 
 beforeEach(()=>{
@@ -42,6 +43,7 @@ it('requires targets and distinguishes round steps from turns',()=>{
   render(<TestPanel/>);
   fill('Effect name','Scorch');
   click('+ Recurring step');
+  fireEvent.click(screen.getByLabelText('Remove Crew from targets'));
   fill('Trigger','round');
   fill('Amount or dice','2d6');
   click('Start effect');
@@ -108,4 +110,42 @@ it('keeps targets and summons distinct after filtering and closing the pickers',
       target_ids:[draft.entities[0].id],summon_ids:[draft.entities[1].id],
     })]}),
   }));
+});
+
+it('defaults a ten-round Stunned save to the row and queues it at the end of that turn',()=>{
+  const {draft}=sideCombatRecord();
+  const [recipient,other]=draft.entities;
+  const commit=vi.fn((_next:AnyCombatDraft)=>true);
+  render(<EffectPanel draft={draft} source={recipient.id} close={()=>{}} commit={commit}/>);
+  fill('Effect name','Stunned');
+  fill('Rounds','10');
+  click('+ Recurring step');
+  fill('Action','save');
+  fill('When','end');
+  fireEvent.click(screen.getByLabelText('Success ends entire effect'));
+  click('Start effect');
+  const saved=commit.mock.calls[0][0];
+  expect(saved.effects?.active[0]).toMatchObject({target_ids:[recipient.id],rounds_left:10,
+    instructions:[expect.objectContaining({whose:'target',timing:'end',ends_on_success:true})]});
+  const before={...draft,effects:saved.effects,turn:{...draft.turn,active_actor_id:recipient.id}};
+  const after={...before,turn:{...draft.turn,active_actor_id:other.id}};
+  expect(effectBoundary(before,after).effects?.pending.map(p=>p.actor_id)).toEqual([recipient.id]);
+  expect(effectBoundary(after,before).effects?.pending).toHaveLength(0);
+});
+
+it('drops the implicit recipient with the last step and respects a different explicit recipient',()=>{
+  const {draft}=sideCombatRecord();
+  const commit=vi.fn((_next:AnyCombatDraft)=>true);
+  render(<EffectPanel draft={draft} source={draft.entities[0].id} close={()=>{}} commit={commit}/>);
+  fill('Effect name','Burning');
+  click('+ Recurring step');
+  click('Remove step');
+  expect(screen.queryByLabelText('Remove Crew from targets')).toBeNull();
+  click('+ Add targets');
+  fireEvent.click(screen.getByLabelText('Watcher'));
+  click('Done with targets');
+  click('+ Recurring step');
+  fill('Amount or dice','1d6');
+  click('Start effect');
+  expect(commit.mock.calls[0][0].effects?.active[0].target_ids).toEqual([draft.entities[1].id]);
 });

@@ -3,7 +3,7 @@ import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
 import {actorLabel,trigger} from './EffectAuthor';
-import {effectBoundary,roundNumber} from './effectTiming';
+import {effectBoundary,prepareTurn,roundNumber} from './effectTiming';
 import {validEffectState} from './ongoingEffects';
 
 export function guardLinks(next:AnyCombatDraft) {
@@ -14,7 +14,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
   draft:D|null,disabled:boolean,write:(before:D,next:D)=>boolean,
 ) {
   const undo=useRef<{before:D;after:D}|null>(null);
-  const [panel,open]=useState<{source:string|null;anchor:HTMLElement}|null>(null);
+  const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;editor?:{condition?:string}}|null>(null);
   const [error,warn]=useState('');
   function track(before:D,after:D) {
     undo.current=before.effects!==after.effects&&undo.current?.before!==after?{before,after}:null;
@@ -25,13 +25,24 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const expired=expiredIds(active);
   const review=state?.review_summons.length??0;
   function close() {panel?.anchor.focus();open(null);}
+  function advance(next:D) {
+    if (!draft || disabled) return false;
+    try {
+      const held=prepareTurn(draft,next);
+      if (!held) return write(draft,effectBoundary(draft,next));
+      if (held===draft || write(draft,held)) {
+        open({source:null,anchor:document.activeElement as HTMLElement,turn:true});
+      }
+    } catch (caught) { warn(String(caught)); }
+    return false;
+  }
   function row(id:string) {
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
     const related=active.filter(a=>a.source_id===id||a.target_ids.includes(id)||a.summon_ids.includes(id));
-    const simple=draft.schema==='dmb_combat_encounter_draft_v1'
-      ?related.filter(item=>canEndDirectly(draft,item)):[];
+    const standard=draft.schema==='dmb_combat_encounter_draft_v1';
+    const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
     const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
       ?draft.entities.find(entity=>entity.id===id)?.conditions??[]:[];
@@ -39,6 +50,10 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
     return <>
+      {standard&&items.map(item=>
+        <button key={item.id} type="button" className="combat-effect-chip" disabled={disabled}
+          aria-haspopup="dialog" title={[item.name,...item.instructions.map(trigger)].join(' · ')}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>◇ {item.name}</button>)}
       {simple.map(item=><span key={item.id} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
           title={item.name} onClick={e=>open({source:id,anchor:e.currentTarget})}>{item.name}</button>
@@ -50,9 +65,9 @@ export function useEffectControls<D extends AnyCombatDraft>(
           }}>×</button>
       </span>)}
       <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
-        aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={title||'Add ongoing effect'}
-        onClick={e=>open({source:id,anchor:e.currentTarget})}>
-        {label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
+        aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={standard?'Add condition':title||'Add ongoing effect'}
+        onClick={e=>open({source:id,anchor:e.currentTarget,editor:standard?{}:undefined})}>
+        {!standard&&label?'◇ '+label+(count>1?' +'+(count-1):''):'◇+'}
       </button>
     </>;
   }
@@ -82,8 +97,9 @@ export function useEffectControls<D extends AnyCombatDraft>(
   }
   const rail=draft&&<>
     {(!!active.length||!!review||!!state?.recent.length)&&<button type="button" disabled={disabled} aria-haspopup="dialog"
+      className={pending?"combat-decisions-due":undefined} title={pending?"Resolve before advancing":undefined}
       onClick={e=>open({source:null,anchor:e.currentTarget})}>{pending?pending+' due':review?'Review summons':'Effects '+active.length}</button>}
-    {!!active.length&&roundNumber(draft)===null&&<button type="button" disabled={disabled} onClick={()=>{
+    {!!active.length&&roundNumber(draft)===null&&<button type="button" disabled={disabled||!!pending} onClick={()=>{
       try{if(write(draft,effectBoundary(draft,draft,'round')))warn('');}catch(e){warn(String(e));}
     }}>Close round</button>}
     {error&&<span role="alert">{error}</span>}
@@ -91,8 +107,15 @@ export function useEffectControls<D extends AnyCombatDraft>(
       const last=undo.current;
       if(last?.after===draft)write(draft,last.before);
     }}>Undo effect</button>}
-    {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} close={close}
-      commit={next=>next.schema===draft.schema&&write(draft,next as D)}/>}
+    {panel&&!disabled&&<EffectPanel draft={draft} source={panel.source} turn={panel.turn} editor={panel.editor} close={close}
+      commit={next=>{
+        if(next.schema!==draft.schema||!write(draft,next as D))return false;
+        if(panel.turn&&!next.effects?.pending.length)close();
+        return true;
+      }}/>}
   </>;
-  return {track,row,concentration,rail};
+  function editCondition(source:string,condition:string,anchor:HTMLElement) {
+    open({source,anchor,editor:{condition}});
+  }
+  return {advance,pending,track,row,concentration,rail,editCondition};
 }

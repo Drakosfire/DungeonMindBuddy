@@ -35,3 +35,11 @@ button.combat-effect-chip {
 .combat-effects .effect-options label:hover {background:#253753}
 .combat-effects form summary {padding:.4rem 0}
 .combat-effects form > .effect-picker:has(> button:only-child) {width:auto}
+
+.combat-effects form:has(.effect-options-disclosure) .effect-name { flex:1; min-width:7rem; width:auto; }
+.combat-effects .effect-fields { display:flex; flex-wrap:wrap; align-items:center; gap:.45rem; margin-top:.5rem; }
+.combat-effects .effect-options-disclosure summary { padding-block:.25rem; }
+
+.combat-roster-turn-rail button.combat-decisions-due {
+  border-color:var(--ui-accent-action); color:var(--ui-accent-action); font-weight:600;
+}

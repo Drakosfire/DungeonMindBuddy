@@ -1,8 +1,16 @@
-# Think with me · shared opening
+# Think with me · release integration
 
-This local operator comparison isolates ordinary host delivery on a shared server.
-The control e617941 is the host rollback point. Candidate 4d94003 has that
-control as its second parent. Retain the separate historical C3 registration.
+Compare cb09613931e876e43a1d717afc23191b38bedd94 (host rollback)
+with fc8928e533821996445529e584d71b8c8508b840. The integrated pair
+shares server 786799e712dea6ca6951d4ee7f90080f9585c5f8 and
+src f09998ffc366aeb391726def6e2d5113f1c5d9ce. The common product
+incorporates changes in 22 paths since the earlier control, including
+World transactions, conversation erasure and Combat. This is a new
+product assessment. Never restart a partially dispatched pair.
+
+Keep the [interrupted run](think_with_me/c3-interrupted-stop.md)
+under OverMind #164 separate from #163. Each exposed control B01–06
+and candidate B01–04. Neither supplied an arc or a complete comparison.
 
 Preserve both stopped registrations (#8130 with OverMind #161 and #8134
 with #162). Each exposed only control B01. Keep their hard failures separate.
@@ -12,9 +20,9 @@ See [the original](think_with_me/c3-stopped-2026-12-20.md) and
 Keep #8141 and OverMind #163 [failed](think_with_me/c3-retained-stop.md).
 Use fresh clones for the complete schedule. No continuation or combined credit.
 
-For buddy-think-retained-delivery start each local branch at its exact
-product parent. Restore only the seven files in OVERLAY from Buddy
-a1d290b8f85ab344a348d47289d397e67f4b91c8 and commit them together.
+For buddy-think-release-integration start each local branch at its exact
+product parent. Restore only the seven files in OVERLAY from the same reviewed
+launcher revision (including the #8153 verifier) and commit them together.
 The launcher verifies the single parent, path list and every blob.
 Both arms must have identical evaluator trees. Record local revisions
 and use reload_evidence.delivery_report to retain the original scorecard

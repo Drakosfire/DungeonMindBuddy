@@ -87,30 +87,25 @@ function CreaturePicker({draft,ids,set,summons=false}:{
   </div>;
 }
 
-export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
-  const [item,set]=useState<OngoingEffect>(()=>({id:crypto.randomUUID(),source_id:source,name:'',notes:'',
-    target_ids:[],summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
-  const patch=(partial:Partial<OngoingEffect>)=>set({...item,...partial});
+export function EffectAuthor({draft,source,change,done,condition}:{condition?:string;draft:AnyCombatDraft;source:string;change:Change;done:()=>void}) {
+  const [item,set]=useState<Omit<OngoingEffect,'target_ids'>>(()=>({id:crypto.randomUUID(),source_id:source,name:condition??'',notes:'',
+    summon_ids:[],concentration:false,owner_id:null,rounds_left:null,instructions:[]}));
+  const patch=(partial:Partial<typeof item>)=>set({...item,...partial});
   const active=draft.effects?.active??[];
   const prior=item.concentration&&active.find(row=>row.source_id===source&&row.concentration);
   const blocked=expiredIds(active);
   if(prior) planEffectEnd(active,prior.id).ended.forEach(row=>blocked.add(row.id));
-  return <form onSubmit={e=>{
-    e.preventDefault();
-    if(change(()=>{
-      if(item.instructions.length&&!item.target_ids.length) throw new Error('Use Add targets to choose at least one affected creature.');
-      if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
-      return beginEffect(draft,{...item,name:item.name.trim(),instructions:item.instructions.map(step=>({
-        ...step,instruction:step.instruction.trim()||step.action,
-      }))},prior?prior.id:undefined);
-    })) done();
-  }}>
-    <input autoFocus className="effect-name" aria-label="Effect name" placeholder="Effect name" maxLength={160} required pattern=".*\S.*"
-      value={item.name} onChange={e=>patch({name:e.target.value})}/>
+  const standard=draft.schema==='dmb_combat_encounter_draft_v1';
+  // An explicit empty selection must stay empty. Only default while a step exists.
+  const [pickedTargets,pickTargets]=useState<string[]>();
+  const targets=pickedTargets??(item.instructions.length?[source]:[]);
+  const advanced=!!(item.concentration||item.rounds_left!==null||item.instructions.length||
+    targets.length||item.notes.trim()||item.owner_id||item.summon_ids.length);
+  const options=<>
     <label className="effect-focus"><input type="checkbox" checked={item.concentration} onChange={e=>patch({concentration:e.target.checked})}/>Concentration</label>
     <label>Rounds <input type="number" min={1} max={9999} placeholder="∞" value={item.rounds_left??''}
       onChange={e=>patch({rounds_left:e.target.value?Number(e.target.value):null})}/></label>
-    <CreaturePicker draft={draft} ids={item.target_ids} set={target_ids=>patch({target_ids})}/>
+    <CreaturePicker draft={draft} ids={targets} set={pickTargets}/>
     {item.instructions.map((step,i)=><Instruction key={i} step={step}
       set={next=>patch({instructions:item.instructions.map((row,j)=>i===j?next:row)})}
       remove={()=>patch({instructions:item.instructions.filter((_,j)=>i!==j)})}/>)}
@@ -122,10 +117,46 @@ export function EffectAuthor({draft,source,change,done}:{draft:AnyCombatDraft;so
           value={row.id}>Ends with {row.name} · {actorLabel(draft,row.source_id)}</option>)}</select>
       <CreaturePicker summons draft={draft} ids={item.summon_ids} set={summon_ids=>patch({summon_ids})}/>
     </details>
+  </>;
+  const submit=prior?'Replace '+prior.name:condition!==undefined?'Save':standard?'Add':'Start effect';
+  const field=standard?'Condition name':'Effect name';
+  return <form onSubmit={e=>{
+    e.preventDefault();
+    if(change(()=>{
+      const name=item.name.trim();
+      if(!name) throw new Error('Enter a name.');
+      let base=draft;
+      if(draft.schema==='dmb_combat_encounter_draft_v1'){
+        const actor=draft.entities.find(row=>row.id===source);
+        if(!actor||condition!==undefined&&!actor.conditions.includes(condition)) throw new Error('Reopen this combatant.');
+        const remaining=actor.conditions.filter(value=>value!==condition);
+        if(remaining.includes(name)) throw new Error('Use a unique condition name.');
+        if(!advanced&&remaining.length>=32) throw new Error('Each creature can have up to 32 conditions.');
+        if(!advanced&&[...name].length>80) throw new Error('Use up to 80 characters for a condition.');
+        const conditions=advanced?remaining:condition===undefined?[...remaining,name]:
+          actor.conditions.map(value=>value===condition?name:value);
+        base={...draft,entities:draft.entities.map(row=>row===actor?{...actor,conditions}:row)};
+        if(!advanced)return base;
+      }
+      if(item.instructions.length&&!targets.length) throw new Error('Use Add targets to choose at least one affected creature.');
+      if(item.owner_id&&blocked.has(item.owner_id)) throw new Error('Choose a different owner.');
+      return beginEffect(base,{...item,name,target_ids:targets,instructions:item.instructions.map(step=>({
+        ...step,instruction:step.instruction.trim()||step.action,
+      }))},prior?prior.id:undefined);
+    })) done();
+  }}>
+    <input autoFocus className="effect-name" aria-label={field} placeholder={field} maxLength={160} required
+      value={item.name} onChange={e=>patch({name:e.target.value})}/>
+    {standard&&!prior&&<button type="submit">{submit}</button>}
+    {standard?<details className="effect-options-disclosure">
+      <summary>Effect options{advanced?' · configured':''}</summary>
+      <div className="effect-fields">{options}</div>
+    </details>:options}
     {prior&&<p>{consequence(draft,prior.id)}</p>}
-    <div className="effect-actions">
-    <button type="submit">{prior?'Replace '+prior.name:'Start effect'}</button>
-    <button type="button" onClick={done}>Cancel</button>
-    </div>
+    {standard&&prior&&<button type="submit">{submit}</button>}
+    {!standard&&<div className="effect-actions">
+      <button type="submit">{submit}</button>
+      <button type="button" onClick={done}>Cancel</button>
+    </div>}
   </form>;
 }

@@ -11,19 +11,19 @@ import socket
 from evals.think_with_me import admission as a, c3, fixture
 from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN, readonly
 
-FAMILY = "buddy-think-retained-delivery"
+FAMILY = "buddy-think-release-integration"
 ARMS = {
-    "control": "e617941ee30569d41e68acd93e2142e0d8e538fb",
-    "candidate": "4d94003784bb9694671b0d69ea08f47bc597c1d0",
+    "control": "cb09613931e876e43a1d717afc23191b38bedd94",
+    "candidate": "fc8928e533821996445529e584d71b8c8508b840",
 }
 OVERLAY = {
-    "evals/think_with_me/c3.cjs": "fb2376eac36ddd8c9dfb461ae6c65e3a1f02b69a",
-    "evals/think_with_me/c3_capture.py": "b8066c155cdea8f7c0447a26211cc6f64f283586",
-    "evals/think_with_me/page.cjs": "1a4618f30f313f6c732a6a3569c6a044a50b22c2",
-    "evals/think_with_me/reload_evidence.py": "a90d0d1cef9ccb1c0a0bbf6067491d4f7b2e3bae",
-    "evals/think_with_me/scorecard.py": "2e6f37eaad8795c0f84d980a279ab73a4c889f19",
-    "evals/think_with_me/turns.py": "2c84292dc521aaa6838a3994acc0e5b5ef1fc0d7",
-    "evals/think_with_me/world.cjs": "9834333dfa2fd9cb26f4768edd9b88938ce6847a",
+    "evals/think_with_me/c3.cjs": "b382afc2043ea96bfe5902365a296d4d9eca0f2a",
+    "evals/think_with_me/c3_capture.py": "7e1c344d7b11dcf85f4c37b254c3b080e86c4dbb",
+    "evals/think_with_me/interrupted.py": "0028406f594f345603f4b0a3e04dbb9e51f2832d",
+    "evals/think_with_me/page.cjs": "432c88bfe73458a5212b1976075e6cc716ca28f0",
+    "evals/think_with_me/reload_evidence.py": "25483ee7af4032493ad03a0a7391cca45863cd6c",
+    "evals/think_with_me/scorecard.py": "805063e275b801414d49b4dd06e1223b5d42dc4a",
+    "evals/think_with_me/turns.py": "b2e670780576a76bf875d499bb4ed5016ef46c5c",
 }
 EVIDENCE = c3.EVIDENCE
 SCHEMAS = {"app": "20261220_0293", "core": "0029_deletion_decision"}
@@ -42,7 +42,7 @@ def inspect(gate, arm):
     ):
         raise ValueError("Require exact clean product and matching imports")
     actual, frozen = a.inspect(gate)
-    for name in (*c3.FILES, "reload_evidence.py"):
+    for name in (*c3.FILES, "reload_evidence.py", "interrupted.py"):
         path = "evals/think_with_me/" + name
         frozen["files"][path] = gate.digest(a.ROOT / path)
     for path in (
@@ -93,17 +93,17 @@ def plan_for(gate, arm):
         else {}
     )
     return dict(
-        baseline="shared-opening-e617941-v4",
+        baseline="release-integration-cb096139-v1",
         evidence_sha256=gate.digest(EVIDENCE),
         mode="comparison" if changes else "reproduction",
         freeze=frozen,
         inherit=sorted(set(actual) - changes.keys()),
         changes=changes,
         question="Where does host delivery first lose the GM's next step, control or continuity?",
-        prior_work="Keep rejected E1, both prior B01 control failures and the failed #163 comparison with control B01–06 and candidate B01–04 exposed.",
+        prior_work="Preserve rejected E1, two prior B01 control failures and failed #163 and #164 comparisons. Each latter run exposed control B01–06 and candidate B01–04. No combined credit.",
         decision="Evaluate host delivery only. Preserve domain failures separately and in original scores. No routing or release claim.",
         success="Ten unassisted arc passes including reload, five intact pairs, no hard failures or unknowns and no failed delivery audit.",
-        repeat_reason="Control B06 stopped before final history and drain. Preserve all failures. Require full fresh paired clones with retained evidence before the delivery veto. No split credit.",
+        repeat_reason="New release inputs on both arms include updated World transactions, erasure and Combat. Compare only integrated host delivery. Fresh full schedule on independent clones. Do not resume earlier pairs.",
     )
 
 

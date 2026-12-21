@@ -78,7 +78,7 @@ function RosterRow({
   entity,
   active,
   disabled,
-  onChange,effectButton,concentrationButton,
+  onChange,effectButton,concentrationButton,editCondition,
   onSetActive,
   onRemove,
   onDuplicate,
@@ -92,6 +92,7 @@ function RosterRow({
   active: boolean;
   disabled: boolean;
   effectButton?:React.ReactNode;
+  editCondition?:(id:string,value:string,anchor:HTMLElement)=>void;
   concentrationButton?:React.ReactNode;
   onChange: (entity: CombatEntity, damage?:number) => boolean;
   onSetActive: () => void;
@@ -214,7 +215,9 @@ function RosterRow({
       <td role="cell" className="combat-roster-condition-list" data-column="Conditions">
         <div className="combat-condition-pills">
           {entity.conditions.map(value => <span key={value} className="combat-roster-condition">
-            <span title={value}>{value}</span>
+            {editCondition?<button type="button" className="combat-effect-name" title={value}
+              aria-haspopup="dialog" disabled={disabled} onClick={e=>editCondition(entity.id,value,e.currentTarget)}>{value}</button>
+              :<span title={value}>{value}</span>}
             <button type="button" disabled={disabled} aria-label={`Remove ${value} from ${entity.name}`}
               onClick={() => update({conditions: entity.conditions.filter(item => item !== value)})}>×</button>
           </span>)}
@@ -466,19 +469,25 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
     const before = draftRef.current;
     const actor = before?.entities.find(item => item.id === entityId);
     const defeated = actor && !actor.defeated && replacement.defeated;
+    if (before && defeated && before.active_turn_entity_id===entityId) {
+      const entities=before.entities.map(item=>item.id===entityId?replacement:item);
+      // Step with the original round anchor, but wait for decisions before committing defeat.
+      const next=entities.some(isCombatantInAction)?stepCombatTurn(before,'next'):
+        {...before,active_turn_entity_id:null};
+      const applied=effects.advance({...next,entities});
+      if(applied && draftRef.current) {
+        setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
+      }
+      return applied;
+    }
     const applied = updateDraft(current => {
       const entities = current.entities.map(entity => entity.id === entityId ? replacement : entity);
       if (current.active_turn_entity_id !== entityId || isCombatantInAction(replacement)) {
         const updated={...current,entities};
         return damage?damageCheck(updated,entityId,damage):updated;
       }
-      if (!entities.some(isCombatantInAction)) {
-        const empty={...current, entities, active_turn_entity_id:null};
-        return defeated?effectBoundary(current,empty):empty;
-      }
-      // Step with the original round anchor before removing the current actor.
-      const next = stepCombatTurn(current, 'next');
-      return defeated?effectBoundary(current,{...next,entities}):{...next,round:current.round,entities};
+      if (!entities.some(isCombatantInAction)) return {...current,entities,active_turn_entity_id:null};
+      return {...stepCombatTurn(current,'next'),round:current.round,entities};
     });
     if (applied && before && defeated && draftRef.current) {
       setDefeatUndo({before, after:draftRef.current, id:entityId, name:replacement.name, trigger:document.activeElement});
@@ -653,6 +662,10 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
   }
 
   function advance(direction: "next" | "previous") {
+    if (direction==='next' && visibleDraft) {
+      effects.advance(stepCombatTurn(visibleDraft,direction));
+      return;
+    }
     updateDraft(current => effectBoundary(current,stepCombatTurn(current,direction),direction));
   }
 
@@ -834,7 +847,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
           </span>
           {effects.rail}
           <button type="button" onClick={() => advance("previous")} disabled={replacingDraft || livingOrder.length === 0}>Back</button>
-          <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || livingOrder.length === 0}>Next turn</button>
+          <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={replacingDraft || !!effects.pending || livingOrder.length === 0} title={effects.pending?"Resolve due effects first":undefined}>Next turn</button>
         </div>
       </>}
       {toolbar && manualRecord && <div className="combat-manual-actions" ref={setManualActions} />}
@@ -955,7 +968,7 @@ export function CombatRosterModule({scope,variant,encounterListHref,toolbar,resu
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
                           canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
-                          effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
+                          editCondition={effects.editCondition} effectButton={effects.row(entity.id)} concentrationButton={effects.concentration(entity.id)}
                           onChange={(updated,damage) => updateEntity(entity.id, updated,damage)}
                           onSetActive={() => setActive(entity.id)}
                           onDuplicate={unlinked=>appendEntities([duplicateCombatant(entity,visibleDraft.entities,unlinked)])}

@@ -237,6 +237,7 @@ def audit_saved_pages(run, captures):
                 "buddy-think-receipt-repeat",
                 "buddy-think-reload-evidence",
                 "buddy-think-retained-delivery",
+                "buddy-think-release-integration",
             }
             if not world_candidate and receipt["family"] != "buddy-think-with-me":
                 raise ValueError("Unknown candidate family")

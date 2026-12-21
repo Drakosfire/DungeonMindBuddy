@@ -41,21 +41,20 @@ function Decision({draft,row,change}:{draft:AnyCombatDraft;row:EffectPrompt;chan
   </fieldset>;
 }
 
-export function EffectPanel({draft,source,commit,close}:{
+export function EffectPanel({draft,source,commit,close,editor,turn}:{
+  turn?:boolean;
+  editor?:{condition?:string};
   draft:AnyCombatDraft;source:string|null;commit:(next:AnyCombatDraft)=>boolean;close:()=>void;
 }) {
   const ref=useRef<HTMLDialogElement>(null);
   const [error,warn]=useState('');
   const [ending,confirm]=useState('');
   const [damage,enter]=useState('');
-  const [condition,setCondition]=useState('');
-  const conditions=draft.schema==='dmb_combat_encounter_draft_v1'
-    ?draft.entities.find(actor=>actor.id===source)?.conditions:undefined;
   const state=draft.effects;
   const active=state?.active??[];
   const expired=expiredIds(active);
   const shown=active.filter(row=>!source||row.source_id===source||row.target_ids.includes(source)||row.summon_ids.includes(source));
-  const [adding,add]=useState(!!source&&!shown.length);
+  const [adding,add]=useState(!!editor||!!source&&!shown.length);
   const name=(id:string)=>actorLabel(draft,id);
   const change:Change=make=>{
     try {
@@ -71,33 +70,16 @@ export function EffectPanel({draft,source,commit,close}:{
   },[]);
   return createPortal(<dialog ref={ref} className="combat-effects" aria-label="Ongoing effects"
     onCancel={e=>{e.preventDefault();close();}}>
-    <header><strong>{source?name(source):'Ongoing effects'}</strong>
+    <header><strong>{turn?'Resolve before advancing':source?name(source):'Ongoing effects'}</strong>
       <button aria-label="Close effects" onClick={close}>×</button></header>
     {error&&<div role="alert">{error}</div>}
-    {draft.schema==='dmb_combat_encounter_draft_v1'&&conditions&&<details>
-      <summary>Conditions{conditions.length?' · '+conditions.join(', '):''}</summary>
-      {conditions.map(value=><button type="button" key={value} aria-label={'Remove condition '+value}
-        onClick={()=>change(()=>({...draft,entities:draft.entities.map(actor=>actor.id===source?
-          {...actor,conditions:conditions.filter(item=>item!==value)}:actor)}))}>{value} ×</button>)}
-      <form onSubmit={event=>{
-        event.preventDefault();
-        const value=condition.trim();
-        if(!value||conditions.includes(value)||conditions.length>=32) {
-          warn('Use a unique condition name. Each creature can have up to 32.');
-          return;
-        }
-        if(change(()=>({...draft,entities:draft.entities.map(actor=>actor.id===source?
-          {...actor,conditions:[...conditions,value]}:actor)})))setCondition('');
-      }}>
-        <input aria-label="Condition name" placeholder="Condition name" maxLength={80}
-          value={condition} onChange={event=>setCondition(event.target.value)}/>
-        <button type="submit">Add condition</button>
-      </form>
-    </details>}
-    {source&&(adding?<EffectAuthor draft={draft} source={source} change={change} done={()=>add(false)}/>:
-      <button onClick={()=>add(true)}>+ Add effect</button>)}
+    {source&&adding&&<EffectAuthor draft={draft} source={source} condition={editor?.condition}
+      change={change} done={editor?close:()=>add(false)}/>}
+    {source&&!adding&&draft.schema!=='dmb_combat_encounter_draft_v1'&&<button onClick={()=>add(true)}>+ Add effect</button>}
+    {!editor&&<>
     {state?.pending.filter(row=>!source||row.actor_id===source||active.some(a=>a.id===row.effect_id&&a.source_id===source))
       .map(row=><Decision key={row.id} draft={draft} row={row} change={change}/>)}
+    {!turn&&<>
     {!!state?.review_summons.length&&<p>Review summons · {state.review_summons.map(name).join(', ')}. Creatures remain on the roster.
       <button onClick={()=>change(()=>withEffects(draft,{...state,review_summons:[]}))}>Reviewed</button></p>}
     {shown.map(item=><article key={item.id}>
@@ -121,5 +103,7 @@ export function EffectPanel({draft,source,commit,close}:{
     </article>)}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
       <div key={row.id}>{row.actor_name} · {row.effect_name} · {row.instruction} · {row.result} {row.value}</div>)}</details>}
+    </>}
+    </>}
   </dialog>,document.body);
 }

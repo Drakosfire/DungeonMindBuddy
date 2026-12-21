@@ -1,5 +1,4 @@
 import {guardLinks,useEffectControls} from './useEffectControls';
-import {effectBoundary} from './effectTiming';
 import {createPortal} from "react-dom";
 import {useCombatAutosave} from './useCombatAutosave';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -156,8 +155,13 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
     try {
       const same=(draft.turn.kind==='side'||draft.turn.kind==='spotlight')
         &&draft.turn.active_actor_id===next.turn.active_actor_id;
-      return update(same?next:effectBoundary(draft,next));
+      return same&&!effects.pending?update(next):effects.advance(next);
     } catch(caught){setError(String(caught));return false;}
+  }
+  function rosterChange(next:ManualCombatDraft) {
+    // A roster repair may change the active selection, but does not tick turn timers.
+    if(effects.pending && next.turn.active_actor_id!==draft.turn.active_actor_id)return effects.advance(next);
+    return update(next);
   }
   const quiet = !state.current.pending || saving;
   const status = <span role="status" className={quiet ? 'sr-only' : undefined} aria-live={quiet ? 'off' : 'polite'}>{state.current.pending?(saving?'Saving exact request…':'Save outcome unconfirmed · exact request retained'):dirty?'Unsaved changes':'Saved'}</span>;
@@ -183,7 +187,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
         :draft.turn.kind==='spotlight'?<ManualSpotlightRail draft={draft} disabled={disabled} onChange={turnChange}/>:<>
       {draft.turn.kind==='ordered_rounds'&&<strong>Round {draft.turn.round}</strong>}
       <span>Current: {active?.name??'Not started'}</span><span>Next: {next?.name??'No participants'}</span>
-      <button disabled={disabled||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
+      <button disabled={disabled||!!effects.pending||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
       </>}
       {effects.rail}
     </section>
@@ -195,8 +199,8 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
         </div>)}
         <ManualCombatRosterTable draft={draft} profile={base.ruleset} disabled={disabled} projection={projection} sourceRegionId={sourceRegionId}
           effectButton={effects.row} concentrationButton={effects.concentration} onTurnChange={turnChange}
-          onActorChange={actorChange} onParticipation={(id,participation)=>update(setManualParticipation(draft,id,participation))}
-          onMove={move} onRemove={id=>{if(update(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
+          onActorChange={actorChange} onParticipation={(id,participation)=>rosterChange(setManualParticipation(draft,id,participation))}
+          onMove={move} onRemove={id=>{if(rosterChange(removeManualActor(draft,id)))setGroupMembers(ids=>ids.filter(item=>item!==id));}}
           onProject={(id,trigger)=>{sourceTrigger.current=trigger;setProjection(id);}} onError={setError}/>
         {!draft.entities.length&&<p>Add participants to begin. Values come from this encounter’s profile.</p>}
         {draft.turn.kind==='side'&&<ManualCombatSides draft={draft} disabled={disabled} onChange={update}/>}
