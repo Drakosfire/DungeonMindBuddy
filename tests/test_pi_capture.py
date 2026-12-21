@@ -338,3 +338,37 @@ def test_world_read_chain_verifies_continuity():
     result["observation"] = "different"
     with pytest.raises(ValueError, match="binding"):
         check()
+
+
+def test_ballot_provenance():
+    raw = json.dumps(dict(controller_attempt_id="id", operation="finish_retrieval"))
+    record = dict(
+        events=[
+            dict(event="choose", result=dict(observation='{"candidates":[]}')),
+            dict(
+                event="context",
+                result=dict(
+                    operation="finish_retrieval",
+                    selection=sha256(raw.encode()).hexdigest(),
+                ),
+            ),
+        ],
+        ballots=[dict(provider="id", digest="wire", selection=raw)],
+    )
+    prompts = [
+        {},
+        dict(api_mode="decision", provider_attempt_id="id", payload_sha256="wire"),
+    ]
+    bodies = dict(id=dict(state=dict(candidates=[])))
+    pc._verify_ballots(record, prompts, bodies, False)
+    with pytest.raises(ValueError, match="read attempts"):
+        pc._verify_ballots(record, prompts[:1], bodies, False)
+    with pytest.raises(ValueError, match="missing read ballot"):
+        pc._verify_ballots(dict(events=record["events"]), [], {}, False)
+    pc._verify_ballots(dict(events=record["events"][:1]), [], {}, True)
+    record["ballots"][0]["selection"] = raw + " "
+    with pytest.raises(ValueError, match="read outcome"):
+        pc._verify_ballots(record, prompts, bodies, False)
+    bodies["id"]["state"]["candidates"].append("changed")
+    with pytest.raises(ValueError, match="read input"):
+        pc._verify_ballots(record, prompts, bodies, False)

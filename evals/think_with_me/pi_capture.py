@@ -146,6 +146,17 @@ def observe(directory, request, *, expected_scheduler, projection):
         finally:
             if owner._world_request is not None and owner.adapter.fence is not None:
                 record["openings"].append(dict(_witness(owner), work=owner.world_work))
+            elif (
+                getattr(owner, "_read_request", None) is not None
+                and owner.authorization
+            ):
+                selection = owner.selection_event
+                record.setdefault("ballots", []).append(
+                    dict(
+                        _witness(owner),
+                        selection=selection.model_dump_json() if selection else None,
+                    )
+                )
 
     def writer(owner, prepared):
         accepted = authorize(owner, prepared)
@@ -323,6 +334,52 @@ def _events(rows, question, projection, interrupted, work):
     return messages, ordinary, projected
 
 
+def _verify_ballots(record, prompts, bodies, interrupted):
+    rows = record["events"]
+    choices = [i for i, r in enumerate(rows) if r["event"] == "choose"]
+    ballots = record.get("ballots", [])
+    decisions = [p for p in prompts[1:] if p["api_mode"] == "decision"]
+    _require(
+        [(b["provider"], b["digest"]) for b in ballots]
+        == [(p["provider_attempt_id"], p["payload_sha256"]) for p in decisions],
+        "read attempts",
+    )
+    _require(
+        len(ballots) == len(choices)
+        or (
+            interrupted
+            and len(ballots) + 1 == len(choices)
+            and all(
+                r["event"] in ("failed", "cancelled") for r in rows[choices[-1] + 1 :]
+            )
+        ),
+        "missing read ballot",
+    )
+    for index, ballot in zip(choices, ballots):
+        body = bodies[ballot["provider"]]
+        _require(
+            json.loads(rows[index]["result"]["observation"]) == body["state"],
+            "read input",
+        )
+        following = rows[index + 1 : index + 2]
+        if interrupted and (
+            not following or following[0]["event"] in ("failed", "cancelled")
+        ):
+            continue
+        raw = ballot["selection"]
+        _require(isinstance(raw, str), "missing selection receipt")
+        selection = json.loads(raw)
+        _require(
+            selection["controller_attempt_id"] == ballot["provider"]
+            and following[0]["result"]
+            == dict(
+                operation=selection["operation"],
+                selection=sha256(raw.encode()).hexdigest(),
+            ),
+            "read outcome",
+        )
+
+
 def verify(directory, request, turn, trace, *, expected_scheduler, projection):
     """Recheck from files only. Interruptions attest observed prefixes, never success."""
     from application_state.agent_conversation.types import world_turn_key
@@ -377,7 +434,7 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         "opening count",
     )
     opening = openings[0] if openings else {}
-    for witness in openings + writers:
+    for witness in openings + writers + record.get("ballots", []):
         _require(all(witness[k] == v for k, v in identity.items()), "wrong attempt")
     work = opening.get("work")
     result = dict(
@@ -426,6 +483,8 @@ def verify(directory, request, turn, trace, *, expected_scheduler, projection):
         "writer attempts",
     )
     _require(not writers or ordinary is not None, "writer without selection")
+    if ordinary and "reads" in record["events"][0]:
+        _verify_ballots(record, prompts, bodies, interrupted)
     if ordinary:
         _require(
             (interrupted or writers)
