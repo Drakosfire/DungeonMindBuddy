@@ -24,6 +24,7 @@ function requestFor({message, world, baseline}: Delivery): DiscussionRequest {
     surface:{surface_id:message.origin.surface, instance_id:message.origin.instance},
     owner_scope:{kind:"world", world_id:world},
     ...(message.references?.length && {authored_references:authoredReferences([...message.references])}),
+    ...(message.origin.pageKey && {page_key:message.origin.pageKey}),
     ...(message.origin.saved && {origin_work:message.origin.saved}),
     ...(message.origin.pendingScene && {pending_scene:message.origin.pendingScene}),
     primary_work:null, client_work_state:"none", message:message.text,

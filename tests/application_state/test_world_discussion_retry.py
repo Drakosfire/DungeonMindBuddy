@@ -17,7 +17,8 @@ def test_world_question_retry(uncertain, application_state_dsn, monkeypatch, tmp
         origin = dict(work=dict(kind="plan", object_id="original", expected_revision=8,
                                 expected_revision_n=5, expected_content_sha256="b" * 64))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
-                      saved_origin=origin, retry_probe=partial(check_retry, uncertain=uncertain,
+                      saved_origin=origin, page_key="combat" if surface == "workspace" else surface,
+                      retry_probe=partial(check_retry, uncertain=uncertain,
                           monkeypatch=monkeypatch, dsn=application_state_dsn))
 
 
@@ -47,7 +48,8 @@ def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, c
 
     def payload():
         key = str(uuid4())
-        return dict(turn_id=key, client_thread_id=key, conversation_baseline=baseline, origin_work=None)
+        return dict(turn_id=key, client_thread_id=key, conversation_baseline=baseline, origin_work=None,
+                    page_key="players" if request.page_key == "combat" else None)
 
     def counts():
         return len(wire.calls), len(decisions.calls)
@@ -97,6 +99,7 @@ def check_retry(*, uncertain, monkeypatch, dsn, service, world, request, post, c
     assert root.turn_id == parent.turn_id and leaf.status == "completed"
     assert leaf.turn_id != root.turn_id and leaf.user_text == parent.user_text
     assert leaf.graph_context_execution.policy.action.intent.origin_work == request.origin_work
+    assert leaf.graph_context_execution.policy.action.intent.page_key == request.page_key
     messages = library.read_active_messages(world, retry_lineage=True)["messages"]
     assert [row["authored_references"] for row in messages] == [original_selection] * 2
     assert messages[0]["retry_lineage"]["successor_id"] == str(leaf.turn_id)
