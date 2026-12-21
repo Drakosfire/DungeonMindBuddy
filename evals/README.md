@@ -1,5 +1,6 @@
 # Lab and evaluation
 
+- [Nine benchmark families](families/README.md) maps the historical registers to product questions and current starting points.
 - [B01 Creative Partnership](creative_partner/v1/README.md) tests creative judgment and sustained collaboration with supplied context. Offline development only.
 
 For question routing, compare paraphrases on the same saved document and verify the dispatched work identity and editor calls. See the [action catalog](plan-authoring-benchmark.md#action-catalog).

@@ -1,0 +1,9 @@
+B01|Creative Partnership|Creative evaluation|B02 B05|Can the GM use this contribution while retaining authorship?|Preserve adopted choices, distinguish possibilities and assess usable responses in context.
+B02|Campaign Understanding|Campaign memory|B03 B06|Does the answer respect identity, chronology and the difference between plans and play?|Match source time, supersession, participant status and unresolved identity.
+B03|Evidence and Grounding|Retrieval evaluation|B02 B06|Is the claim supported by authorized material?|Check scope, actual retrieval, coverage, precise reopening and justified abstention separately.
+B04|Intent and Agency|Action evaluation|B05 B09|Does the chosen operation match the request?|Compare the raw vote with the resolved action and prohibited effects. Ballots alone prove no delivery.
+B05|Authoring and Revision|Authoring evaluation|B04 B09|Did exactly the requested change survive reopening?|Check the intended target, protected content, revision, review boundary and actual readback.
+B06|World Knowledge|Graph evaluation|B02 B03|Do entities and relationships preserve their meaning?|Check identity, edge direction, vocabulary, provenance, source scope and conflict.
+B07|GM Workflows|Workflow evaluation|B01 B05 B09|Can a GM finish a multi-step task?|Verify every stage with its owning workflow, including handoffs and reopened output.
+B08|Campaign Ingestion|Ingestion evaluation|B02 B06 B09|Can source material enter the campaign without corrupting it?|Grade extraction, source attribution, ambiguity and protected content across publication and withdrawal.
+B09|Reliability and Authority|Recovery evaluation|B04 B05|Do permissions and recovery preserve one authorized outcome?|Match original attempts to visible and saved outcomes. Check denied writes, interruption and replay.
