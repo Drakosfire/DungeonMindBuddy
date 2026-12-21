@@ -200,3 +200,151 @@ def test_revision_handoff(tmp_path, relation, expected):
         pair.check_revision(tmp_path, wrong, relation)
     with pytest.raises(ValueError, match="Changed Pi capture"):
         pair.check_revision(tmp_path, original, relation)
+
+
+def test_release_pair_matches_ordered_binaries():
+    from evals import twm_slices as s
+
+    products = {arm: dict(scheduler=arm, bundle="ui-" + arm) for arm in s.ARMS}
+
+    def make(arm):
+        r = recipe(arm)
+        r["pins"]["scheduler"] = arm
+        r["browser_capture"] = dict(bundle_inventory=dict(sha256="ui-" + arm))
+        return r
+
+    left, right = map(make, s.ARMS)
+    digest = s.matched(left, "control", products)
+    assert s.matched(right, "candidate", products) == digest
+    right["record"]["world"] = "different"
+    assert s.matched(right, "candidate", products) != digest
+    for key in ("scheduler", "bundle"):
+        r = make("candidate")
+        if key == "scheduler":
+            r["pins"]["scheduler"] = "control"
+        else:
+            r["browser_capture"]["bundle_inventory"]["sha256"] = "ui-control"
+        with pytest.raises(ValueError, match="Unregistered"):
+            s.matched(r, "candidate", products)
+    right["pair"]["first"] = "candidate"
+    with pytest.raises(ValueError, match="Unregistered"):
+        s.matched(right, "candidate", products)
+
+
+def test_release_observer_contract(monkeypatch):
+    from evals import twm_slices as s
+
+    p = dict(scheduler="a", registered_reads=False)
+    assert s.options(p) == dict(expected_scheduler="a", projection=True)
+    p["registered_reads"] = True
+    monkeypatch.setattr(s.pi_capture, "observe", lambda *, registered_reads: None)
+    monkeypatch.setattr(s.pi_capture, "verify", lambda: None)
+    with pytest.raises(ValueError, match="observer"):
+        s.options(p)
+    monkeypatch.setattr(s.pi_capture, "verify", lambda *, registered_reads: None)
+    assert s.options(p) == dict(
+        expected_scheduler="a", projection=True, registered_reads=True
+    )
+
+
+def test_release_pins_reject_drift(monkeypatch):
+    from evals import twm_slices as s
+
+    spec = {
+        arm: dict(
+            scheduler="e" * 64,
+            bundle="f" * 64,
+            revision=rev * 40,
+            registered_reads=False,
+        )
+        for arm, rev in zip(s.ARMS, "ab")
+    }
+    spec["evidence"] = "evals/think_with_me/report.md"
+    drift = {}
+
+    def git(cmd, *args):
+        if cmd == "merge-base":
+            return args[0]
+        if cmd == "cat-file":
+            return "commit"
+        if cmd == "diff":
+            return drift.get("diff", "evals/twm_slices.py")
+        return drift.get(
+            args[0], args[0] if args[0].endswith(":apps") else args[0].split(":")[1]
+        )
+
+    monkeypatch.setattr(s.a, "git", git)
+    pair = s.products(spec)
+    assert pair["candidate"]["revision"] == "b" * 40
+    for path in (
+        "uv.lock",
+        s.ROOT + "turns.tsv",
+        s.ROOT + "score.py",
+        s.ROOT + "quality.py",
+    ):
+        drift["b" * 40 + ":" + path] = "other"
+        with pytest.raises(ValueError, match="frozen"):
+            s.products(spec)
+        drift.clear()
+    drift["diff"] = "evals/plan-authoring-benchmark.md\nevals/twm_slices.py"
+    assert s.products(spec) == pair
+    drift["diff"] = "evals/unrelated.py"
+    with pytest.raises(ValueError, match="Unrelated"):
+        s.products(spec)
+    drift.clear()
+    spec["candidate"]["revision"] = "a" * 40
+    with pytest.raises(ValueError, match="ancestor"):
+        s.products(spec)
+
+
+def test_release_receipt_requires_exact_arm_and_registered_measurements(tmp_path):
+    from evals import twm_slices as s
+
+    pair = {arm: dict(revision=arm, apps=arm, src=arm) for arm in s.ARMS}
+    actual = s.capabilities(dict(apps="candidate", src="candidate"), pair["candidate"])
+    with pytest.raises(ValueError, match="tree"):
+        s.capabilities(dict(apps="control", src="candidate"), pair["candidate"])
+    family = s.family(pair)
+    freeze = dict(products=pair)
+    record = dict(freeze=freeze, capabilities=dict(apps="control", src="control"))
+    gate = SimpleNamespace(
+        ROOT=tmp_path,
+        load=lambda p: {family: record},
+        validate=lambda *args: None,
+        requirements=lambda *args: {"matched_schemas"},
+        verify_measurements=lambda keys, values: all(values[k] for k in keys),
+    )
+    receipt = dict(
+        family=family,
+        plan=dict(freeze=freeze),
+        actual=actual,
+        frozen=freeze,
+        status="verified",
+        measurements=dict(matched_schemas=1),
+    )
+    s.check_receipt(gate, receipt, "candidate")
+    with pytest.raises(ValueError, match="Unbound"):
+        s.check_receipt(gate, receipt, "control")
+    with pytest.raises(KeyError):
+        s.check_receipt(gate, dict(receipt, measurements={}), "candidate")
+
+
+def test_unrelated_local_overlay_is_rejected(monkeypatch):
+    from evals import twm_slices as s
+
+    monkeypatch.setattr(
+        s,
+        "products",
+        lambda spec: {"control": dict(revision="old", overlay=["evals/twm_slices.py"])},
+    )
+    monkeypatch.setattr(
+        s.a,
+        "git",
+        lambda cmd, *args: {
+            "show": "old",
+            "status": "",
+            "diff": "evals/other.md\nevals/twm_slices.py",
+        }[cmd],
+    )
+    with pytest.raises(ValueError, match="overlay"):
+        s.inspect_pair(None, {}, "control")

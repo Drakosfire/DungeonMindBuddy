@@ -134,7 +134,7 @@ def partial(directory, vote, prompts, *, veto=False):
     return dict(interrupted=True, vote=vote, requests=requests)
 
 
-def retain(directory, group, arm, record, *, veto=False, pi=False):
+def retain(directory, group, arm, record, *, veto=False, pi=False, pi_options=None):
     if veto and pi:
         raise ValueError("Ambiguous World contract")
     with readonly(os.environ[APP_DSN]) as conn:
@@ -169,7 +169,7 @@ def retain(directory, group, arm, record, *, veto=False, pi=False):
                 vote = veto_projection.attach(
                     "control", question, directory, vote, attempts, prompts
                 )
-                summary = pi_pair.replay(path, arm, req, turn)
+                summary = pi_pair.replay(path, arm, req, turn, pi_options=pi_options)
             if turn["lifecycle_status"] == "interrupted":
                 immutable_save(
                     path,

@@ -1,0 +1,73 @@
+# Paired World release harness
+
+Use a new reviewed registration per shipped pair. Do not edit previous launchers,
+catalog entries or receipts. The [paired protocol](twm-pi.md) still owns the
+schedule, blind review, diagnostic axes, delivery veto and stop rules. A bundle
+of release changes uses the research gate's diagnostic ablation mode. It
+cannot establish which change caused an outcome or authorize promotion.
+
+## Build once per arm
+
+Start with two disposable clean clones containing both shipped commits and
+the same reviewed harness commit. Use the registered Python environment,
+Node 22.23.0, PYTHONPATH=src:., DUNGEON_RESEARCH_ROOT, DMB_BENCHMARK_NODE
+and DMB_BENCHMARK_CHROMIUM. Set PYTHONDONTWRITEBYTECODE=1. Keep the private
+lab outside either checkout. With each clone detached at its assigned release,
+create one evaluator-only child. Use the same harness revision for both.
+
+```sh
+git restore --source="$HARNESS" --staged --worktree -- evals/think_with_me ':(glob)evals/twm*'
+git diff --cached --stat
+git commit --allow-empty -m 'Private reviewed benchmark overlay'
+(cd apps/pi-worker && npm ci --ignore-scripts)
+(cd apps/live-control-ui && npm ci --ignore-scripts)
+python -m evals.twm_slice_build "$LAB/$ARM" # add --registered-reads for Slice 3
+```
+
+Both arms project ordinary replies. Require registered reads on every arm
+whose contract includes them. An incompatible observer blocks preparation.
+The build command records release.json, build.json and runtime inventories.
+It neither opens a database nor sends a benchmark request.
+
+## Prepare and review
+
+Combine the two release.json objects under control and candidate in pair.json.
+Add evidence with the relative path of the prior reviewed report, for example
+evals/think_with_me/pi-writer-pair-2026-12-21.md. Check the exact release SHAs,
+ancestry, intervening changes, scheduler and UI inventory hashes, observer
+flags, frozen inputs and recovery plan with the runtime owner. The launcher
+pins the original evals trees separately. All evaluation files except unrelated
+Markdown outside think_with_me contribute to the common evaluator digest.
+
+```sh
+python -m evals.twm_slices "$LAB/pair.json" "$ARM" "$LAB/$ARM/plan.json" --prepare
+```
+
+Review the two plans together in OverMind. Both freezes must match. Register
+only after reviewing the complete overlay paths, observer and hashes against
+both builds. The key is buddy-think-slices- followed by the full candidate SHA.
+A new reference, observer, lock, schema or model change needs explicit review.
+The pinned historical rubric and evidence are never regenerated.
+
+After the catalog review, check both plans without dispatch. Bind the original
+build inventories to the reviewed plans and gate in each checkout.
+
+```sh
+python -m evals.twm_slices "$LAB/pair.json" "$ARM" "$LAB/$ARM/plan.json" --bind-build "$LAB/$ARM"
+```
+
+The resulting input.json supplies browser_capture, runtime and pins for the
+existing private lab recipe. Add record, receipts, fresh isolated app/core
+and pair fields using [the socket protocol](think_with_me/paired.py). Supply
+the opposite plan digest and control first. Keep database credentials out of
+plans. Only after separate coordinated acceptance may the lab invoke the same
+module with --dispatch-pair RECIPE OUTPUT FD instead of --bind-build. Each
+worker verifies its own built UI and scheduler before exchanging the common
+pair digest. No single-worker mode or automatic retry exists. Stop on missing
+or contradictory evidence. Retain the catalog for offline scoring.
+
+For each Send preserve vote, effective action, actual reads, observations,
+next choice, writer input and persisted outcome separately. Preserve interrupted
+prefixes without awarding delivery. Use the observer's typed proof in addition
+to source and effect journals. Never infer attention from evidence availability.
+No hosted, sealed or supplemental cases are included.
