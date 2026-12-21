@@ -190,7 +190,7 @@ def provision(app, core, root, record, reader):
     capture = native.corpus.capture_native_sources(
         managed_world_id=world, principal=principal, prepared=prepared
     )
-    (member,) = capture.members
+    member = only_source(capture)
     text = native.corpus.read_native_corpus_member(
         authority=prepared.authority,
         member=member,
@@ -207,23 +207,68 @@ def provision(app, core, root, record, reader):
     return status.model_dump(mode="json")
 
 
+def only_source(capture):
+    if (
+        capture.unavailable_source_count
+        or capture.published_recaps
+        or capture.published_recaps_incomplete
+        or len(capture.members) != 1
+    ):
+        raise ValueError("Incomplete or unexpected source inventory")
+    return capture.members[0]
+
+
 def ledger(directory, record, group):
     with readonly(os.environ[APP_DSN]) as conn:
-        for case, _ in group:
+        for case, message in group:
             path = directory / case
             history = load(path, "history-after")
+            req = load(path, "request")
+            if (
+                req["message"] != message
+                or req["conversation_baseline"]["expected_active_conversation_id"]
+                != history["active_conversation_id"]
+                or history["turns"][-1]["user_text"] != message
+            ):
+                raise ValueError("Different original request")
             (row,) = conn.execute(
                 """
-                SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) AS execution
-                FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND turn_id=%s AND attempt=1
+                SELECT agent.reconstruct_plan_execution(t.turn_id, t.revision, t.attempt, t.graph_context_execution) AS execution
+                FROM agent.turn t JOIN agent.turn_client_identity i ON i.turn_id=t.turn_id
+                WHERE t.world_id=%s AND t.conversation_id=%s AND t.turn_id=%s AND t.attempt=1 AND i.client_turn_id=%s
             """,
                 (
                     record["world"],
                     history["active_conversation_id"],
                     history["turns"][-1]["turn_id"],
+                    req["turn_id"],
                 ),
             ).fetchall()
             immutable_save(path, "session-ledger", row["execution"])
+
+
+def observe_group(session, group, directory, record, steps):
+    try:
+        turns.record_group(session, group, directory)
+        journey.retain(session, directory, steps)
+        world_projection.retain(directory, group, "candidate", record, pi=True)
+    except Exception as error:
+        for case, message in group:
+            if (directory / case / "history-after.json").is_file():
+                try:
+                    ledger(directory, record, [(case, message)])
+                except Exception as cause:
+                    error.add_note(
+                        f"Ledger unavailable for {case}: {type(cause).__name__}"
+                    )
+        raise
+    ledger(directory, record, group)
+
+
+def schema(dsn, query, expected):
+    with readonly(dsn) as conn:
+        if conn.execute(query).fetchall() != [{"version_num": expected}]:
+            raise ValueError("Template migration drift")
 
 
 class Run:
@@ -297,6 +342,16 @@ class Run:
         self.owner = urlsplit(fixture._database(self.app))
         self.reader = urlsplit(fixture._database(self.core, CORE_DSN))
         require_read_only_core(self.reader.geturl())
+        schema(
+            self.reader.geturl(),
+            "SELECT version_num FROM dungeonmind.alembic_version",
+            "0029_deletion_decision",
+        )
+        schema(
+            self.owner.geturl(),
+            "SELECT version_num FROM application_state.schema_migrations",
+            "20261220_0293",
+        )
         self.args.output.mkdir(mode=0o700, exist_ok=False)
         immutable_save(self.args.output, "templates", private)
         counts = asyncio.run(worker.clients())
@@ -332,10 +387,7 @@ class Run:
                 self.open(i) if i else self.first
             )
             group = [(s["id"], s["message"]) for s in steps]
-            turns.record_group(session, group, directory)
-            journey.retain(session, directory, steps)
-            world_projection.retain(directory, group, "candidate", record, pi=True)
-            ledger(directory, record, group)
+            observe_group(session, group, directory, record, steps)
             worlds.verify(app, record)
             stack.close()
             print("Closed", i, len(group), flush=True)
@@ -344,6 +396,12 @@ class Run:
 def unused(folder, gate):
     if any(gate.load(p)["status"] != "blocked" for p in folder.glob("*.json")):
         raise ValueError("Previously dispatched or ambiguous schedule")
+
+
+def finish(run, receipt, stack):
+    run.execute(receipt)
+    # Scheduler validation and cleanup must finish before the gate marks completion.
+    stack.close()
 
 
 def main():
@@ -389,7 +447,7 @@ def main():
         with gate.experiment(
             FAMILY, args.plan, EVIDENCE, actual, frozen, construct=construct
         ) as receipt:
-            run.execute(receipt)
+            finish(run, receipt, stack)
 
 
 if __name__ == "__main__":

@@ -71,3 +71,58 @@ def test_verified_receipt_required():
     r = run.Run(gate, None, ({}, {}, {}, {}), None)
     with pytest.raises(ValueError):
         r.execute(None)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("members", ["page", "extra"]),
+        ("unavailable_source_count", 1),
+        ("published_recaps", ["recap"]),
+        ("published_recaps_incomplete", True),
+    ],
+)
+def test_no_extra_context(field, value):
+    capture = SimpleNamespace(
+        members=["page"],
+        unavailable_source_count=0,
+        published_recaps=[],
+        published_recaps_incomplete=False,
+    )
+    assert run.only_source(capture) == "page"
+    setattr(capture, field, value)
+    with pytest.raises(ValueError):
+        run.only_source(capture)
+
+
+def test_preserve_observed_ledger_on_late_error(monkeypatch, tmp_path):
+    def stop(*args):
+        raise ValueError("late interruption")
+
+    monkeypatch.setattr(run.turns, "record_group", stop)
+    seen = []
+
+    def keep(folder, record, group):
+        seen.extend(group)
+        if group[0][0] == "b":
+            raise RuntimeError
+
+    monkeypatch.setattr(run, "ledger", keep)
+    group = [("a", "one"), ("b", "two"), ("c", "three")]
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "history-after.json").touch()
+    with pytest.raises(ValueError, match="late interruption") as err:
+        run.observe_group(None, group, tmp_path, {}, [])
+    assert seen == group[:2]
+    assert "Ledger unavailable for b" in err.value.__notes__[0]
+
+
+def test_final_scheduler_error_prevents_gate_completion():
+    def mismatch():
+        raise ValueError("final scheduler mismatch")
+
+    with run.ExitStack() as stack:
+        stack.callback(mismatch)
+        with pytest.raises(ValueError, match="final scheduler mismatch"):
+            run.finish(SimpleNamespace(execute=lambda path: None), None, stack)
