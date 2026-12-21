@@ -106,7 +106,7 @@ def cards():
     data = (ROOT / "suites.psv").read_bytes()
     require(
         sha256(data).hexdigest()
-        == "0cf0eee47a583359395b1018da85158b212cd26aa13319de33b49895b0bc390e",
+        == "7d50794f12a7034b0748fb31b17915b2903960dc16b2aa207047c6d8190d3d23",
         "Review suite changes",
     )
     for family, key, unit, fixture, entry, grading, criterion in csv.reader(

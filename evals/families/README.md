@@ -8,7 +8,7 @@ For example, `python -m evals.families.scorecard B01` reports creative
 judgments, related families, protocols, evidence, historical cases and
 registrations. This command validates the catalog offline. It starts no jobs.
 
-Each of the [41 suite entries](suites.psv) gives the primary family, key,
+Each of the [42 suite entries](suites.psv) gives the primary family, key,
 unit of assessment, fixture or definition, entry point, grading reference
 and acceptance check. Paths start in evals. A protocol or supporting module
 can be the entry point for a workflow requiring a reviewed launcher. Use the
@@ -16,6 +16,9 @@ original pinned checkout for historical work. The date on a score identifies
 a report, never a qualification of the current checkout. Scores are manually
 transcribed from hash-checked reports. The command cannot regrade private
 evidence. A missing comparable baseline remains an explicit gap.
+
+[Meat Mind v1](meat-mind-v1.md) carries a brainstorm into a reviewed creature.
+Its six turns remain outside the measured schedules.
 
 ### Measurement boundaries · 21 December 2026
 
