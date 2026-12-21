@@ -2228,3 +2228,23 @@ it("restricts hosted inventory to exact cookie-scoped selection reads", async ()
   await expect(api.authenticatedApiFetch(path, {...init, body:'{"world_ids":["w"],"actor":"a"}'})).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("admits only scoped bodyless Combat effect history reads on both hosted paths",async()=>{
+  const api=await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({}));
+  const id="12345678-1234-1234-1234-123456789abc";
+  for(const prefix of ["","/run-encounters/"+id+"/scenes/scene%3Atest"]){
+    const path="/api/live/combat"+prefix+"/encounters/"+id+"/effect-history?world_id=managed";
+    await api.authenticatedApiFetch(path);
+    await expect(api.authenticatedApiFetch(path+"&world_id=foreign")).rejects.toThrow(/exact same-origin/);
+    await expect(api.authenticatedApiFetch(path,{method:"PUT",body:"{}"})).rejects.toThrow(/exact same-origin/);
+    await expect(api.authenticatedApiFetch(path,{body:"{}"})).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for(const [,init] of fetch.mock.calls){
+    expect(init).toMatchObject({credentials:"same-origin",cache:"no-store"});
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+  }
+});
