@@ -189,7 +189,7 @@ export function ManualCombatEditor({onOpenError,toolbar,record,scope,onSaved,onB
         :draft.turn.kind==='spotlight'?<ManualSpotlightRail draft={draft} disabled={disabled} onChange={turnChange}/>:<>
       {draft.turn.kind==='ordered_rounds'&&<strong>Round {draft.turn.round}</strong>}
       <span>Current: {active?.name??'Not started'}</span><span>Next: {next?.name??'No participants'}</span>
-      <button disabled={disabled||!!effects.pending||!participating.length} onClick={()=>{try{turnChange(advanceManualTurn(draft));}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
+      <button disabled={disabled||!participating.length} {...effects.cue} onClick={()=>{try{effects.advance(advanceManualTurn(draft),advanceManualTurn);}catch(caught){setError(String(caught));}}}>{active?'Next turn':'Start turns'}</button>
       </>}
       {effects.rail}
     </section>
