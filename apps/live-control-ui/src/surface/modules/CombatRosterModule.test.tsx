@@ -1774,7 +1774,7 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
   });
 
-  it('requires confirmation before ending a parent and its dependent',async()=>{
+  it('shows linked consequences and ends a parent and its dependent in one click',async()=>{
     const initial=record({draft:{...record().draft,entities:[{...entity,name:'Mage',hp:19,temp_hp:0}]}});
     vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([initial]);
     vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue(initial);
@@ -1798,9 +1798,9 @@ describe("CombatRosterModule", () => {
     expect(screen.queryByLabelText('End Bardic Inspiration for Mage')).toBeNull();
     expect(screen.queryByLabelText('End Encore for Mage')).toBeNull();
     click('◇ Bardic Inspiration');
-    click('End Bardic Inspiration');
     expect(screen.getByText('Ends Bardic Inspiration, Encore.')).toBeVisible();
-    click('Confirm end');
+    click('End Bardic Inspiration');
+    expect(screen.queryByText('Confirm end')).toBeNull();
     expect(screen.queryByText('End Encore')).toBeNull();
     expect(screen.queryByText('End Bardic Inspiration')).toBeNull();
     click('Close effects');

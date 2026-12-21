@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {actorLabel,EffectAuthor,consequence,trigger,type Change} from './EffectAuthor';
-import {canEndDirectly,damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
+import {damageCheck,editPrompt,endEffect,expiredIds,promptAction,resolvePrompt,withEffects} from './effectResolution';
 import type {EffectPrompt} from './ongoingEffects';
 import './EffectPanel.css';
 
@@ -52,7 +52,6 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
 }) {
   const ref=useRef<HTMLDialogElement>(null);
   const [error,warn]=useState('');
-  const [ending,confirm]=useState('');
   const [damage,enter]=useState('');
   const state=draft.effects;
   const active=state?.active??[];
@@ -63,7 +62,7 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
   const change:Change=make=>{
     try {
       if(!commit(make())) throw new Error('Could not save. Check the encounter and try again.');
-      warn('');confirm('');return true;
+      warn('');return true;
     } catch(e) {warn(e instanceof Error?e.message:'Check this effect.');return false;}
   };
   useEffect(()=>{
@@ -104,10 +103,8 @@ export function EffectPanel({draft,source,commit,close,editor,turn,advancing,sav
         <input aria-label="Damage taken" type="number" min={1} value={damage} onChange={e=>enter(e.target.value)}/>
         <button onClick={()=>{if(change(()=>damageCheck(draft,source,Number(damage)))) enter('');}}>Queue check only</button>
       </details>}
-      {ending===item.id?<><p>{consequence(draft,item.id)}</p>
-        <button onClick={()=>change(()=>endEffect(draft,item.id))}>Confirm end</button>
-        <button onClick={()=>confirm('')}>Cancel</button></>:<button onClick={()=>canEndDirectly(draft,item)
-          ?change(()=>endEffect(draft,item.id)):confirm(item.id)}>End {item.name}</button>}
+      {(item.summon_ids.length>0||active.some(child=>child.owner_id===item.id))&&<div><small>{consequence(draft,item.id)}</small></div>}
+      <button type="button" onClick={()=>change(()=>endEffect(draft,item.id))}>End {item.name}</button>
     </article>)}
     {!source&&savedHistory}
     {!!state?.recent.length&&<details><summary>Recent decisions</summary>{state.recent.map(row=>
