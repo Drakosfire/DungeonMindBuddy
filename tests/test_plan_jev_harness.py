@@ -312,13 +312,43 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
-def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface):
+@pytest.mark.parametrize("split_vote", [False, True])
+def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface, split_vote):
     from apps.live_control_server.services import conversation_graph_write, pi_graph_connect
     from tests.hosted_world_discussion import hosted_discussion
 
     def unexpected(*args, **kwargs):
         pytest.fail("Discussion cannot enter Graph command extraction or execution")
 
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    # Prove the ordinary path is independent of the legacy Python phase loop.
+    def no_phase_loop(*args, **kwargs):
+        pytest.fail("World discussion entered the old phase dispatcher")
+
+    events = []
+    exchange = pi._Worker.exchange
+
+    def observe(worker, payload, expected, digest=None):
+        event = exchange(worker, payload, expected, digest)
+        events.append(event)
+        return event
+
+    if split_vote:
+        original = Finish.handle_async_request
+
+        async def split(self, req):
+            response = await original(self, req)
+            body = response.json()
+            vote = body["answers"]["requested_work"]
+            weights = {"editable_chat_drafts": .45, "discuss": .40, "read_source": .15}
+            vote.update(choice="editable_chat_drafts", confidence=.45,
+                        probabilities={key: weights.get(key, 0.) for key in vote["probabilities"]})
+            return httpx2.Response(200, request=req, json=body)
+
+        monkeypatch.setattr(Finish, "handle_async_request", split)
+    monkeypatch.setattr(pi, "run_loop", no_phase_loop)
+    monkeypatch.setattr(pi._Worker, "exchange", observe)
     monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected)
     monkeypatch.setattr(conversation_graph_write, "execute", unexpected)
     monkeypatch.setattr(pi_graph_connect, "bounded_arguments", unexpected)
@@ -327,6 +357,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
+    assert events == ["world", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 
@@ -356,6 +387,25 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request,
         message_override=None if evidence == "direct" else "What happens here?",
         saved_origin=origin, saved_markdown=markdown)
+
+
+def test_world_discussion_preview_without_proposal(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    from application_state.engine import connect
+    from apps.live_control_server.services import pi_world_loop
+
+    markdown = "<!-- dmb-playable-element:v1 kind=scene id=scene:bell -->\n## Bell\nTwo guards."
+    origin = dict(work=dict(kind="plan", object_id="private-plan", expected_revision=8,
+                            expected_revision_n=5, expected_content_sha256=sha256(markdown.encode()).hexdigest()),
+                  playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"),
+                  scene_saved=True)
+    monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("Preview left discussion"))
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "direct", request,
+        saved_origin=origin, saved_markdown=markdown, draft_choice="preview_prepare_combat",
+        message_override="What might this fight look like?",
+        writer_segments=[dict(kind="discussion", text="Two guards could take turns watching the bell.")])
+    with connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM combat.scene_roster_receipt").fetchone() == (0,)
 
 
 def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, stale, decisions, forbidden):
@@ -959,7 +1009,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
-                assert "editable_chat_drafts" in choices
+                assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",

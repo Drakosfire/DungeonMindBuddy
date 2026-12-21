@@ -150,3 +150,41 @@ test("ask_user binds the whole offer and releases the loop without waiting for i
       .map(e=>e.event), ["decide"]);
   }
 });
+
+const world = {phase: "world", menu: ["discuss", "read_source", "prepare_combat"], messages: [
+  user("a"), {role:"assistant", content:"earlier 🌎"}, user("private content")
+]};
+const bound = (...items) => createHash("sha256")
+  .update(JSON.stringify([world.messages, world.menu, ...items])).digest("hex");
+
+test("World discussion uses Pi continuation without applying a synthetic tool", () => {
+  const selection = {work:"discuss", revision:false};
+  assert.deepEqual(exchange([world, answer(1, selection), answer(2, "written")]), [
+    {event:"world", sequence:1, digest:bound()},
+    {event:"write", sequence:2, digest:bound(selection)},
+    {event:"complete", sequence:3},
+  ]);
+});
+
+test("World selections transfer once, preserving the original decision", () => {
+  for (const selection of [{work:"prepare_combat", revision:false}, {work:"read_source", revision:false},
+                           {work:"discuss", revision:true}, {work:null, revision:false}]) {
+    assert.deepEqual(exchange([world, answer(1, selection), answer(2, "transferred")]), [
+      {event:"world", sequence:1, digest:bound()},
+      {event:"handoff", sequence:2, digest:bound(selection)},
+      {event:"complete", sequence:3},
+    ]);
+  }
+});
+
+test("World rejects unoffered votes, retries, extra fields and changed sequence", () => {
+  for (const invalid of [answer(1, {work:"other",revision:false}), answer(1,"selected"),
+      answer(1,{work:"discuss",revision:0}),answer(2,{work:"discuss",revision:false}),
+      answer(1,{work:"discuss",revision:false,phase:"write"})]) {
+    assert.deepEqual(exchange([world,invalid],1).map(e => e.event),["world"]);
+  }
+  for (const end of ["reassess", "transferred"]) {
+    assert.deepEqual(exchange([world,answer(1,{work:"discuss",revision:false}),answer(2,end)],1)
+      .map(e => e.event),["world","write"]);
+  }
+});

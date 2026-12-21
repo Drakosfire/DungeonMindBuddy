@@ -308,6 +308,8 @@ class PlanJevDispatch:
         self.authorization = None
         self.selection = None
         self.selection_event = None
+        self._world_request = None
+        self.world_work = None
         self.call = None
         self.response_received = False
         self._sdk_preparation = ExitStack()
@@ -371,6 +373,13 @@ class PlanJevDispatch:
             target_available=capture is not None, placement_catalog=adapter.request.plan_placement_catalog, original_capture=capture,
             **navigation)
         return dispatch
+
+    def world_menu(self):
+        """Give Pi the exact labels of the opening we will authorize and send."""
+        if self._world_request is not None or not getattr(self.parent, "world_opening_version", None):
+            raise ValueError("World opening requires a fresh ballot")
+        self._world_request = prepare_decision(self.parent, controller_accounting=self._native_accounting())
+        return next(q.options for q in self._world_request.questions if q.name == "requested_work")
 
     def _native_accounting(self):
         if self.adapter.fence is None:
@@ -803,6 +812,15 @@ class PlanJevDispatch:
                     a.context_capture.observe({"kind": "failure", "phase": "graph_retrieval",
                                                "code": "controller_finished_with_gaps"})
                 self.selection_event = event
+                if self._world_request is not None:
+                    # Retain the raw vote in the receipt. For work with no read, use
+                    # the admitted action (a split effect vote stays in discussion).
+                    from application_state.agent_conversation.surface_action_catalog import opening_choice
+                    if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
+                        self.world_work = result.answers["requested_work"].selected
+                    else:
+                        # A preview without a registered proposal stays in chat.
+                        self.world_work = opening_choice(event) or "discuss"
                 self.selection = selected_fields["requested_work"] if placement else selected
                 return self.selection
 
@@ -864,7 +882,9 @@ class PlanJevDispatch:
                     from application_state.agent_conversation.native_plan_opening import (
                         NativePlanAuthorScopeParentV1, prepare_author_scope_decision,
                     )
-                    if type(self.parent) is NativePlanAuthorScopeParentV1:
+                    if self._world_request is not None:
+                        request = self._world_request
+                    elif type(self.parent) is NativePlanAuthorScopeParentV1:
                         request = prepare_author_scope_decision(self.parent)
                     else:
                         request = (prepare_requested_work_decision(self.parent)
