@@ -38,6 +38,8 @@ def test_private(monkeypatch):
     if not os.getenv("RB_SHEET"):
         pytest.skip("private sheet")
     h, source, version = accepted(Path(os.environ["RB_SHEET"]).read_bytes())
+    from apps.live_control_server.services.live_pool import bind as offer
+    assert offer((h, b.replay(h)))["dc"] == 15
     p = b.character_storage.Pin(
         world_id="m", native_world_id="w", pc_id="p", revision=1, owner_id="owner"
     )
@@ -279,3 +281,29 @@ def test_provider_and_operation_boundary(monkeypatch):
     monkeypatch.setattr(provider, "PIN", "0" * 64)
     with pytest.raises(HTTPException):
         fetch()
+
+
+def test_pool_binding_and_stale_expenditure():
+    from apps.live_control_server.services.live_pool import bind as offer, validate_change, Conflict
+    from application_state.combat_encounters.types import PoolReceipt
+
+    fields = dict(spellName1="Sleep", spellSource1="Archfey Spells (Always Prepared)",
+                  spellPage1="PHB-2024 317", spellCastingClass0="Warlock",
+                  spellSaveDC0="15", spellHeader3="=== 3rd LEVEL ===", spellSlotHeader3="2 Pact OO")
+    def build():
+        pdf, _ = sheet([widget(k, v, FT=NameObject("/Tx")) for k, v in fields.items()])
+        h, _, _ = accepted(pdf)
+        return offer((h, b.replay(h)))
+    card = build()
+    assert card["dc"] == 15 and card["pool"]["level"] == 3
+    fields["spellPage1"] = "Other 317"
+    assert build() is None
+    change = PoolReceipt(native="w", pc="p", pool="pact", actor="a", reading=card["version"],
+                         sequence=1, starting=2, remaining=1, operation="cast")
+    validate_change(dict(**card, sequence=0, remaining=None), change)
+    live = dict(**card, sequence=1, remaining=1)
+    with pytest.raises(Conflict):
+        validate_change(live, change)
+    with pytest.raises(Conflict):
+        validate_change(live, change.model_copy(update=dict(sequence=2)))
+    validate_change(live, change.model_copy(update=dict(sequence=2, starting=1, remaining=2, operation="rest")))

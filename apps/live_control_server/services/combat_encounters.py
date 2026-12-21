@@ -69,7 +69,7 @@ def get_world_combat_corpus_sheet(*, world_id: str, encounter_id: str, participa
 
 
 def save_world_combat_encounter(
-    *, world_id: str, encounter_id: str, request: AnySaveEncounterRequest, scope=None, authorize=None
+    *, world_id: str, encounter_id: str, request: AnySaveEncounterRequest, scope=None, authorize=None, verify_pool=None
 ) -> AnyCombatRecord:
     before = get_world_combat_encounter(world_id=world_id, encounter_id=encounter_id, scope=scope)
     if before.revision != request.expected_revision:
@@ -178,6 +178,7 @@ def save_world_combat_encounter(
             request=type(request)(expected_revision=request.expected_revision, draft=verified_draft),
             verified_world_identities=verified, verified_mechanics_snapshots=verified_snapshots, scope=scope,
             verified_player_world=player_world,
+            **({"verify_pool": verify_pool} if verify_pool else {}),
             **({"authorize": authorize} if authorize is not None else {}),
         )
 

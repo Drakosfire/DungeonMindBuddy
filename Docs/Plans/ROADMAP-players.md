@@ -197,3 +197,13 @@ verified grant and printed casting facts. Keep the exact sheet and book
 references under Rules & sources. Preserve repeats and source uncertainty.
 Use the shared disclosure in Combat and creature references, with no new
 casting authority or model call. Verify narrow layouts and reduced motion.
+
+### RB8 · Live resources before Hex
+
+Use the pinned accepted reading to establish Pact capacity, tier and DC.
+Initialize remaining uses explicitly. Keep the most recent pool receipt per
+character and pool on each saved standard encounter, independent of roster
+removal. Project the highest sequence across the managed and native World
+and serialize writes under the Players transaction lock. Rest restores the
+pool. Never infer an unused slot from a PDF or mutate the sheet. First
+consumer is Sleep. Other spells still require manual cost reconciliation.

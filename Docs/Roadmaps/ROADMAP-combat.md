@@ -132,6 +132,17 @@ and acknowledge missing descriptions. Use the shared Players spellbook, with
 existing summon controls inside the entry. Verify inspection and cancellation
 without changing the encounter.
 
-RB8 generalizes mechanical definitions. RB9 applies Hex to a target. RB10
+RB8 delivers Sleep before Hex. RB9 applies Hex to a target. RB10
 subscribes to contextual events. RB11 carries durations across encounters.
 A second summon and another ruleset remain required for portability.
+
+### RB8 · Sleep and live resources
+
+Start from a saved standard encounter and the accepted player revision.
+Review eligible creatures, the supported slot, DC and concentration change.
+Commit the expenditure with initial Wisdom prompts in one save. Each failed
+first save incapacitates until that target's next turn ends. A second failure
+makes that target unconscious. Damage, waking, duration and concentration
+loss remove the appropriate effects. The GM adjudicates range and immunity.
+Hex follows separately. No new graph writes. After new state is saved use
+forward repair, since earlier readers reject new draft fields.

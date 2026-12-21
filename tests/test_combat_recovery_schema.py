@@ -9,6 +9,7 @@ def test_generated_combat_recovery_schema_matches_owners():
     path = Path(__file__).parents[1] / "apps/live-control-ui/src/combat/combatRecoverySchema.json"
     assert json.loads(path.read_text()) == schema
     assert "title" in schema["$defs"]["CombatEncounterDraft"]["properties"]
+    assert "pools" not in schema["$defs"]["CombatEncounterDraft"]["required"]
     assert "conditions" in schema["$defs"]["CombatEntity"]["required"]
     assert schema["$defs"]["CombatMechanicsSnapshot"]["properties"]["resource"] == {"$ref": "#/$defs/ExactRevisionResourceV1"}
 

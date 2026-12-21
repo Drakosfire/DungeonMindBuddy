@@ -138,8 +138,11 @@ def save_encounter_route(
     require_combat_encounter_access(request, world_id)
     owner = _verified_world(world_id)
     try:
+        from apps.live_control_server.services.live_pool import verify
         return combat_encounters.save_world_combat_encounter(
-            world_id=owner, encounter_id=encounter_id, request=body
+            world_id=owner, encounter_id=encounter_id, request=body,
+            **({"verify_pool": lambda conn, old, new: verify(request, owner, conn, old, new)}
+               if getattr(body.draft, "pools", None) else {})
         ).model_dump(mode="json")
     except ThreatDraftStoreError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

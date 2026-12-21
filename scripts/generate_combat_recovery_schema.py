@@ -21,6 +21,8 @@ def build_schema():
                 optional.update({'companion', 'companion_card'})
             if key in {'CombatEncounterDraft', 'ManualEncounterDraft'}:
                 optional.add('effects')
+            if key == 'CombatEncounterDraft':
+                optional.add('pools')
             if key == 'Lifetime':
                 optional.add('stop_after')
             if key == 'EncounterEffects':
