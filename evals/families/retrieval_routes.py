@@ -67,6 +67,7 @@ class Position:
             conversation_baseline=dict(
                 expected_active_conversation_id=self.conversation,
                 expected_pointer_revision=self.pointer,
+                observed_reply_id=None,
             ),
         )
         if self.route.startswith("saved-"):

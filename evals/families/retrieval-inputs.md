@@ -85,3 +85,34 @@ not launch, grant permission, deduplicate a batch or score retrieval.
 This measures the current World API shape. Historical direct editor
 requests have different semantics. Keep comparisons descriptive and
 report historical denominators separately.
+
+## Offline service rehearsal
+
+The first Send must include `observed_reply_id: null`. The request
+parser alone accepts omission, but the service rejects omission with
+422 before a decision. A new conversation must be active, empty, have
+no pagination cursor and match the new pointer.
+
+Use a separate evaluation process and a disposable App template from
+the audited restore. Overlay only retrieval_inputs.py, retrieval_routes.py,
+retrieval_capture.py under evals/families and tests/test_benchmark_families.py
+onto an isolated checkout of 674202b. Keep its worker, apps, dependencies
+and src unchanged. Use the pinned Python and Node from the family baseline.
+Set B03_TEST_OWNER to the loopback PostgreSQL administrator URL ending in
+/postgres. Set B03_TEST_TEMPLATE to the App pin JSON (host, port, database,
+oid and system_identifier), B03_LOCAL_READER to the locked read-only
+Core URL and B03_BUILD_MANIFEST to the private archived input path.
+Exclude real model credentials. Run in isolation with the managed test runner.
+
+```sh
+python -m pytest -q --import-mode=importlib -p no:cacheprovider \
+  tests/test_benchmark_families.py::test_b03_four_offline_packets
+```
+
+The test clones App and uses local operator with a synthetic discussion
+decision for Q01 on each route. The ordinary writer transport stops at
+the SDK boundary. Require an exact surface-specific delivery failure
+plus the original durable interrupted row and prepared bytes. An arbitrary
+503 cannot pass. Private artifacts include source and request text. Keep
+them local. This rehearsal has no score or live registration. No source
+selection, successful answer, citation or timing claim follows from it.

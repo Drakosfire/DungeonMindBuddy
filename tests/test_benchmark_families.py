@@ -567,6 +567,7 @@ def test_b03_world_positions(b03_send, route):
 
     pos, cases, history, raw = b03_send(route)
     intent = pos.validate_send(cases, history, raw)
+    assert raw["conversation_baseline"]["observed_reply_id"] is None
     assert intent.primary_work is None and intent.surface_id == route.split("-")[1]
     assert bool(intent.origin_work) == route.startswith("saved-")
     if intent.origin_work:
@@ -616,6 +617,7 @@ def test_b03_world_joins_original_turn_and_distinguishes_excerpt(b03_send):
 
     pos, cases, history, raw = b03_send("saved-build")
     intent = pos.validate_send(cases, history, raw)
+    assert raw["conversation_baseline"]["observed_reply_id"] is None
     action = Obj(intent=intent, surface_id="world")
     turn = Obj(
         world_id=intent.world_id,
@@ -659,3 +661,143 @@ def test_b03_world_joins_original_turn_and_distinguishes_excerpt(b03_send):
     action.intent = intent.model_copy(update={"origin_work": None})
     with pytest.raises(ValueError, match="durable"):
         pos._bind(intent, turn, auth)
+
+
+def test_b03_first_question_requires_explicit_null(b03_send):
+    pos, cases, history, raw = b03_send("world-build")
+    del raw["conversation_baseline"]["observed_reply_id"]
+    with pytest.raises(ValueError, match="Send"):
+        pos.validate_send(cases, history, raw)
+
+
+def test_b03_transport_guard_denies_response_and_wrong_jev():
+    import asyncio
+    import httpx
+    import httpx2
+    from evals.families.retrieval_capture import offline
+
+    for provider, url, model in [
+        (httpx, "https://api.openai.com/v1/responses", "gpt-6-luna"),
+        (httpx2, "https://ai-gateway.vercel.sh/typesafe/v1/systemone", "wrong"),
+    ]:
+        with pytest.raises(RuntimeError, match="disabled"), offline():
+            request = provider.Request("POST", url, json={"model": model})
+            asyncio.run(provider.AsyncHTTPTransport().handle_async_request(request))
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_b03_authorized_stop_requires_surface_error(surface):
+    import httpx
+    from evals.families.retrieval_capture import _require_stop
+
+    body = {"detail": {"code": f"{surface}_jev_delivery_failure"}}
+    _require_stop(surface, httpx.Response(503, json=body))
+    for response in [
+        httpx.Response(200, json=body),
+        httpx.Response(503, json={"detail": {"code": "unavailable"}}),
+    ]:
+        with pytest.raises(ValueError, match="HTTP outcome"):
+            _require_stop(surface, response)
+
+
+def test_b03_four_offline_packets(tmp_path, monkeypatch):
+    """Optional real app and worker. Never use live credentials."""
+    import json
+    import os
+    import secrets
+    from pathlib import Path
+    from unittest.mock import patch
+    from urllib.parse import urlsplit
+    from fastapi.testclient import TestClient
+    from evals.buddy_benchmark.cohort_capture import (
+        APP_DSN,
+        CORE_DSN,
+        require_read_only_core,
+    )
+    from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
+    from evals.families import retrieval_routes as routes, retrieval_capture as capture
+    from evals.families.retrieval_inputs import questions
+
+    if not os.getenv("B03_TEST_TEMPLATE"):
+        pytest.skip("requires explicit disposable B03 lab")
+    pin = json.loads(os.environ["B03_TEST_TEMPLATE"])
+    admin = os.environ["B03_TEST_OWNER"]
+    core = os.environ["B03_LOCAL_READER"]
+    for url in (core, admin):
+        capture.loopback(url)
+    require_read_only_core(core)
+    cases = questions(Path(os.environ["B03_BUILD_MANIFEST"]))
+    token = secrets.token_urlsafe(32)
+    for key, value in dict(
+        DMB_DEPLOYMENT_ENVIRONMENT="local",
+        DMB_AUTH_MODE="local_operator",
+        DMB_AGENT_GRAPH_AUTH_MODE="local_operator",
+        DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
+        DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN=token,
+        DMB_AGENT_GRAPH_SESSION_STORE=str(tmp_path / "session.json"),
+        DMB_MANAGED_WORLD_DATA_ROOT=str(tmp_path),
+        OPENAI_API_KEY="offline",
+        TYPESAFE_JEV_API_KEY="offline",
+    ).items():
+        monkeypatch.setenv(key, value)
+    for key in (
+        "DMB_ARTIFACT_DATA_ROOT",
+        "DUNGEONMIND_LIVE_SESSION_DIR",
+        "DUNGEONMIND_WORLD_GRAPH_ROOT",
+    ):
+        (tmp_path / key).mkdir(mode=0o700)
+        monkeypatch.setenv(key, str(tmp_path / key))
+    with disposable_benchmark_database(admin, pin) as clone:
+        assert urlsplit(admin).path == "/postgres" and not urlsplit(admin).query
+        monkeypatch.setenv(
+            APP_DSN, urlsplit(admin)._replace(path="/" + clone["database"]).geturl()
+        )
+        monkeypatch.setenv(CORE_DSN, core)
+        from apps.live_control_server import main
+
+        with (
+            capture.offline(),
+            patch(
+                "apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"
+            ),
+            TestClient(
+                main.create_app(),
+                client=("127.0.0.1", 43021),
+                headers={"Authorization": "Bearer " + token},
+                raise_server_exceptions=False,
+            ) as client,
+        ):
+            client.get("/health/ready").raise_for_status()
+            ids = set()
+            for route in routes.ROUTES:
+                result = capture.rehearse(client, tmp_path / route, cases, route, "Q01")
+                assert result["origin_attached"] == route.startswith("saved-")
+                assert result["saved_excerpt"] == "none"
+                ids.add(result["turn_id"])
+                with pytest.raises(FileExistsError):
+                    capture.rehearse(client, tmp_path / route, cases, route, "Q01")
+            assert len(ids) == 4
+
+
+@pytest.mark.parametrize("override", ["PGHOSTADDR", "PGSERVICE"])
+def test_b03_no_redirect_before_setup_or_rehearsal(monkeypatch, tmp_path, override):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from evals.buddy_benchmark.cohort_capture import APP_DSN, CORE_DSN
+    from evals.families import retrieval_capture as capture
+
+    url = "postgresql://127.0.0.1/postgres"
+    monkeypatch.setenv(override, "unexpected")
+    for name in [APP_DSN, CORE_DSN, "B03_TEST_OWNER", "B03_LOCAL_READER"]:
+        monkeypatch.setenv(name, url)
+    monkeypatch.setenv("B03_TEST_TEMPLATE", "{}")
+    monkeypatch.setattr(
+        "psycopg.connect", lambda *a, **kw: pytest.fail("attempted connection")
+    )
+    with pytest.raises(ValueError, match="loopback"):
+        test_b03_four_offline_packets(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="loopback"):
+        capture.rehearse(
+            TestClient(FastAPI()), tmp_path / "blocked", [], "world-build", "Q01"
+        )
+    assert not (tmp_path / "blocked").exists()
