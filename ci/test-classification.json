@@ -13,6 +13,7 @@
       "tests/test_think_insertion.py",
       "tests/test_think_scope.py",
       "tests/test_think_screen.py",
+      "tests/test_think_wire.py",
       "tests/test_think_with_me_score.py",
       "tests/test_think_with_me_blind.py",
       "tests/test_think_with_me_citations.py",
