@@ -1,5 +1,7 @@
 # Think with me
 
+[World page and result scorecard](world-page-result-2026-12-20.md) · Hold combined activation
+
 [Integrated release scorecard](release-integration-2026-12-20.md) · Hold creative qualification
 
 [C3 paired ordinary entry verification](c3.md) · Separate local development registration
