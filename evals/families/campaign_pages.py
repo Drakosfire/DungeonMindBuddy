@@ -45,11 +45,12 @@ def sources(root=ROOT):
 
 def verify(world, pins):
     expected = sources()
-    active = pages.list_pages(world_id=world)
+    inventory = pages.list_pages(world_id=world, status=None)
     if (
         set(pins) != expected.keys()
-        or len(active) != len(expected)
-        or {str(p.page.work_object_id) for p in active}
+        or len(inventory) != len(expected)
+        or any(p.page.status != "active" for p in inventory)
+        or {str(p.page.work_object_id) for p in inventory}
         != {p["document_id"] for p in pins.values()}
     ):
         raise ValueError("Different campaign inventory")

@@ -163,3 +163,26 @@ def test_campaign_pages_in_disposable_home(tmp_path, monkeypatch):
         record = session[0].record
         campaign.verify(record["world"], record["campaign"])
         assert session[0].pending is None
+
+
+@pytest.mark.parametrize("extra", [True, False])
+def test_campaign_discarded_page_rejected(monkeypatch, extra):
+    from types import SimpleNamespace
+    from evals.families import campaign_pages as campaign
+
+    def inventory(*, world_id, status="active"):
+        assert status is None
+        ids = ["original", "extra"] if extra else ["original"]
+        return [
+            SimpleNamespace(
+                page=SimpleNamespace(
+                    work_object_id=i, status="discarded" if i == ids[-1] else "active"
+                )
+            )
+            for i in ids
+        ]
+
+    monkeypatch.setattr(campaign.pages, "list_pages", inventory)
+    monkeypatch.setattr(campaign, "sources", lambda: {"title": "source"})
+    with pytest.raises(ValueError, match="inventory"):
+        campaign.verify("world", {"title": {"document_id": "original"}})
