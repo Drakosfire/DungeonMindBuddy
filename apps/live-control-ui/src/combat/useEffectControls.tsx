@@ -1,4 +1,4 @@
-import {beginEffect,canEndDirectly,endEffect,expiredIds} from './effectResolution';
+import {checkpoint,beginEffect,canEndDirectly,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
@@ -16,7 +16,15 @@ export function useEffectControls<D extends AnyCombatDraft>(
   const undo=useRef<{before:D;after:D}|null>(null);
   const [panel,open]=useState<{source:string|null;anchor:HTMLElement;turn?:boolean;editor?:{condition?:string}}|null>(null);
   const [error,warn]=useState('');
+  const [exported,setExported]=useState<D|null>(null);
   function track(before:D,after:D) {
+    const a=before.effects,b=after.effects;
+    if (a!==b && (a?.cursor!==b?.cursor || a?.processed!==b?.processed) &&
+        !a?.pending.length && !b?.pending.length && (a?.recent.length??0)===(b?.recent.length??0) &&
+        JSON.stringify(a?.active??[])===JSON.stringify(b?.active??[])) {
+      undo.current=null;
+      return;
+    }
     undo.current=before.effects!==after.effects&&undo.current?.before!==after?{before,after}:null;
   }
   const state=draft?.effects;
@@ -102,6 +110,21 @@ export function useEffectControls<D extends AnyCombatDraft>(
     {!!active.length&&roundNumber(draft)===null&&<button type="button" disabled={disabled||!!pending} onClick={()=>{
       try{if(write(draft,effectBoundary(draft,draft,'round')))warn('');}catch(e){warn(String(e));}
     }}>Close round</button>}
+    {state?.history && (state.history.ticks.length>=3000 || state.history.decisions.length>=3000 ||
+      state.history.intervals.length>=800 || !!error || JSON.stringify(draft).length>150000) &&
+      <details><summary>History</summary>
+        <p>Restarting removes earlier timing from this encounter. Active effects and due checks stay.</p>
+        <button type="button" disabled={disabled} onClick={()=>{
+          const a=document.createElement('a');
+          a.href=URL.createObjectURL(new Blob([JSON.stringify(state.history)],{type:'application/json'}));
+          a.download='combat-history.json';a.click();
+          setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+          setExported(draft);
+        }}>Export history</button>
+        {exported===draft&&<button type="button" disabled={disabled} onClick={()=>{
+          if(write(draft,checkpoint(draft))){setExported(null);warn('');}
+        }}>I saved the file · Restart history</button>}
+      </details>}
     {error&&<span role="alert">{error}</span>}
     {undo.current?.after===draft&&<button type="button" disabled={disabled} onClick={()=>{
       const last=undo.current;

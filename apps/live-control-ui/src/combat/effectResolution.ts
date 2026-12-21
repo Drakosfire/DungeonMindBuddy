@@ -10,10 +10,13 @@ export const emptyEffects = (): EncounterEffects => ({
 });
 
 export function withEffects<D extends AnyCombatDraft>(draft: D, effects: EncounterEffects): D {
+  const h=effects.history;
+  if (h && (h.ticks.length>4096 || h.decisions.length>4096 || h.intervals.length>1000))
+    throw new Error('History full. Open History to export and restart recording.');
   const next = {...draft, effects};
   if (!isEffectShape(effects) || !validEffectState(next)) throw new Error('Check the effect and its linked creatures.');
   if (new TextEncoder().encode(JSON.stringify(next)).length > 700 * 1024) {
-    throw new Error('Encounter full. Resolve outstanding effects before continuing.');
+    throw new Error('Encounter full. Resolve outstanding effects before continuing. If needed, export and restart History.');
   }
   return next;
 }
@@ -172,4 +175,13 @@ export function settleExpired<D extends AnyCombatDraft>(draft: D): D {
     if (!next.effects.pending.some(row => branch.has(row.effect_id))) next = removeBranch(next, item.id);
   }
   return next;
+}
+
+/** Explicit checkpoint after exporting history. Existing effects resume using
+ * the saved pre-history format, including queued markers and pending IDs. */
+export function checkpoint<D extends AnyCombatDraft>(draft:D):D {
+  if (!draft.effects?.history) return draft;
+  const state={...draft.effects};
+  delete state.history;
+  return withEffects(draft,state);
 }

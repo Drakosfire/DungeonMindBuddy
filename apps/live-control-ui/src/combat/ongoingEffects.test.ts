@@ -1,4 +1,4 @@
-import {endEffect} from './effectResolution';
+import {checkpoint,endEffect} from './effectResolution';
 import {expect, it} from 'vitest';
 import {planEffectEnd, validateEffectLinks, type EffectLinks} from './ongoingEffects';
 
@@ -323,4 +323,18 @@ it('records empty turns and reconciles a new end step during a held exit exactly
   const complete=resolvePrompt(late,late.effects!.pending[0].id,{result:'skipped'});
   expect(prepareTurn(complete,next(complete))).toBeNull();
   expect(step(complete).effects!.history!.ticks.filter(t=>t.kind==='turn.end')).toHaveLength(2);
+});
+
+it('can recover at the history limit without losing a pending save or reissuing it',()=>{
+  const draft=beginEffect(encounter(),{...burn,instructions:[{...damage,action:'save',timing:'end',ends_on_success:true}]});
+  const held=prepareTurn(draft,stepCombatTurn(draft,'next'))!;
+  const h=held.effects!.history!;
+  while(h.ticks.length<4096) h.ticks.push({kind:'round.end',number:null,id:String(h.ticks.length),actor:null});
+  const id=held.effects!.pending[0].id;
+  expect(()=>resolvePrompt(held,id,{result:'success'})).toThrow(/History full/);
+  const recovered=checkpoint(held);
+  expect(recovered.effects!.pending[0].id).toBe(id);
+  const failed=resolvePrompt(recovered,id,{result:'failure'});
+  expect(prepareTurn(failed,stepCombatTurn(failed,'next'))).toBeNull();
+  expect(resolvePrompt(recovered,id,{result:'success'}).effects!.active).toEqual([]);
 });
