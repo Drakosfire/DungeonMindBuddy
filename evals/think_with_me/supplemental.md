@@ -1,0 +1,48 @@
+# Supplemental conversation inventory
+
+Run the benchmark in isolated local-operator mode. It needs no account login.
+Keep any signed-in Journey or hosted permission claim separate. Never point
+this harness at production. A local GM can access multiple Worlds. The
+foreign session tests isolation of reads made for the selected World. It
+cannot establish a hosted account denial. Retain the inaccessible control in
+the denominator and mark that permission proof unknown without its own check.
+
+| Development schedule | Groups | Original Sends | Assessment |
+|---|---:|---:|---|
+| [Adventure](turns.tsv) | 6 per arm | 20 per arm | Independent A01–10, B01–10 and five pairs. [Creative axes](quality.md) reuse ten replies per arm. |
+| [Campaign recall](campaign-recall.md) | 22 | 52 | Nine page contexts × cold plus four ordered prompts, four across pages, three controls |
+| [Attribution](quality.md) | 1 | 4 | T01–04 through Home, Build, Adventure, reload and Home |
+| [Implicit creative contrast](implicit-creative.md) | 2 | 3 | I01–02 in one conversation and I03 in a fresh copy |
+
+Adventure document and active session count as two contexts of one surface.
+The latter three schedules are on the candidate. They total 59 additional
+Sends and remain separate from the paired score. Add five recall rows for any
+new signed-in page. Keep delivery, action, permission and recovery contracts
+as independent checks. The historical [isolated proof](../conversation_first)
+does not exercise the mounted product. [Scope](scope.md) is a proposed
+frozen-prefix experiment. Separate domain workflows such as encounter
+preparation, images and direct edit execution have their own fixtures and
+authorizations. Neither sealed transfer nor the GM rehearsal is in this run.
+
+## Operator preparation
+
+Use [supplemental_worlds.py](supplemental_worlds.py) in the common evaluation
+overlay. Call `schedule(node)` with the pinned Node executable. Preserve the
+group order. Supply only the exact step message to the ordinary composer.
+Keep IDs, fixtures, review keys and expected results outside provider inputs.
+
+Provision a fresh empty migrated App database through the disposable benchmark
+owner. Set the App connection to a distinct disposable clone before each
+`seed(clone, variant, fixtures)`. Seed before app startup, in isolation.
+The operator controls the review clock only during fixture creation, including
+the tied-session case. Reopen the original session edition, captured encounter,
+scene note, foreign scope control and saved Build revision. Retain the record
+privately and call `verify(clone, record)` before and after use. Use fresh
+copies per group and a separate effects journal. Never infer participation
+from the saved roster. A fixture readback is not a conversation measurement.
+
+For the six actual database checks use `TWM_TEST_ADMIN` on loopback and
+`TWM_EMPTY_TEMPLATE` containing the pinned empty migrated template identity.
+Run `python -m pytest tests/test_supplemental_worlds.py` in the locked
+environment. Without this assignment the six database checks skip. No live
+run may start from these tests alone. Follow the reviewed research admission.
