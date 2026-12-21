@@ -125,7 +125,7 @@ def verify_effects(path):
     return counters
 
 
-def check_binding(path, saved, turn):
+def check_binding(path, saved, turn, *, max_reviews=1):
     from .c3_capture import calls, _accounting
 
     request = load(path, "request")
@@ -158,6 +158,7 @@ def check_binding(path, saved, turn):
         world,
         thread,
         turn["turn_id"],
+        max_reviews=max_reviews,
         accounting=lambda: _accounting(terminal["body"]["answer"]["trace"], client),
     )
     if observed != load(path, "provider-calls"):
@@ -208,7 +209,7 @@ def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1):
             if (turn["lifecycle_status"] != "completed" or not turn["assistant_text"].strip()
                     or (path / "delivery-failure.json").exists()):
                 raise ValueError("Invalid completed delivery")
-            check_binding(path, saved, turn)
+            check_binding(path, saved, turn, max_reviews=max_reviews)
         counters = verify_effects(path)
         if previous is not None and previous != counters["before"]:
             raise ValueError("Discontinuous turn journal")
