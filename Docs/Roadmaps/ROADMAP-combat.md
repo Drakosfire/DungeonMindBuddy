@@ -168,3 +168,9 @@ slots and unrelated effects. Require the same behavior after renaming concepts.
 
 SL3 needs separate review before changing encounter saves, the turn modal,
 undo or linked summons. No runtime inference or graph admission in SL1–SL2.
+
+**SL1 and SL2 completed offline.** The [experiment results](https://github.com/Drakosfire/RulesIngestion/pull/65)
+support ending the affected actor's maintenance, including self-interruption.
+Seven scenarios passed again under renamed concepts. The grammar was fitted
+to these passages. Early removal of a condition with its own deadline remains
+unresolved. Review that lifetime and unseen wording before SL3. No live fix yet.
