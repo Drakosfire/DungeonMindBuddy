@@ -33,6 +33,12 @@ The authenticated conversation service resolves membership and the last transiti
 
 Give the opening decision the current message, relevant dialogue and all applicable competing families. Preserve World-first chat and the restrictions that apply during play in Adventure. Never infer semantics from punctuation, verbs, name order, regular expressions or surface defaults. A lone available tool, retrieved instruction or previous assistant promise cannot establish intent. The existing Connect majority safeguard applies to the requested-work vote. A split without a majority cannot authorize dispatch. Preserve the vote for evaluation and resolve uncertainty without silently dropping the request. A question-only retry remains read-only.
 
+### World opening result
+
+For a fresh World opening using `chat_or_action`, Jev answers two questions in one request. `requested_work` picks from the offered families. `requested_result` distinguishes developing an idea, answering in chat and performing an operation. Both chat results rule out transfer to a new action, preview or proposal. When the votes conflict, continue the conversation without looking up a destination for the rejected operation. An independently requested read can still ground either chat result. Only the creative result travels to the discussion writer as `develop_in_chat`.
+
+The result cannot create an action, approve a target, override a split work vote or change an existing revision grant. Existing reply handling owns pending instructions. Retain both votes for replay. Decisions without this format reproduce their original question set. Verify the writer frame against the admitted result and report dispatch separately from raw votes.
+
 ## J01.5 shared capability contract
 
 [Delivery and release gate](../Roadmaps/ROADMAP-jev-first-pi.md#j015-shared-capability-infrastructure) · **Required before J02.** This enforces the existing decision, tool and recovery contracts. J01 proved one operation across four origins. Reuse requires two different domain owners to run through the same infrastructure. Use Graph Connect and a **direct correction to a saved passage** through the existing document owner. Neither is a new job in the inventory.

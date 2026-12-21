@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Distinguish the requested reply from an action.** Capture both votes in the same World opening and check the actual route, reads, writer input and durable effects independently. Replay the [shared decision controls](../tests/test_jev_retrieval_contract.py) and [hosted discussion checks](../tests/test_plan_jev_harness.py). Contrast correcting an idea in chat with an explicit change to a saved original. An unwanted destination question fails even if nothing was written. A creative follow-up should get a concrete possibility. Asking what really happened requires evidence. Preserve intentional grounding and explicit requests for previews, drafts and changes. Score live decisions separately from controlled votes.
+
 **Correct the original from another page.** Exercise [ordinary Send and a retained choice](../tests/application_state/test_conversation_passage.py) through the World opening on Home, Build and Adventure before and during a session. Contrast an explicit save, a proposed revision, a separate creative question, dismissal and a changed source. Verify the exact saved paragraph after reload, replay and Undo. Controlled model decisions cover plumbing only. Score the direct and contextual cases with live decisions independently.
 
 **Keep conversation available when an operation fails to register.** [Inject a failing action check](../Docs/Design/DESIGN-world-conversation-cutover-inventory.md#c3--isolate-a-failed-action-registration) on Home, Build and Adventure with and without play. Ask for a creative idea. Require the same answer and saved replay without warnings, lookups or effects. Verify other actions remain available and the failed operation cannot be claimed.

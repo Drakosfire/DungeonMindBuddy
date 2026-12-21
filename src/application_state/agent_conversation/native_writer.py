@@ -346,8 +346,7 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
         frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
-        from .native_retrieval import NativeRetrievalSelectedV1
-        if any(type(event) is NativeRetrievalSelectedV1 and event.creative_response for event in execution.events):
+        if _creative_response(execution):
             frame["requested_result"] = "develop_in_chat"
         if "build_suggestion" in keys:
             from .build_reservation import BuildReservation
@@ -552,6 +551,10 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if _creative_response(execution):
+                keys.add("requested_result")
+                if not isinstance(work, dict) or work.get("requested_result") != "develop_in_chat":
+                    raise ValueError("World discussion result differs from the opening")
             if build_suggestion:
                 keys.add("build_suggestion")
             if isinstance(work, dict) and work.get("requested_work") == "write_current_page":
@@ -887,3 +890,9 @@ def _verify_request(execution, prefix, authorization, raw, body, frame, expected
             or t.canonical_sha256(expected) != authorization.frame_sha256):
         raise ValueError("Native writer evidence differs from its actual producing SDK request")
     validate_output_request(body,authorization.output_token_reserve)
+
+
+def _creative_response(execution):
+    from .native_retrieval import NativeRetrievalSelectedV1
+
+    return any(type(event) is NativeRetrievalSelectedV1 and event.creative_response for event in execution.events)

@@ -1036,6 +1036,13 @@ def test_world_result_narrows_actions_but_never_adds_one(version, origin):
     work, purpose = new.questions
     assert purpose.name == "requested_result" and set(purpose.options) == {
         "develop_in_chat", "answer_in_chat", "use_action"}
+    for parent, opening, other in ((prior, old, current), (current, new, prior)):
+        wire = json.dumps({"model": c.MODEL, "state": opening.state, "questions": {
+            q.name: {"type": "choice", "instructions": q.question, "criteria": dict(q.option_descriptions)}
+            for q in opening.questions}}).encode()
+        c.validate_wire_body(parent, wire)
+        with pytest.raises(ValueError, match="catalog"):
+            c.validate_wire_body(other, wire)
     for key in work.options:
         original = {"requested_work": ChoiceDecisionAnswer(selected=key, probabilities={key: 1.})}
         old_vote = result(answers=original)

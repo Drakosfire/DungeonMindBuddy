@@ -153,20 +153,31 @@ def first_requested_work(attempts):
             if (event["kind"] == "provider_call" and event.get("outcome") == "response_received"
                     and event.get("provider") == "typesafe"):
                 responses.add(event["provider_attempt_id"])
-            if event["kind"] != "context_snapshot" or event.get("snapshot_kind") != "provider_response":
+            if event["kind"] != "context_snapshot":
                 continue
             for material in event["materials"]:
                 prefix, _, identity = (material.get("item_id") or "").partition(":")
                 provider_attempt, separator, _ = identity.partition(":")
-                if prefix != "unvalidated-controller-decision" or not separator or provider_attempt not in responses:
+                pending = (prefix == "unvalidated-controller-decision" and separator
+                           and event.get("snapshot_kind") == "provider_response")
+                native = (prefix == "unvalidated-native-retrieval-result" and not separator
+                          and event.get("stage") == "after" and material.get("role") == "assistant"
+                          and material.get("state") == "model_context")
+                if not (pending or native) or provider_attempt not in responses:
                     continue
                 try:
-                    vote = json.loads(material["text"])["answers"]["requested_work"]
+                    answers = json.loads(material["text"])["answers"]
+                    vote = answers["requested_work"]
                 except (KeyError, TypeError, ValueError):
                     continue
                 if isinstance(vote, dict) and vote.get("kind") == "choice" and isinstance(vote.get("selected"), str):
+                    # Both are raw votes from this attempt. Neither proves an action was dispatched.
+                    result = answers.get("requested_result")
+                    purpose = {}
+                    if isinstance(result, dict) and result.get("kind") == "choice" and isinstance(result.get("selected"), str):
+                        purpose["requested_result"] = result["selected"]
                     return {
-                        "status": "observed", "requested_work": vote["selected"],
+                        "status": "observed", "requested_work": vote["selected"], **purpose,
                         "attempt": attempt["attempt"], "trace_sequence": event["sequence"],
                         "provider_attempt_id": provider_attempt,
                     }

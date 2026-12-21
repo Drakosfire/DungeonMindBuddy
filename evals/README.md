@@ -1,6 +1,6 @@
 # Lab and evaluation
 
-For question routing, compare paraphrases on the same saved document and verify the dispatched work identity and editor calls. See the [action catalog](plan-authoring-benchmark.md#action-catalog).
+For question routing, compare paraphrases on the same saved document and verify the dispatched work identity and editor calls. Record the raw work and result votes separately from the actual reply, reads and effects. A raw vote alone does not prove dispatch. See the [action catalog](plan-authoring-benchmark.md#action-catalog).
 
 This directory holds experiments, regression fixtures, and evaluation evidence.
 Start with the suite that owns the question you are testing.
