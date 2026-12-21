@@ -1528,6 +1528,7 @@
       "tests/test_conversation_opening.py",
       "tests/test_pi_graph_connect.py",
       "tests/test_roster_selection.py",
+      "tests/test_supplemental_run.py",
       "tests/test_supplemental_worlds.py",
       "tests/test_pi_capture_app.py",
       "tests/test_pi_world_loop.py",
