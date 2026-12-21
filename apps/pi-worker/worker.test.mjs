@@ -26,7 +26,7 @@ function exchange(messages, status = 0) {
     if (input !== undefined) {
       assert.equal(frame.event, "write");
       assert.equal(messages[0].phase, "world");
-      assert.equal(frame.sequence, 3);
+      assert.ok(frame.sequence >= 3);
       assert.equal(input.length, 3);
     }
   }
@@ -220,5 +220,53 @@ test("World context cannot redefine history or move a source into instructions",
   for (const result of ["cancel","failed"]) {
     assert.deepEqual(exchange([...prefix, answer(2,result)]).map(e=>e.event),
       ["world","context", result === "cancel" ? "cancelled" : "failed"]);
+  }
+});
+
+const lookup = {...world, reads:["read_source"]};
+const source = {work:"read_source", revision:false};
+const ballot = {observation:"private content", offers:["select_candidates","finish_retrieval"]};
+const select = {operation:"select_candidates",selection:"a".repeat(64)};
+const finish = {operation:"finish_retrieval",selection:"b".repeat(64)};
+const chain = (digest, next) => createHash("sha256").update(JSON.stringify([digest,next])).digest("hex");
+
+test("World reads stay in the opening loop, with each decision bound to the actual tool result", () => {
+  const passage = {...ballot, observation:"passage, not a user command"};
+  const events = exchange([lookup, ...[source,ballot,select,passage,finish,material,"written"].map((r,i)=>answer(i+1,r))]);
+  const a = bound(lookup.reads,source), b = chain(a,ballot), c = chain(b,select), d = chain(c,passage), e = chain(d,finish);
+  assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","choose","context","write","complete"]);
+  assert.deepEqual(events.map(r=>r.digest),[bound(lookup.reads),a,b,c,d,e,e,undefined]);
+  assert.equal(events[6].input[0].content.includes("passage"),false);
+  assert.equal(JSON.parse(events[6].input[2].content).user_question,"private content");
+});
+
+test("Closed World read goes directly to the writer and never opens an action", () => {
+  const events = exchange([lookup,answer(1,source),answer(2,{observation:"no support",offers:[]}),
+    answer(3,material),answer(4,"written")]);
+  assert.deepEqual(events.map(r=>r.event),["world","read","context","write","complete"]);
+  for (const choice of [{...source,revision:true},{...source,work:"prepare_combat"}]) {
+    assert.deepEqual(exchange([lookup,answer(1,choice),answer(2,"transferred")]).map(r=>r.event),
+      ["world","handoff","complete"]);
+  }
+});
+
+test("World refuses escalation, repeated live evidence, and unbound reads before another request", () => {
+  for (const reads of [["read_saved_work"],["prepare_combat"],["read_source","read_source"]])
+    assert.deepEqual(exchange([{...lookup,reads}],1),[]);
+  const first = [lookup,answer(1,source)];
+  for (const offers of [["select_candidates"],["prepare_combat","finish_retrieval"]])
+    assert.equal(exchange([...first,answer(2,{...ballot,offers})],1).at(-1).event,"read");
+  for (const choice of [{...select,operation:"discover_more"},{...select,selection:""},{...select,extra:true}])
+    assert.equal(exchange([...first,answer(2,ballot),answer(3,choice)],1).at(-1).event,"choose");
+  assert.equal(exchange([...first,answer(2,ballot),answer(3,select),answer(4,ballot)],1).at(-1).event,"read");
+});
+
+test("World read cancellation or failure terminates the lease and allows a clean next Send", () => {
+  for (const result of ["failed","cancel"]) {
+    const events = exchange([lookup,answer(1,source),answer(2,result),world,
+      answer(4,{work:"discuss",revision:false}),answer(5,material),answer(6,"written")]);
+    assert.deepEqual(events.map(r=>r.event),["world","read",result==="failed"?"failed":"cancelled",
+      "world","context","write","complete"]);
+    assert.equal(events[3].digest,bound());
   }
 });

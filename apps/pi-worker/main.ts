@@ -87,7 +87,8 @@ async function invoke(start: unknown) {
   const named = !!start && typeof start === "object" && "offer" in start;
   const chained = named && "nextOffer" in start;
   const world = !!start && typeof start === "object" && "menu" in start;
-  fields(start, "phase", "messages", ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
+  const registered = world && "reads" in start;
+  fields(start, "phase", "messages", ...(registered ? ["reads"] : []), ...(world ? ["menu"] : []), ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (start.phase !== "world" && start.phase !== "decide" && start.phase !== "write") throw Error();
   if (world !== (start.phase === "world") || (world && named)) throw Error();
   let phase = start.phase;
@@ -114,50 +115,112 @@ async function invoke(start: unknown) {
     createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
   if (world) {
-    // A decision is a provider result, not an invocation of a synthetic tool.
-    // Only the reply continues in this run. Transfer other work exactly once.
     const menu = start.menu;
     if (!Array.isArray(menu) || !menu.includes("discuss") || menu.some(k => typeof k !== "string" || !k)
         || new Set(menu).size !== menu.length) throw Error();
-    let selection: { work: string | null; revision: boolean } | undefined;
-    let finished = false;
-    let material: unknown;
-    const binding = () => digestOf([start.messages, menu, selection]);
-    await runAgentLoop(prompts, { messages: [] }, {
-      model,
-      prepareRequest: async () => {
-        if (selection) material = await ask("context", binding());
+    const reads = registered ? start.reads : [];
+    const supported = ["read_source", "read_saved_work", "read_saved_work_and_source",
+      "read_current_draft", "read_draft_and_source"];
+    if (!Array.isArray(reads) || new Set(reads).size !== reads.length ||
+        reads.some(k => !supported.includes(k) || !menu.includes(k))) throw Error();
+
+    const initial = (messages: unknown) => registered ? [messages, menu, reads] : [messages, menu];
+    let binding = "";
+    let stage: "opening" | "choose" | "reply" | "transfer" | "done" = "opening";
+    const seen = new Set<string>();
+    type Observation = {observation: string, offers: string[]};
+    function readTool(name: string): AgentTool {
+      return {
+        name, label: name, description: "Execute only the bound, authorized read batch.",
+        parameters: obj({}), replay: "never",
+        async execute() {
+          try {
+            const result = await ask("read", binding);
+            fields(result, "observation", "offers");
+            const {observation, offers} = result;
+            if (typeof observation !== "string" || !observation || !Array.isArray(offers)
+                || (offers.length && !offers.includes("finish_retrieval"))
+                || offers.some(k => !["discover_more", "select_candidates", "finish_retrieval"].includes(k))
+                || new Set(offers).size !== offers.length) throw Error();
+            // The host owns the durable read budget and closes an exhausted
+            // ballot with no offers. Never schedule the same live ballot twice.
+            const key = digestOf(result);
+            if (offers.length && seen.has(key)) throw Error();
+            seen.add(key);
+            return {content: [{type:"text", text:observation}], details: result};
+          } catch (error) {
+            controller.abort(error);
+            throw error;
+          }
+        },
+      };
+    }
+    let allowed: string[] = [];
+    await runAgentLoop(prompts, { messages: [], tools: reads.map(readTool) }, {
+      model, toolExecution: "sequential",
+      prepareNextTurn: async ({context, toolResults}) => {
+        allowed = [];
+        if (toolResults.length) {
+          const result = toolResults[0].details as Observation;
+          binding = digestOf([binding, result]);
+          allowed = result.offers;
+          stage = allowed.length ? "choose" : "reply";
+        }
+        const tools = allowed.filter(k => k !== "finish_retrieval").map(readTool);
+        return {context: {...context, tools}};
       },
-      // A synthetic decision completion must never enter the writer dialogue.
-      transformContext: async messages => messages.slice(0, prompts.length),
-      convertToLlm: messages => selection ? writerMessages(messages, material) : messages,
-      finishTurn: async ({message}) => {
-        if (message.stopReason !== "stop" || !selection) throw Error();
-        if (finished) return { action: "end" };
-        if (selection.work === "discuss" && !selection.revision) return { action: "continue" };
-        if (await ask("handoff", binding()) !== "transferred") throw Error();
-        finished = true;
-        return { action: "end" };
+      // Pi retains tool results. Only the admission-checked projection goes
+      // to the final provider. A source never becomes a speaker.
+      transformContext: async messages => messages.filter(m => m.role !== "system").slice(0, prompts.length),
+      convertToLlm: async messages => stage === "reply"
+        ? writerMessages(messages, await ask("context", binding)) : messages,
+      finishTurn: async ({message, toolResults}) => {
+        controller.signal.throwIfAborted();
+        if (message.stopReason === "toolUse") {
+          if (toolResults.length !== 1 || toolResults[0].isError || !toolResults[0].details) throw Error();
+          return {action: "continue"};
+        }
+        if (message.stopReason !== "stop" || toolResults.length) throw Error();
+        if (stage === "transfer") {
+          if (await ask("handoff", binding) !== "transferred") throw Error();
+          stage = "done";
+        }
+        if (stage === "done") return {action: "end"};
+        if (stage !== "reply") throw Error();
+        return {action: "continue"};
       },
     }, async () => {}, controller.signal, async (_, context) => {
-      if (finished) throw Error();
-      const dialogue = textEntries(context.messages);
-      if (!selection) {
-        const result = await ask("world", digestOf([dialogue, menu]));
+      let call: string | undefined;
+      if (stage === "opening") {
+        const opening = initial(textEntries(context.messages));
+        const result = await ask("world", digestOf(opening));
         fields(result, "work", "revision");
         const {work, revision} = result;
         if (typeof revision !== "boolean" || (work !== null && (typeof work !== "string" || !menu.includes(work))))
           throw Error();
-        selection = {work, revision};
-      } else {
-        if (await ask("write", binding(), dialogue) !== "written") throw Error();
-        finished = true;
-      }
+        binding = digestOf([...opening, {work, revision}]);
+        if (!revision && work && reads.includes(work)) call = work;
+        else stage = !revision && work === "discuss" ? "reply" : "transfer";
+      } else if (stage === "choose") {
+        const result = await ask("choose", binding);
+        fields(result, "operation", "selection");
+        const {operation, selection} = result;
+        if (typeof operation !== "string" || !allowed.includes(operation)
+            || typeof selection !== "string" || !/^[a-f0-9]{64}$/.test(selection)) throw Error();
+        binding = digestOf([binding, result]);
+        if (operation === "finish_retrieval") stage = "reply";
+        else call = operation;
+      } else if (stage === "reply") {
+        if (await ask("write", binding, textEntries(context.messages)) !== "written") throw Error();
+        stage = "done";
+      } else throw Error();
       const stream = createAssistantMessageEventStream();
-      stream.push({type: "done", reason: "stop", message: assistant([], "stop")});
+      const reason = call ? "toolUse" : "stop";
+      const message = assistant(call ? [{type:"toolCall", id:String(sequence), name:call, arguments:{}}] : [], reason);
+      stream.push({type:"done", reason, message});
       return stream;
     });
-    if (!finished) throw Error();
+    if ((stage as string) !== "done") throw Error();
     return;
   }
 
