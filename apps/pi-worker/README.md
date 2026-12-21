@@ -59,3 +59,21 @@ the sealed material from the native writer projection. Host grants, exact
 source access and citation checks still apply. No ballot or observation
 is an instruction or a grant. Actions, active revisions and previously
 authorized writer recovery keep their explicit owners.
+
+## Reviewing a read
+
+Only an open World source search can offer a review. A settled, reviewable
+batch must have read a page or session and have another candidate. The host
+skips mixed Rules batches and oversized observations. The same Pi loop can
+ask the configured reasoning model once through GenerationEngine, before
+streaming. The request includes projected records, dialogue and remaining
+labels. It carries no effects. The review can finish, suggest a clarification
+or name a missing fact. Only the third result enables another read tool.
+Jev still chooses from authorized candidates. The missing fact is untrusted
+advice. The review cannot enlarge a card-only scope or supply a citation.
+
+The attempt, request digest, response digest and last authorized event bind
+the review to this turn. The host renews the claim and rechecks World access.
+A malformed or stale response stops the lease. The final writer receives only
+the authorized projection and any bound clarification. A review never replaces
+the writer, and a recovered writer does not revisit the review.

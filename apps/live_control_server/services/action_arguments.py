@@ -7,7 +7,8 @@ from application_state.agent_conversation.source_writer_output import strict_jso
 from .build_jev_writer import MODEL
 
 
-async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate):
+async def resolve_arguments(action, state, *, instructions, schema, name, effort, validate,
+                            evidence=None):
     from generationengine import GenerationClient, TextRequest
     from generationengine.text_dispatch import TextDispatchGate
     from .plan_jev_writer import PlanWriterProvider
@@ -40,6 +41,8 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
         ):
             return False
         action.renew()
+        if evidence is not None:
+            evidence.admit(prepared)
         admitted = prepared
         return True
 
@@ -59,9 +62,12 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
                 usage=dict(status="unavailable"),
             )
             action.calls.append(call)
+        if evidence is not None:
+            evidence.record(event)
         return True
 
-    provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record))
+    options = evidence.options if evidence is not None else {}
+    provider = PlanWriterProvider(dispatch_gate=TextDispatchGate(authorize, record), **options)
     client = GenerationClient(text_providers={"openai": provider})
     started = perf_counter()
     try:
@@ -95,6 +101,8 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             ),
         )
         answer = strict_json(result.text)
+        if evidence is not None:
+            return evidence.accept(admitted, result.text, answer, call)
         data, fields = validate(answer)
         if action.observe:
             action.observe(

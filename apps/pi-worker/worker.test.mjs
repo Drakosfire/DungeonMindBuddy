@@ -282,3 +282,25 @@ test("World continuation stops on failure or cancellation before the next read",
     assert.equal(events[4].digest,bound());
   }
 });
+
+const review = {observation:'{"pages":["a bound excerpt"]}', offers:["read_source","clarify","finish"]};
+test("Pi consumes evidence review in the original source scope before writing", () => {
+  const first = [lookup,answer(1,source),answer(2,ballot),answer(3,select),answer(4,review)];
+  for (const vote of [{move:"finish",detail:""},{move:"clarify",detail:"Which harbor?"}]) {
+    assert.deepEqual(exchange([...first, answer(5,vote),answer(6,material),answer(7,"written")]).map(e=>e.event),
+      ["world","read","choose","read","review","context","write","complete"]);
+  }
+  const more = [...first, answer(5,{move:"read_source", detail:"What did the ferryman hear?"})];
+  const fresh = {...ballot, observation:"new authorized menu"};
+  const events = exchange([...more,answer(6,fresh),answer(7,finish),answer(8,material),answer(9,"written")]);
+  assert.deepEqual(events.map(r=>r.event), ["world","read","choose","read","review","read","choose",
+    "context","write","complete"]);
+  assert.equal(exchange([...more,answer(6,review)],1).at(-1).event,"read");
+  for (const invalid of [{move:"finish",detail:"x"},{move:"save",detail:"x"},
+      {move:"read_source",detail:""},{move:"clarify",detail:"q".repeat(321)}])
+    assert.equal(exchange([...first,answer(5,invalid)],1).at(-1).event,"review");
+  assert.equal(exchange([...first,answer(5,"cancel")]).at(-1).event,"cancelled");
+  const saved = {...world, menu:["discuss","read_saved_work"],reads:["read_saved_work"]};
+  assert.equal(exchange([saved, answer(1,{work:"read_saved_work",revision:false}), answer(2,review)],1)
+    .at(-1).event,"read");
+});

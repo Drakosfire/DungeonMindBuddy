@@ -562,6 +562,8 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
             keys = {"requested_work", "dialogue_reference"}
+            if _review_question(execution):
+                keys.add("unresolved_question")
             if build_suggestion:
                 keys.add("build_suggestion")
             if isinstance(work, dict) and work.get("requested_work") == "write_current_page":
