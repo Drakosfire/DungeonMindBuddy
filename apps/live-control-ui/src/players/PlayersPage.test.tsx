@@ -811,3 +811,18 @@ it("rejects fallback bytes from a different revision before parsing",async()=>{
     expect(spy).not.toHaveBeenCalled();
   }finally{spy.mockRestore();}
 });
+
+it('waits for the reading before offering a manual fallback spell',async()=>{
+  const {CharacterReader}=await import('./CharacterReader');
+  const service=await import('./api');
+  let release!:(value:null)=>void;
+  const pending=new Promise<null>(resolve=>{release=resolve;});
+  const mock=vi.spyOn(service,'readCharacter').mockReturnValue(pending);
+  try{
+    const record={...records[0],sheet:{...records[0].sheet,spellcasting:'Quiet Mist'}};
+    render(<CharacterReader world="test" catalog={data} record={record}/>);
+    expect(screen.queryByRole('button',{name:'Quiet Mist'})).toBeNull();
+    release(null);
+    expect(await screen.findByRole('button',{name:'Quiet Mist'})).toBeTruthy();
+  }finally{mock.mockRestore();}
+});
