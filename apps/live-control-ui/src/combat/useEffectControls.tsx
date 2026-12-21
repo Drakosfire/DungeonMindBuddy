@@ -1,4 +1,4 @@
-import {checkpoint,beginEffect,canEndDirectly,endEffect,expiredIds} from './effectResolution';
+import {checkpoint,beginEffect,canEndDirectly,endFromRow,endsOnlyTarget,endEffect,expiredIds} from './effectResolution';
 import {useRef,useState} from 'react';
 import type {AnyCombatDraft} from './ManualCombatTypes';
 import {EffectPanel} from './EffectPanel';
@@ -48,7 +48,7 @@ export function useEffectControls<D extends AnyCombatDraft>(
     if(!draft)return null;
     const actor=actorLabel(draft,id);
     const focus=active.find(a=>a.source_id===id&&a.concentration);
-    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||a.summon_ids.includes(id));
+    const related=active.filter(a=>(!a.stages&&a.source_id===id)||a.target_ids.includes(id)||(!a.target_ids.length&&a.summon_ids.includes(id)));
     const standard=draft.schema==='dmb_combat_encounter_draft_v1';
     const simple=standard?related.filter(item=>canEndDirectly(draft,item)):[];
     const items=related.filter(item=>!simple.includes(item));
@@ -58,18 +58,22 @@ export function useEffectControls<D extends AnyCombatDraft>(
     const label=(focus&&focus.name!=='Concentration'?focus.name:items.find(a=>a!==focus)?.name);
     const count=items.length;
     return <>
-      {standard&&[...items,...simple].map(item=><span key={item.id} className="combat-roster-condition">
+      {standard&&[...items,...simple].map(item=>{
+        const cast=active.some(child=>child.owner_id===item.id&&child.stages);
+        const all=cast||(item.source_id===id&&item.target_ids.length>1);
+        const local=endsOnlyTarget(item,id)||item.stages;
+        return <span key={item.id} className="combat-roster-condition">
         <button type="button" className="combat-effect-name" disabled={disabled} aria-haspopup="dialog"
           title={[item.name,...item.instructions.map(trigger)].join(' · ')}
-          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}</button>
-        <button type="button" disabled={disabled} aria-label={'End '+item.name+(item.target_ids.length>1?' for all targets from ':' for ')+actor}
-          title={(item.target_ids.length>1?'End for all targets. ':'')+consequence(draft,item.id)}
+          onClick={e=>open({source:id,anchor:e.currentTarget})}>{items.includes(item)?'◇ ':''}{item.name}{cast&&item.target_ids.length===0&&related.some(child=>child.owner_id===item.id&&child.name===item.name)?' (cast)':''}</button>
+        <button type="button" disabled={disabled} aria-label={'End '+item.name+(all?' for all targets from ':' for ')+actor}
+          title={local?'End only for '+actor:(all?'End for all targets. ':'')+consequence(draft,item.id)}
           onClick={()=>{
             try {
-              if(write(draft,endEffect(draft,item.id)))warn('');
+              if(write(draft,endFromRow(draft,item.id,id)))warn('');
             } catch(e){warn(String(e));}
           }}>×</button>
-      </span>)}
+      </span>})}
       <button type="button" className="combat-effect-chip" disabled={disabled} aria-haspopup="dialog"
         aria-label={'Effects for '+actor} aria-description={conditions.join(', ')} title={standard?'Add condition':title||'Add ongoing effect'}
         onClick={e=>open({source:id,anchor:e.currentTarget,editor:standard?{}:undefined})}>
