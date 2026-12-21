@@ -391,12 +391,23 @@ def test_stopped_campaign_requires_selected_writer_input(tmp_path):
         markdown="passage",
     )
     frame = dict(
-        related_authored_pages=dict(pages=[dict(title="title", markdown="passage")])
+        related_authored_pages=dict(
+            pages=[dict(read_id="page0", title="title", markdown="passage")]
+        )
     )
     assert m.reads([choice, read], record, frame) == {"r": page}
     with pytest.raises(ValueError):
         m.reads([dict(choice, selected_handles=[]), read], record, frame)
     with pytest.raises(ValueError):
         m.reads([choice, read], record, dict(related_authored_pages=dict(pages=[])))
+    swapped = [
+        dict(read_id=k, title="title", markdown="passage") for k in ("page1", "page0")
+    ]
+    with pytest.raises(ValueError):
+        m.reads(
+            [choice, read, dict(read, read_id="second")],
+            record,
+            dict(related_authored_pages=dict(pages=swapped)),
+        )
     with pytest.raises(ValueError):
         m.audit(tmp_path)

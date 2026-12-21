@@ -44,13 +44,15 @@ def reads(events, record, frame):
             and event["read_id"] not in found
         )
         found[event["read_id"]] = page
-    expected = Counter(
-        (p["title"], record["source_text"][p["title"]]) for p in found.values()
-    )
-    actual = Counter(
-        (p["title"], p["markdown"]) for p in frame["related_authored_pages"]["pages"]
-    )
-    require(actual == expected)
+    expected = [
+        dict(
+            read_id=f"page{i}",
+            title=p["title"],
+            markdown=record["source_text"][p["title"]],
+        )
+        for i, p in enumerate(found.values())
+    ]
+    require(frame["related_authored_pages"]["pages"] == expected)
     return found
 
 
