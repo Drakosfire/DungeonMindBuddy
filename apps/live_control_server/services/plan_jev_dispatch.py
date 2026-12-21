@@ -816,9 +816,11 @@ class PlanJevDispatch:
                     # Retain the raw vote in the receipt. For work with no read, use
                     # the admitted action (a split effect vote stays in discussion).
                     from application_state.agent_conversation.surface_action_catalog import opening_choice
-                    self.world_work = (result.answers["requested_work"].selected
-                                       if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin
-                                       else opening_choice(event))
+                    if event.operation != "finish_retrieval" or event.draft_origin or event.saved_origin:
+                        self.world_work = result.answers["requested_work"].selected
+                    else:
+                        # A preview without a registered proposal stays in chat.
+                        self.world_work = opening_choice(event) or "discuss"
                 self.selection = selected_fields["requested_work"] if placement else selected
                 return self.selection
 

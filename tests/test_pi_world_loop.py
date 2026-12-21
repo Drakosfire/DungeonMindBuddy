@@ -145,11 +145,56 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
     assert run(None, AsyncMock(return_value="committed")) == "committed"
 
 
+def _world_turn(work):
+    from types import SimpleNamespace
+
+    adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
+    opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
+                              selection_event=object(), world_work=work,
+                              world_menu=lambda: ("discuss", "read_source"))
+    rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
+    driver = Mock(prepare_rounds=Mock(return_value=rounds))
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
+    writer = AsyncMock(return_value="saved")
+
+    def send():
+        return asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=(), write=writer, transport=None))
+
+    return send, rounds, writer
+
+
+@pytest.mark.parametrize("work", ["discuss", "read_source"])
+def test_world_lost_terminal_keeps_only_completed_work(workers, monkeypatch, work):
+    pi.prestart_worker()
+    exchange = workers[0].exchange
+
+    def lose_terminal(payload, expected, digest=None):
+        event = exchange(payload, expected, digest)
+        if event == "complete":
+            raise pi.PiUnavailable("lost terminal")
+        return event
+
+    monkeypatch.setattr(workers[0], "exchange", lose_terminal)
+    send, rounds, writer = _world_turn(work)
+    if work == "discuss":
+        assert send() == "saved"
+        writer.assert_awaited_once()
+    else:
+        with pytest.raises(pi.PiUnavailable, match="lost terminal"):
+            send()
+        rounds.apply.assert_not_called()
+        writer.assert_not_called()
+    rounds.decide.assert_awaited_once()
+    assert pi._IDLE.empty()
+    follow_up, _, next_writer = _world_turn("discuss")
+    assert follow_up() == "saved"
+    next_writer.assert_awaited_once()
+    assert len(workers) == 2
+
+
 @pytest.mark.parametrize("corrupt", ["duplicate_opening", "wrong_handoff", "unbound_writer"])
 def test_world_worker_must_advance_once_before_writer(workers, monkeypatch, corrupt):
     """Corrupt the actual second frame before the host can authorize another dispatch."""
-    from types import SimpleNamespace
-
     seen = []
     recv = pi.socket.socket.recv
 
@@ -167,15 +212,9 @@ def test_world_worker_must_advance_once_before_writer(workers, monkeypatch, corr
         return frame
 
     monkeypatch.setattr(pi.socket.socket, "recv", replace_request)
-    adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
-    opening = SimpleNamespace(parent=SimpleNamespace(world_opening_version="v4"),
-                              selection_event=object(), world_work="discuss",
-                              world_menu=lambda: ("discuss", "read_source"))
-    rounds = SimpleNamespace(current=opening, decide=AsyncMock(), apply=Mock(), close=AsyncMock())
-    driver = Mock(prepare_rounds=Mock(return_value=rounds))
-    writer = AsyncMock()
+    send, rounds, writer = _world_turn("discuss")
     with pytest.raises(pi.PiUnavailable):
-        asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=(), write=writer, transport=None))
+        send()
     rounds.decide.assert_awaited_once()
     rounds.apply.assert_not_called()
     writer.assert_not_called()

@@ -389,6 +389,25 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
         saved_origin=origin, saved_markdown=markdown)
 
 
+def test_world_discussion_preview_without_proposal(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    from application_state.engine import connect
+    from apps.live_control_server.services import pi_world_loop
+
+    markdown = "<!-- dmb-playable-element:v1 kind=scene id=scene:bell -->\n## Bell\nTwo guards."
+    origin = dict(work=dict(kind="plan", object_id="private-plan", expected_revision=8,
+                            expected_revision_n=5, expected_content_sha256=sha256(markdown.encode()).hexdigest()),
+                  playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"),
+                  scene_saved=True)
+    monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("Preview left discussion"))
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "direct", request,
+        saved_origin=origin, saved_markdown=markdown, draft_choice="preview_prepare_combat",
+        message_override="What might this fight look like?",
+        writer_segments=[dict(kind="discussion", text="Two guards could take turns watching the bell.")])
+    with connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM combat.scene_roster_receipt").fetchone() == (0,)
+
+
 def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, stale, decisions, forbidden):
     from types import SimpleNamespace as Record
     from unittest.mock import Mock
@@ -990,7 +1009,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
-                assert "editable_chat_drafts" in choices
+                assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
