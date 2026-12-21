@@ -104,3 +104,12 @@
 }
 .pc a.pc-gold{background:var(--gold);color:#211910;padding:8px 12px;border-radius:6px;font-weight:600;text-decoration:none}
 .pc a.pc-gold:hover{text-decoration:underline}
+
+.pc.combat-player{padding:0;min-width:0;container-type:inline-size}
+@container (max-width:680px){
+  .combat-player .pc-columns{display:block}
+  .combat-player .pc-columns>div+div{border:0;padding:0}
+  .combat-player .pc-paper .pc-emblem{display:none}
+  .combat-player .pc-paper strong{font-size:18px}
+  .combat-player .pc-abilities{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
