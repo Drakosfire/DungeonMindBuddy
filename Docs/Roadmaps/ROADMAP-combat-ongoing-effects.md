@@ -4,7 +4,7 @@
 
 **Shipped December 19 · updated December 20, 2026** · [Concentration #7680](https://github.com/Drakosfire/DungeonMindBuddy/issues/7680) and [recurring effects #7684](https://github.com/Drakosfire/DungeonMindBuddy/issues/7684) share one encounter lifecycle. [Rules Lawyer](ROADMAP-global-rules-lawyer.md) is parked.
 
-**Next** · [Mechanical time delivery goal](#mechanical-time-delivery-goal) · proposed, implementation paused.
+**Mechanical time** · [Delivery evidence](#mechanical-time-verification)
 
 ## At the table
 
@@ -47,15 +47,15 @@ The GM enters DCs and dice totals. For damage tracked outside the standard HP co
 
 [Individual removal](https://github.com/Drakosfire/DungeonMindBuddy/pull/8142), [simple effect ending](https://github.com/Drakosfire/DungeonMindBuddy/pull/8149), [condition-first entry](https://github.com/Drakosfire/DungeonMindBuddy/pull/8156), [row targeting](https://github.com/Drakosfire/DungeonMindBuddy/pull/8161) and [turn holds](https://github.com/Drakosfire/DungeonMindBuddy/pull/8165) extend the initial release.
 
-After [activation of 32e0ff302849](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50681994531), a signed-in disposable standard encounter held Iris in round 1 through dismissal and reload. Failure allowed one advance without a duplicate save. Round 2 prompted again and success cleared Stunned. This exercised an end save. Backdating a missed start remains proposed. See the [surface baseline](ROADMAP-combat.md#shipped-baseline) for the subsequent serving commit.
+After [activation of 32e0ff302849](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50681994531), a signed-in disposable standard encounter held Iris in round 1 through dismissal and reload. Failure allowed one advance without a duplicate save. Round 2 prompted again and success cleared Stunned. This exercised an end save. That release did not yet support backdating. See the [surface baseline](ROADMAP-combat.md#shipped-baseline) for the subsequent serving commit.
 
 ## Mechanical time delivery goal
 
-**Proposed · 20 December 2026 · implementation paused.** The shipped lifecycle above remains the baseline. Follow the [mechanical tick and subscription design](../Design/DESIGN-mechanical-fictional-time.md).
+**December 20, 2026 · approved scope includes GM-only projection.** The shipped lifecycle above remains the baseline. Follow the [mechanical tick and subscription design](../Design/DESIGN-mechanical-fictional-time.md).
 
 **Goal** — Deliver Combat as the first consumer of fictional mechanical time. A GM can apply an effect now or correct when it began, see the first due check, resolve each obligation exactly once and recover the resulting relationship in World history. Keep normal play local and fast, with no dependency on graph availability or model calls.
 
-Deliver serially from Buddy main. Each slice follows its merged predecessor. Keep runtime activation behind compatibility checks until the integrated release.
+The following slices were delivered serially. The GM deferred permanent graph publication to a separate migration.
 
 | Slice | Outcome and proof |
 | --- | --- |
@@ -67,3 +67,16 @@ Deliver serially from Buddy main. Each slice follows its merged predecessor. Kee
 | MT6 · Release | Compare baseline and candidate on identical fixtures. Verify signed-in disposable encounters and World history on the reviewed deployment. Record release and recovery evidence here |
 
 **Acceptance** — Measure input to visible feedback across 100 warmed actions on a documented device with 24 actors and 50 active effects. Proposed p95 budget is 100 ms for Add, Next and resolving one check. Report history preview separately for three missed rounds. Verify zero blocking network, model or graph calls with projection unavailable. Save conflicts must remain visible. Use focused contract, persistence and UI checks plus independent review of each executable PR. No live campaign edits, automatic Rules Ingestion execution or deployment under this planning change.
+
+## Mechanical time verification
+
+[Contracts #8175](https://github.com/Drakosfire/DungeonMindBuddy/pull/8175) → [Recovery #8176](https://github.com/Drakosfire/DungeonMindBuddy/pull/8176) → [Progression #8178](https://github.com/Drakosfire/DungeonMindBuddy/pull/8178) → [Editor #8180](https://github.com/Drakosfire/DungeonMindBuddy/pull/8180) → [Saved projection #8181](https://github.com/Drakosfire/DungeonMindBuddy/pull/8181) → [Serving release #8183](https://github.com/Drakosfire/DungeonMindBuddy/pull/8183).
+
+- **Compatibility.** Existing saves retain pending prompts and queued flags. History begins with recorded boundaries. A fresh Play run clears execution history. The previous reader cannot load new fields, so use forward recovery after activation. No database migration.
+- **Scope.** The editor starts at Now or an actual recorded turn start. Linked summons, parent effects and concentration require present-time adjudication. Historical successful checks and elapsed durations close intervals without replaying actions. GM-only history joins saved intervals to verified current World creatures on demand. Unbound or stale participants stay local. Prior sessions keep their existing anchors. Permanent graph publication awaits a separate domain migration.
+- **Release tests.** 84 focused Python cases and 156 frontend cases passed on the serving candidate, along with both TypeScript projects. The hosted fixture exercises standalone and Run owner denial, retry, mixed bindings and changed mapping rejection. The UI test checks the interval immediately before and at escape.
+- **Performance.** Local headless Chromium 153.0.8010.12 on Ryzen 9 9950X, 1440 × 900, 24 actors, 49 background effects and one measured effect. Compared 0954445e2523 and the reviewed MT5 sources. Ten warmups then 100 samples per operation, from local action through mounted React row controls to the next frame. Add, Next and successful save each measured 16.8 ms p95 on both builds. Candidate three-round preview also measured 16.8 ms. Zero network requests during measurement. This isolates local feedback and excludes server save time and full page navigation.
+
+- **Signed-in Combat.** [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50710649045) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50710939354) served eb76f9af3c90. In a disposable encounter, Iris advanced from round 2 to 5. Grappled defaulted to Iris and previewed the next matching start. Choosing round 3 showed three missed checks, two earlier and one due now. At 390 × 844, **Assume still active** left the current save blocking Next through reload at revision 25. Success cleared Grappled and unlocked Next at revision 26.
+- **Hosted history.** The first signed-in check exposed a client transport rejection before the GM read reached the server. [Transport fix #8184](https://github.com/Drakosfire/DungeonMindBuddy/pull/8184) and [serving fix #8185](https://github.com/Drakosfire/DungeonMindBuddy/pull/8185) cover the hosted read paths. Five focused client tests passed after reproducing the failure.
+- **Production verification.** [Corrected image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50711877215) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855) served 569174ac1399. Public readiness and signed-out authentication passed. After reopening the disposable encounter, Effects showed zero active and Next was enabled. World history read saved revision 26 and showed one interval without matching World links, encounter only. Linked projections were verified with fixtures. No live campaign was edited.

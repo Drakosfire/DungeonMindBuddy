@@ -1,8 +1,16 @@
 # Mechanical ticks in fictional time
 
-**Proposed · 20 December 2026** · [Combat delivery goal](../Roadmaps/ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal)
+**Design and implementation notes · 20 December 2026** · [Combat delivery goal](../Roadmaps/ROADMAP-combat-ongoing-effects.md#mechanical-time-delivery-goal)
 
 A GM should see exactly when the first check will happen before adding an effect. A routine Add takes one click after entering the name. Correcting the past takes one extra disclosure. Advancing a turn never waits for graph retrieval, AI or a rules service.
+
+## Release scope
+
+The GM selected a read-only World projection for this release. The later publication design below remains deferred. The immutable revision 2 descriptor continues to govern existing Worlds. Buddy checks the revision 3 projection descriptor independently. It never submits a revision 3 write against a revision 2 parent.
+
+Combat stores the stream ID once and uses append order for position, the recorded boundary UUID for tick identity and the immutable instruction index for step identity. A decision key within that stream uses the lifetime, instruction, tick index and actor. A historical stop immediately after an earlier decision is separate from the later recording tick. Timeline positions in the projection are one-based. Saved revisions retain existing permission checks. No separate graph publication queue runs.
+
+The first editor supports required checks, acknowledgements and passive labels. Additional response modes, independent per-recipient termination, arbitrary mid-turn insertion and external rules execution remain design extensions. A GM can export history and explicitly restart recording near storage limits. That preserves current effects and required decisions and starts a new history window.
 
 ## Where time lives
 
