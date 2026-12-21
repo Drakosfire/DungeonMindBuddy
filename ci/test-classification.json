@@ -28,6 +28,7 @@
       "tests/test_think_with_me_worker.py",
       "tests/test_pi_capture.py",
       "tests/test_twm_c3.py",
+      "tests/test_twm_pi_pair.py",
       "tests/test_twm_veto.py",
       "tests/test_twm_reload.py",
       "tests/test_twm_interruption.py",

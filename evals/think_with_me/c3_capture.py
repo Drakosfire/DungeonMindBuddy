@@ -287,6 +287,11 @@ def observe(session, dest, history, request, answer, turn, visible, trace):
     rows = attempt_rows(world, thread, key)
     immutable_save(dest, "attempt-rows", rows)
     immutable_save(dest, "draft-exchanges", mount.drafts)
+    if getattr(mount, "pi_options", None) is not None:
+        from . import pi_capture
+
+        summary = pi_capture.verify(dest, request, turn, trace, **mount.pi_options)
+        immutable_save(dest, "pi-verified", summary)
     if turn["lifecycle_status"] == "interrupted":
         from .interrupted import projection, verify, world_history
 
