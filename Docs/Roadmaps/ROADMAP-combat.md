@@ -260,6 +260,16 @@ definition is curated from the PHB. The SRD replay remains offline.
 The original reconstruction capstone covers Sleep, Mira and compound
 retrieval. It remains deferred pending the original acceptance decisions.
 
+### SL10 · Reconstruct the original SRD consumer evidence offline
+
+Use the [discovery record](https://github.com/Drakosfire/RulesIngestion/blob/53a2b036a5d5c3adf098dd4d3cfed3d331d5bbc3/evals/semantic_lifting/srd_effects/PRIOR-WORK.md)
+and [registered scope](https://github.com/Drakosfire/DungeonOverMind/pull/208).
+Preserve 14 Sleep outcomes, replay four Mira cases and extension controls,
+trace 97 compound premises across 19 questions and check 22 distinct spell
+requirements. Keep source access, inferred relationships, handwritten policy
+and caller state separate. Record failures and replay without model calls.
+No graph admission, production changes or original Goal 3 promotion.
+
 ### SL9a · Extraction smoke complete
 
 [Masked review and receipts](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL9a-results.md)
