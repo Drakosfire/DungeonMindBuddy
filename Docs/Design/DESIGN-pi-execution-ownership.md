@@ -38,7 +38,7 @@ Apply the same rules to local operator exercise of the personal host.
 
 ## Slice 8 entry audit
 
-Compared main `3d9c1b20eef` with the latest [successful deployment record](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50879236342)
+Compared main `3d9c1b20eef` with the standalone [successful deployment record](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50879236342)
 targeting `0470fc34831`. The workflow revision is distinct from its target.
 Both targets select the World runtime before work-bound defaults, but the bridge
 and worker differ. This source audit cannot certify the currently serving image.
@@ -226,3 +226,7 @@ tool selection, denied reads, worker recovery, unavailable capabilities,
 draft access, passage execution and revocation during roster selection.
 No model quality judgment or production claim follows from those checks.
 The existing worker and World UI checks own protocol and browser regressions.
+
+The standalone deployment above was followed by combined publish and
+activate runs. The [Slice 8 handoff](../Reports/REPORT-conversation-slice-eight.md)
+records the later verified serving parent and reviewed candidate.
