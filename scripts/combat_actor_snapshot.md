@@ -23,3 +23,13 @@ record, ruleset and review before using a projection.
 
 Only settled current snapshots are supported. No clock reconstruction,
 character eligibility, spatial tests, or automatic reading of free text.
+
+## Interaction projection
+
+Use combat_interactions.interaction_snapshot for current settled snapshots.
+The separate context binds to both record and review. Supply reviewed
+condition identities by row position and comparable potency only where
+known. An explicit cast order can settle a true tie. Never use the order
+of entering effects as the fictional cast order. A legacy effect without
+an interval has no known start. Current active membership owns expiry.
+No reconstruction of historical rosters, text interpretation or writes.
