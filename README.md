@@ -57,15 +57,12 @@ dotenv files, starting services or connecting to PostgreSQL. Missing prerequisit
 exit nonzero. A known listener or unverified database needs separate confirmation
 before using that resource for exact-revision verification.
 
-Use Python 3.13, uv, and Node 22.23.0. Build the [Pi worker](apps/pi-worker/README.md)
-before starting the server or running World conversation tests. Rebuild when
-its source or lockfile changes.
-
-```sh
-uv sync --locked
-npm --prefix apps/pi-worker ci --ignore-scripts
-npm --prefix apps/pi-worker run build
-```
+Use Python 3.13, uv, and Node 22.23.0. Run \`./run setup\` to install the
+locked Buddy Python and frontend dependencies and build the
+[Pi worker](apps/pi-worker/README.md). Pass \`--offline\` to use only cached
+Python and npm dependencies. Run setup again after dependency or Pi worker
+changes. The setup command shares the checkout's launcher lock with \`./run\`
+and does not start services or prepare a database.
 
 Set up a local DungeonMindServer checkout beside Buddy, or point
 `DUNGEONMIND_SERVER_ROOT` at it. The server has its own dependencies and
