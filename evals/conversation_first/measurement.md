@@ -33,3 +33,18 @@ path of the control interpreter. Use --check before release. The frozen evaluato
 is 07a9e3de6b23. Both workers and the supplemental build are constructed again
 for the one admitted dispatch. Keep prior runs separate. Report measured overhead
 without treating timing as a release decision.
+
+## Slice 8
+
+The shared dependency lock permits one interpreter. Use the registered Buddy and
+OverMind commits, Node 22.23.0, and the pinned Core checkout. See the
+[local experiment guide](../../Docs/Guides/GUIDE-world-experiment.md).
+Supply --migrations with its root. Check-only mode uses fresh templates
+without the provider settings file. No prior dump directory is required.
+The separate voice proof must close first and does not count toward 99.
+
+Use the unchanged default on both sides. Only Slice 8 installs version-only
+observation. Check one execution per original candidate Send, including
+the supplemental groups. Replay joins the provider body hashes and ordered
+authorizations with the independent Pi capture and context trace. A missing
+observation is an evidence failure. Never retry an interrupted run.
