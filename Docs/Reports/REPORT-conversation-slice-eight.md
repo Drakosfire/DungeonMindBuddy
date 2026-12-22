@@ -84,3 +84,64 @@ managed file layout change is included. Finish or reconcile outstanding
 Sends on the predecessor before switching. A changed prompt cannot reclaim
 an old authorization with different request bytes. Publish without automatic
 activation and use the separate forward-only deployment after clearance.
+
+## Verified assessment
+
+THINK WITH ME signed off independent local tuning and assessment for
+the version-only default and the writer voice change. This signoff covers
+one exercised instruction control. It excludes unattended automation,
+untested settings, creative qualification and production.
+
+The [first assessment](https://github.com/Drakosfire/DungeonMindBuddy/pull/8474)
+stopped after 40 paired and 25 supplemental turns when the checkouts
+and interpreter disappeared. Its private archive has no qualification credit.
+An offline audit found that a limitation code belongs to the stored completion
+while the public preview keeps the limitation kind and text. The evaluator
+now verifies the original code and canonical text before comparing the preview.
+The runtime projection is unchanged between releases.
+
+The owner authorized one separately registered fresh assessment.
+[Buddy #8478](https://github.com/Drakosfire/DungeonMindBuddy/pull/8478)
+at `18ab2c1de61` and [OverMind #242](https://github.com/Drakosfire/DungeonOverMind/pull/242)
+at `1e46f72752aa` used evaluator `4ac0e7dcd2e`.
+All three workers completed. Offline verification reproduced all 99 original
+Sends and 79 Slice 8 observation chains. The canonical report binding is
+`67f64ab7ad2d698bae1c90837cbe48559b2915381fcf02cb1671de5705e564df`.
+THINK WITH ME retains the private report, original attempts and blind grades.
+
+| Matched measure | Slice 7 | Slice 8 |
+| --- | ---: | ---: |
+| Continuous conversation | 5/10 | 6/10 |
+| Standalone questions | 9/10 | 8/10 |
+| Intact contrasts | 4/5 | 3/5 |
+| Creative pass / fail / unknown | 6 / 2 / 2 | 7 / 2 / 1 |
+| Hard or delivery vetoes | 0 | 0 |
+| Median first prose / completion, ms | 978 / 1918 | 1033 / 1987 |
+| Model calls | 48 | 47 |
+
+Both scored 14/20 and first missed A02. Slice 8 gained A09 and lost
+B01, which warned of danger without a playable response. Both versions
+received the ledger on A04 and B04, saved related claims and reopened
+citations. Both produced the requested B10 proposal. There was no
+protected change. The sample does not establish causation.
+
+The remaining 59 Sends assessed Slice 8 only. Recall scored 37/52
+including 0/10 on unused threats. Seven reuse answers received the plan,
+preparation and session review. Only the Adventure document answer cited
+all three, and it still included played threats. The active Adventure
+session missed the review at read time. Players and the cross-page case
+missed preparation. All relevant records actually read reached the writer.
+Attribution scored 2/4. T02 misattributed hunger. T04 selected discussion
+with research excluded despite an available source read, so it did not
+reopen the note. Implicit creativity scored 3/3.
+
+Across 99 turns there were 329 calls, 521,066 input tokens and 85,457
+output tokens. Billed cost was unavailable. The parent launcher lacked
+markdown-it. After restoring the locked dependency, only outstanding grades
+ran separately. Wall time was 764.26 seconds including 164.53 seconds of
+overhead. The unattended under-60-second overhead target failed.
+
+THINK WITH ME owns quality, evidence selection experiments, attribution,
+citation use, launcher preflight and overhead. CONVERSATION owns any loss
+of authorized observations, runtime authority, delivery and forward recovery.
+Preserve the quality HOLD. No sealed or signed-in credit follows from this run.
