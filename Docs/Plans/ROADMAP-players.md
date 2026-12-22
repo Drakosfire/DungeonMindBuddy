@@ -7,6 +7,15 @@ sheet without opening its PDF. Adding a player starts with a PDF. Updating
 a character starts from that character. Neither action publishes an extraction
 until the GM reviews and saves it.
 
+## SL11 · Reconstruct casting sources offline
+
+Use Mira and Sleep to distinguish list eligibility, book membership,
+class preparation and a separate always-prepared feat grant. Reuse
+[SL10 source bindings](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL10-results.md).
+Require both source-specific DCs, independent rejection of invalid
+preparation and abstention on lost evidence. No new inference, named
+spell exceptions, live sheet edits, resource spending or promotion.
+
 ## Surface contract
 
 Use the compact app navigation between Ingest and Combat Tracker. Show
