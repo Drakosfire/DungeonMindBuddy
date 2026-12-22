@@ -177,3 +177,9 @@ the private review_budget event reports remaining allowances and the first
 exhausted limit. Join first_read and review events to count actual work.
 Keep earlier refusals and stages that never ran separate from exhausted
 budgets. An unused setting is not evidence of a successful contrast.
+
+When calls=0 or reads=1 the first accepted tool call records its budget
+stop before source preparation. That event establishes the limit only.
+Verify the selection, authorization, actual read outcome and final writer
+input separately. A stop alone proves neither a successful read nor the
+eligibility of another review.
