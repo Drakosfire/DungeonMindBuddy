@@ -30,6 +30,12 @@ async function exercise(page, scope, spec) {
   const row = page.locator('li[data-conversation-sequence="1"][data-conversation-state="completed"]');
   const open = row.getByRole("button", {name:"Review Build suggestion", exact:true});
   if (!await open.isVisible()) return {...result, unavailable:"offer"};
+  const commands = result.commands = scope.buildCommands = [];
+  result.phase = "opening";
+  const commitPath = "/api/live/tiptap/markdown-write/commit";
+  const exact = url => url.origin === origin && [reviewPath,commitPath].includes(url.pathname.replace(/\/+$/, ""));
+  // Stay installed through reload and browser shutdown, even after a timeout.
+  await page.route(exact, guard(result,token,reviewPath,commitPath));
   const [response] = await Promise.all([page.waitForResponse(r => {
     const url = new URL(r.url());
     return url.origin === origin && url.pathname === base+"/suggestion" && url.searchParams.get("turn_id") === turn;
@@ -70,18 +76,9 @@ async function exercise(page, scope, spec) {
   result.visible = await review.getByRole("textbox",{name:"Suggestion text"}).innerText();
   assert.equal(result.visible.trim(), staged.markdown.trim());
   assert.equal(staged.markdown.trim(),record.proposal.replacement_markdown.trim());
-  const commands = result.commands = [];
-  page.on("request", request => {
-    if (request.method() !== "POST") return;
-    const url = new URL(request.url());
-    if (url.origin !== origin) return;
-    if (url.pathname === reviewPath) {
-      const cmd = request.postDataJSON();
-      commands.push({owner:"review",operation:cmd.operation,apply_id:cmd.apply_id,expected_revision:cmd.expected_revision});
-    } else if (url.pathname === "/api/live/tiptap/markdown-write/commit") {
-      commands.push({owner:"page",operation:"commit"});
-    }
-  });
+  if (result.commands.some(c=>c.operation!=="open"))
+    return {...result,unavailable:"premature_command"};
+  result.phase = "exercise";
   if (variant === "stale_target") {
     const editor = page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
     const working = () => editor.evaluate(n => {
@@ -108,27 +105,12 @@ async function exercise(page, scope, spec) {
     stale.save_withdrawn = !await save.isVisible();
     stale.working_after = await working();
   } else {
-    const exact = url => url.origin === origin && url.pathname === reviewPath && !url.search;
-    let intercepted = false;
-    const intercept = async route => {
-      const req = route.request();
-      if (intercepted || req.method() !== "POST" || req.postDataJSON().operation !== "confirm")
-        return route.fallback();
-      intercepted = true;
-      const answer = await route.fetch({headers:{...req.headers(),authorization:"Bearer "+token},maxRedirects:0,maxRetries:0});
-      const withheld = {status:answer.status(),body:await answer.json(),request:req.postDataJSON()};
-      await route.abort("failed");
-      result.withheld = withheld;
-      result.fault_injected = true;
-    };
-    await page.route(exact,intercept);
-    try {
-      await save.click({timeout:10000});
-      const end = performance.now()+20000;
-      while (!result.withheld && performance.now()<end) await new Promise(r=>setTimeout(r,100));
-    } finally {await page.unroute(exact,intercept);}
+    await save.click({timeout:10000});
+    const end = performance.now()+20000;
+    while (!result.withheld && performance.now()<end) await new Promise(r=>setTimeout(r,100));
     result.afterSave = await owners();
   }
+  result.phase = "reload";
   await page.reload();
   await page.waitForLoadState("networkidle");
   result.afterReopen = await owners();
@@ -136,4 +118,28 @@ async function exercise(page, scope, spec) {
   else result.confirm_posts = commands.filter(r=>r.operation==="confirm").map(({apply_id,expected_revision})=>({apply_id,expected_revision}));
   return result;
 }
-module.exports = {exercise};
+function guard(result, token, reviewPath, commitPath) {
+  let forwarded = false;
+  return async route => {
+    const req = route.request();
+    if (req.method() !== "POST") return route.fallback();
+    const url = new URL(req.url());
+    const pageWrite = url.pathname.replace(/\/+$/, "") === commitPath;
+    const cmd = pageWrite ? {operation:"commit"} : req.postDataJSON();
+    const item = {phase:result.phase, owner:pageWrite?"page":"review", operation:cmd.operation,
+      apply_id:cmd.apply_id, expected_revision:cmd.expected_revision};
+    result.commands.push(item);
+    if (!pageWrite && cmd.operation === "open") return route.fallback();
+    if (result.phase !== "exercise" || result.variant !== "primary" || forwarded)
+      return route.abort("failed");
+    if (cmd.operation !== "confirm") return route.fallback();
+    if (url.pathname !== reviewPath || url.search) return route.abort("failed");
+    forwarded = true;
+    const answer = await route.fetch({headers:{...req.headers(),authorization:"Bearer "+token},maxRedirects:0,maxRetries:0});
+    const withheld = {status:answer.status(),body:await answer.json(),request:cmd};
+    await route.abort("failed");
+    result.withheld = withheld;
+    result.fault_injected = true;
+  };
+}
+module.exports = {exercise,guard};

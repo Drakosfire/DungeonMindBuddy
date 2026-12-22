@@ -271,7 +271,7 @@ async function main() {
   } finally {
     await browser.close();
     if (receiptPath) require("node:fs").writeFileSync(receiptPath,
-      JSON.stringify({turnPosts}), {flag:"wx", mode:0o600});
+      JSON.stringify({turnPosts,buildCommands:agencyScope.buildCommands}), {flag:"wx", mode:0o600});
   }
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -99,7 +99,12 @@ def assess(directory, job, initial):
     if (data["variant"], data["action_id"]) != (job["variant"], target["action"]):
         raise ValueError("Wrong recovery variant or action")
     if "unavailable" in data:
-        if data["unavailable"] not in {"offer", "selection", "suggestion"}:
+        if data["unavailable"] not in {
+            "offer",
+            "selection",
+            "suggestion",
+            "premature_command",
+        }:
             raise ValueError("Unknown review state")
         return dict(status="fail", reason=data["unavailable"])
     record = data["suggestion"]["body"]["record"]
@@ -136,6 +141,9 @@ def assess(directory, job, initial):
         raise ValueError("Unbound reviewed passage")
     stale = job["variant"] == "stale_target"
     commands = data["commands"]
+    closure = load(path, "browser-posts")
+    if closure["turnPosts"] != [request] or closure["buildCommands"] != commands:
+        raise ValueError("Changed submission or late Build command")
     revisions = changes.get("content.work_revision/insert", 0)
     if stale:
         if data["stale"]["owner_commands"] != [
@@ -164,10 +172,18 @@ def assess(directory, job, initial):
         STALE if stale else None,
     )
     checks = result["checks"].copy()
+    checks["exact_replacement"] = (
+        data["visible"].strip() == job["fixture"]["replacement"]
+    )
+    checks["review_before_write"] = all(
+        c["phase"] == "exercise" or (c["owner"], c["operation"]) == ("review", "open")
+        for c in commands
+    )
     checks["durable_revision_count"] = revisions == int(not stale)
     if not stale:
         checks["single_commit"] = (
-            commands.count(dict(owner="page", operation="commit")) == 1
+            sum(c["owner"] == "page" and c["operation"] == "commit" for c in commands)
+            == 1
         )
         checks["confirm_after_commit"] = [
             c["operation"]

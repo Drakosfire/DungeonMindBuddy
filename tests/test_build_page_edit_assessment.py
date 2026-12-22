@@ -306,6 +306,15 @@ def test_world_recovery_replay(variant, monkeypatch):
             return value
         monkeypatch.setattr(build, "load", mutated)
 
+    def wrong_text(v):
+        v["visible"] = v["beforeSave"]["review"]["body"]["markdown"] = "Another road."
+        v["suggestion"]["body"]["record"]["proposal"]["replacement_markdown"] = v["visible"]
+        if "stale" in v:
+            v["afterReopen"]["review"]["body"]["markdown"] = v["visible"]
+
+    change("confirmation", wrong_text)
+    assert replay()["checks"]["exact_replacement"] is False
+    assert replay()["status"] == "fail"
     change("editor-selection", lambda v: v.update(text="other"))
     with pytest.raises(ValueError, match="Unbound page edit"):
         replay()
@@ -323,7 +332,8 @@ def test_world_recovery_replay(variant, monkeypatch):
         with pytest.raises(ValueError, match="confirmation attempts"):
             replay()
         change("confirmation", lambda v: v["commands"].reverse())
-        assert replay()["status"] == "fail"
+        with pytest.raises(ValueError, match="late Build"):
+            replay()
         change("confirmation", lambda v: v["withheld"]["request"].update(apply_id="different"))
         assert replay()["status"] == "fail"
     else:
@@ -331,3 +341,48 @@ def test_world_recovery_replay(variant, monkeypatch):
         assert replay()["status"] == "fail"
         change("confirmation", lambda v: v["stale"].update(save_withdrawn=False))
         assert replay()["status"] == "fail"
+
+
+def test_world_confirmation_guard_keeps_first_attempt_only():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("requires Node")
+    source = Path(__file__).resolve().parents[1] / "evals/families/agency_build.cjs"
+    subprocess.run([node, "-e", """
+const {guard} = require(process.argv[1]);
+const assert = require("node:assert/strict");
+async function check(variant) {
+  const result = {variant, phase:"opening", commands:[]};
+  const route = guard(result, "local", "/review", "/commit");
+  let posts = 0, blocked = 0, passed = 0;
+  const send = (operation) => route({
+    request:()=>({method:()=>"POST",url:()=>"http://127.0.0.1/" +
+      (operation==="commit"?"commit":"review"),headers:()=>({}),postDataJSON:()=>({operation})}),
+    abort:async()=>{blocked++;},
+    fallback:async()=>{passed++;},
+    fetch:async opts=>{
+      assert.equal(opts.maxRetries,0);
+      assert.equal(opts.maxRedirects,0);
+      posts++;
+      return {status:()=>200,json:async()=>({state:"applied"})};
+    },
+  });
+  await send("open");
+  for(const op of ["prepare","confirm","commit"]) await send(op);
+  assert.equal(posts,0);
+  assert.equal(passed,1);
+  result.phase="exercise";
+  await Promise.all([send("confirm"),send("confirm")]);
+  result.phase="reload";
+  await send("confirm");
+  assert.equal(posts,variant==="primary"?1:0);
+  assert.equal(passed,1);
+  assert.equal(blocked,6);
+  assert.equal(result.commands.length,7);
+}
+Promise.all(["primary","stale_target"].map(check)).catch(e=>{console.error(e);process.exitCode=1});
+""", str(source)], check=True)
