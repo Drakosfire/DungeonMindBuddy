@@ -1231,6 +1231,12 @@ def test_local_history_is_a_bounded_projection(representation, order):
     else:
         assert state["completed_exchanges"] == [{"earlier_request":"3-u","earlier_reply":"3-a"}]
     assert list(state).index("user_utterance") == (1 if order == "after" else 2)
+    wire = dict(model=c.MODEL, state=state, questions={q.name: dict(
+        type="choice", instructions=q.question, criteria=q.option_descriptions) for q in decision.questions})
+    c.validate_wire_body(restored, json.dumps(wire).encode())
+    wire["state"] = dict(reversed(list(state.items())))
+    with pytest.raises(ValueError, match="order changed"):
+        c.validate_wire_body(restored, json.dumps(wire).encode())
     empty = c.NativeRetrievalDecisionInputV2(**args, presentation=dict(exchanges=0))
     assert c.prepare_decision(empty).state == {"surface":"world","user_utterance":"What now?"}
     for change in (dict(source_scope=None),dict(reference_kinds=("object",)),dict(world_opening_version="v3")):

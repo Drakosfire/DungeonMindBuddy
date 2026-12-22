@@ -940,10 +940,11 @@ def validate_wire_body(request: RetrievalDecisionInput, raw: bytes, *, controlle
     """Recheck semantic-only request bytes at the owning durable append."""
     expected = prepare_decision(request, controller_accounting=controller_accounting)
     validate_choice_wire(expected, raw, descriptions=(type(request) is NativePlayIntentDecisionInputV1
-                                                      or _world_opening(request)))
+                                                      or _world_opening(request)),
+                         ordered_state=getattr(request, "presentation", None) is not None)
 
 
-def validate_choice_wire(expected, raw, *, descriptions=False):
+def validate_choice_wire(expected, raw, *, descriptions=False, ordered_state=False):
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -959,3 +960,5 @@ def validate_choice_wire(expected, raw, *, descriptions=False):
                                       for option in q.options}} for q in expected.questions}
     if body != {"model": MODEL, "state": expected.state, "questions": questions}:
         raise ValueError("Prepared decision question, catalog or choices changed")
+    if ordered_state and list(body["state"]) != list(expected.state):
+        raise ValueError("Opening context order changed")
