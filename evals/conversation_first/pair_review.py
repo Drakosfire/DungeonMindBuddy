@@ -38,8 +38,8 @@ def both(fn):
         return list(pool.map(fn, [0, 1]))
 
 
-def paired(root, pairs, *, replay=False):
-    flip = order(root, sorted(pairs), replay)
+def paired(root, pairs, *, replay=False, schedule=None):
+    flip = order(root, sorted(pairs), replay) if schedule is None else schedule
     spans = []
 
     def comparable(k):

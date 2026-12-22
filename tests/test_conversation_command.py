@@ -150,3 +150,33 @@ def test_clock_keeps_original_trace():
 
     assert asyncio.run(send_with_wire_timing(Transport(), req, seen.append)) == 42
     assert seen == ["body_sent"] and stream.getvalue() and "trace" not in req.extensions
+
+
+def test_closed_recall_only(tmp_path, monkeypatch):
+    folder = tmp_path / "lab/supplemental/run/group-00"
+    (folder / "cold").mkdir(parents=True)
+    group = [dict(id="cold", group="Home", message="What?", key="first")]
+    save(folder / "fixture.json", dict(steps=group, app=1, core=2))
+    save(folder / "app-removed.json", 1)
+    save(folder / "core-removed.json", 3)
+    with pytest.raises(ValueError, match="Unclosed"):
+        report.early_recall(tmp_path, 0, [(0, group)])
+    (folder / "core-removed.json").write_text("2")
+    save(folder / "cold/reloaded-world.json", dict(saved=dict(assistant_text="A")))
+    monkeypatch.setattr(report.journey_review, "recall_read", lambda folder, rows: rows)
+    assert report.early_recall(tmp_path, 0, [(0, group)]) == [
+        dict(title="Home", key="first", answer="A", prompt="What?")
+    ]
+
+
+def test_closure_needs_complete_delivery_and_removal(tmp_path):
+    save(tmp_path / "clone.json", dict(id=1))
+    marker = tmp_path / "removed.json"
+    marker.write_text('{"id":1}')
+    assert not c.closed(tmp_path, ["B01"])
+    save(tmp_path / "delivery.json", [dict(case="B01", turn_id="id", evidence="sha")])
+    marker.write_text("")
+    assert not c.closed(tmp_path, ["B01"])
+    marker.write_text('{"id":1}')
+    assert c.closed(tmp_path, ["B01"])
+    assert not c.closed(tmp_path, ["B02"])

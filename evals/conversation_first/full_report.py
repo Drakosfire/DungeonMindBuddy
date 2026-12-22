@@ -105,8 +105,14 @@ def pair_batch(root, block, replay):
     folder = root / f"review-{block}"
     if not replay:
         folder.mkdir()
-    indices = range(2 * block, 2 * block + 2) if block < 5 else [10]
-    return pair_review.paired(folder, pairs(root / "lab", indices), replay=replay)
+    order = (
+        pair_review.order(root, list(score.messages())[10:], True)
+        if block < 10
+        else None
+    )
+    return pair_review.paired(
+        folder, pairs(root / "lab", [block]), replay=replay, schedule=order
+    )
 
 
 def position(path):
@@ -123,7 +129,7 @@ def paired_report(root):
     votes = {}
     spans = []
     grades = {}
-    for block in range(6):
+    for block in range(11):
         records, preferences, times = pair_batch(root, block, True)
         grades.update(records)
         votes.update(preferences)
@@ -156,33 +162,51 @@ def paired_report(root):
     )
 
 
+BOUNDS = ((0, 10), (10, 20), (20, 30), (30, 40), (40, 52))
+
+
 def journey_batch(root, rows, creative, replay):
-    folder = root / ("creative" if creative else "recall")
-    if not replay:
-        folder.mkdir()
     if creative:
-        return journey_review.creative(folder, rows[52:], replay=replay)
-    from concurrent.futures import ThreadPoolExecutor
-
-    def part(bounds):
-        start, end = bounds
-        d = folder / str(start)
+        folder = root / "creative"
         if not replay:
-            d.mkdir()
-        a, b, times = journey_review.recall_read(d, rows[start:end], replay=replay)
-        return [
-            {str(int(k) + start): v for k, v in item.items()} for item in [a, b]
-        ], times
-
+            folder.mkdir()
+        return journey_review.creative(folder, rows[52:], replay=replay)
     grades, disputes, times = {}, {}, []
-    with ThreadPoolExecutor(2) as pool:
-        for (a, b), spans in pool.map(
-            part, [(0, 10), (10, 20), (20, 30), (30, 40), (40, 52)]
-        ):
-            grades.update(a)
-            disputes.update(b)
-            times.extend(spans)
+    for start, end in BOUNDS:
+        a, b, t = journey_review.recall_read(
+            root / f"recall-{start}", rows[start:end], replay=replay
+        )
+        grades.update({str(int(k) + start): v for k, v in a.items()})
+        disputes.update({str(int(k) + start): v for k, v in b.items()})
+        times.extend(t)
     return grades, disputes, times
+
+
+def early_recall(root, start, steps):
+    rows = []
+    for index, group in steps:
+        d = root / "lab/supplemental/run" / f"group-{index:02}"
+        fixture = load(d / "fixture.json")
+        require(
+            fixture["steps"] == group
+            and all(
+                fixture[k] == load(d / (k + "-removed.json")) for k in ("app", "core")
+            ),
+            "Unclosed recall group",
+        )
+        for step in group:
+            saved = load(d / step["id"] / "reloaded-world.json")["saved"]
+            rows.append(
+                dict(
+                    title=step["group"],
+                    key=step["key"],
+                    answer=saved["assistant_text"],
+                    prompt=step["message"],
+                )
+            )
+    folder = root / f"recall-{start}"
+    folder.mkdir()
+    return journey_review.recall_read(folder, rows)
 
 
 def journey_report(root):

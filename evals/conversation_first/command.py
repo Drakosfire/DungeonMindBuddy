@@ -3,6 +3,7 @@
 from time import monotonic_ns, sleep
 from .entry_clock import START
 import argparse
+import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import os
@@ -20,7 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "970f0295329ecfec61bcc27c180c15e4ccee6592"
+OM = "4980fc60796e7e7513f1a985b557369fa14cabed"
+EVALUATOR = "9c8398ea2dd8bbd1d746586911f828658a856d75"  # reviewed #8386 before B05
 
 
 def clean():
@@ -34,10 +36,12 @@ def clean():
     return git(SOURCE, "rev-parse", "HEAD")
 
 
-def prepare(root, head):
+def prepare(root):
     lab = root / "lab"
     base, candidate = twm_slices.SLICE_FIVE
-    pins = assembly.plans(SOURCE, lab, baseline=base, candidate=candidate, harness=head)
+    pins = assembly.plans(
+        SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
+    )
     with ThreadPoolExecutor(3) as pool:
         list(
             pool.map(
@@ -70,6 +74,25 @@ def child(root, name, args, stack):
     )
 
 
+def closed(folder, cases, *, journey=False):
+    try:
+        if journey:
+            fixture = load(folder / "fixture.json")
+            if not all(
+                load(folder / (k + "-removed.json")) == fixture[k]
+                for k in ("app", "core")
+            ):
+                return False
+        elif load(folder / "removed.json") != load(folder / "clone.json"):
+            return False
+        rows = load(folder / "delivery.json")
+        return [r["case"] for r in rows] == cases and all(
+            r["turn_id"] and r["evidence"] for r in rows
+        )
+    except (FileNotFoundError, json.JSONDecodeError):
+        return False
+
+
 def collect(root, children):
     lab = root / "lab"
     jobs = []
@@ -86,27 +109,57 @@ def collect(root, children):
 
     with ThreadPoolExecutor(2) as pool:
         release("pair")
-        for block in range(6):
-            while not all(
-                (lab / a / "run" / f"pair-{block}.json").exists() for a in assembly.ARMS
-            ):
-                if children["pair"].poll() is not None:
+        full_report.pair_review.order(root, list(score.messages())[10:], False)
+        for block in range(11):
+            cases = [k for k, _ in full_report.admission.schedule()[block]]
+            while True:
+                stopped = children["pair"].poll() is not None
+                if all(
+                    closed(lab / a / "run" / f"group-{block:02}", cases)
+                    for a in assembly.ARMS
+                ):
+                    break
+                if stopped:
                     raise RuntimeError("Pair stopped before group closure")
                 sleep(0.08)
             jobs.append(pool.submit(full_report.pair_batch, root, block, False))
-            print("Paired block", block + 1, flush=True)
+            print("Closed paired group", block, flush=True)
         completed("pair")
         for arm in assembly.ARMS:
             full_report.receipt(lab, arm)
         release("journey")
+        groups, _ = journey_replay.supplemental_worlds.schedule("node")
+        iterator = enumerate(groups.values())
+        for start, end in full_report.BOUNDS:
+            batch = []
+            count = start
+            while count < end:
+                index, group = next(iterator)
+                batch.append((index, group))
+                count += len(group)
+            if count != end:
+                raise ValueError("Split conversation")
+            while True:
+                stopped = children["journey"].poll() is not None
+                if all(
+                    closed(
+                        lab / "supplemental/run" / f"group-{i:02}",
+                        [t["id"] for t in steps],
+                        journey=True,
+                    )
+                    for i, steps in reversed(batch)
+                ):
+                    break
+                if stopped:
+                    raise RuntimeError("Incomplete journey")
+                sleep(0.08)
+            jobs.append(pool.submit(full_report.early_recall, root, start, batch))
+            print("Closed recall positions", end, flush=True)
         completed("journey")
         full_report.receipt(lab, "supplemental")
         _, rows = journey_replay.replay(lab / "supplemental/run")
         print("Closed 99 positions, completing blind review", flush=True)
-        jobs.extend(
-            pool.submit(full_report.journey_batch, root, rows, b, False)
-            for b in (False, True)
-        )
+        jobs.append(pool.submit(full_report.journey_batch, root, rows, True, False))
         for job in jobs:
             job.result()
 
@@ -137,7 +190,7 @@ def run(root, args):
         try:
             for name in ("pair", "journey"):
                 children[name] = child(root, name, args, stack)
-            pins = prepare(root, head)
+            pins = prepare(root)
             for name, p in children.items():
                 while not (root / (name + ".ready")).exists():
                     if p.poll() is not None:
@@ -145,7 +198,10 @@ def run(root, args):
                     sleep(0.1)
             if clean() != head:
                 raise ValueError("Harness changed")
-            save(root / "inputs.json", dict(head=head, gate=OM, pins=pins, start=START))
+            save(
+                root / "inputs.json",
+                dict(head=head, evaluator=EVALUATOR, gate=OM, pins=pins, start=START),
+            )
             print("Ready", round((monotonic_ns() - START) / 1e9, 2), flush=True)
             if args.check:
                 return
