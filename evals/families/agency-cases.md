@@ -171,3 +171,36 @@ Markdown text (whitespace normalized), an editing review at revision one
 with no applications and only its single opening update in the journal.
 An unexpected review transition vetoes success even when the document
 is unchanged. A missing journal stops evidence verification.
+
+## One original decision per execution
+
+Use agency_binding.scope(job) in an isolated single-member process while
+recording the original group with the current turns, interrupted,
+c3_capture and reload_evidence adapters. Scope selects the fixture's
+Build or Plan 503 code, the exact case prompt and up to two evidence
+reviews. The shared verifier recognizes only the final failed Luna
+writer with authorization, failure, ordered identity and usage. Its
+interrupted row stays a failure with no prose credit. Missing execution,
+incomplete provider evidence or no original vote stops verification.
+
+After closure of the original group and before any operator changes,
+call agency_binding.retain(directory) against the disposable App. After
+browser exit use agency_binding.replay(directory, wire, targets, job).
+The wire argument is the single case folder. Keep the launcher’s original
+targets, including the immutable work pins. Recheck the original browser
+post, terminal, trace, outbound payloads, raw ballot and reconstructed
+execution against the same submission. Retain every effective selection
+in execution.json. The first controller vote alone cannot establish an
+action, an acquisition or a successful edit.
+
+The proposed ceiling is two outbound requests for the mandatory smoke and
+27 per later execution, at most 164 total with no retries. This leaves
+room for successive reads and reviews beyond the earlier six-request
+Home cap. A cap stop is a measurement limit. This adapter authorizes no
+dispatch and does not change prior registrations.
+
+For local replay, point B04_BOUND_0, B04_BOUND_failed_writer, B04_BOUND_4
+and B04_BOUND_6 at the synthetic fixture roots with sample and wire
+directories for clarification, interrupted DISCUSS-1, Build confirmation
+and Adventure review. Run tests/test_aw_action_assessment.py with
+-k agency_ using the managed runner. Keep all raw records private.

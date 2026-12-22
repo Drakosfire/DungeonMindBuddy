@@ -1368,3 +1368,62 @@ def test_world_plan_replay(monkeypatch):
     receipt["proposal"]["origin"]["action_id"] = "wrong"
     with pytest.raises(ValueError, match="Unbound proposal"):
         plan.assess(directory)
+
+
+def test_agency_scoped_failure_and_budget():
+    from evals.families import agency_binding as b
+    import pytest
+    before = b.home_wire.LIMIT, b.interrupted.delivery_code, b.c3_capture.calls
+    for job in b.schedule():
+        with b.scope(job):
+            assert b.home_wire.LIMIT == (2 if job["smoke"] else 27)
+            assert b.interrupted.messages() == {job["id"]: job["fixture"]["question"]}
+            assert b.interrupted.delivery_code(False) == job["fixture"]["surface"] + "_jev_delivery_failure"
+            with pytest.raises(ValueError):
+                b.interrupted.delivery_code(True)
+        assert before == (b.home_wire.LIMIT, b.interrupted.delivery_code, b.c3_capture.calls)
+    with pytest.raises(ValueError), b.scope(dict(job, smoke=True)):
+        pass
+
+
+def test_agency_bound_decisions(monkeypatch):
+    from pathlib import Path
+    import os
+    import pytest
+    from evals.families import agency_binding as b
+
+    if not os.environ.get("B04_BOUND_0"):
+        pytest.skip("Requires isolated synthetic browser captures")
+    for position, label in [(0, "0"), (1, "failed_writer"), (4, "4"), (6, "6")]:
+        job = b.schedule()[position]
+        root = Path(os.environ["B04_BOUND_" + label])
+        directory = root / "sample"
+        wire = root / "wire" / job["id"]
+        path = directory / job["id"]
+        request = b.load(path, "request")
+        targets = {job["fixture"]["surface"]: (request["owner_scope"]["world_id"], request["origin_work"]["work"])}
+        args = directory, wire, targets, job
+        result = b.replay(*args)
+        assert result["interrupted"] == (position == 1)
+        assert result["delivery"]["hard"] == (["delivery_failure"] if position == 1 else [])
+        assert result["vote"]["provider_attempt_id"] == result["selection"]["controller_attempt_id"]
+        load = b.load
+        for name, field, value in [
+            ("execution", "turn_id", "wrong"),
+            ("context-trace", "raw_body_sha256", "0"*64),
+            ("browser-posts", "turnPosts", [request, request]),
+        ]:
+            def changed(folder, key):
+                packet = load(folder, key)
+                if key == name:
+                    packet[field] = value
+                return packet
+            with monkeypatch.context() as m, pytest.raises(ValueError):
+                m.setattr(b, "load", changed)
+                b.replay(*args)
+
+        attempt = load(path, "context-trace")["body"]["attempts"][0]
+        attempt["effective_retrieval_selections"][0]["operation"] = "discover_more"
+        row = load(directory, "execution")
+        with pytest.raises(ValueError, match="Changed effective"):
+            b.decision(directory, request, row["conversation_id"], row, attempt, result["bindings"])
