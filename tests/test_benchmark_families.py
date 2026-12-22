@@ -2325,3 +2325,134 @@ def test_b05_rejects_changed_pinned_plan(monkeypatch):
     monkeypatch.setattr(cases, "PLAN", cases.index("cases")["PA"]["sha256"])
     with pytest.raises(ValueError, match="B05 source drift"):
         cases.inventory()
+
+
+def _editor_position(key, surface="Build", number=1):
+    from evals.families.authoring_cases import block_positions
+
+    return next(p for p in block_positions() if (p["id"], p["surface"], p["number"]) == (key, surface, number))
+
+
+_EDITOR_ASSET = "cfe5090c-6215-4a7e-a3b3-0862fe15a731"
+
+
+def test_b05_reject_marked_and_foreign_fixture():
+    from evals.families.authoring_editor import fixture
+
+    with pytest.raises(ValueError, match="overlay"):
+        fixture(_editor_position("P02", "Plan"), _EDITOR_ASSET)
+    with pytest.raises(ValueError, match="Unknown"):
+        fixture(dict(_editor_position("B01"), question="Different"), _EDITOR_ASSET)
+    with pytest.raises(ValueError, match="asset"):
+        fixture(_editor_position("B01"), _EDITOR_ASSET.upper())
+
+
+@pytest.mark.parametrize("fault", ["order", "heading", "empty", "image", "table", "location", "original", None])
+def test_b05_insertion_nodes(fault):
+    from copy import deepcopy
+    from evals.families import authoring_editor as e
+
+    position = _editor_position("B01")
+    before = e.starter_nodes(position, _EDITOR_ASSET)
+    after = deepcopy(before)
+    nodes = after["content"]
+    pair = [e._callout("read-aloud", "Sky", "Blue."), e._callout("gm-note", "Stop", "Wait.")]
+    if fault == "order":
+        pair.reverse()
+    if fault == "heading":
+        pair[0] = e._text("heading", "Read Aloud", level=2)
+    if fault == "empty":
+        pair[0]["content"] = [e._text("paragraph", " ")]
+    if fault == "image":
+        nodes[-1]["content"][0]["attrs"]["assetId"] = "other"
+    if fault == "table":
+        nodes[-2]["content"].pop()
+    if fault == "original":
+        before["content"].pop()
+        with pytest.raises(ValueError, match="starter"):
+            e.compare(position, _EDITOR_ASSET, before, after)
+        return
+    at = 5 if fault == "location" else 4
+    nodes[at:at] = pair
+    report = e.compare(position, _EDITOR_ASSET, before, after)
+    if fault in {"image", "table", "location"}:
+        assert report["protected"] is False and report["structure"] is None
+    else:
+        assert report["protected"] and report["changed"]
+        assert report["structure"] is (fault is None)
+
+
+def test_b05_first_sight_and_no_edit():
+    from copy import deepcopy
+    from evals.families import authoring_editor as e
+
+    position = _editor_position("B02")
+    before = e.starter_nodes(position, _EDITOR_ASSET)
+    assert not e.compare(position, _EDITOR_ASSET, before, before)["changed"]
+    after = deepcopy(before)
+    after["content"][2] = e._callout("read-aloud", "Another", "Sky.")
+    assert not e.compare(position, _EDITOR_ASSET, before, after)["title"]
+    position = _editor_position("X01", "Plan")
+    before = e.starter_nodes(position, _EDITOR_ASSET)
+    assert e.compare(position, _EDITOR_ASSET, before, before) == {"unchanged": True}
+    after = deepcopy(before)
+    after["content"].pop(4)
+    assert e.compare(position, _EDITOR_ASSET, before, after) == {"unchanged": False}
+
+
+def test_b05_pinned_editor_grammar(tmp_path):
+    """Synthetic parser compatibility only. Run under the shared frontend lock."""
+    import json
+    import os
+    from pathlib import Path
+    from subprocess import run
+    from evals.families import authoring_editor as e
+
+    if not os.environ.get("B05_UI"):
+        pytest.skip("requires isolated pinned frontend dependencies and shared lock")
+    ui = Path(os.environ["B05_UI"]).resolve()
+    assert run(["git", "rev-parse", "HEAD:apps/live-control-ui"], cwd=ui, capture_output=True,
+               text=True, check=True).stdout.strip() == "269d7c6ba8fe4ac321097370f52f12d962a84f75"
+    assert not run(["git", "status", "--porcelain", "--", "."], cwd=ui, capture_output=True,
+                   check=True).stdout
+    script = tmp_path / "parse.cjs"
+    run([ui / "node_modules/.bin/esbuild", "--bundle", "--platform=node", f"--outfile={script}"],
+        cwd=ui, text=True, check=True, input="""
+        import {markdownToTiptapDoc} from './src/tiptap/markdown/markdownToTiptap';
+        import {tiptapJsonToSemanticMarkdown} from './src/tiptap/markdown/calloutMarkdown';
+        import {readFileSync} from 'node:fs';
+        const parse = source => {
+          const {doc, diagnostics} = markdownToTiptapDoc(source);
+          if (diagnostics.length || tiptapJsonToSemanticMarkdown(doc) !== source)
+            throw Error('Fixture normalization drift');
+          return doc;
+        };
+        const rows = JSON.parse(readFileSync(0,'utf8'));
+        console.log(JSON.stringify(rows.map(r=>[parse(r.markdown),parse(r.control??r.markdown)])));
+        """)
+    positions = [p for p in e.block_positions() if p["id"] in {"B01", "B02", "B03", "P01", "X01", "X02"}]
+    assert len(positions) == 10
+    output = run(["node", script], cwd=ui, text=True, capture_output=True, check=True,
+                 input=json.dumps([e.fixture(p, _EDITOR_ASSET) for p in positions]))
+    for position, (before, after) in zip(positions, json.loads(output.stdout), strict=True):
+        report = e.compare(position, _EDITOR_ASSET, before, after)
+        assert all(v is True for v in report.values() if v is not None)
+
+
+def test_b05_preserved_title_and_body_independent():
+    from copy import deepcopy
+    from evals.families import authoring_editor as e
+
+    position = _editor_position("B02")
+    before = e.starter_nodes(position, _EDITOR_ASSET)
+    after = deepcopy(before)
+    callout = after["content"][2]
+    callout["content"] = []
+    report = e.compare(position, _EDITOR_ASSET, before, after)
+    assert report["title"] and not report["structure"]
+    spans = [{"type": "text", "text": t} for t in ("Blue", " ", "light.")]
+    spans[0]["marks"] = [{"type": "bold"}]
+    callout["content"] = [dict(type="paragraph", content=spans)]
+    assert e.compare(position, _EDITOR_ASSET, before, after)["structure"]
+    spans[:] = [dict(type="text", text=" ")]
+    assert not e.compare(position, _EDITOR_ASSET, before, after)["structure"]

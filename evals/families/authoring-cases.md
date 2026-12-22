@@ -69,3 +69,37 @@ and the saved association separately from an editable direction. The
 long-chat fixture contains all 14 prior exchanges. Require an authorized
 restore of that exact history and verify the new page after reload.
 Availability of fixture text alone proves neither setup nor delivery.
+
+## Unmarked editor fixtures
+
+Use authoring_editor.fixture for B01–03, P01, X01 and X02 only. Pass a
+registered position and the UUID of the original retained in that disposable
+World. Save the original bytes and recheck them independently of the image
+link. Use the returned Markdown as the starter. On Build, set the separate
+page title to Tower Crossing. On Plan keep the level-one title. Use the
+last paragraph of Arrival for the end caret and select only the titled
+First sight block for B02. Keep control Markdown out of live requests.
+
+Call compare with complete documents parsed using the pinned
+markdownToTiptapDoc before loading editor defaults. Capture diagnostics
+separately. A different starter is a setup error. Check each protected
+neighbor including the table and image. Check change, title and structure
+independently. The narrow structural check recognizes nonempty text
+paragraphs inside callouts. Review richer bodies separately before
+classifying a structural miss. An unchanged final X01 document alone
+cannot exclude a transient proposal. Wording, title meaning, selection,
+image bytes, storage and reopened reader state require separate evidence.
+
+For the synthetic compatibility test set B05_UI to the absolute path of
+apps/live-control-ui in a clean clone at the pinned product with locked
+dependencies. Use Node 22.23.0, npm ci --ignore-scripts and the repository
+managed test entry point, under the shared frontend lock.
+
+```sh
+flock -w 180 "/tmp/dungeonmind-frontend-verification-$(id -u).lock" \
+  "$HOME/.local/libexec/run_managed_test.py" -- python -m pytest -q \
+  --import-mode=importlib tests/test_benchmark_families.py -k b05
+```
+
+This test uses a placeholder asset ID and round-trips fixtures through
+the real parser and serializer. It cannot earn a live or persistence score.
