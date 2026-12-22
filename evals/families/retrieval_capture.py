@@ -129,6 +129,27 @@ def _require_stop(surface, response):
         raise ValueError("Unexpected HTTP outcome at B03 writer stop")
 
 
+def _post(client, directory, pos, sink, request, wire):
+    from .retrieval_lab import closing_check
+
+    def close_turn():
+        _close(client, directory, pos, sink)
+
+    with closing_check(close_turn), wire.send(), sink.install():
+        sink.request_started_monotonic_ns = monotonic_ns()
+        response = client.post(
+            "/api/live/agent/turn",
+            json=request,
+            headers={"Prefer": "return=saved-turn"},
+            follow_redirects=False,
+        )
+        immutable_save(directory, "answer-http", response_envelope(response))
+        observed = json.loads(response.request.content)
+        immutable_save(directory, "observed-request", observed)
+    _require_stop(pos.surface, response)
+    return observed
+
+
 def _capture(client, directory, cases, route, case, wire, *, simulation):
     require_lab(client)
     directory.mkdir(mode=0o700, exist_ok=False)
@@ -158,21 +179,7 @@ def _capture(client, directory, cases, route, case, wire, *, simulation):
         world_only=True,
     )
     immutable_save(directory, "dispatch", dict(automatic_restart=False))
-    try:
-        with wire.send(), sink.install():
-            sink.request_started_monotonic_ns = monotonic_ns()
-            response = client.post(
-                "/api/live/agent/turn",
-                json=request,
-                headers={"Prefer": "return=saved-turn"},
-                follow_redirects=False,
-            )
-        immutable_save(directory, "answer-http", response_envelope(response))
-    finally:
-        _close(client, directory, pos, sink)
-    _require_stop(pos.surface, response)
-    observed = json.loads(response.request.content)
-    immutable_save(directory, "observed-request", observed)
+    observed = _post(client, directory, pos, sink, request, wire)
     packet = [
         json.loads((directory / (name + ".json")).read_text())
         for name in ("context-ready", "context-request", "context-stop")

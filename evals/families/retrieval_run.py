@@ -186,6 +186,25 @@ def open_one(stack, path, pin):
     return client, boundary, tables, snapshot(APP_DSN, APP)
 
 
+def observations(trace, ready):
+    (attempt,) = trace["attempts"]
+    if (
+        any(trace[k] != ready[k] for k in ("world_id", "turn_id"))
+        or any(
+            attempt[k] != ready[k]
+            for k in ("world_id", "turn_id", "conversation_id", "attempt")
+        )
+        or type(attempt["attempt"]) is not int
+        or attempt["attempt"] != 1
+        or attempt["capture_status"] != "complete"
+        or attempt["capture_failure_code"] is not None
+        or attempt["terminal_status"] != "interrupted"
+        or not attempt["closed_at"]
+    ):
+        raise ValueError("Incomplete or mismatched B03 attempt")
+    return attempt["observations"]
+
+
 def packet(path, session, cases, route, case):
     client, boundary, _, _ = session
     directory = path / "capture"
@@ -196,10 +215,8 @@ def packet(path, session, cases, route, case):
         load(directory, name)
         for name in ("context-ready", "context-request", "context-stop")
     ]
-    (attempt,) = load(directory, "context-trace")["body"]["attempts"]
-    proof = wire.verify(
-        load(path / "wire", "provider-rows"), attempt["observations"], ready, prepared
-    )
+    events = observations(load(directory, "context-trace")["body"], ready)
+    proof = wire.verify(load(path / "wire", "provider-rows"), events, ready, prepared)
     save(path, "calls", proof)
     save(path, "reopened", reopen(ready, prepared, terminal))
     return result
