@@ -682,3 +682,40 @@ def test_release_overlay_requires_the_complete_exact_shipped_delta(monkeypatch):
     monkeypatch.setattr(s.a, "git", lambda *args: files[0])
     with pytest.raises(ValueError):
         s.check_overlay(s.SLICE_FOUR, "control", files)
+
+
+def test_composition_overlay_requires_the_complete_exact_shipped_delta(monkeypatch):
+    from evals import twm_slices as s
+
+    def unchanged(*args):
+        assert args[2:5] == (s.SLICE_FIVE[1], "HEAD", "--")
+        assert args[5:] == s.SLICE_FIVE_FILES
+        return ""
+
+    monkeypatch.setattr(s.a, "git", unchanged)
+    files = s.SLICE_FIVE_FILES
+    assert len(files) == 22
+    s.check_overlay(s.SLICE_FIVE, "control", [*files, "evals/twm_slices.py"])
+    for releases, arm, paths in (
+        (s.SLICE_FIVE, "control", files[:-1]),
+        (s.SLICE_FIVE, "control", (*files, "evals/creative_partner/extra.py")),
+        (s.SLICE_FIVE, "candidate", files),
+        (s.SLICE_FIVE[::-1], "control", files),
+    ):
+        with pytest.raises(ValueError):
+            s.check_overlay(releases, arm, paths)
+    monkeypatch.setattr(s.a, "git", lambda *args: files[0])
+    with pytest.raises(ValueError):
+        s.check_overlay(s.SLICE_FIVE, "control", files)
+
+
+@pytest.mark.parametrize("arm", ["control", "candidate"])
+def test_composition_requires_both_single_loops(arm):
+    from evals import twm_slices as s
+
+    spec = {k: dict(revision=r, registered_reads=True, single_loop=True, max_reviews=2)
+            for k, r in zip(s.ARMS, s.SLICE_FIVE)}
+    s.check_release_options(spec)
+    spec[arm]["max_reviews"] = 1
+    with pytest.raises(ValueError):
+        s.check_release_options(spec)

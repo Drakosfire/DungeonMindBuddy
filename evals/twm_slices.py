@@ -61,8 +61,39 @@ SLICE_FOUR_FILES = (
 )
 
 
+SLICE_FIVE = (SLICE_FOUR[1], "9b47f646517c4a0d7d51e23a19e0df1e04693ff2")
+SLICE_FIVE_FILES = (
+    "evals/creative_partner/home.py",
+    "evals/creative_partner/home_lab.py",
+    "evals/creative_partner/home_replay.py",
+    "evals/creative_partner/home_run.py",
+    "evals/creative_partner/home_wire.py",
+    "evals/families/agency_browser.cjs",
+    "evals/families/agency_browser.py",
+    "evals/families/agency_cases.py",
+    "evals/families/agency_chat.py",
+    "evals/families/campaign_cases.py",
+    "evals/families/campaign_pages.py",
+    "evals/families/campaign_run.py",
+    "evals/families/mireward_stop.py",
+    "evals/families/retrieval_capture.py",
+    "evals/families/retrieval_inputs.py",
+    "evals/families/retrieval_lab.py",
+    "evals/families/retrieval_readback.py",
+    "evals/families/retrieval_replay.py",
+    "evals/families/retrieval_routes.py",
+    "evals/families/retrieval_run.py",
+    "evals/families/retrieval_score.py",
+    "evals/families/retrieval_wire.py",
+)
+
+
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
+    if releases == SLICE_FIVE and arm == "control":
+        if extra != SLICE_FIVE_FILES or a.git("diff", "--name-only", releases[1], "HEAD", "--", *extra):
+            raise ValueError("Unbound Slice 5 evaluation files")
+        return
     if releases != SLICE_FOUR or arm != "control":
         if extra:
             raise ValueError("Unrelated evaluator change")
@@ -106,6 +137,12 @@ def options(product):
 
 
 def check_release_options(spec):
+    if tuple(spec[k]["revision"] for k in ARMS) == SLICE_FIVE:
+        for arm in ARMS:
+            if spec[arm].get("registered_reads") is not True or not same_record(
+                loop_contract(spec[arm]), {"single_loop": True, "max_reviews": 2}
+            ):
+                raise ValueError("Unexpected Slice 5 observer contract")
     if tuple(spec[k]["revision"] for k in ARMS) == SLICE_FOUR:
         for arm in ARMS:
             expected = (

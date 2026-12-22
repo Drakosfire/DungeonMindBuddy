@@ -37,8 +37,8 @@ from . import (
 )
 from .reload_evidence import load
 
-FAMILIES = {"supplemental": "buddy-pi-single-loop-supplemental"}
-EVIDENCE = Path(__file__).with_name("pi-read-loop-2026-12-21.md")
+FAMILIES = {"supplemental": "buddy-pi-composition-supplemental"}
+EVIDENCE = Path(__file__).with_name("pi-single-loop-2026-12-21.md")
 LOCAL = dict(
     DMB_DEPLOYMENT_ENVIRONMENT="local",
     DMB_AUTH_MODE="local_operator",
@@ -46,16 +46,16 @@ LOCAL = dict(
     DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
 )
 PRIOR = dict(
-    revision="ecf284fcc4514c92b9f5cee334446b5efd54706c",
-    apps="b677fea686d3d29b25ad75e6f474209cacce3e16",
-    src="cbfd3e44c08dc136c90526e882be3d528e2704cf",
-    scheduler="19dd9af8c29962659d0ec076acb504ca7f8f5e9d2ea71f3fc15f56d2b229eeb3",
-)
-PRODUCT = dict(
     revision="b0b2e1b54f1e465be990412acfc134ea1a187a40",
     apps="d6518407d95b88a2bbe0850ea4726e0865b38456",
     src="649d20ef127db73bccee30fe57922a88cf9fcf45",
     scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
+)
+PRODUCT = dict(
+    revision="9b47f646517c4a0d7d51e23a19e0df1e04693ff2",
+    apps="16991bedbc7a2ec3ab31124973392d29cc9faaf0",
+    src="e30b077ae9818c9c91a8305659ece57fb4db9994",
+    scheduler=PRIOR["scheduler"],
 )
 OPTIONS = dict(
     expected_scheduler=PRODUCT["scheduler"],
@@ -183,11 +183,11 @@ def registration(gate, actual, frozen):
             )
             for k in sorted(changed)
         },
-        question="How does the shipped single Pi loop perform on the unchanged cross-page schedule against retained Slice 3?",
-        prior_work="Slice 3 delivered 59 supplemental replies with 30/52 recall, 2/4 attribution and 3/3 bridge. Reuse passed 0/10.",
+        question="How does the shipped composition release perform against retained Slice 4 on the unchanged cross-page schedule?",
+        prior_work="Slice 4 delivered 59 supplemental replies with 30/52 recall, 1/4 attribution and 3/3 bridge. Four display discrepancies.",
         decision="Report every development result independently. No promotion or hosted identity claim.",
         success="Observe 52 recall, four attribution and three bridge replies once with reload and effect evidence. Apply original rubrics and preserve failures.",
-        repeat_reason="First unchanged 59 on the shipped Slice 4 release. Whole product only. No rerun of Slice 3.",
+        repeat_reason="First unchanged 59 on shipped Slice 5. Whole product only. No rerun of Slice 4.",
     )
     return record, plan
 

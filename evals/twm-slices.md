@@ -139,3 +139,16 @@ main. Reject a changed file, missing path, additional path or a different
 pair. Set `--registered-reads` on both sides and additionally set
 `--single-loop --max-reviews 2` on the candidate. Compare against the
 [previous paired report](think_with_me/pi-slice-three-pair-2026-12-21.md).
+
+## Slice 5 composition release
+
+Use SLICE_FIVE in the listed order. Restore the exact 22 additional SLICE_FIVE_FILES
+from the candidate into the private control evaluator. These are unrelated Home
+and family research modules. Both arms require `--registered-reads --single-loop
+--max-reviews 2`. Use [the prior pair](think_with_me/pi-slice-four-pair-2026-12-21.md)
+as evidence. Keep both original products unchanged. Preserve independent
+Combat changes in the release delta and report whole-product results only.
+Run the [59 supplements](think_with_me/supplemental.md) separately on the
+candidate against retained Slice 4. Use the candidate's exact evaluator child
+for these if all changes are under think_with_me, otherwise construct a
+separate child containing only the reviewed think_with_me overlay.
