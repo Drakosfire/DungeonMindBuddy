@@ -269,7 +269,10 @@ def observe(
     def writer(owner, prepared):
         accepted = authorize(owner, prepared)
         if accepted:
-            record["writers"].append(_witness(owner))
+            witness = _witness(owner)
+            if native_calls:
+                witness["pi_direct"] = getattr(owner.authorization, "pi_direct", None)
+            record["writers"].append(witness)
         return accepted
 
     _require(_active.acquire(False), "overlapping Send")
@@ -1252,7 +1255,8 @@ def verify(
             body = bodies[writer["provider"]]
             if native_calls:
                 _require(
-                    body.get("store") is False
+                    writer.get("pi_direct") is True
+                    and body.get("store") is False
                     and body.get("parallel_tool_calls") is False
                     and body.get("tools") == []
                     and body.get("service_tier") == "fast"

@@ -243,5 +243,14 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         assert events == ["world", "context", "write", "complete"]
     else:
         assert events[:3] == ["world", "read", "choose"]
+    if not interrupted:
+        capture = path / "pi-capture.json"
+        record = json.loads(capture.read_bytes())
+        assert record["writers"][0].pop("pi_direct") is True
+        changed = path.parent / "changed"
+        changed.mkdir()
+        (changed / capture.name).write_text(json.dumps(record))
+        with pytest.raises(ValueError, match="direct envelope"):
+            pc.verify(changed, *args, **options)
     assert summary["projected"]
     assert len(summary["writer_provider_attempt_ids"]) == 1
