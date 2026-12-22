@@ -8,6 +8,7 @@
       "tests/test_dev_offline_fixture.py",
       "tests/test_combat_actor_snapshot.py",
       "tests/test_combat_interactions.py",
+      "tests/test_combat_attacks.py",
       "tests/test_character_binding.py",
       "tests/test_character_review.py",
       "tests/test_character_structure.py",

@@ -33,3 +33,8 @@ known. An explicit cast order can settle a true tie. Never use the order
 of entering effects as the fictional cast order. A legacy effect without
 an interval has no known start. Current active membership owns expiry.
 No reconstruction of historical rosters, text interpretation or writes.
+
+The offline combat_attacks adapter binds AC and separately reviewed
+grant facts to an interaction digest. Numeric AC only. Sheet totals
+are consistency checks, never proof of a specific feature. The host
+authenticates all reviews, remaining balances and turn counters.
