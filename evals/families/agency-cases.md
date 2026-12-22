@@ -151,3 +151,23 @@ For synthetic regression, set B04_BUILD_PRIMARY and B04_BUILD_STALE_TARGET
 to the private group folders with initial.json, confirmation.json, original
 turn and journal files. Run the managed test runner on
 `tests/test_build_page_edit_assessment.py`. No live admission or model calls.
+
+## Adventure review
+
+For PLAN-CARDS-1 use agency_plan.snapshot before Send, exercise after
+reload while still mounted and assess after browser closure. Reopen the
+saved suggestion without clicking Save. Check the returned action and
+revision, authoring exchange, selected range and text, visible editor,
+playable grammar and unchanged committed document independently. A title
+alone does not establish a playable scene. The World writer puts work
+first and the question last. Bind its exact SDK bytes to the proposal.
+A clean prompt and no observed reads still leave source exclusivity
+unproven. For optional mounted replay set B04_PLAN to the private sample
+directory of a synthetic marked scene and run test_world_plan_replay
+in tests/test_aw_action_assessment.py. No mounted samples are scores.
+
+Require the original idempotency key and pre-completion revision, rendered
+Markdown text (whitespace normalized), an editing review at revision one
+with no applications and only its single opening update in the journal.
+An unexpected review transition vetoes success even when the document
+is unchanged. A missing journal stops evidence verification.

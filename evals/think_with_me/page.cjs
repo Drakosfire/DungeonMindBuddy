@@ -204,6 +204,7 @@ async function main() {
         await mount(cmd.body);
         return {version:browser.version(), path:new URL(page.url()).pathname};
       }
+      if (cmd.agencyPlan && agencyScope) return {review:await require("../families/agency_plan.cjs").exercise(page, agencyScope, cmd.agencyPlan)};
       if (cmd.agencyBuild && agencyScope) return {confirmation:await require("../families/agency_build.cjs").exercise(page, agencyScope, cmd.agencyBuild)};
       if (cmd.arrive) return journey.arrive(cmd.arrive);
       if (cmd.sources) return journey.sources(cmd.sources);

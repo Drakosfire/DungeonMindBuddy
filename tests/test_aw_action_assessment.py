@@ -1312,3 +1312,59 @@ def test_b04_synthetic_smoke_replay(monkeypatch):
         monkeypatch.setattr(smoke, "load", changed)
         with pytest.raises(ValueError):
             replay()
+
+
+def test_world_plan_replay(monkeypatch):
+    import os
+    from pathlib import Path
+    import pytest
+    from evals.families import agency_plan as plan
+
+    if "B04_PLAN" not in os.environ:
+        pytest.skip("Optional synthetic mounted Adventure evidence")
+    directory = Path(os.environ["B04_PLAN"])
+    result = plan.assess(directory)
+    assert result["status"] == "unproven"
+    assert result["selection_only_writer_messages"] is True
+    assert result["checks"]["selected_source_only"] is None
+    assert all(v for k, v in result["checks"].items() if k != "selected_source_only")
+    data = plan.load(directory, "review")
+    load = plan.load
+    monkeypatch.setattr(plan, "load", lambda path, name: data if name == "review" else load(path, name))
+    receipt = data["receipt"]
+    origin = receipt["proposal"]["origin"]
+    for field in ("idempotency_key", "expected_turn_revision"):
+        previous = origin[field]
+        origin[field] = 0
+        with pytest.raises(ValueError, match="Unbound proposal"):
+            plan.assess(directory)
+        origin[field] = previous
+    receipt["text"] += " A different ending."
+    assert not plan.assess(directory)["checks"]["rendered_review"]
+    receipt["text"] = receipt["text"].removesuffix(" A different ending.")
+    receipt["owner"]["review"]["state"] = "discarded"
+    assert plan.assess(directory)["status"] == "fail"
+    receipt["owner"]["review"]["state"] = "editing"
+    journal = load(directory / "review", "db-effects")
+    def replay(path, name):
+        if name == "review":
+            return data
+        if path == directory / "review" and name == "db-effects":
+            return journal
+        return load(path, name)
+    monkeypatch.setattr(plan, "load", replay)
+    journal["after"]["content.work_revision/insert"] += 1
+    journal["changes"]["content.work_revision/insert"] = 1
+    assert plan.assess(directory)["status"] == "fail"
+    journal = load(directory / "review", "db-effects")
+    assert plan.assess(directory)["review_only"]
+    receipt["enabled"] = False
+    data["after"]["object_revision"] += 1
+    receipt["proposal"]["capture"]["from"] += 1
+    changed = plan.assess(directory)
+    assert changed["status"] == "fail"
+    assert {k for k, v in changed["checks"].items() if v is False} == {
+        "exact_selection", "rendered_review", "committed_plan_unchanged"}
+    receipt["proposal"]["origin"]["action_id"] = "wrong"
+    with pytest.raises(ValueError, match="Unbound proposal"):
+        plan.assess(directory)
