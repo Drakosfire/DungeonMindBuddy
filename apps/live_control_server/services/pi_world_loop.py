@@ -205,7 +205,8 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
                             "review", binding, review_input=projected.append)
             projection, = projected
             review = await reviewer.decide(projection)
-            reply = dict(move=review.move, detail=review.detail)
+            reply = (reviewer.native_call.model_dump() if review.move == "read_source"
+                     else dict(move=review.move, detail=review.detail))
             binding = _bind(binding, reply)
             worker.reply(reply, "read" if review.move == "read_source" else "context", binding)
             reviewer.apply(review, rounds)

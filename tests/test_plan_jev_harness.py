@@ -1394,6 +1394,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             packet = json.loads(req.content)
             if packet["text"]["format"]["name"] == "world_evidence_review":
                 assert review_move and not self.calls
+                assert packet["parallel_tool_calls"] is False and packet["store"] is False
+                assert [t["name"] for t in packet["tools"]] == ["read_source"]
+                assert packet["text"]["format"]["schema"]["properties"]["move"]["enum"] == ["finish","clarify"]
                 reconsider = second_review and len(decisions.calls) == 3
                 assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
                 if session_kind:
@@ -1403,12 +1406,22 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
                 if review_timeout and reconsider:
                     raise httpx.ReadTimeout("Synthetic review timeout", request=req)
+                if reconsider:
+                    initial, call, output = packet["input"]
+                    assert call == dict(type="function_call", call_id="call_first", name="read_source",
+                                        arguments=json.dumps(dict(detail="Which canal?")))
+                    assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
+                    assert "unhelpful first read" in initial["content"] and "unhelpful first read" not in output["output"]
+                    assert "dialogue_reference" not in json.loads(output["output"])
                 response_move = "finish" if reconsider and not third_read else review_move
                 detail = "Where is the bell?" if reconsider else "Which canal?"
                 result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
                 return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
                     status="completed",model="gpt-6-luna",service_tier="fast",
-                    output=[dict(type="message",id="msg_review",role="assistant",status="completed",
+                    output=[dict(type="function_call", id="fc_review", name="read_source",
+                        call_id="call_second" if reconsider else "call_first", status="completed",
+                        arguments=json.dumps(dict(detail=detail))) if response_move == "read_source" else
+                        dict(type="message",id="msg_review",role="assistant",status="completed",
                         content=[dict(type="output_text",text=result,annotations=[])])],
                     usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
                         input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))

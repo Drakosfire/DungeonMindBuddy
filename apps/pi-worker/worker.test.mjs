@@ -400,9 +400,12 @@ test("World continuation stops on failure or cancellation before the next read",
   }
 });
 
+const nativeRead = (detail, call_id="call_first") => ({
+  name:"read_source", call_id, arguments:JSON.stringify({detail})
+});
 const review = {observation:'{"pages":["a bound excerpt"]}', offers:["read_source","clarify","finish"]};
 test("another review needs another selected batch and stops at the per-attempt limit", () => {
-  const read = {move:"read_source",detail:"Where was it moved?"};
+  const read = nativeRead("Where was it moved?");
   const prefix = [lookup,answer(1,source),answer(2,ballot),answer(3,select),answer(4,review),answer(5,read)];
   const second = {...review,observation:"two records"};
   assert.equal(exchange([...prefix,answer(6,second)],1).at(-1).event,"read");
@@ -414,7 +417,8 @@ test("another review needs another selected batch and stops at the per-attempt l
   assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","review","read","choose",
     "read","review","context","write","complete"]);
   assert.deepEqual(events.filter(r=>r.event==="review").map(r=>r.input),[review.observation, second.observation]);
-  const last = [...again,answer(9,{move:"read_source",detail:"Who was there?"}),
+  assert.equal(exchange([...again,answer(9,read)],1).at(-1).event,"review");
+  const last = [...again,answer(9,nativeRead("Who was there?", "call_second")),
     answer(10,{...ballot,observation:"last menu"}),answer(11,{...select,selection:"d".repeat(64)})];
   const stopped = exchange([...last,answer(12,{...review,observation:"three records"})],1);
   assert.equal(stopped.at(-1).event,"read");
@@ -427,14 +431,15 @@ test("Pi consumes evidence review in the original source scope before writing", 
     assert.deepEqual(exchange([...first, answer(5,vote),answer(6,material),answer(7,"written")]).map(e=>e.event),
       ["world","read","choose","read","review","context","write","complete"]);
   }
-  const more = [...first, answer(5,{move:"read_source", detail:"What did the ferryman hear?"})];
+  const more = [...first, answer(5,nativeRead("What did the ferryman hear?"))];
   const fresh = {...ballot, observation:"new authorized menu"};
   const events = exchange([...more,answer(6,fresh),answer(7,finish),answer(8,material),answer(9,"written")]);
   assert.deepEqual(events.map(r=>r.event), ["world","read","choose","read","review","read","choose",
     "context","write","complete"]);
   assert.equal(exchange([...more,answer(6,review)],1).at(-1).event,"read");
   for (const invalid of [{move:"finish",detail:"x"},{move:"save",detail:"x"},
-      {move:"read_source",detail:""},{move:"clarify",detail:"q".repeat(321)}])
+      {move:"read_source",detail:"requires native identity"},nativeRead(""),
+      {...nativeRead("test"),name:"write"},nativeRead("test"," "),nativeRead("test","1"),{move:"clarify",detail:"q".repeat(321)}])
     assert.equal(exchange([...first,answer(5,invalid)],1).at(-1).event,"review");
   assert.equal(exchange([...first,answer(5,"cancel")]).at(-1).event,"cancelled");
   const saved = {...world, menu:["discuss","read_saved_work"],reads:["read_saved_work"]};
