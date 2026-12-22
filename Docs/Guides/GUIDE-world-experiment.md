@@ -120,3 +120,28 @@ A review override cannot cause a review. If that stage never runs, report
 the override as unused and reject the comparison. Verify the change on the
 actual ordered bodies and join to provider receipts before claiming use.
 Keep the initial writer's optional lookup and the later review tool separate.
+
+## Opening decision
+
+Set `opening` on an ordinary local World discussion. The example below
+uses the two latest complete exchanges. It retains the first 800 characters
+from each speaker and presents their roles after the current request.
+
+```json
+{"version":"world_experiment_v1","opening":{"exchanges":2,"characters":800,"representation":"roles","order":"after"}}
+```
+
+Defaults are three exchanges, 1,200 characters per speaker, pairs and
+before. Use zero exchanges to omit prior dialogue. The original admitted
+dialogue stays in the private decision parent for replay. Compare it to
+the authorized opening body to identify omitted pairs and truncated text.
+The writer and other stages keep their original history. A first turn
+has no history to transform and cannot prove a history override.
+
+Optional discussion and evidence strings add up to 512 characters each
+to discuss and read_source criteria. Setting optional_lookup to false
+removes the optional first lookup question and offer. Explicit authorized
+reads remain available. The profile cannot add work choices or alter
+action authority. Attached references, pending revision objectives and
+older opening versions do not support this presentation. An incompatible
+opening fails before dispatch. Unchanged opening settings are rejected.

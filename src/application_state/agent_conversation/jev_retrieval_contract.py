@@ -106,12 +106,37 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
         default="dmb_native_build_retrieval_decision_input_v3", alias="schema")
 
 
+class OpeningPresentation(_Frozen):
+    """Private replay input. Never read from the browser or applied to permissions."""
+    model_config = ConfigDict(strict=True)
+    discussion: str | None = Field(default=None, min_length=1, max_length=512)
+    evidence: str | None = Field(default=None, min_length=1, max_length=512)
+    exchanges: int = Field(default=3, ge=0, le=3)
+    characters: int = Field(default=1200, ge=1, le=1200)
+    representation: Literal["pairs", "roles"] = "pairs"
+    order: Literal["before", "after"] = "before"
+    optional_lookup: bool = True
+
+    @model_validator(mode="after")
+    def valid(self):
+        for value in (self.discussion, self.evidence):
+            if value is not None and (not value.strip() or "\x00" in value):
+                raise ValueError("Invalid opening guidance")
+        if self.exchanges == 0 and (self.characters != 1200 or self.representation != "pairs" or self.order != "before"):
+            raise ValueError("Inactive opening history settings")
+        if (self.discussion is None and self.evidence is None and self.optional_lookup and self.exchanges == 3
+                and self.characters == 1200 and self.representation == "pairs" and self.order == "before"):
+            raise ValueError("Unchanged opening presentation")
+        return self
+
+
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation and the initial World decision."""
     # Omitted on historical decisions. Replay must rebuild the original question bytes.
     world_opening_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
     reference_kinds: tuple[Literal["object", "section", "full_document"], ...] = Field(
         default=(), exclude_if=lambda values: not values)
+    presentation: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     # Stored separately from the menu version so registrations never determine how history is read.
     history_format: Literal["completed_pairs"] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_origin: Literal["build", "plan", "play"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -125,6 +150,11 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
     @model_validator(mode="after")
     def world_opening(self):
+        if self.presentation is not None and (
+                self.world_opening_version != "v4" or self.revision_objective or self.reference_kinds
+                or (self.dialogue and self.history_format != "completed_pairs")
+                or self.presentation.optional_lookup != bool(self.source_scope)):
+            raise ValueError("Unsupported experiment opening")
         if self.reference_kinds and self.world_opening_version not in ("v2", "v4"):
             raise ValueError("Selected references require the current World opening")
         if self.history_format and (self.world_opening_version not in ("v2", "v3", "v4") or not self.dialogue):
@@ -410,6 +440,27 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                                           world_opening_version=request.world_opening_version,
                                           suggestion_origin=request.suggestion_origin, result_format=request.result_format,
                                           source_scope=request.source_scope)
+        if (presentation := request.presentation) is not None:
+            # Keep the original follow-up question even with history hidden or relabeled.
+            state = {"surface": "world", "user_utterance": request.question}
+            if history and presentation.exchanges:
+                rows = [dict(row, content=row["content"][:presentation.characters])
+                        for row in history[-2 * presentation.exchanges:]]
+                if presentation.representation == "pairs":
+                    state["completed_exchanges"] = [
+                        {"earlier_request": user["content"], "earlier_reply": reply["content"]}
+                        for user, reply in zip(rows[::2], rows[1::2], strict=True)]
+                else:
+                    state["prior_dialogue"] = rows
+                if presentation.order == "before":
+                    state["user_utterance"] = state.pop("user_utterance")
+            work, *rest = decision.questions
+            descriptions = dict(work.option_descriptions)
+            for key, guidance in (("discuss", presentation.discussion), ("read_source", presentation.evidence)):
+                if guidance:
+                    descriptions[key] += " " + guidance
+            work = work.model_copy(update={"option_descriptions": descriptions})
+            decision = decision.model_copy(update={"questions": (work, *rest), "state": state})
         decision = with_revision_questions(decision, request.revision_objective)
         if bounded and request.revision_objective:
             decision = decision.model_copy(update={"state": dict(
