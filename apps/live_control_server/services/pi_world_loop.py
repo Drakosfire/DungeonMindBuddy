@@ -52,7 +52,7 @@ class _Worker:
             self.process.kill()
         self.process.wait()
 
-    def exchange(self, payload, expected, digest=None, *, writer_input=False):
+    def exchange(self, payload, expected, digest=None, *, writer_input=False, review_input=None):
         """Require the exact next event before any corresponding host action."""
         if len(payload) > 1024 * 1024:
             raise PiUnavailable("Pi request exceeds the worker frame limit")
@@ -63,6 +63,9 @@ class _Worker:
         binding = {"digest": digest} if digest is not None else {}
         # The worker emits canonical compact JSON. Exact bytes reject duplicate
         # keys, unexpected arguments, excessive frames and out-of-order replies.
+        projecting = review_input is not None
+        if projecting:
+            binding["input"] = json.loads(payload)["result"]["observation"]
         wanted = {_encode({"event": name, "sequence": self.sequence, **binding}) + b"\n": name
                   for name in events}
         deadline = monotonic() + _TIMEOUT
@@ -75,7 +78,7 @@ class _Worker:
             if remaining <= 0:
                 raise PiUnavailable("Pi worker timed out")
             self.channel.settimeout(remaining)
-            chunk = self.channel.recv(65536 if writer_input else 256)
+            chunk = self.channel.recv(65536 if writer_input or projecting else 256)
             received.extend(chunk)
             if not chunk or len(received) > limit + 1:
                 raise PiUnavailable("Pi worker lost or returned an invalid event")
@@ -92,6 +95,10 @@ class _Worker:
             except (ValueError, KeyError, TypeError, RecursionError):
                 pass
             raise PiUnavailable("Invalid Pi writer input")
+        if projecting:
+            # The exact frame check above binds tool content to the authorized
+            # snapshot before it can be used as reasoning input.
+            review_input(json.loads(received)["input"])
         return wanted[bytes(received)]
 
     def reply(self, result, expected, digest=None):
@@ -193,8 +200,11 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
         proposal = reviewer.offer(current, selected) if reviewer else None
         if proposal is not None:
             binding = _bind(binding, proposal)
-            worker.reply(proposal, "review", binding)
-            review = await reviewer.decide()
+            projected = []
+            worker.exchange(_encode({"sequence": worker.sequence, "result": proposal}),
+                            "review", binding, review_input=projected.append)
+            projection, = projected
+            review = await reviewer.decide(projection)
             reply = dict(move=review.move, detail=review.detail)
             binding = _bind(binding, reply)
             worker.reply(reply, "read" if review.move == "read_source" else "context", binding)

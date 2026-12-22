@@ -488,9 +488,17 @@ async function invoke(start: unknown) {
           : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
-      // Pi retains tool results. Only the admission-checked projection goes
-      // to the final provider. A source never becomes a speaker.
-      transformContext: async messages => messages.filter(m => m.role !== "system").slice(0, prompts.length),
+      // A review receives the latest authorized snapshot, including any
+      // retained earlier reads. Never promote a tool result to a speaker.
+      transformContext: async messages => {
+        const turns = messages.filter(m => m.role !== "system");
+        const prefix = turns.slice(0, prompts.length);
+        if (stage !== "review") return prefix;
+        const observation = turns.at(-1);
+        if (observation?.role !== "toolResult" || observation.isError ||
+            observation.toolName !== "select_candidates") throw Error();
+        return [...prefix, observation];
+      },
       convertToLlm: async messages => stage === "reply" && !bound
         ? writerMessages(messages, await ask("context", binding)) : messages,
       finishTurn: async ({message, toolResults}) => {
@@ -583,7 +591,10 @@ async function invoke(start: unknown) {
       } else if (stage === "review") {
         if (!sourceScope || reviews >= maxReviews) throw Error();
         reviews++;
-        const result = await ask("review", binding);
+        const observation = context.messages.at(-1);
+        if (observation?.role !== "toolResult" || observation.content.length !== 1 ||
+            observation.content[0].type !== "text") throw Error();
+        const result = await ask("review", binding, observation.content[0].text);
         fields(result, "move", "detail");
         const {move, detail} = result;
         if (typeof move !== "string" || !allowed.includes(move) || typeof detail !== "string"

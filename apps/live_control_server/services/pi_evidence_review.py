@@ -195,11 +195,13 @@ class EvidenceReview:
         self.review = review
         return review
 
-    async def decide(self):
+    async def decide(self, projection):
         if self.prepared or not self.state:
             raise ValueError("No pending evidence review")
+        if projection != json.dumps(self.state, ensure_ascii=False, separators=(",", ":")):
+            raise ValueError("Changed Pi observation")
         self.trace, self.calls = self.adapter.trace, self.driver.calls
-        return await resolve_arguments(self, self.state, instructions=INSTRUCTIONS, name=FORMAT,
+        return await resolve_arguments(self, json.loads(projection), instructions=INSTRUCTIONS, name=FORMAT,
                                        schema=SCHEMA, effort="low", validate=None, evidence=self)
 
     def apply(self, review, rounds):
