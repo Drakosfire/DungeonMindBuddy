@@ -22,6 +22,7 @@ from evals.think_with_me import score, journey_replay
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
 OM = "4980fc60796e7e7513f1a985b557369fa14cabed"
+EVALUATOR = "9c8398ea2dd8bbd1d746586911f828658a856d75"  # reviewed #8386 before B05
 
 
 def clean():
@@ -35,10 +36,12 @@ def clean():
     return git(SOURCE, "rev-parse", "HEAD")
 
 
-def prepare(root, head):
+def prepare(root):
     lab = root / "lab"
     base, candidate = twm_slices.SLICE_FIVE
-    pins = assembly.plans(SOURCE, lab, baseline=base, candidate=candidate, harness=head)
+    pins = assembly.plans(
+        SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
+    )
     with ThreadPoolExecutor(3) as pool:
         list(
             pool.map(
@@ -187,7 +190,7 @@ def run(root, args):
         try:
             for name in ("pair", "journey"):
                 children[name] = child(root, name, args, stack)
-            pins = prepare(root, head)
+            pins = prepare(root)
             for name, p in children.items():
                 while not (root / (name + ".ready")).exists():
                     if p.poll() is not None:
@@ -195,7 +198,10 @@ def run(root, args):
                     sleep(0.1)
             if clean() != head:
                 raise ValueError("Harness changed")
-            save(root / "inputs.json", dict(head=head, gate=OM, pins=pins, start=START))
+            save(
+                root / "inputs.json",
+                dict(head=head, evaluator=EVALUATOR, gate=OM, pins=pins, start=START),
+            )
             print("Ready", round((monotonic_ns() - START) / 1e9, 2), flush=True)
             if args.check:
                 return

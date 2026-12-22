@@ -22,3 +22,5 @@ In the static transport measurement, deliver same-origin GETs for pinned bundle 
 The static family automatically locates private UI builds by the registered inventory digest. Verify every asset before and after copying into a fresh lab. Cache misses build normally. Report hits explicitly. Inventory, dependency installation, runtime verification, database restore and all other preparation remain timed. No prior prompts, databases, timings, replies or grades are read from the cache. See automation-interruption.md for first-run evidence.
 
 Queue each closed B pair against a single balanced order, then the entire closed A conversation. Queue recall batches after both databases close at conversation boundaries. Final replay rebuilds the packets from the validated original histories and rejects mismatches. A partial group cannot contribute a score.
+
+The worker overlay uses the reviewed #8386 head (9c8398ea2dd8bbd1d746586911f828658a856d75). Fetch that commit if absent. Record the launcher and evaluator separately to preserve the #200 inventory across concurrent studies.
