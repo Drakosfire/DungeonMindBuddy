@@ -112,6 +112,11 @@ def audit_loop(path, events):
     identity = load(path, "pi-verified")
     (trace,) = load(path, "context-trace")["body"]["attempts"]
     pi = load(path, "pi-capture")
+    first = identity.get("optional_read",{}).get("first_read")
+    if "optional_read" in identity:
+        from .optional_read import ledger
+        selected, = [e for e in events if e["kind"]=="native_retrieval_selected_v1"]
+        ledger(identity["optional_read"],dict(events=events),selected)
     writer_inputs = []
     passages = []
     for o in trace["observations"]:
@@ -119,7 +124,7 @@ def audit_loop(path, events):
             prompt = world_projection.payload(path.parent, o)
             work = json.loads(prompt["input"][0]["content"])
             records = work.get("completed_sessions", {}).get("records", [])
-            if o["provider_attempt_id"] in identity["writer_provider_attempt_ids"]:
+            if o["provider_attempt_id"] == identity["writer_provider_attempt_ids"][-1]:
                 passages.extend(
                     [a["title"], b["kind"], b["text"]]
                     for a in records
@@ -132,8 +137,8 @@ def audit_loop(path, events):
         len(reviews)
         == len(identity["review_provider_attempt_ids"])
         == chain.count("review")
-        and len(identity["writer_provider_attempt_ids"])
-        == identity["invocation_count"]
+        and len(identity["writer_provider_attempt_ids"]) == 1 + int(first is not None)
+        and identity["invocation_count"]
         == 1
         and identity["terminal_reason"] == "written",
         "Incomplete Pi evidence",

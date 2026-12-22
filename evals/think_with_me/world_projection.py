@@ -78,6 +78,9 @@ def project(
         from .pi_pair import check_choice
 
         check_choice(pi_summary, vote, selected, single_loop=single_loop)
+        if "optional_read" in pi_summary:
+            from . import optional_read
+            optional_read.ledger(pi_summary["optional_read"], execution, selected)
     effective = {
         k: selected.get(k)
         for k in (
