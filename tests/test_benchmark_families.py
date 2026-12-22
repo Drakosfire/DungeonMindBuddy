@@ -3297,3 +3297,32 @@ def test_b05_display_swap_and_effect_evidence(tmp_path,field,value):
     assert row["browser_events"]==["write"] and row["effects"]=={} and row["delivery"]==["reload_mismatch"]
     with pytest.raises(ValueError,match="Unbound"):
         r.measurements(tmp_path/"changed",turn,decision)
+
+
+def test_b05_completed_editor_replay():
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    from evals.families import authoring_replay as replay
+    from evals.families.agency_score import digest
+
+    if not os.getenv("B05_OBSERVED"):
+        pytest.skip("Private B05 study unavailable")
+    obs = Path(os.environ["B05_OBSERVED"])
+    assert digest(obs) == "277e4a637cfbc0322f093221b23ee6e8e4970fe8b6f100ff85a04de531fa10c1"
+    assert hashlib.sha256((obs.parent/"reader-packets.json").read_bytes()).hexdigest() == "e69dc0e440f19a0e968bb822c0ab8e37f09c7d6da75a891ce6241cd8e20e3c44"
+    v = replay.load(obs,"verified")
+    g = replay.run.admission.policy()
+    r = v["receipt"]
+    receipt = g.ROOT/"receipts"/g.fingerprint(r["family"],r["actual"],r["frozen"])/(v["id"]+".json")
+    assert g.digest(receipt) == "45144430455c13c8238368a99f98e7011e0e1cb139e6cc5fad668eb3e01055b5"
+    report = replay.replay(obs)
+    assert hashlib.sha256((json.dumps(report,sort_keys=True)+"\n").encode()).hexdigest() == "c3a099364b1394016b9c1636ac8724208bfe9f6683031a9103b602e7cb7cf31e"
+    rows = report["rows"]
+    assert report["status"] == "completed" and len(rows) == 54
+    assert all(not row["delivery"] and not row["browser_events"] for row in rows)
+    assert sum(row["status"]=="review" for row in rows)==23
+    saved = [row for row in rows if row["choice"]=="save" and row["reader"]["structural"]["changed"]]
+    assert len(saved)==6 and all(all(row["review"]["checks"].values()) for row in saved)
+    assert sum(row["reader"]["structural"]["structure"] for row in saved)==2
