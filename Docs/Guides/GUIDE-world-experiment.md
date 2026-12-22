@@ -65,7 +65,8 @@ replay corruption, acknowledgment loss and authority isolation.
 ## Fresh synthetic templates
 
 Run from the Buddy checkout root with the locked Python environment, the
-pinned PostgreSQL image already in the local Docker daemon, and a clean
+local Docker image `pgvector/pgvector@sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b`
+(use docker pull with that exact reference if absent), and a clean
 DungeonMind Git checkout at the revision in `evals.conversation_first.lab.CORE`.
 Use its checkout root containing alembic.ini and migrations. No sign-in,
 provider credentials, dumps or database URLs are required. To exercise
@@ -73,6 +74,7 @@ migration, rollback, both clone pairs and teardown without dispatching, run
 
 ```sh
 export PYTHONPATH="$PWD/src:$PWD"
+test "$(docker image inspect --format '{{.Id}}' pgvector/pgvector@sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b)" = "$(.venv/bin/python -c 'from evals.conversation_first.lab import IMAGE; print(IMAGE)')" || exit 1
 export TEST_CONVERSATION_CORE_CHECKOUT=/absolute/path/to/pinned/DungeonMind
 .venv/bin/python -m pytest -q tests/test_conversation_lab.py
 ```

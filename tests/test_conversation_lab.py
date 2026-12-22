@@ -138,3 +138,35 @@ def test_clean_templates(tmp_path, monkeypatch, paired):
                             "SHOW transaction_read_only"
                         ).fetchone() == ("off",)
     assert os.environ[s.APP_DSN] == os.environ[s.CORE_DSN] == "must-not-use"
+
+
+def test_failed_publication_releases_cluster(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    from evals.conversation_first import synthetic as s
+
+    root = os.environ.get("TEST_CONVERSATION_CORE_CHECKOUT")
+    if not root:
+        pytest.skip("requires pinned Core checkout and local Docker")
+    docker = lab.docker
+    lifecycle = []
+
+    def observe(*args, **kwargs):
+        result = docker(*args, **kwargs)
+        if args[0] in ("run", "stop"):
+            lifecycle.append((args[0], result.strip()))
+        return result
+
+    def fail(*args):
+        raise RuntimeError("publication interrupted")
+
+    monkeypatch.setenv(s.APP_DSN, "original-app")
+    monkeypatch.setenv(s.CORE_DSN, "original-core")
+    monkeypatch.setattr(lab, "docker", observe)
+    monkeypatch.setattr(s.native, "publish", fail)
+    with pytest.raises(RuntimeError, match="publication interrupted"):
+        with s.templates(Path(root), tmp_path / "failure", paired=True):
+            pytest.fail("Unverified template escaped")
+    assert lifecycle == [("run", lifecycle[0][1]), ("stop", lifecycle[0][1])]
+    assert os.environ[s.APP_DSN] == "original-app"
+    assert os.environ[s.CORE_DSN] == "original-core"
