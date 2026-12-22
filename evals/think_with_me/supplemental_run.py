@@ -37,14 +37,14 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("automation-interruption.md")
-FAMILIES = {"static": "buddy-pi-composition-static","supplemental": "buddy-pi-composition-supplemental",
+STATIC = Path(__file__).with_name("automation-static-result.md")
+FAMILIES = {"queued": "buddy-pi-composition-queued","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
 
 def evidence(series):
-    if series=="static":return STATIC
+    if series=="queued":return STATIC
     return AUTOMATION if series=="automation" else EVIDENCE
 
 
@@ -205,10 +205,10 @@ def registration(gate, actual, frozen):
             prior_work="All 59 were previously measured with separate preparation, dispatch and private offline grading.",
             repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
         )
-    if frozen["series"]=="static":
-        plan.update(question="Does verified asset delivery support the automated journey?",
-            prior_work="Earlier automation stopped before supplemental release. Original Slice 5 recall retained separately.",
-            repeat_reason="New static transport following a stopped paired measurement. Independent automation timing only.")
+    if frozen["series"]=="queued":
+        plan.update(question="Does wider independent reading during recall reduce total wall and overhead?",
+            prior_work="Static run passed 29/52 recall and exceeded overhead. Preserve those independent results.",
+            repeat_reason="Measure the new reader queue from original sends. No retries or promotion.")
     return record, plan
 
 
@@ -403,7 +403,7 @@ class Run:
         return stack, session, directory, app, record, steps
 
     def construct(self):
-        if self.args.series=="static":
+        if self.args.series=="queued":
             mount.require_static(os.environ["DMB_BENCHMARK_STATIC_SHA"])
             inventory_pin=json.loads(Path(os.environ["DMB_BENCHMARK_STATIC_PIN"]).read_bytes())
             if digest(inventory_pin)!=self.frozen["bundle"]:

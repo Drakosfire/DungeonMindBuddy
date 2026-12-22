@@ -116,7 +116,7 @@ def invoke(lab, arm, mode):
             "evals.think_with_me.supplemental_run",
             mode,
             "--series",
-            "static",
+            "queued",
             "--plan",
             str(plan),
             "--bundle",

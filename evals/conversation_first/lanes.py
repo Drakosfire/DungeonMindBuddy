@@ -73,7 +73,7 @@ def spawn(stack, lab, arm, config, channel=None):
             "evals.think_with_me.supplemental_run",
             "run",
             "--series",
-            "static",
+            "queued",
             "--plan",
             plan,
             "--bundle",

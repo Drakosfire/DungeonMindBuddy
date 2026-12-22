@@ -301,13 +301,13 @@ def diagnostic_evidence(gate):
                 audit="6f0d1aaa9bc730e48168aac396f65eddad7c34ed0e32bf333df803178b79de00")
 
 
-STATIC_REPORT = ROOT + "automation-interruption.md"
+STATIC_REPORT = ROOT + "automation-static-result.md"
 FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
 
 
 def family(pair, freeze=None):
     if freeze and freeze.get("evidence")==STATIC_REPORT:
-        return PREFIX+"static-"+pair["candidate"]["revision"]
+        return PREFIX+"queued-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==FULL_REPORT:
         return PREFIX+"automation-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence") == DIAGNOSTIC_REPORT:
@@ -350,10 +350,10 @@ def plan(gate, actual, freeze):
             repeat_reason="First fresh one-command automation measurement. Prior split runs lack end-to-end timing. No qualification credit.",
         )
     if freeze.get("evidence")==STATIC_REPORT:
-        result.update(question="Can verified static delivery and cached build verification meet the full automation target?",
-          prior_work="The first automation attempt stopped on a deferred asset failure at B03 after seven replies. Earlier interrupted and split runs remain separate.",
+        result.update(question="Does bounded short-case review followed by wider arc and recall scheduling meet both time targets?",
+          prior_work="Static transport closed all 99 but took 108.09s overhead and 621.11s wall. Preserve all exposures.",
           success="Verify all 99 new originals and measure under 60 seconds overhead. No promotion.",
-          repeat_reason="Independent transport and orchestration experiment with a new browser and build contract. No prior receipt reused.")
+          repeat_reason="New queue policy under identical UI and product contracts. Record total wall against 621.11s as well as overhead. No prior receipt reused.")
     return result
 
 

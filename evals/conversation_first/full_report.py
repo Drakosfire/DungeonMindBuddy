@@ -31,7 +31,7 @@ def receipt(lab, arm):
         identifier = v["id"]
         v = v["receipt"]
         require(
-            v["family"] == supplemental_run.FAMILIES["static"],
+            v["family"] == supplemental_run.FAMILIES["queued"],
             "Wrong supplemental family",
         )
         record = gate.load(gate.ROOT / "catalog.json")[v["family"]]
