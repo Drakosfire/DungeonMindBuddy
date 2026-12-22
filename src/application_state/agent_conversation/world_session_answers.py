@@ -37,6 +37,14 @@ def _project(execution):
     references = {}
     remaining = 24000
     offered = None
+    # Preserve grouping across appended observations, even for identical titles
+    # or dates. The provider never needs a run ID or review revision.
+    groups = {}
+
+    def group(pointer):
+        key = (pointer.run_id, pointer.review_revision)
+        return groups.setdefault(key, len(groups) + 1)
+
     for i, event in enumerate(selected_records(execution)):
         if remaining <= 0 or len(references) >= 64:
             packet["truncated"] = True
@@ -45,7 +53,7 @@ def _project(execution):
             if offered is None:
                 offered = choices(catalog(execution.events))
             pointer, kind = offered[event.handle]
-            packet["records"].append(dict(kind=kind, title=visible_session_title(pointer),
+            packet["records"].append(dict(session_group=group(pointer), kind=kind, title=visible_session_title(pointer),
                 ended_at=pointer.ended_at.isoformat(), status="unavailable", passages=[]))
             continue
         row = visible_record(event.record)
@@ -63,7 +71,7 @@ def _project(execution):
             references[key] = event, passage, text
             passages.append(dict(selection_id=key, kind=passage["kind"], text=text))
             remaining -= len(text)
-        packet["records"].append({**row, "passages": passages})
+        packet["records"].append({**row, "session_group": group(event.record.session), "passages": passages})
     return packet, references
 
 

@@ -5286,8 +5286,14 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
         BuildSectionReadAuthorizationV1, ValidatedBuildSectionReadV1,
     )
     latest_attempt = latest_outcome = writer_attempt = writer_selection = None
+    from .native_play_source_settlement import NativePlaySourceStartedV1
     for event in execution.events:
-        if isinstance(event, BuildWriterEvidenceSelectionV1):
+        if type(event) is NativePlaySourceStartedV1 and event.first_read:
+            from .first_read import witness
+            if witness(execution).provider_attempt_id != writer_attempt or latest_outcome != "response_received":
+                raise ValueError("Research requires an acknowledged tool request")
+            writer_attempt = None
+        elif isinstance(event, BuildWriterEvidenceSelectionV1):
             writer_selection = event
         elif isinstance(event, ProviderAttemptAuthorizedEventV1):
             identity = (event.provider, event.model, event.api_mode)

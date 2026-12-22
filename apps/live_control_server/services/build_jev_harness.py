@@ -36,7 +36,7 @@ from . import build_jev_dispatch as decision_policy
 from . import build_jev_writer as writer_policy
 from .build_jev_driver import AcquisitionBinding, canonical, digest, sdk_answers, capture_draft_context
 from .build_jev_transitions import (
-    AcquisitionIntent, DecisionIntent, Disposition, FrontierDisposition, FRONTIER_POLICY,
+    FrontierDisposition, FRONTIER_POLICY,
 )
 
 
@@ -239,7 +239,20 @@ class BuildJevHarness:
         with reply_projection_phase("fresh_reply_response_validation"):
             return AgentBuildGraphTurnResponseV1.model_validate(payload)
 
+    @staticmethod
+    def _settled_document(driver, turn):
+        from application_state.agent_conversation.collaboration import ProposedQuestions
+
+        completion = turn.completion
+        question = (completion.answer_context_status == "clarification_required"
+                    or isinstance(getattr(completion, "collaboration", None), ProposedQuestions))
+        return driver.document.settle("question" if question else "committed", turn)
+
     def execute(self, adapter):
+        with ExitStack() as stack:
+            return self._execute(adapter, stack)
+
+    def _execute(self, adapter, stack):
         self.calls, self.timings, self._inflight = [], [], {}
         self.output_limit_exceeded = False
         self.adapter = adapter
@@ -279,15 +292,38 @@ class BuildJevHarness:
                 adapter.last_provider_attempt_id = driver.selection.controller_attempt_id
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
+            from .conversation_opening import dispatch as dispatch_capability, registered_actions, selected
+            from .pi_world_loop import document_invocation
+
+            dialogue = list(dialogue_messages(history))
+            reviewed = driver.reviewed_binding is not None
+            admission = driver.selection if reviewed else driver._selection_intent
+            menu = [driver.operation] if reviewed else list(next(
+                q.options for q in admission.questions if q.name in ("requested_work", "operation")
+            ))
+            driver.document = stack.enter_context(document_invocation(
+                dialogue=dialogue, question=adapter.request.message, menu=menu,
+                actions=[] if reviewed else registered_actions(adapter, menu),
+                basis=digest(admission.model_dump(mode="json")), trace=getattr(adapter, "trace", None)))
+            if reviewed:
+                driver.document.select(driver.operation, admission)
             if driver._selection_intent is not None:
                 opening = self._opening_decision(adapter, driver)
                 if opening is not None:
-                    from application_state.agent_conversation.dialogue_projection import dialogue_messages
-                    from .conversation_opening import dispatch as dispatch_capability
-                    return dispatch_capability(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
-                                                self.calls, self.decision_transport)
+                    from application_state.agent_conversation.surface_action_catalog import opening_choice
+
+                    def invoke(event, **options):
+                        return dispatch_capability(adapter, event, dialogue, self.calls, self.decision_transport, **options)
+
+                    work = opening_choice(opening)
+                    return driver.document.select(work, opening, owner=selected(opening, work=work), invoke=invoke)
+            if driver.document.binding is None:
+                work = getattr(driver.selection, "requested_work", driver.selection.operation)
+                driver.document.select(work, driver.selection)
             if adapter.turn is not None and adapter.turn.status == "completed":
-                return adapter.turn
+                if getattr(driver, "replayed", False):
+                    return driver.document.settle("replayed", adapter.turn)
+                return self._settled_document(driver, adapter.turn)
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
                 from application_state.errors import ApplicationStateError
                 from . import hosted_auth
@@ -318,7 +354,7 @@ class BuildJevHarness:
                         world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
                         expected_revision=turn.revision, owner=owner, asset_owner=asset_owner, admit=admit,
                     )
-                    return adapter.turn
+                    return self._settled_document(driver, adapter.turn)
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="build_generated_image_conflict", status_code=exc.status_code,
@@ -345,7 +381,7 @@ class BuildJevHarness:
                         expected_revision=turn.revision, **driver.image_move_opening_proof,
                         admit=admit_image_move,
                     )
-                    return adapter.turn
+                    return self._settled_document(driver, adapter.turn)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_image_move_conflict", status_code=409) from exc
             if getattr(driver.selection, "typed_graph_reference", None) == "place_existing_reference":
@@ -362,7 +398,7 @@ class BuildJevHarness:
                     )
                     reference_driver = BuildGraphReferenceDriver(adapter, nomination)
                     asyncio.run(self._decide(adapter, reference_driver))
-                    return reference_driver.completed
+                    return self._settled_document(driver, reference_driver.completed)
                 except ApplicationStateConflictError as exc:
                     raise AgentTurnServiceError(str(exc), code="build_graph_reference_conflict", status_code=409) from exc
             capability = adapter.request.build_write_capability
@@ -411,20 +447,19 @@ class BuildJevHarness:
             if driver.operation == "prepare_build_image":
                 from .build_image_writer import prepare_image
                 self.failure_stage = "image_prepare"
-                return asyncio.run(prepare_image(self, adapter, driver))
+                return asyncio.run(driver.document.resume(
+                    None, lambda: prepare_image(self, adapter, driver), lambda: None, None))
             if driver.operation == "propose_build_insertion":
-                return asyncio.run(self._proposal(adapter, driver))
-            while not isinstance(driver.step, Disposition):
-                if isinstance(driver.step, DecisionIntent):
-                    asyncio.run(self._decide(adapter, driver))
-                elif isinstance(driver.step, AcquisitionIntent):
-                    self.failure_stage = "context_acquisition"
-                    self._acquire(adapter, driver)
-                else:
-                    raise ValueError("Unsupported Jev step")
-            terminal = driver.step
-            if terminal.status == "refused":
-                raise ValueError(f"Jev refused delivery: {terminal.reason}")
+                return asyncio.run(driver.document.resume(
+                    None, lambda: self._proposal(adapter, driver), lambda: None, None))
+            def decide(owner):
+                asyncio.run(self._decide(adapter, owner))
+
+            def read(owner):
+                self.failure_stage = "context_acquisition"
+                self._acquire(adapter, owner)
+
+            terminal = driver.document.serve_catalog(driver, decide, read)
             adapter.build_retrieval_disposition = terminal.writer_summary() if isinstance(terminal, FrontierDisposition) else {
                 "status": terminal.status,
                 "reason": terminal.reason,
@@ -437,8 +472,7 @@ class BuildJevHarness:
                 from .build_jev_writer_selection import WriterSelectionDriver
                 selector = WriterSelectionDriver(adapter, driver, adapter.build_retrieval_disposition)
                 if selector.catalog:
-                    asyncio.run(self._decide(adapter, selector))
-                    selected = selector.receipt
+                    selected = driver.document.select_material(selector, decide)
                 else:
                     selected = selector.settle_empty()
                 graph = ()
@@ -452,49 +486,52 @@ class BuildJevHarness:
                         "status": "insufficient_evidence", "reason": "writer_selection_no_useful_source_units",
                         "relevant_ids": [],
                     }
-            from application_state.agent_conversation.types import BuildCitedSourceActionControllerWriterPolicyV1
-            if sources or isinstance(adapter._broker_execution().policy, BuildCitedSourceActionControllerWriterPolicyV1):
-                staged = adapter.stage_build_source_writer(
-                    graph_payloads=graph,
-                    source_read_event_ids=sources,
-                    section_read_ids=sections,
-                )
-            else:
-                staged = adapter.stage_build_writer(
-                    graph_payloads=graph, section_read_ids=sections
-                )
-            result = asyncio.run(self._write(adapter, staged))
-            self.failure_stage = "writer_validation"
-            rejection, rejection_code = None, "build_writer_terminal_check_rejected"
-            try:
-                if (terminal.status in {"insufficient_evidence", "unresolved_conflict"}
-                        or (isinstance(terminal, FrontierDisposition)
-                            and terminal.coverage_status != "catalog_exhausted")):
-                    candidate = json.loads(result.text)
-                    if candidate.get("schema") == "dmb_rules_mixed_answer_v1":
-                        candidate = candidate.get("base_output") or {}
-                    if candidate.get("answer_context_status") in {"source_grounded", "graph_grounded"}:
-                        rejection_code = "build_writer_strengthened_partial_retrieval"
-                        raise ValueError("Writer claimed full support despite unresolved retrieval")
-            except Exception as exc:
-                rejection = exc
-            if adapter.context_capture:
+            async def deliver():
+                from application_state.agent_conversation.types import BuildCitedSourceActionControllerWriterPolicyV1
+                if sources or isinstance(adapter._broker_execution().policy, BuildCitedSourceActionControllerWriterPolicyV1):
+                    staged = adapter.stage_build_source_writer(
+                        graph_payloads=graph,
+                        source_read_event_ids=sources,
+                        section_read_ids=sections,
+                    )
+                else:
+                    staged = adapter.stage_build_writer(
+                        graph_payloads=graph, section_read_ids=sections
+                    )
+                result = await self._write(adapter, staged)
+                self.failure_stage = "writer_validation"
+                rejection, rejection_code = None, "build_writer_terminal_check_rejected"
                 try:
-                    if rejection is not None:
-                        adapter.context_capture.observe({"kind": "failure", "phase": "delivery", "code": rejection_code})
-                    rules = adapter.rules_runtime
-                    mixed = rules is not None and rules.record is not None and rules.record.execution.budget_use.calls
-                    if rejection is not None or not mixed:
-                        adapter.context_capture.answer_draft(result.text,
-                            producing_provider_attempt_id=adapter.producing_provider_attempt_id)
-                except Exception as capture_error:
-                    if rejection is not None:
-                        raise rejection from capture_error
-                    raise
-            if rejection is not None:
-                raise rejection
-            self.failure_stage = "completion_validation"
-            return adapter.complete_build_writer(result)
+                    if (terminal.status in {"insufficient_evidence", "unresolved_conflict"}
+                            or (isinstance(terminal, FrontierDisposition)
+                                and terminal.coverage_status != "catalog_exhausted")):
+                        candidate = json.loads(result.text)
+                        if candidate.get("schema") == "dmb_rules_mixed_answer_v1":
+                            candidate = candidate.get("base_output") or {}
+                        if candidate.get("answer_context_status") in {"source_grounded", "graph_grounded"}:
+                            rejection_code = "build_writer_strengthened_partial_retrieval"
+                            raise ValueError("Writer claimed full support despite unresolved retrieval")
+                except Exception as exc:
+                    rejection = exc
+                if adapter.context_capture:
+                    try:
+                        if rejection is not None:
+                            adapter.context_capture.observe({"kind": "failure", "phase": "delivery", "code": rejection_code})
+                        rules = adapter.rules_runtime
+                        mixed = rules is not None and rules.record is not None and rules.record.execution.budget_use.calls
+                        if rejection is not None or not mixed:
+                            adapter.context_capture.answer_draft(result.text,
+                                producing_provider_attempt_id=adapter.producing_provider_attempt_id)
+                    except Exception as capture_error:
+                        if rejection is not None:
+                            raise rejection from capture_error
+                        raise
+                if rejection is not None:
+                    raise rejection
+                self.failure_stage = "completion_validation"
+                return adapter.complete_build_writer(result)
+
+            return asyncio.run(driver.document.resume(None, deliver, lambda: None, None))
         except Exception as exc:
             primary_error = True
             if getattr(exc, "code", None) == "conversation_graph_write_unverified":
@@ -701,7 +738,8 @@ class BuildJevHarness:
                 return await writer.deliver(transport=self.writer_transport)
 
             return asyncio.run(run_conversation(retrieval, adapter=adapter, dialogue=dialogue, write=write,
-                                              transport=self.decision_transport, observe_round=observe))
+                                              transport=self.decision_transport, observe_round=observe,
+                                              document=getattr(work_driver, "document", None)))
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
@@ -865,10 +903,12 @@ class BuildJevHarness:
                     raise ValueError("Build source handling requires its saved intent")
                 if selected(intent):
                     return intent
+                driver.document.select(intent.requested_work, intent)
                 from application_state.agent_conversation.revision_replay import recalled
                 if recalled(intent):
                     from .revision_selection import complete_replay
                     complete_replay(adapter)
+                    driver.replayed = True
                     return
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}

@@ -74,7 +74,7 @@ class WriterWire(httpx.AsyncBaseTransport):
         fresh=AgentConversationService().list_turns(self.adapter.world_id,self.adapter.turn.conversation_id)[-1]
         assert fresh.graph_context_execution.events[-1].outcome == 'sdk_entered'
         body=json.loads(request.content)
-        assert isinstance(body['input'],list) and body['tools'] == []
+        assert isinstance(body['input'],list) and body['tools'] == getattr(self, "expected_tools", [])
         assert body['text']['format']['type'] == 'json_schema'
         assert isinstance(body['text']['format']['schema'], dict)
         assert 'coding agent' not in body['instructions'] and 'cwd' not in body['instructions']
@@ -829,3 +829,32 @@ def test_sdk_preparation_failure_retains_its_end_before_any_writer_authorization
     assert sdk["failed"] and sdk["start_offset_ms"] <= sdk["end_offset_ms"]
     assert "writer_wire_validation" not in work and "writer_timing" not in logged
     assert not wire.calls and writer.authorization is None
+
+
+def test_pi_capacity_decline_keeps_local_reason():
+    from generationengine.text_dispatch import TextDispatchGate
+    from apps.live_control_server.services.build_jev_writer import WriterCapacityError
+    from apps.live_control_server.services.build_failure_diagnostic import failure_code
+
+    writer = object.__new__(PlanJevWriter)
+    writer._resumed_writer = writer._pi_input_sha256 = None
+    writer.model = "gpt-6-luna"
+    writer.instructions = "Reply."
+    writer.messages = [dict(role="user", content="Hello")]
+    writer.output_format = dict(name="answer", schema=dict(type="object", properties={}, additionalProperties=False))
+    writer.output_reserve = 0
+    writer.reasoning_effort = "low"
+    events = []
+
+    async def deny(prepared):
+        raise WriterCapacityError("Too large", code="build_writer_context_over_budget", actual=2, limit=1)
+
+    async def record(event):
+        events.append(event.outcome)
+        return True
+
+    with pytest.raises(WriterCapacityError) as error:
+        asyncio.run(writer._pi_answer(TextDispatchGate(deny, record),
+            httpx.MockTransport(lambda _: pytest.fail("unexpected send")), "synthetic", None))
+    assert failure_code(error.value) == "build_writer_context_over_budget"
+    assert events == ["known_not_sent"]

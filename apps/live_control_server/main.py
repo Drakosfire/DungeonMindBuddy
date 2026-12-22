@@ -771,7 +771,7 @@ class HostedRequestTiming:
             )
 
 
-def create_app() -> FastAPI:
+def create_app(*, local_frontend: Path | None = None) -> FastAPI:
     graph_preview_router = _load_graph_preview_router()
     hosted = deployment_environment() == PRODUCTION_ENVIRONMENT
     application = FastAPI(
@@ -973,7 +973,8 @@ def create_app() -> FastAPI:
             )
         return {"status": "ready"}
 
-    static_root = (Path(__file__).resolve().parents[1] / "live-control-ui" / "dist").resolve()
+    hosted_frontend = Path(__file__).resolve().parents[1] / "live-control-ui" / "dist"
+    static_root = (local_frontend if local_frontend is not None else hosted_frontend).resolve()
     index_path = static_root / "index.html"
 
     def regular_file(path: Path) -> os.stat_result | None:
@@ -985,7 +986,12 @@ def create_app() -> FastAPI:
         return metadata if stat.S_ISREG(metadata.st_mode) else None
 
     async def serve_frontend(request: Request, spa_path: str = "") -> Response:
-        if deployment_environment() != PRODUCTION_ENVIRONMENT:
+        environment = deployment_environment()
+        if local_frontend is None:
+            serve_assets = environment == PRODUCTION_ENVIRONMENT
+        else:
+            serve_assets = environment == "local" and auth_mode() == "local_operator"
+        if not serve_assets:
             return PlainTextResponse("Not found", status_code=404)
         index_stat = regular_file(index_path)
         if index_stat is None:

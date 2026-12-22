@@ -34,7 +34,7 @@ dependencies = [
     "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@20d82c31f0ad099153102b12515796897b27c392",
     # Exact source pin: GenerationEngine #38 adds safe HTTP status/request-ID logs
     # for OpenAI-compatible provider failures; public errors remain generic.
-    "generationengine[openai,openrouter,typesafe,fal,vercel] @ git+https://github.com/Drakosfire/GenerationEngine.git@bd4abcdcb0271d2932ddcd9f6faec2e7533f468e",
+    "generationengine[openai,openrouter,typesafe,fal,vercel] @ git+https://github.com/Drakosfire/GenerationEngine.git@0b37528eb774f8ed410b68fc55c76023339ddffd",
     "psycopg[binary]>=3.2",
     "pillow>=10",
     "alembic>=1.16",

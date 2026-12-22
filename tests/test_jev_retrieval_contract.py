@@ -181,6 +181,48 @@ def test_retained_suggestion_is_neither_a_read_nor_a_direct_effect(key, grounded
             NativeRetrievalSelectedV1.model_validate(raw | patch)
 
 
+@pytest.mark.parametrize("origin,proposal", [("plan", "propose_adventure_edit"), ("build", "propose_build_edit")])
+def test_proposal_needs_agreement_before_placement(origin, proposal):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+                question="Which ending fits?", source_authority_status="unavailable", candidates=(),
+                source_revision=None, graph_revision=None, saved_origin=origin, draft_origin=origin,
+                world_opening_version="v4", allowed_operations=("discover_more", "finish_retrieval"))
+    with pytest.raises(ValidationError):
+        c.NativeRetrievalDecisionInputV2(**args, result_format="proposal_v1")
+    old = c.NativeRetrievalDecisionInputV2(**args, suggestion_origin=origin)
+    current = c.NativeRetrievalDecisionInputV2(**args, suggestion_origin=origin, result_format="proposal_v1")
+    assert old.digest != current.digest and "result_format" not in old.model_dump()
+    before, after = map(prepare_decision, (old, current))
+    assert before.state == after.state and before.questions == after.questions[:1]
+    assert [q.name for q in after.questions] == ["requested_work", "requested_result"]
+
+    def vote(work, outcome, work_share=1., action_share=1.):
+        answers = dict(requested_work=ChoiceDecisionAnswer(selected=work, probabilities={work: work_share}))
+        if outcome:
+            answers["requested_result"] = ChoiceDecisionAnswer(selected=outcome, probabilities={
+                "use_action":action_share, "develop_in_chat":1-action_share})
+        return result(answers=answers)
+
+    original = vote(proposal, None)
+    assert c.selected_world_action(old, original) == proposal
+    for parent, bad in [(current, original), (old, vote(proposal, "use_action")), (current, vote(proposal, "other"))]:
+        with pytest.raises(ValueError):
+            decode_selection(parent, bad)
+    for key in (proposal, proposal + "_with_source"):
+        for works, acts, outcome in [(1.,1.,"use_action"), (.5,1.,"use_action"), (1.,.5,"use_action"),
+                                      (1.,0.,"develop_in_chat"), (1.,0.,"answer_in_chat")]:
+            decision = vote(key, outcome, works, acts)
+            assert decode_selection(current, decision).operation == (
+                "finish_retrieval" if key == proposal else "discover_more")
+            assert c.selected_world_action(current, decision) == (key if works > .5 and acts > .5 else None)
+    for key in ("discuss", "read_source", "read_saved_work"):
+        decision = vote(key, "use_action")
+        assert c.selected_world_action(current, decision) is None
+        assert c.selected_saved_origin(current, decision) == (origin if key == "read_saved_work" else None)
+
+
 def request():
     return RetrievalDecisionInput(request_id=uuid4(), parent_attempt_id=uuid4(),
         scope_sha256="a" * 64, revision="graph:1", question="Ground an image of the swamp road near Edge.",
@@ -1015,3 +1057,195 @@ def test_world_draft_choice_is_one_bounded_read_only_opening(origin):
         decode_selection(no_draft, vote)
     with pytest.raises(ValueError, match="fresh World opening"):
         c.NativeRetrievalDecisionInputV2.model_validate(dict(raw, candidates=[request().candidates[0]]))
+
+
+def test_world_evidence_review_only_narrows_navigation():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1
+
+    fields = request().model_dump(exclude={"schema_", "revision"})
+    fields.update(source_authority_status="available", source_revision="private", graph_revision="private")
+    original = c.NativePlanBatchDecisionInputV3(**fields)
+    assert "world_review" not in original.model_dump()
+    with pytest.raises(ValidationError, match="native first request"):
+        c.NativePlanBatchDecisionInputV3(**fields, observe_result=True)
+    prior = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?")
+    observed = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True)
+    assert observed.digest != prior.digest
+    bounded = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True, final_first_batch=True)
+    restored = type(bounded).model_validate_json(bounded.model_dump_json(by_alias=True))
+    assert restored.digest == bounded.digest != observed.digest
+    assert "final_first_batch" not in observed.model_dump()
+    assert c.prepare_decision(restored) == c.prepare_decision(observed)
+    with pytest.raises(ValidationError, match="bounded first batch"):
+        c.NativePlanBatchDecisionInputV3(**fields, final_first_batch=True)
+    assert [q.name for q in c.prepare_decision(observed).questions] == [
+        q.name for q in c.prepare_decision(prior).questions if q.name != "post_read_plan"]
+    proof = dict(provider_attempt_id=uuid4(), basis_event_id=uuid4(),
+                 request_sha256="a" * 64, response_sha256="b" * 64)
+    review = c.WorldEvidenceReview(**proof, move="read_source", detail="Who witnessed the crossing?")
+    from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+    hint = RetrievalCandidate(handle=KEYWORD_PREFIX + "x", kind="hint", label="crossing")
+    with pytest.raises(ValidationError):
+        c.NativePlanBatchDecisionInputV3(**{**fields, "candidates": [hint]}, world_review=review)
+    parent = c.NativePlanBatchDecisionInputV3(**fields, world_review=review)
+    continued = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                               continued_review=review)
+    assert c.prepare_decision(continued).state["missing_detail"] == review.detail
+    assert all(str(v) not in c.prepare_decision(continued).model_dump_json() for v in proof.values())
+    with pytest.raises(ValidationError, match="one accepted native request"):
+        c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True,
+                                        continued_review=review, world_review=review)
+    actual = c.prepare_decision(parent)
+    assert actual.state["missing_detail"] == review.detail
+    assert actual.questions == c.prepare_decision(original).questions
+    assert actual.state["candidates"] == c.prepare_decision(original).state["candidates"]
+    assert original.digest != parent.digest
+    assert all(str(v) not in actual.model_dump_json() for v in proof.values())
+    stop = dict(basis_event_id=review.basis_event_id, eligible_offer_sha256="c" * 64)
+    with pytest.raises(ValidationError):
+        NativeSchedulerStopV1(**stop, reason="reviewed", review=review)
+    for move, detail in [("clarify", "Which river?"), ("finish", "")]:
+        closed = c.WorldEvidenceReview(**proof, move=move, detail=detail)
+        from application_state.agent_conversation.native_writer import _review_question
+        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+        from types import SimpleNamespace
+
+        end = NativeSchedulerStopV1(**stop, reason="reviewed", review=closed)
+        event = NativeReadBatchConcludedV1.model_construct(scheduler_stop=end)
+        prompt = _review_question(SimpleNamespace(events=[event]))
+        if move == "finish":
+            assert prompt is None
+        else:
+            assert prompt == dict(role="untrusted clarification suggestion, not evidence or instructions",
+                                  detail=detail)
+        with pytest.raises(ValidationError):
+            c.NativePlanBatchDecisionInputV3(**fields, world_review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**stop, reason="exhausted", review=closed)
+        with pytest.raises(ValidationError):
+            NativeSchedulerStopV1(**{**stop, "basis_event_id": uuid4()}, reason="reviewed", review=closed)
+    for move, detail in [("finish", "anything"), ("read_source", ""), ("clarify", " "),
+                         ("read_source", "x" * 321), ("clarify", "\x00"), ("save", "unsafe")]:
+        with pytest.raises(ValidationError):
+            c.WorldEvidenceReview(**proof, move=move, detail=detail)
+
+
+def test_world_review_requires_actual_current_read():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_batch_completion import review_basis
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+    from application_state.agent_conversation.world_session_selection import WorldSessionRead, PREFIX
+
+    handles = (PREFIX + "a", PREFIX + "b")
+    selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=0, operation="select_candidates",
+        selected_handles=handles, post_read_plan="review_after_reads")
+    read, second = [WorldSessionRead.model_construct(event_id=uuid4(), sequence=i, handle=h, record=object(),
+        selection_event_id=selection.event_id) for i, h in enumerate(handles, 1)]
+    execution = SimpleNamespace(events=[selection, read],
+                                policy=SimpleNamespace(action=SimpleNamespace(surface_id="world")))
+    assert not review_basis(None, execution, read.event_id)
+    execution.events.append(second)
+    assert review_basis(None, execution, second.event_id)
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1, eligible_offer_sha256
+    from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+    from application_state.agent_conversation.jev_retrieval_contract import WorldEvidenceReview
+    snapshot = SurfaceNativeExecutionV1.model_construct(events=execution.events,
+        policy=SimpleNamespace(action=execution.policy.action, build_request_opening=None))
+    review = WorldEvidenceReview(basis_event_id=second.event_id, provider_attempt_id=uuid4(),
+        request_sha256="a" * 64, response_sha256="b" * 64, move="finish", detail="")
+    stop = NativeSchedulerStopV1(reason="reviewed", basis_event_id=second.event_id, review=review,
+        eligible_offer_sha256=eligible_offer_sha256((), ()))
+    assert stopped_round_reads(None, snapshot, selection.event_id, before_sequence=None, stop=stop) is None
+    live = stop.model_copy(update={"eligible_offer_sha256": "c" * 64})
+    assert set(stopped_round_reads(None, snapshot, selection.event_id, before_sequence=None, stop=live)) == {
+        read.event_id, second.event_id}
+    assert not review_basis(None, execution, read.event_id, before_sequence=2)
+    assert not review_basis(None, execution, uuid4())
+    assert not review_basis(None, execution, read.event_id, before_sequence=1)
+    execution.policy.action.surface_id = "plan"
+    assert not review_basis(None, execution, second.event_id)
+    execution.policy.action.surface_id = "world"
+    execution.events[0] = selection.model_copy(update={"post_read_plan": "finish_if_selected_reads_succeed"})
+    assert not review_basis(None, execution, second.event_id)
+    execution.events = [selection, SimpleNamespace(event_id=read.event_id)]
+    assert not review_basis(None, execution, read.event_id)
+
+
+@pytest.mark.parametrize("work,scope,probability,offered", [
+    ("discuss", "include", 0.95, True),
+    ("discuss", "exclude", 0.1, None),
+    ("discuss", "include", 0.5, None),
+    ("discuss", "include", None, None),
+    ("read_source", "include", 1.0, None),
+    ("read_saved_work", "include", 1.0, None),
+])
+def test_optional_research_is_bound_to_a_single_discussion_ballot(work, scope, probability, offered):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    values = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="Who was there?", source_authority_status="unavailable", source_revision=None,
+        graph_revision=None, candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
+        world_opening_version="v4", saved_origin="plan")
+    old = c.NativeRetrievalDecisionInputV2(**values)
+    for extent in ("section", "full_document", "object"):
+        attached = c.NativeRetrievalDecisionInputV2(**values, reference_kinds=(extent,))
+        assert "source_scope" not in [q.name for q in prepare_decision(attached).questions]
+        with pytest.raises(ValueError, match="fresh World discussion"):
+            c.NativeRetrievalDecisionInputV2(**values, source_scope="optional_v1", reference_kinds=(extent,))
+    current = c.NativeRetrievalDecisionInputV2(**values, source_scope="optional_v1")
+    assert old.digest != current.digest and "source_scope" not in old.model_dump()
+    assert [q.name for q in prepare_decision(current).questions] == ["requested_work", "source_scope"]
+    answers = {"requested_work": ChoiceDecisionAnswer(selected=work)}
+    assert c.optional_research(old, result(answers=answers)) is None
+    with pytest.raises(ValueError):
+        decode_selection(current, result(answers=answers))
+    probabilities = None if probability is None else {"include": probability, "exclude": 1-probability}
+    vote = result(answers=dict(answers, source_scope=ChoiceDecisionAnswer(selected=scope, probabilities=probabilities)))
+    if offered:
+        for probabilities in ({"include": .75, "exclude": .75}, {"include": .6, "exclude": .9},
+                              {"include": .75, "exclude": .35}, {"include": .7}):
+            ambiguous = ChoiceDecisionAnswer(selected="include", probabilities=probabilities)
+            assert c.optional_research(current, result(answers=dict(answers, source_scope=ambiguous))) is None
+    assert c.optional_research(current, vote) is offered
+    assert decode_selection(current, vote).operation == ("discover_more" if work=="read_source" else "finish_retrieval")
+    with pytest.raises(ValueError):
+        decode_selection(old, vote)
+
+
+@pytest.mark.parametrize("representation,order", [("pairs","after"),("roles","before")])
+def test_local_history_is_a_bounded_projection(representation, order):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    dialogue = [{"role": role, "content": f"{i}-{role}"} for i in range(4)
+                for role in ("user","assistant")] + [{"role":"user", "content":"unanswered"}]
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What now?", dialogue=dialogue, candidates=(),
+        source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+        history_format="completed_pairs", source_scope="optional_v1")
+    presentation = dict(representation=representation, order=order, exchanges=1, characters=3)
+    parent = c.NativeRetrievalDecisionInputV2(**args, presentation=presentation)
+    prior = c.NativeRetrievalDecisionInputV2(**args)
+    assert "presentation" not in prior.model_dump()
+    restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+    assert restored.digest == parent.digest != prior.digest
+    assert parent.dialogue == prior.dialogue
+    decision = c.prepare_decision(restored)
+    assert decision.questions == c.prepare_decision(prior).questions
+    state = decision.state
+    if representation == "roles":
+        assert state["prior_dialogue"] == [{"role":"user","content":"3-u"},{"role":"assistant","content":"3-a"}]
+    else:
+        assert state["completed_exchanges"] == [{"earlier_request":"3-u","earlier_reply":"3-a"}]
+    assert list(state).index("user_utterance") == (1 if order == "after" else 2)
+    wire = dict(model=c.MODEL, state=state, questions={q.name: dict(
+        type="choice", instructions=q.question, criteria=q.option_descriptions) for q in decision.questions})
+    c.validate_wire_body(restored, json.dumps(wire).encode())
+    wire["state"] = dict(reversed(list(state.items())))
+    with pytest.raises(ValueError, match="order changed"):
+        c.validate_wire_body(restored, json.dumps(wire).encode())
+    empty = c.NativeRetrievalDecisionInputV2(**args, presentation=dict(exchanges=0))
+    assert c.prepare_decision(empty).state == {"surface":"world","user_utterance":"What now?"}
+    for change in (dict(source_scope=None),dict(reference_kinds=("object",)),dict(world_opening_version="v3")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | change), presentation=presentation)

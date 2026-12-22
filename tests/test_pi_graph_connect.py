@@ -20,6 +20,8 @@ SAVE = "Elira Vale is allied with the Northern Watch. Save that relationship."
 
 
 ADD = "Create Corvin Vale without any connections"
+SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
+COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 class Wire(httpx2.AsyncBaseTransport):
@@ -36,7 +38,7 @@ class Wire(httpx2.AsyncBaseTransport):
                 "preview_graph_connect", "graph_create_and_connect"} else "graph_connect")
             assert work in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             assert "cancel_connection" not in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
-            choices = {"operation": work, "requested_work": work,
+            choices = {"operation": work, "requested_work": work, "source_scope": "exclude",
                        "source_use": "conversation_only", "source_need": "anchored"}
             assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
             return httpx2.Response(200, request=request, json={"model": body["model"],
@@ -525,7 +527,8 @@ def test_question_and_objective_share_transaction(explorer, world_chat, monkeypa
         next_message(SAVE)
         other = replace(CONNECT, key="other")
         if scenario == "supersede":
-            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {CONNECT.key: CONNECT, other.key: other})
+            # Add the older owner without removing the live operations offered on this Send.
+            monkeypatch.setattr(objectives.catalog, "CAPABILITIES", {**objectives.catalog.CAPABILITIES, other.key: other})
         with service._transaction() as conn:
             for table in ("capability_claim", "objective_transition"):
                 conn.execute(f"UPDATE agent.{table} SET capability=%s WHERE turn_id=%s",
@@ -974,6 +977,8 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 
 @pytest.mark.parametrize("message, choice, expected", [
+    (COMPOUND, "graph_create_and_connect", "hidden"),
+    (COMPOUND, "graph_create_and_connect", "linked"),
     (ADD, "add_person", "committed"),
     (ADD, "add_location", "rejected"),
     (ADD, "clarify", "clarify"),
@@ -995,7 +1000,12 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         return dict(action="missing_relationship")
     monkeypatch.setattr(facts, "interpret", missing)
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
-    ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    ids = _seed_objects(explorer, person="Elira Vale", location="Old Mill" if message == COMPOUND else "Northern Watch")
+    if expected == "hidden":
+        from apps.live_control_server.services import conversation_graph_write as graph_write
+        original = graph_write.committed_reply
+        monkeypatch.setattr(graph_write, "committed_reply",
+                            lambda result, tool: original(dict(result, assertion_id=None), tool))
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
 
     def access(actor, world):
@@ -1009,6 +1019,18 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
     from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", lambda **_: pytest.fail("second Pi invocation"))
+    events, terminals = [], []
+    exchange = connect.pi_world_loop._Worker.exchange
+
+    def record(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        if event == "complete":
+            terminals.append(json.loads(args[0])["result"])
+        events.append(event)
+        return event
+
+    monkeypatch.setattr(connect.pi_world_loop._Worker, "exchange", record)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice, opening="graph_add" if message == ADD else None)
     chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
@@ -1034,7 +1056,23 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert "graph_write_root_turn_id" not in response.json()
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == 1 + int(message in (SAVE, ADD))
+        assert wire.calls == 1 + int(message in (SAVE, ADD, COMPOUND))
+        assert events.count("world") == events.count("action") == events.count("complete") == 1
+        assert events[0:2] == ["world", "action"] and events[-1] == "complete"
+        assert not set(events).intersection({"handoff", "write", "context"})
+        if message == COMPOUND:
+            assert terminals == [dict(owner=choice, outcome="committed")]
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            assert events.count("invoke") == len(after["edges"]) == (1 if expected == "hidden" else 2)
+            if expected == "hidden":
+                assert "couldn't verify the additional connection" in saved["assistant_text"]
+                assert not saved.get("graph_write_receipt")
+                assert attempt["observations"][-1]["stage"] == "committed_hidden"
+            else:
+                assert saved["graph_write_receipt"]["additional_assertion_id"]
+            continue
+        if expected == "committed":
+            assert "invoke" in events
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -1076,8 +1114,8 @@ def graph_attempts(chat, turn_id):
     return response.json()["attempts"]
 
 
-@pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged")])
-def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid):
+@pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged"), (False, "withdrawn")])
+def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid, application_state_dsn):
     from application_state.native_graph_explorer.store import NativeGraphExplorerStore
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
@@ -1117,9 +1155,40 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         return execute_agent_turn(request, runtime=PlanJevHarness(decision_transport=wire), root=tmp_path, pointer_store=HermesSessionPointerStore(tmp_path / "pointers"), native_principal=principal, operator_subject=principal.subject,
             owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=resolve,
             native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"),
+            historical_work_resolver=lambda *_args, **_kwargs: work, authorize_build_world=lambda _: None,
             graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
             conversation_service=a.service)
 
+    if invalid == "withdrawn":
+        import psycopg
+        from apps.live_control_server.services import conversation_opening as opening
+
+        class Lost(Exception):
+            pass
+
+        before = _read(explorer).json()["graph"]
+
+        def interrupt(harness, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
+            adapter.claim_native_plan_request(dialogue=dialogue)
+            harness._interpret_opening_intent(adapter, dialogue, [])
+            adapter.stop()
+            turn = adapter.fence.turn
+            assert len(turn.graph_context_execution.events) == 4
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                             "WHERE turn_id=%s", (turn.turn_id,))
+            raise Lost()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(PlanJevHarness, "execute_response", interrupt)
+            with pytest.raises(Lost):
+                send()
+        monkeypatch.setattr(opening, "bindings", lambda: ())
+        for _ in range(2):
+            denied = send()
+            assert denied.answer.status == "ok" and not denied.graph_write_root_turn_id
+        assert wire.calls == 1 and _read(explorer).json()["graph"] == before
+        return
     if switched:
         a.service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(), **baseline.model_dump()))
         with pytest.raises(AgentTurnServiceError) as error:
@@ -1510,7 +1579,6 @@ def test_add_hints_are_scoped_to_matching_kinds(explorer):
     assert connect.bind_add(explicit, graph_view).shared_ending_kinds == ()
 
 
-SIBLING = "Create Corvin Vale, Elira's younger brother, and connect him to her."
 
 
 @pytest.mark.parametrize("message", [
@@ -1617,7 +1685,6 @@ def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
     assert reply.receipt.node_id == "person" and reply.receipt.assertion_id == "saved"
 
 
-COMPOUND = SIBLING + " Also link him to the Old Mill as a smuggler there."
 
 
 @pytest.mark.parametrize("interruption", ["none", "first", "second", "stale"])

@@ -32,7 +32,18 @@ class _Discussion(GovernedConversationRuntime):
         driver = writer = None
         failed = False
 
-        async def write(proof):
+        def invoke(event, *, receipt=False, run_action=None):
+            from .conversation_opening import dispatch as dispatch_capability
+            return dispatch_capability(adapter, event, dialogue, driver.calls, self.decision_transport,
+                                       receipt=receipt, run_action=run_action)
+
+        async def place(proof):
+            from .conversation_placement import prepare
+            await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
+                          api_key=self.decision_api_key)
+            return "build_suggestion" in proof or "adventure" in proof
+
+        async def write(proof, *, project=None):
             nonlocal writer
             if driver is None:
                 from .plan_source_turn import native_writer_work_proof
@@ -56,12 +67,13 @@ class _Discussion(GovernedConversationRuntime):
                         raise ApplicationStateConflictError("An unstarted writer requires its original reservation")
                     rules.authoring = (action, target)
                     proof["adventure"] = last.adventure
-            elif adapter.request.world_question:
-                from .conversation_placement import prepare
-                await prepare(adapter, driver, rules, proof, transport=self.decision_transport,
-                              api_key=self.decision_api_key)
-            writer = PlanJevWriter(adapter, proof, rules)
-            return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+            writer = PlanJevWriter(adapter, proof, rules, pi_project=project)
+            result = await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+            from application_state.agent_conversation.first_read import FirstRead
+            if isinstance(result, FirstRead) and driver:
+                driver.calls.extend(writer.calls)
+                writer = None
+            return result
 
         try:
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
@@ -69,15 +81,14 @@ class _Discussion(GovernedConversationRuntime):
                 rules.restore_committed_lookup()
             else:
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
-            result = asyncio.run(run_conversation(
+            from .pi_evidence_review import EvidenceReview
+            return asyncio.run(run_conversation(
                 driver, adapter=adapter, dialogue=dialogue, write=write,
                 transport=self.decision_transport, api_key=self.decision_api_key,
+                reviewer=EvidenceReview(driver, self.writer_transport, self.writer_api_key)
+                if driver and adapter.request.world_question else None,
+                place=place if driver and adapter.request.world_question else None, invoke=invoke,
             ))
-            from .conversation_opening import selected
-            if selected(result):
-                from .conversation_opening import dispatch as dispatch_capability
-                return dispatch_capability(adapter, result, dialogue, driver.calls, self.decision_transport)
-            return result
         except BaseException:
             failed = True
             raise

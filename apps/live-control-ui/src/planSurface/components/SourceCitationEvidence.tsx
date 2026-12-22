@@ -11,7 +11,7 @@ export type PlanCitationTarget = {
 export const PlanCitationTargetContext = createContext<PlanCitationTarget | null>(null);
 
 export type CitationChoice={key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string}|{pngBase64:string;title:string}>};
-type Props={clearOnHide?:boolean;evidenceScope?:string;warmFirst?:boolean;identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
+type Props={preserveReply?:boolean;clearOnHide?:boolean;evidenceScope?:string;warmFirst?:boolean;identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion,getReadWaveVersion);
@@ -20,7 +20,7 @@ export function SourceCitationEvidence(props:Props) {
   const warmed=useRef<string | undefined>(undefined);
   return <CitationEvidenceInner warmed={warmed} key={JSON.stringify([props.identity,props.evidenceScope,wave])} {...props} wave={wave}/>;
 }
-function CitationEvidenceInner({identity,warmed,clearOnHide,evidenceScope,warmFirst,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number;warmed:{current:string | undefined}}) {
+function CitationEvidenceInner({preserveReply,identity,warmed,clearOnHide,evidenceScope,warmFirst,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number;warmed:{current:string | undefined}}) {
   const panel=useId(),epoch=useRef(0);
   const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
@@ -116,7 +116,7 @@ function CitationEvidenceInner({identity,warmed,clearOnHide,evidenceScope,warmFi
   const aligned=displaySegments?.join("\n")===answer;
   return <div className="source-citation-evidence">
     {inspectOnMount ? null : answer!==undefined ? <>
-      <WorldPlanAgentAnswer conversationReply answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
+      <WorldPlanAgentAnswer conversationReply={!preserveReply} answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
         segmentIndex:c.segmentIndex!,label:String(c.number),title:c.title,ariaLabel:c.label,
         expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,onIntent:intent(c),onOpen:()=>{void open(c);},
       })) : []}/>

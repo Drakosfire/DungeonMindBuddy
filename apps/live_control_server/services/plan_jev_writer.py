@@ -251,7 +251,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                 or strict_json(prepared.body.decode())!=expected):
             raise ValueError('Native writer actual request differs from its staged owner request')
         from application_state.agent_conversation.native_writer import validate_output_request
-        validate_output_request(expected,reserve)
+        from application_state.agent_conversation.first_read import MAX_OUTPUT
+        validate_output_request(expected,reserve or (MAX_OUTPUT if expected["tools"] else 0))
         from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1, uses_build_source_observation
         pending = uses_build_source_observation(adapter._broker_execution())
         with measure("writer_input_accounting"):
@@ -277,6 +278,10 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         work_view = strict_json(build_text).get('surface_work') if build_text is not None else frame_in_request(expected)
         writer_type, work_commitment = NativeWriterAuthorizedV1, {}
         if policy.action.surface_id == "world":
+            if expected.get("parallel_tool_calls") is False:
+                work_commitment["pi_direct"] = True
+                if expected["tools"]:
+                    work_commitment["first_read_offer"] = True
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
@@ -304,7 +309,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         event=writer_type(prior_empty_wording=prior_empty_wording, event_id=uuid4(),sequence=len(adapter._broker_execution().events),
             provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
             serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
-            tool_schema_sha256=canonical_sha256([]),input_accounting_kind=input_kind,
+            tool_schema_sha256=canonical_sha256(expected["tools"]),input_accounting_kind=input_kind,
             input_estimator=estimator,input_tokens=estimate,output_token_reserve=reserve,
             frame_sha256=canonical_sha256(frame),included_graph_event_ids=[],included_source_read_event_ids=[],
             included_assertion_ids=[],included_relationship_ids=[],included_evidence_ref_ids=[],
@@ -487,15 +492,33 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
     return default
 
 
+def _pi_world_input(project, work, rules, evidence):
+    """Only host-authorized fragments travel back to Pi. Dialogue stays in its loop."""
+    def fragments(frame, omitted):
+        return {key: canonical_bytes(value).decode() for key, value in frame.items() if key != omitted}
+
+    messages = project(dict(work=fragments(work, "dialogue_reference"),
+                            rules=canonical_bytes(rules).decode(),
+                            evidence=fragments(evidence, "user_question")))
+    # Compare against the frozen native frames, never substitute them for Pi's result.
+    if not isinstance(messages, list) or len(messages) != 3 or any(
+        item != {"role": "user", "content": canonical_bytes(frame).decode()}
+        for item, frame in zip(messages, (work, rules, evidence))
+    ):
+        raise ValueError("Pi writer input differs from admitted World context")
+    return messages
+
+
 class PlanJevWriter:
-    def __init__(self, adapter, proof, rules, *, dialogue=()):
+    def __init__(self, adapter, proof, rules, *, dialogue=(), pi_project=None):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         self.prior_empty_wording = None
+        self._pi_input_sha256 = None
         self.calls = []
         with measure("writer_packet_composition"):
-            self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
+            self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure, pi_project=pi_project)
 
-    def _compose_packet(self, adapter, proof, rules, *, dialogue, measure):
+    def _compose_packet(self, adapter, proof, rules, *, dialogue, measure, pi_project):
         self.adapter, self.proof, self.rules = adapter, proof, rules
         self.failure_stage = 'prepare'
         native_budget = getattr(adapter.fence.turn.graph_context_execution.policy,'writer_context_budget',None)
@@ -511,6 +534,7 @@ class PlanJevWriter:
         self.projection = None
         self._composed_build_work = None
         self._resumed_writer = None
+        direct_dialogue = False
         if self.shared:
             from application_state.agent_conversation.native_writer import (
                 _model_frame_from_validated_prefix, _model_work_frame_from_validated_prefix, _validate_writer_binding,
@@ -556,6 +580,8 @@ class PlanJevWriter:
                     self._composed_build_work = _ComposedBuildWork(turn, canonical_sha256(self.work_frame))
             from application_state.agent_conversation import revision_output
             if revision_output.eligible(execution):
+                if pi_project is not None:
+                    raise ValueError("Revision writer requires a specialist handoff")
                 from .revision_selection import revision_authority
 
                 authority = revision_authority(adapter)
@@ -582,9 +608,16 @@ class PlanJevWriter:
             format_version = 2
             from application_state.agent_conversation.revision_offer import enabled as offers_enabled, offer_version
             if receipt.work_context.surface_id == "world":
-                if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
-                    format_version = 12
+                from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
+                wire = self.provider_frame
+                if pi_project is not None and not rule_frame.lookups:
+                    wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
+                # The abbreviated wire proves ordinary discussion without a read or revision.
+                direct_dialogue = wire is not self.provider_frame
+                if not direct_dialogue and offers_enabled(
+                        self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
+                    format_version = 12
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
                 from .revision_selection import run_revision_author
@@ -636,8 +669,14 @@ class PlanJevWriter:
         self.compact_plan_editor_prose = None
         self.compact_plan_graph_qualifications = None
         self.deduplicate_plan_recap_prose = None
-        self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
-        if self.shared and getattr(rules, 'authoring', None) is None:
+        if pi_project is not None:
+            if not self.shared or receipt.work_context.surface_id != "world" or self._resumed_writer is not None:
+                raise ValueError("Pi projection requires an ordinary World request")
+            self.messages = _pi_world_input(pi_project, self.provider_work, rule_frame, wire)
+            self._pi_input_sha256 = canonical_sha256(self.messages)
+        else:
+            self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]
+        if pi_project is None and self.shared and getattr(rules, 'authoring', None) is None:
             from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
             if type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3):
                 from application_state.agent_conversation.native_evidence_view import render_plan_evidence
@@ -660,7 +699,7 @@ class PlanJevWriter:
         from application_state.agent_conversation.native_plan_work_view import selection_only
         limited = self.shared and selection_only(turn.graph_context_execution)
         retained_dialogue, history = None, []
-        if not limited:
+        if pi_project is None and not limited:
             from application_state.agent_conversation.retained_conversation import dialogue_messages
             retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
             history = retained_dialogue if retained_dialogue is not None else [
@@ -716,6 +755,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
             prompt = compose_response_prompt(
+                answer_schema=self.output_format["schema"],
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"
                     and build_opening(turn.graph_context_execution) is not None else None,
@@ -731,6 +771,7 @@ class PlanJevWriter:
                 graph_save_readback=bool(not rule_frame.lookups and graph_save_readback(turn.graph_context_execution, self.provider_work)),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
+                direct_dialogue=direct_dialogue,
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
                 world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
@@ -744,6 +785,8 @@ class PlanJevWriter:
                                              and receipt.work_context.surface_id == 'build'),
                 build_source_status=(type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
+            from .world_experiment import writer_prompt
+            prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
             self.instructions = prompt.instructions
             self.prompt_components = prompt.manifest()  # Host-only inspectability.
         else:
@@ -853,7 +896,16 @@ class PlanJevWriter:
         self._initialize_dispatch(adapter)
 
     def _initialize_dispatch(self, adapter):
+        if self.prompt_components is None:
+            from .world_experiment import writer_prompt
+            writer_prompt(getattr(adapter, "trace", None), None)
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
+        from .world_experiment import stage_settings
+        profile = stage_settings(getattr(adapter, "trace", None))
+        if profile and profile.writer_effort:
+            if self.prompt_components is None:
+                raise ValueError("Writer effort requires a composed response")
+            self.reasoning_effort = profile.writer_effort
         self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False
         self._draft_capture_attempted = False
@@ -871,13 +923,62 @@ class PlanJevWriter:
                 # Timing never changes writer authorization, delivery or recovery.
                 pass
 
+    @property
+    def _pi_direct(self):
+        # A recovered authorization must keep its original wire dialect.
+        return self._pi_input_sha256 is not None or getattr(self._resumed_writer, "pi_direct", None) is True
+
+    @property
+    def _first_offer(self):
+        from application_state.agent_conversation.first_read import eligible
+        if self._resumed_writer is not None:
+            return self._resumed_writer.first_read_offer is True
+        return self._pi_direct and eligible(self.adapter.fence.turn.graph_context_execution)
+
     def _expected_request(self):
+        from application_state.agent_conversation.first_read import MAX_OUTPUT, tools
+        optional = self._first_offer
         from application_state.agent_conversation.native_writer import output_request_fields
 
+        if self._pi_input_sha256 is not None and canonical_sha256(self.messages) != self._pi_input_sha256:
+            raise ValueError("Pi writer input changed after validation")
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
-            **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
-            'tools': [], 'stream': self._reply_sink is not None,
+            **output_request_fields(self.output_reserve or (MAX_OUTPUT if optional else 0)), 'text': {'format': self.output_format},
+            'tools': tools() if optional else [], 'stream': self._reply_sink is not None,
+            **({'parallel_tool_calls': False, 'store': False} if self._pi_direct else {}),
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
+
+    async def _pi_answer(self, gate, transport, api_key, preview):
+        from generationengine.tool_turn import AnswerFormat, Message, ToolTurn, generate_tool_turn
+
+        from generationengine.tool_turn import ToolDefinition
+        from application_state.agent_conversation.first_read import READ, MAX_OUTPUT
+        optional = self._first_offer
+        turn = ToolTurn(model=self.model, instructions=self.instructions,
+            tools=(ToolDefinition(**READ),) if optional else (),
+            messages=tuple(Message(**m) for m in self.messages),
+            answer_format=AnswerFormat(name=self.output_format["name"], parameters=self.output_format["schema"]),
+            max_output_tokens=self.output_reserve or (MAX_OUTPUT if optional else None), reasoning_effort=self.reasoning_effort, service_tier="fast")
+        # GE sanitizes SDK exceptions. Retain our own pre-network refusal locally.
+        from generationengine import GenerationEngineError
+        from generationengine.text_dispatch import TextDispatchGate
+        refusal = None
+
+        async def admit(prepared):
+            nonlocal refusal
+            try:
+                return await gate.authorize(prepared)
+            except Exception as exc:
+                refusal = exc
+                raise
+
+        try:
+            return await generate_tool_turn(turn, gate=TextDispatchGate(admit, gate.record),
+                transport=transport, api_key=api_key, on_delta=preview.delta if preview else None)
+        except GenerationEngineError:
+            if refusal is not None:
+                raise refusal from None
+            raise
 
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
@@ -928,6 +1029,10 @@ class PlanJevWriter:
                 raise
             self.prepared, self.authorization, self._sdk_prepared = admitted, event, prepared
             self._composed_build_work = None
+            from .world_observation import provider
+            provider("writer", self, admitted, sdk_attempt_id=str(prepared.attempt_id),
+                     pi_direct=getattr(event, "pi_direct", None),
+                     components=self.prompt_components)
             self._note_timing("ready")
             return True
         native_plan = isinstance(a._broker_receipt(), t.PlanNativeContextReceiptV1)
@@ -985,6 +1090,26 @@ class PlanJevWriter:
             native_assertions=assertion_reads(a.turn,event,view["payloadJson"]))
         self.prepared, self.authorization, self._sdk_prepared = prepared, event, prepared
         return True
+
+    def _capture_request(self, output, received):
+        from generationengine.tool_turn import ToolCall
+        from application_state.agent_conversation.first_read import FirstRead
+        from .native_rules_capture import NativeToolReply
+
+        if not isinstance(output, ToolCall) or not self.authorization.first_read_offer or received is None:
+            raise ValueError("Unbound first read")
+        call = FirstRead(provider_attempt_id=self.authorization.provider_attempt_id, **output.model_dump())
+        request_id = f"generationengine:{self.prepared.attempt_id}"
+        if not self.adapter.record_lifecycle(dict(transition="response_received", statusCode=received.http_status,
+                runtimeApiRequestId=request_id, responseSha256=sha256(call.raw().encode()).hexdigest())):
+            raise ValueError("Unacknowledged first read")
+        tool = NativeToolReply(call.call_id, call.name, call.arguments, sha256(call.arguments.encode()).hexdigest())
+        reply = NativeProviderReply(str(self.rules.native.authorization_id), request_id,
+            "openai", self.model, "responses", self.prepared.body_sha256, "tool_calls", "tool_calls",
+            None, None, 0, (tool,))
+        if not self.rules.capture_reply(reply):
+            raise ValueError("Unacknowledged research outcome")
+        return call
 
     def _revalidate_unstarted_writer(self, prepared, event):
         from application_state.errors import ApplicationStateConflictError
@@ -1086,7 +1211,8 @@ class PlanJevWriter:
 
         from .pi_world_loop import RevisionReassessment
         completed = await self.run(transport=transport, api_key=api_key)
-        if isinstance(completed, RevisionReassessment):
+        from application_state.agent_conversation.first_read import FirstRead
+        if isinstance(completed, (RevisionReassessment, FirstRead)):
             return completed
         self.adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
         return completed
@@ -1117,31 +1243,39 @@ class PlanJevWriter:
 
                 options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
                     first_preview=lambda: self._note_timing("first_preview"))
-            provider = PlanWriterProvider(**options)
-            client = GenerationClient(text_providers={'openai':provider})
+            projected = self._pi_direct
+            provider = client = None
+            if not projected:
+                provider = PlanWriterProvider(**options)
+                client = GenerationClient(text_providers={'openai':provider})
         started = perf_counter()
         stage = self.failure_stage = "generation"
         try:
             with sdk_preparation:
                 sdk_preparation.enter_context(measure("writer_sdk_preparation"))
-                request = TextRequest(provider='openai',model=self.model,
-                    user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
-                    temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
-                    json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
-                    # Passage review can take longer than the default writer deadline.
-                    deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
-                    max_conformance_retries=0,max_transport_retries=0)
-                if self._ready_sink is not None:
-                    self._ready_sink(None)
-                if self._reply_sink is None:
-                    result = await client.generate_structured(request)
+                if projected:
+                    if self._ready_sink is not None:
+                        self._ready_sink(None)
+                    result = await self._pi_answer(options["dispatch_gate"], transport, api_key, preview)
                 else:
-                    from .build_reply_writer import generate_build_reply
+                    request = TextRequest(provider='openai',model=self.model,
+                        user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
+                        temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
+                        json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
+                        # Passage review can take longer than the default writer deadline.
+                        deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
+                        max_conformance_retries=0,max_transport_retries=0)
+                    if self._ready_sink is not None:
+                        self._ready_sink(None)
+                    if self._reply_sink is None:
+                        result = await client.generate_structured(request)
+                    else:
+                        from .build_reply_writer import generate_build_reply
 
-                    result = await generate_build_reply(client, request)
+                        result = await generate_build_reply(client, request)
             self._note_timing("sdk_result")
             self.observe(result.observation,status='ok')
-            if self.call is not None and provider.actual_response is not None:
+            if self.call is not None and provider is not None and provider.actual_response is not None:
                 self.call['response_service_tier'] = provider.actual_response.service_tier
             stage = 'draft'
             if not self.shared:
@@ -1149,7 +1283,17 @@ class PlanJevWriter:
                     self.capture_draft(provider.actual_response)
             stage = self.failure_stage = 'capture'
             with measure_storage("writer_reply_capture"):
-                reply = self.capture(result,provider.actual_response,provider)
+                if projected:
+                    if (result.observation.response_model != self.model
+                            or not self.prepared or result.observation.provider_attempt_count != 1
+                            or result.observation.retry_count != 0 or result.observation.state.value != "completed"):
+                        raise _ReplyRejected("plan_writer_response_identity_mismatch", "Invalid Pi terminal")
+                    received, self.received_event = self.received_event, None
+                    if not isinstance(result.output, str):
+                        return self._capture_request(result.output, received)
+                    reply = capture_native_reply(self.adapter, self.rules, self.prepared, received, result.output)
+                else:
+                    reply = self.capture(result,provider.actual_response,provider)
             self._note_timing("reply_captured")
             from application_state.agent_conversation import revision_output
             reassess = (self.shared and self.output_format["name"] == revision_output.FORMAT
@@ -1157,8 +1301,8 @@ class PlanJevWriter:
             if self.shared and not reassess:
                 with measure_storage("writer_draft_capture"):
                     from application_state.agent_conversation.native_execution import NativePlanActionV3
-                    self.capture_draft(provider.actual_response, selected_text=(reply.text
-                        if type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
+                    self.capture_draft(None if projected else provider.actual_response, selected_text=(reply.text
+                        if projected or type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
             if self.call is not None:
                 with measure_storage("writer_usage_capture"):
                     self.call['duration_ms']=(perf_counter()-started)*1000
@@ -1166,7 +1310,7 @@ class PlanJevWriter:
                     self._usage_recorded = True
         except BaseException as exc:
             self._note_timing("failed")
-            response=provider.actual_response
+            response=None if projected else provider.actual_response
             if response is not None and getattr(response,'status',None)=='incomplete':
                 self.output_limit_exceeded = getattr(getattr(response,'incomplete_details',None),'reason',None)=='max_output_tokens'
             self.observe(getattr(exc,'observation',None),status='error')
@@ -1194,7 +1338,8 @@ class PlanJevWriter:
             finally:
                 try:
                     with measure("writer_client_close"):
-                        await client.aclose()
+                        if client is not None:
+                            await client.aclose()
                 except BaseException:
                     self._note_timing("failed")
                     self.adapter.context_capture.observe({"kind":"failure", "phase":"delivery",
@@ -1207,7 +1352,7 @@ class PlanJevWriter:
                 original = self.provider_frame
                 self.prior_empty_wording = reply.text
                 with measure("writer_packet_composition"):
-                    self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure)
+                    self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure, pi_project=None)
                 if self.provider_frame != original or self.output_format != revision_output.output_format(reassessing=True):
                     raise ValueError("Revision target changed during reassessment")
                 return await self.deliver(transport=original_transport, api_key=api_key)

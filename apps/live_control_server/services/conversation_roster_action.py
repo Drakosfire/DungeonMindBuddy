@@ -14,7 +14,7 @@ from application_state.combat_encounters.scene_roster import PrepareSceneRosterR
 from application_state.errors import ApplicationStateConflictError
 
 from .action_arguments import decide_arguments
-from .conversation_opening import Binding
+from .conversation_opening import Binding, Resolution
 from .conversation_roster import select_card_roster
 
 
@@ -218,8 +218,9 @@ def _prepare(adapter, turn, decision, state, calls, transport):
     authorize()
     if request is not None:
         try:
-            return roster_commit.complete(adapter.service, current, subject=principal.subject,
+            completed = roster_commit.complete(adapter.service, current, subject=principal.subject,
                 admission=adapter.request._admission, request=request, authorize=authorize, saved_scene=saved_scene)
+            return Resolution(completed, "committed")
         except roster_commit.SheetsUnavailable:
             authorize()
             answer = "I couldn’t verify the saved creature sheets. I left combat unchanged."
@@ -227,11 +228,12 @@ def _prepare(adapter, turn, decision, state, calls, transport):
             # A rejected transaction rolls back. Unknown commit outcomes must use exact recovery.
             authorize()
             answer = "I couldn’t confirm the original card, saved sheets and linked roster together. I left combat unchanged."
-    return adapter.service.complete_objective_turn(
+    completed = adapter.service.complete_objective_turn(
         TurnResult(world_id=current.world_id, conversation_id=current.conversation_id, turn_id=current.turn_id,
                    expected_revision=current.revision, assistant_text=answer),
         Transition(capability=PREPARE.key, actor_key=actor_key(principal.subject), previous_question=previous,
                    outcome="question" if question else "rejected", pending=question))
+    return Resolution(completed, "question" if question else "declined")
 
 
 def _unavailable(*args):

@@ -1,3 +1,4 @@
+import {WorldPlanAgentAnswer} from "../planSurface/components/WorldPlanAgentAnswer";
 import {AppearanceControl} from "../ui/AppearanceControl";
 import {isConversationLifecycle} from "../api/types";
 import {discussionOrigin,useDiscussionRetries} from "./useDiscussionRetries";
@@ -48,7 +49,7 @@ const StatblockEvidence = deferredComponent(
 const CitedAnswer = deferredComponent(
   async () => ({default:(await import("../planSurface/components/SavedCitationAnswer")).SavedCitationAnswer}),
   "sources", {reloadAfterLoadFailure:false, loadingFallback:()=>null,
-    wrapFallback:(content,{answer})=><><p>{answer}</p>{content}</>},
+    wrapFallback:(content,{answer})=><><WorldPlanAgentAnswer answer={answer}/>{content}</>},
 );
 
 const Library = deferredComponent(
@@ -390,8 +391,8 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
       && preview.answer_segments.some(s=>[
         "source_passage_claim","native_assertion_claim","saved_source_claim","related_page_claim","session_record_claim","session_summary",
       ].includes(s.kind))
-      ? <div data-conversation-reply={reply}><CitedAnswer preview={preview} answer={item.answer} worldId={world} turnId={id}/></div>
-      : <p data-conversation-reply={reply}>{item.answer ?? item.row?.preview}</p>;
+      ? <div data-conversation-reply={reply}><CitedAnswer preserveReply preview={preview} answer={item.answer} worldId={world} turnId={id}/></div>
+      : <div data-conversation-reply={reply}><WorldPlanAgentAnswer answer={item.answer ?? item.row?.preview ?? ""}/></div>;
     if (!outcome) return answer;
     return <>
       <p data-conversation-reply="">{outcome==="applied"
@@ -562,7 +563,7 @@ function Conversation({world,workspace,owner,selection,select,drafts,edits}:Sele
         {!!row.references?.length &&
           <MessageReferences worldId={world} label="Message references" readOnly
             value={[...row.references]} onChange={()=>{}}/>}
-        <p data-conversation-reply="">{row.preview}</p>
+        <div data-conversation-reply=""><WorldPlanAgentAnswer answer={row.preview ?? ""}/></div>
         <ConversationDeliveryStatus row={row} owner={owner}/>
       </li>)}
     </ol>

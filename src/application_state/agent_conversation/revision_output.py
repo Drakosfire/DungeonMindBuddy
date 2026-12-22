@@ -122,17 +122,23 @@ def empty_wording(raw):
 
 def evidence_prefix(execution):
     """Project frozen evidence before either wording call. Keep both for accounting."""
-    from .native_execution import NATIVE_WRITER_TYPES
-    first = next((e for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
+    first = next(iter(_answer_writers(execution)), None)
     return execution if first is None else execution.model_copy(update={"events": execution.events[:first.sequence]})
 
 
-def producing_writer(execution):
-    """Only an acknowledged empty assessment may precede the single producing writer."""
+def _answer_writers(execution):
     from .native_execution import NATIVE_WRITER_TYPES
-    from .types import ProviderOutcomeEventV1
+    from .first_read import witness
 
-    writers = [e for e in execution.events if type(e) in NATIVE_WRITER_TYPES]
+    call = witness(execution)
+    return [e for e in execution.events if type(e) in NATIVE_WRITER_TYPES
+            and (call is None or e.provider_attempt_id != call.provider_attempt_id)]
+
+
+def producing_writer(execution):
+    """A verified source request cannot supply the final answer."""
+    from .types import ProviderOutcomeEventV1
+    writers = _answer_writers(execution)
     if not writers:
         return None
     first = writers[0]

@@ -18,7 +18,7 @@ from application_state.errors import (
 )
 
 from . import direct_passage, passage_wording
-from .conversation_opening import Binding
+from .conversation_opening import Binding, Resolution
 from .hosted_native_graph_access import HostedOwnerGraphPrincipal
 
 _LOG = logging.getLogger(__name__)
@@ -162,12 +162,13 @@ def _execute(adapter, turn, decision, state, dialogue, calls, transport):
 
         def complete(text, *, question=None, command=None):
             _authorize(adapter, current.world_id)
-            return adapter.service.complete_objective_turn(
+            completed = adapter.service.complete_objective_turn(
                 TurnResult(world_id=current.world_id, conversation_id=current.conversation_id,
                     turn_id=current.turn_id, expected_revision=current.revision, assistant_text=text),
                 Transition(capability=PASSAGE.key, actor_key=actor, previous_question=state[1],
                     outcome="committed" if command else "question" if question else "rejected", pending=question),
                 command=command, subject=principal.subject)
+            return Resolution(completed, "committed" if command else "question" if question else "declined")
 
         if not isinstance(result, tuple):
             return complete(answer, question=result)

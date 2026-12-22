@@ -52,6 +52,25 @@ def round_read_ids(events):
     )), key=str))
 
 
+def review_basis(receipt, execution, basis_event_id, *, before_sequence=None):
+    """Review requires actual results in the latest explicitly reviewable World batch."""
+    from .native_retrieval import NativeRetrievalSelectedV2, native_selection_types
+
+    events = execution.events[:before_sequence]
+    if (execution.policy.action.surface_id != "world" or not events
+            or events[-1].event_id != basis_event_id):
+        return False
+    selection = next((e for e in reversed(events) if type(e) in native_selection_types()), None)
+    if (type(selection) is not NativeRetrievalSelectedV2 or selection.operation != "select_candidates"
+            or selection.post_read_plan != "review_after_reads"):
+        return False
+    after = events[selection.sequence + 1:]
+    return (not any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after)
+            and bool(round_read_ids(after))
+            and _settled_read_batch(receipt, execution, selection.event_id, before_sequence=before_sequence,
+                                    required_plan="review_after_reads", scheduler=True) is not None)
+
+
 def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequence, stop):
     """Bind the host stop to the last acknowledged native round and its exact outputs."""
     from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
@@ -73,14 +92,25 @@ def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequen
         return None
     reads = round_read_ids(after)
     empty_offer = eligible_offer_sha256((), ())
-    if stop.reason == 'exhausted':
+    if stop.reason == "reviewed":
+        if (not stop.review or stop.review.move not in ("finish", "clarify")
+                or stop.review.basis_event_id != stop.basis_event_id
+                or stop.eligible_offer_sha256 == empty_offer
+                or not review_basis(receipt, execution, stop.basis_event_id, before_sequence=before_sequence)):
+            return None
+        return reads
+    elif stop.reason == 'exhausted':
         if stop.eligible_offer_sha256 != empty_offer:
             return None
     elif reads or stop.eligible_offer_sha256 == empty_offer or stop.eligible_offer_sha256 != selection.eligible_offer_sha256:
         return None
+    drained = stop.reason == "exhausted" and execution.policy.action.surface_id == "world"
+    if stop.unavailable_pages and (not drained or selection.operation != "select_candidates"):
+        return None
     if selection.operation == 'select_candidates':
         settled = _settled_read_batch(receipt, execution, selection_event_id,
-            before_sequence=before_sequence, required_plan=getattr(selection, 'post_read_plan', None), scheduler=True)
+            before_sequence=before_sequence, required_plan=getattr(selection, 'post_read_plan', None), scheduler=True,
+            drained=drained, unavailable=stop.unavailable_pages)
         if settled is None:
             return None
     elif not any(isinstance(e, (t.ValidatedGraphOperationEventV1, NativePlaySourceSettledV1)) for e in after):
@@ -146,7 +176,8 @@ def _settled_scheduler_navigation(selection, handles, after):
                  and not h.startswith('native-corpus-expand:'))
 
 
-def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan, scheduler=False):
+def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan, scheduler=False,
+                        drained=False, unavailable=()):
     """Check grants and observations for the caller's already validated closure policy."""
     from .native_corpus import (
         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
@@ -184,6 +215,8 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         # An optional hint only ranks a later source offer. The explicit plan
         # ends after its verified reads succeed, leaving no offer to rank.
         handles = tuple(handle for handle in handles if not handle.startswith(KEYWORD_PREFIX))
+    if unavailable and not (drained and set(unavailable) <= set(handles)):
+        return None
     if scheduler:
         handles = _settled_scheduler_navigation(selection, handles, after)
         if handles == ():
@@ -237,15 +270,15 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     sheet_handles = {h for h in handles if h.startswith(SHEET_PREFIX)}
     sheets = [e for e in after if type(e) is WorldSheetRead]
     if ({e.handle for e in sheets} != sheet_handles or len(sheets) != len(sheet_handles)
-            or any(e.selection_event_id != selection.event_id or e.definition is None for e in sheets)):
+            or any(e.selection_event_id != selection.event_id or (e.definition is None and not drained) for e in sheets)):
         return None
-    reads.update(e.event_id for e in sheets)
+    reads.update(e.event_id for e in sheets if e.definition is not None)
     session_handles = {h for h in handles if h.startswith(SESSION_PREFIX)}
     session_reads = [e for e in after if type(e) is WorldSessionRead]
     if ({e.handle for e in session_reads} != session_handles or len(session_reads) != len(session_handles)
-            or any(e.selection_event_id != selection.event_id or e.record is None for e in session_reads)):
+            or any(e.selection_event_id != selection.event_id or (e.record is None and not drained) for e in session_reads)):
         return None
-    reads.update(e.event_id for e in session_reads)
+    reads.update(e.event_id for e in session_reads if e.record is not None)
     saved_handles = {h for h in handles if h.startswith('saved-authored-page:')}
     if saved_handles:
         from .build_related_pages import RelatedPageRead, effective_catalog as page_catalog, plan_handle, discussion_page_read_enabled
@@ -274,7 +307,8 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
                 return None
             fulfilled.add(handle)
             reads.add(read.event_id)
-        if fulfilled != saved_handles:
+        if (fulfilled & set(unavailable) or fulfilled | set(unavailable) != saved_handles
+                or not set(unavailable) <= set(offered)):
             return None
     grants = [e for e in after if isinstance(e, (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1))]
     for handle in handles:
@@ -316,7 +350,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             (NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1,
              NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))):
         return None
-    return tuple(sorted(reads, key=str)) if reads else None
+    return tuple(sorted(reads, key=str)) if reads or (drained and (unavailable or session_reads or sheets)) else None
 
 
 def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None, scheduler_stop=None):

@@ -9,8 +9,8 @@ import {isSessionPreview} from "../../shared/sessionRecordClaim";
 import {sessionRecordChoice,nativeChoices,nativeSavedChoices,relatedPageChoice} from './sourceCitationReads';
 
 /** Retained display metadata; executable work and admission stay in full history. */
-export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope,warmFirst}:{evidenceScope?:string;warmFirst?:boolean;preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
-  if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer conversationReply answer={answer}/>;
+export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope,warmFirst,preserveReply}:{preserveReply?:boolean;evidenceScope?:string;warmFirst?:boolean;preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
+  if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer conversationReply={!preserveReply} answer={answer}/>;
   if (preview.surface_id !== "build" && preview.answer_segments.length
     && preview.answer_segments.every(segment => segment.kind === "proposal")) {
     return <AdventureIdeas segments={preview.answer_segments}/>;
@@ -30,6 +30,6 @@ export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope
     ...(isRelatedPageClaim(segment,worldId)?[relatedPageChoice(segment,worldId,turnId,index)]:[]),
     ...(preview.source_basis?nativeSavedChoices(preview,preview.source_basis,worldId,turnId,index):[]),
   ].map(choice=>({...choice,segmentIndex:index,number:++next}))};});
-  return <SourceCitationEvidence clearOnHide evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([worldId,turnId,preview])} statements={statements}
+  return <SourceCitationEvidence preserveReply={preserveReply} clearOnHide evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([worldId,turnId,preview])} statements={statements}
     answer={displaySegments.join("\n")} displaySegments={displaySegments} allowedInternalLinks={targets}/>;
 }

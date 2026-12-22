@@ -27,6 +27,8 @@ class Finish(httpx2.AsyncBaseTransport):
         answers={}
         for name,question in body['questions'].items():
             choice='discuss' if name=='requested_work' else 'finish_retrieval' if name=='operation' else 'exclude'
+            if name == "requested_result":
+                choice = "answer_in_chat"
             answers[name]={'type':'choice','choice':choice,'confidence':1,
                 'probabilities':{key:float(key==choice) for key in question['criteria']}}
         return httpx2.Response(200,request=request,json={'model':'jev-1.14.0','answers':answers,
@@ -286,7 +288,8 @@ def test_world_discussion_with_failed_offer(application_state_dsn, monkeypatch, 
 
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request,
+                      check_empty_frame=evidence == "direct")
 
 
 @pytest.mark.parametrize("surface,with_excerpt", [
@@ -312,13 +315,73 @@ def test_world_discussion_without_graph_write(application_state_dsn, monkeypatch
 
 
 @pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
-def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface):
+@pytest.mark.parametrize("split_vote", [False, True])
+def test_hosted_creative_request_uses_world_opening(application_state_dsn, monkeypatch, tmp_path, request, surface, split_vote):
     from apps.live_control_server.services import conversation_graph_write, pi_graph_connect
     from tests.hosted_world_discussion import hosted_discussion
 
     def unexpected(*args, **kwargs):
         pytest.fail("Discussion cannot enter Graph command extraction or execution")
 
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    # Prove the ordinary path is independent of the legacy Python phase loop.
+    def no_phase_loop(*args, **kwargs):
+        pytest.fail("World discussion entered the old phase dispatcher")
+
+    events = []
+    exchange = pi._Worker.exchange
+
+    def observe(worker, payload, expected, digest=None, **options):
+        event = exchange(worker, payload, expected, digest, **options)
+        events.append("write" if options.get("writer_input") else event)
+        return event
+
+    if split_vote:
+        original = Finish.handle_async_request
+
+        async def split(self, req):
+            response = await original(self, req)
+            body = response.json()
+            vote = body["answers"]["requested_work"]
+            weights = {"editable_chat_drafts": .45, "discuss": .40, "read_source": .15}
+            vote.update(choice="editable_chat_drafts", confidence=.45,
+                        probabilities={key: weights.get(key, 0.) for key in vote["probabilities"]})
+            return httpx2.Response(200, request=req, json=body)
+
+        monkeypatch.setattr(Finish, "handle_async_request", split)
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from application_state.agent_conversation import retained_conversation
+    compose, authorize = PlanJevWriter._compose_packet, PlanJevWriter.authorize
+
+    def without_legacy_history(writer, *args, **kwargs):
+        with monkeypatch.context() as guard:
+            guard.setattr(retained_conversation, "dialogue_messages", no_phase_loop)
+            return compose(writer, *args, **kwargs)
+
+    def verify_wire(writer, prepared):
+        from dataclasses import replace
+        from hashlib import sha256
+        from copy import deepcopy
+
+        body = json.loads(prepared.body)
+        assert body["input"] == writer.messages
+        assert writer._pi_input_sha256
+        body["input"][0]["content"] = "{}"
+        forged = json.dumps(body).encode()
+        request = replace(prepared, body=forged, body_size=len(forged), body_sha256=sha256(forged).hexdigest())
+        with pytest.raises(ValueError, match="actual request differs"):
+            authorize(writer, request)
+        with monkeypatch.context() as guard:
+            guard.setattr(writer, "messages", deepcopy(body["input"]))
+            with pytest.raises(ValueError, match="changed after validation"):
+                authorize(writer, request)
+        return authorize(writer, prepared)
+
+    monkeypatch.setattr(PlanJevWriter, "_compose_packet", without_legacy_history)
+    monkeypatch.setattr(PlanJevWriter, "authorize", verify_wire)
+    monkeypatch.setattr(pi, "run_loop", no_phase_loop)
+    monkeypatch.setattr(pi._Worker, "exchange", observe)
     monkeypatch.setattr(conversation_graph_write, "command_for_turn", unexpected)
     monkeypatch.setattr(conversation_graph_write, "execute", unexpected)
     monkeypatch.setattr(pi_graph_connect, "bounded_arguments", unexpected)
@@ -327,6 +390,7 @@ def test_hosted_creative_request_uses_world_opening(application_state_dsn, monke
         turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "direct", request,
             message_override="Create an NPC who fears bells.", hosted=boundary,
             writer_segments=[dict(kind="proposal", label="invented_idea", text=idea)])
+    assert events == ["world", "context", "write", "complete"]
     assert turn.assistant_text == idea
     assert not turn.provenance.owner_reply and not turn.graph_write_receipt
 
@@ -356,6 +420,25 @@ def test_world_discussion_pins_origin_without_reading_it(application_state_dsn, 
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request,
         message_override=None if evidence == "direct" else "What happens here?",
         saved_origin=origin, saved_markdown=markdown)
+
+
+def test_world_discussion_preview_without_proposal(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    from application_state.engine import connect
+    from apps.live_control_server.services import pi_world_loop
+
+    markdown = "<!-- dmb-playable-element:v1 kind=scene id=scene:bell -->\n## Bell\nTwo guards."
+    origin = dict(work=dict(kind="plan", object_id="private-plan", expected_revision=8,
+                            expected_revision_n=5, expected_content_sha256=sha256(markdown.encode()).hexdigest()),
+                  playable_target=dict(schema="dmb_plan_playable_target_v1", kind="scene", id="scene:bell"),
+                  scene_saved=True)
+    monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("Preview left discussion"))
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "direct", request,
+        saved_origin=origin, saved_markdown=markdown, draft_choice="preview_prepare_combat",
+        message_override="What might this fight look like?",
+        writer_segments=[dict(kind="discussion", text="Two guards could take turns watching the bell.")])
+    with connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM combat.scene_roster_receipt").fetchone() == (0,)
 
 
 def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, stale, decisions, forbidden):
@@ -397,8 +480,10 @@ def _install_saved_read(monkeypatch, agent, world, surface, origin, markdown, st
     return reader
 
 
-@pytest.mark.parametrize("surface", ["plan", "workspace", "play", "build"])
-@pytest.mark.parametrize("hosted", [False, True], ids=["local", "hosted"])
+@pytest.mark.parametrize("hosted,surface", [
+    *((hosted, surface) for hosted in (False, True) for surface in ("plan", "workspace", "play", "build")),
+    ("inspect", "plan"), ("inspect", "build"),
+])
 def test_world_finds_saved_page_without_open_document(application_state_dsn, monkeypatch, tmp_path, surface, request, hosted):
     from tests.page_fixtures import create_page_fixture, save_page
     title = "Canals ![Bridge](dmb-media:private-cover)"
@@ -412,12 +497,121 @@ def test_world_finds_saved_page_without_open_document(application_state_dsn, mon
     from contextlib import nullcontext
     from tests.hosted_world_discussion import hosted_discussion
 
+    from apps.live_control_server.services import pi_world_loop as pi
+    events = []
+    exchange = pi._Worker.exchange
+
+    def capture(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        events.append("write" if kwargs.get("writer_input") else event)
+        return event
+
+    monkeypatch.setattr(pi._Worker, "exchange", capture)
+    monkeypatch.setattr(pi, "run_loop", lambda **_: pytest.fail("World read left Pi"))
     with hosted_discussion(monkeypatch) if hosted else nullcontext() as boundary:
-        _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
-                          message_override="What did Névé hide?", hosted=boundary)
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, "world_page", request,
+                                 message_override="What did Névé hide?", hosted=boundary,
+                                 inspect_relationship=hosted == "inspect")
+    assert not any(getattr(event, "world_action", None) for event in turn.graph_context_execution.events)
+    assert events[:4] == ["world", "read", "choose", "read"]
+    assert events[-3:] == ["context", "write", "complete"]
+    assert events.count("world") == 1 and "handoff" not in events
 
 
-def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("move", ["finish", "clarify", "read_source", "second", "third_read", "timeout", "invalid", "revoked"])
+def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_path, request, move):
+    from tests.page_fixtures import create_page_fixture, save_page
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    destination = "adventure" if move == "invalid" else "build"
+    if move == "third_read":
+        idle = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Highway",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, idle.document_id, "Unused road.")
+    if move in ("second", "third_read", "timeout"):
+        remaining = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Meadow",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, remaining.document_id, "Unused evidence.")
+    for title, text in [("Canals", f"Névé hid the [silver bell](/{destination}?documentId=22222222-2222-4222-8222-222222222222)."),
+                        ("Forest", "The unhelpful first read.")]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, text)
+    events = []
+    exchange = pi._Worker.exchange
+
+    def capture(worker, *args, **kwargs):
+        event = exchange(worker, *args, **kwargs)
+        events.append("write" if kwargs.get("writer_input") else event)
+        return event
+
+    monkeypatch.setattr(pi._Worker, "exchange", capture)
+    from apps.live_control_server.services.pi_evidence_review import EvidenceReview
+    decide = EvidenceReview.decide
+    offer = EvidenceReview.offer
+    from apps.live_control_server.services import pi_evidence_review
+
+    def check_size(self, current, selected):
+        with monkeypatch.context() as oversized:
+            oversized.setattr(pi_evidence_review, "_state", lambda *_: {"question": "ä" * 12001})
+            assert offer(self, current, selected) is None and self.prepared is None
+        return offer(self, current, selected)
+
+    monkeypatch.setattr(EvidenceReview, "offer", check_size)
+
+    reviews = []
+
+    async def witnessed(self, projection):
+        from hashlib import sha256
+
+        with pytest.raises(ValueError, match="Changed Pi observation"):
+            await decide(self, projection + " ")
+        assert self.prepared is None
+        if move == "revoked":
+            monkeypatch.setattr(self.adapter, "authorize_saved_context", lambda _: False)
+        review = await decide(self, projection)
+        assert review.request_sha256 == sha256(self.prepared.body).hexdigest()
+        assert str(review.provider_attempt_id) == self.prepared.attempt_id
+        expected = ("finish" if reviews else "read_source") if move == "second" else move
+        assert review.move == ("read_source" if move in ("third_read", "timeout") else expected)
+        assert all(review.basis_event_id != prior.basis_event_id and review.provider_attempt_id != prior.provider_attempt_id
+                   for prior in reviews)
+        reviews.append(review)
+        # A second decision, a substituted decision and a changed grant must all fail closed.
+        with pytest.raises(ValueError, match="pending"):
+            await decide(self, projection)
+        with pytest.raises(ValueError, match="substituted"):
+            self.apply(review.model_copy(update={"response_sha256": "1" * 64}), None)
+        with monkeypatch.context() as denied:
+            denied.setattr(self.adapter, "authorize_saved_context", lambda _: False)
+            with pytest.raises(PermissionError, match="scope changed"):
+                self.renew()
+        return review
+
+    monkeypatch.setattr(EvidenceReview, "decide", witnessed)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "world_page", request,
+                      message_override="What did Névé hide?", review_move=move)
+    if move == "timeout":
+        assert events.count("review") == 2 and len(reviews) == 1
+        assert events.count("world") == 2 and events.count("write") == 1
+        assert events[-4:] == ["world", "context", "write", "complete"]
+        return
+    if move in ("invalid", "revoked"):
+        assert events[:5] == ["world", "read", "choose", "read", "review"]
+        assert "write" not in events and events.count("review") == 1
+        return
+    assert events == ["world", "read", "choose", "read", "review",
+                      *(["read", "choose", "read"] if move in ("read_source", "second", "third_read") else []),
+                      *(["review"] if move in ("second", "third_read") else []),
+                      *(["read", "choose", "read", "choose"] if move == "third_read" else []),
+                      "context", "write", "complete"]
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, tmp_path, request, native):
     from apps.live_control_server.services import build_related_pages
     from tests.page_fixtures import create_page_fixture, save_page
     for title, text in [("Canals", "Névé hid the silver bell."), ("Harbor", "Névé took the early ferry.")]:
@@ -435,9 +629,22 @@ def test_world_page_changed_after_selection(application_state_dsn, monkeypatch, 
         return materialize(pointer)
 
     monkeypatch.setattr(build_related_pages, "materialize", change_once)
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
-                      message_override="What did Névé hide?")
+    turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page_stale", request,
+                             first_read="read" if native else None, message_override="What did Névé hide?")
     assert len(changed) == 1
+    if native:
+        from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+        from application_state.agent_conversation.build_related_pages import records, plan_handle
+        execution = turn.graph_context_execution
+        successful, = records(execution)
+        close, = (e for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+        stop = close.scheduler_stop
+        assert stop.reason == "exhausted"
+        assert stop.unavailable_pages == (f"saved-authored-page:{changed[0]}",)
+        assert close.read_event_ids == (successful.event_id,)
+        for invalid in ((), (plan_handle(successful.page),), ("saved-authored-page:unknown",)):
+            assert stopped_round_reads(turn.graph_context_receipt, execution, close.selection_event_id,
+                before_sequence=close.sequence, stop=stop.model_copy(update={"unavailable_pages":invalid})) is None
 
 
 @pytest.mark.parametrize("evidence", ["unavailable", "direct"])
@@ -497,10 +704,10 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
             probabilities={key:float(key == ADVENTURE_EDIT) for key in criteria})
         return httpx2.Response(200, request=req, json=reply)
 
-    def reserve(adapter, proof, rules):
+    def reserve(adapter, proof, rules, *, pi_project):
         if rules.authoring:
             assert interrupted and observed == [rules.authoring[0].action_id]
-            return writer(adapter, proof, rules)
+            return writer(adapter, proof, rules, pi_project=pi_project)
         turn = adapter.fence.turn
         opening = suggestion_opening(turn.graph_context_execution)
         original, catalog = captured_catalog(selected=True)
@@ -550,7 +757,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
         assert action.authoring_origin.basis == basis
         observed.append(action.action_id)
         rules.authoring = action, capture
-        return writer(adapter, dict(proof, adventure=witness), rules)
+        return writer(adapter, dict(proof, adventure=witness), rules, pi_project=pi_project)
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(Finish, "handle_async_request", choose)
@@ -563,7 +770,7 @@ def test_world_suggestion_reserves_only_its_original_turn(application_state_dsn,
     assert len(observed) == 1
 
 
-@pytest.mark.parametrize("mode", ["propose", "source", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "source", "split_source", "correct_source", "correct", "chat", "missing", "visibility", "unresolved", "stale", "fault"])
 def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     from hashlib import sha256
 
@@ -571,18 +778,28 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
     origin = dict(work=dict(kind="build", object_id="watch", expected_revision=3,
                             expected_content_sha256=sha256(markdown.encode()).hexdigest()))
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "placement", request,
-        message_override=("Imagine trouble at the dock." if mode == "chat" else
-                          "Read the full source about Éphanna and rewrite the selection." if mode == "source" else
+        message_override=("Make that a warning instead." if mode in {"correct", "correct_source"} else
+                          "Imagine trouble at the dock." if mode == "chat" else
+                          "Read the full source about Éphanna and rewrite the selection." if mode in {"source", "split_source"} else
                           "Rewrite the selection."),
         saved_origin=origin, saved_markdown=markdown, placement=mode, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-@pytest.mark.parametrize("mode", ["propose", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "correct", "chat", "local_roles", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
 
+    experiment = None
+    if mode == "local_roles":
+        from hashlib import sha256
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        profile = dict(version="world_experiment_v1",
+                       opening=dict(representation="roles", order="after", characters=15))
+        experiment = (profile, [], lambda raw: sha256(raw).hexdigest())
+        mode = "chat"
     obj = create_world_plan(title="Harbor", world_id="managed")
     key = str(obj.work_object_id)
     obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
@@ -595,8 +812,9 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     if mode == "stale":
         commit_plan(key, "The tide rises.", expected_revision=obj.object_revision, expected_world_id="managed")
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
-        message_override="Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection.",
-        saved_origin=origin, placement=mode, writer_segments=[
+        message_override=("Make that a warning instead." if mode == "correct" else
+                          "Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection."),
+        saved_origin=origin, placement=mode, experiment=experiment, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
@@ -652,7 +870,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
         if getattr(self.parent, "world_opening_version", None):
             self.parent = self.parent.model_copy(update={"suggestion_origin":"build", "draft_origin":"build"})
 
-    def bind(adapter, proof, rules):
+    def bind(adapter, proof, rules, *, pi_project):
         if "build_suggestion" in proof:
             assert interrupted and observed == [proof["build_suggestion"]]
             if interrupted == "revoked":
@@ -660,7 +878,7 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
                     observed.append("denied")
                     return False
                 adapter.authorize_saved_context = revoked
-            return writer(adapter, proof, rules)
+            return writer(adapter, proof, rules, pi_project=pi_project)
         turn = adapter.fence.turn
         execution = turn.graph_context_execution
         opening = build_opening(execution)
@@ -700,7 +918,8 @@ def test_world_build_writer_binding(application_state_dsn, monkeypatch, tmp_path
             with pytest.raises(ApplicationStateValidationError, match="admission"):
                 binding.model_copy(update=dict(baseline=stale)).require_turn(conn, turn, lambda _: None)
         observed.append(binding)
-        return writer(adapter, dict(proof, build_suggestion=binding), rules)
+        assert pi_project is not None
+        return writer(adapter, dict(proof, build_suggestion=binding), rules, pi_project=pi_project)
 
     monkeypatch.setattr(plan_jev_dispatch.PlanJevDispatch, "__init__", offer)
     monkeypatch.setattr(play_jev_harness, "PlanJevWriter", bind)
@@ -821,14 +1040,99 @@ def _placement_reply(event, mode):
     return AdventureCapture(capture=capture, catalog=catalog).model_dump(mode="json", by_alias=True)
 
 
+@pytest.mark.parametrize("choice, status", [
+    ("Keep the blue lantern.", "kept"),
+    ("Drop the blue lantern.", "rejected"),
+    ("Leave the lantern open.", "unresolved"),
+    ("Keep the wind chimes.", "only suggested"),
+])
+def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path, request, choice, status):
+    """Check the exact dialogue and scripted recap delivery, independently of live model grading."""
+    import asyncio
+    import json
+    from uuid import uuid4
+
+    questions = [
+        "Help me imagine a floating orchard.",
+        "Keep the fruit silver.",
+        "Who tends the trees?",
+        "The keeper is a beekeeper.",
+        "Correction, the keeper is a retired sailor.",
+        "Leave the choice of landing place open.",
+        "What sound do they hear?",
+        choice,
+        "Could someone hide in the branches?",
+        "What did we settle on and what is still open?",
+    ]
+    from apps.live_control_server.services import pi_world_loop
+    exchange = pi_world_loop._Worker.exchange
+    terminals = []
+
+    def capture(worker, payload, *args, **kwargs):
+        event = exchange(worker, payload, *args, **kwargs)
+        if event == "complete":
+            terminals.append(json.loads(payload)["result"])
+        return event
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", capture)
+    suggestion = "One possibility is a blue lantern."
+    scripted = dict(kind="discussion", text=suggestion)
+    recap = f"The keeper is a retired sailor. The blue lantern was {status}."
+
+    def inspect(service, world, capture_pointer, post, wire, **_):
+        history = []
+        for number, message in enumerate(questions):
+            if number == 9:
+                scripted["text"] = recap
+            surface = ("workspace", "plan", "build")[number % 3]
+            response = asyncio.run(post(stream=True, overrides=dict(
+                surface=dict(surface_id=surface, instance_id="empty"),
+                client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+                conversation_baseline=capture_pointer(), message=message)))
+            assert response.status_code == 200, response.text[:400]
+            rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
+            assert len(rows) == len(wire.calls) == number + 1
+            assert rows[-1].assistant_text == scripted["text"]
+            assert terminals == [dict(written=row.assistant_text) for row in rows]
+            packet = json.loads(wire.calls[-1].content)
+            work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
+            assert work["dialogue_reference"] == history
+            assert packet["tools"] == [] and packet["store"] is False
+            assert question == {"user_question": message}
+            assert "revision_offer" not in str(packet["text"]["format"])
+            assert "Use conversation as evidence" in packet["instructions"]
+            assert ("Quote prior speakers" in packet["instructions"]) == bool(history)
+            assert ("GM chose or adopted" in packet["instructions"]) == bool(history)
+            if number == 9:
+                assert work["dialogue_reference"][14] == {"role": "user", "content": choice}
+                assert work["dialogue_reference"][8]["content"] == questions[4]
+                assert work["dialogue_reference"][17]["content"] == suggestion
+                assert recap not in str(packet)
+            assert not rules["lookups"]
+            history.extend([dict(role="user", content=message), dict(role="assistant", content=scripted["text"])])
+        from application_state.agent_conversation.library import read_active_messages
+        assert read_active_messages(world)["messages"][-1]["assistant_text"] == recap
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      retry_probe=inspect, writer_segments=[scripted])
+
+
+def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "reclaim", request,
+                      historical_writer=True)
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
-                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None,
-                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None):
+                      session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
+                      lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
+                      inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
-    if placement == "source":
+    source_placement = placement in {"source", "split_source", "correct_source"}
+    correction = placement in {"correct", "correct_source"}
+    if source_placement:
         from application_state.agent_conversation.surface_action_catalog import BUILD_EDIT_WITH_SOURCE
         placement_choice = BUILD_EDIT_WITH_SOURCE
     wants_saved = evidence.startswith("saved_")
@@ -885,7 +1189,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     revocations = []
     if accepting and not adventure_offer:
         evidence = "offer"
-    source = placement == "source" or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
+    source = source_placement or reservation_source or adventure_offer or evidence in {"source", "note", "reordered", "offer", "selected_document"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -953,17 +1257,24 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     sheet = evidence in {"sheet", "sheet_stale", "sheet_offline"}
     research = published or source or evidence == "unavailable" or world_page or sheet
     reply_relation = None
+    third_read = review_move == "third_read"
+    review_timeout = review_move == "timeout"
+    second_review = review_move in ("second", "third_read", "timeout")
+    if second_review:
+        review_move = "read_source"
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
             if draft_choice:
                 self.calls.append(req)
                 choices = body["questions"]["requested_work"]["criteria"]
-                assert "editable_chat_drafts" in choices
+                assert "editable_chat_drafts" in choices and draft_choice in choices
                 answer = dict(type="choice", choice=draft_choice, confidence=1.,
                               probabilities={key: float(key == draft_choice) for key in choices})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer}))
+                    usage={"input_tokens":30,"output_tokens":6}, answers={"requested_work":answer,
+                        "source_scope":dict(type="choice", choice="exclude", confidence=1.,
+                                            probabilities={"include":0., "exclude":1.})}))
             if placement and ({"requested_work", "target"} & body["questions"].keys()):
                 self.calls.append(req)
                 if "target" in body["questions"]:
@@ -978,11 +1289,26 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         assert not draft_requests
                     name = "requested_work"
                     choice = "discuss" if placement == "chat" or wire.calls else placement_choice
-                assert set(body["questions"]) == {name}
+                opening = name == "requested_work" and not wire.calls
+                expected = {name, "requested_result"} if opening else {name}
+                if name == "requested_work":
+                    expected.add("source_scope")
+                assert set(body["questions"]) == expected
                 answer = dict(type="choice", choice=choice, confidence=1.,
                     probabilities={key:float(key==choice) for key in body["questions"][name]["criteria"]})
+                if placement == "split_source" and choice == placement_choice:
+                    answer.update(confidence=0.5)
+                    answer["probabilities"].update({choice: 0.5, "read_source": 0.5})
+                answers = {name: answer}
+                if name == "requested_work":
+                    answers["source_scope"] = dict(type="choice", choice="exclude", confidence=1.,
+                        probabilities={"include":0., "exclude":1.})
+                if opening:
+                    outcome = "develop_in_chat" if correction else "use_action"
+                    answers["requested_result"] = dict(type="choice", choice=outcome, confidence=1.,
+                        probabilities={key:float(key == outcome) for key in body["questions"]["requested_result"]["criteria"]})
                 return httpx2.Response(200, request=req, json=dict(model="jev-1.14.0",
-                    usage={"input_tokens":30,"output_tokens":6}, answers={name:answer}))
+                    usage={"input_tokens":30,"output_tokens":6}, answers=answers))
             if (adventure_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
                 if adventure_offer:
@@ -1024,7 +1350,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 answer["answers"]["passage1"].update(choice="original",
                     probabilities={"original": 1., "mention": 0., "unclear": 0.})
                 return httpx2.Response(200, request=req, json=answer)
-            assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
+            if first_read and optional_calls:
+                # A writer handoff has already released the opening checkpoint.
+                from application_state.agent_conversation import AgentConversationService
+                current = AgentConversationService().list_turns(turn.world_id, turn.conversation_id)[-1]
+                assert current.graph_context_execution == turn.graph_context_execution
+            else:
+                assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
             if evidence == "source" and preparations and len(self.calls) == 1:
                 with fence.renewer._lock:
                     renewed = fence.renewer._session.renew(expected_revision=fence.turn.revision, lease_seconds=120)
@@ -1058,7 +1390,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             if surface == "workspace" and not draft_offer:
                 assert "read_current_draft" not in body["questions"].get("requested_work", {}).get("criteria", {})
             if draft_offer:
-                assert set(body["questions"]) == {"requested_work"}
+                assert set(body["questions"]) == {"requested_work", "source_scope"}
                 assert "read_current_draft" in body["questions"]["requested_work"]["criteria"]
                 assert "Private landing" not in req.content.decode()
                 reader.call_soon_threadsafe.assert_not_called()
@@ -1068,17 +1400,28 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                                        for k in body["questions"]["requested_work"]["criteria"]})
             if source:
                 assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
-            if research and len(wire.calls) == len(preparations):
+            if tied_scope and "source_scope" in answer["answers"]:
+                answer["answers"]["source_scope"].update(choice="include", probabilities={"include":.5, "exclude":.5})
+            if first_read and "requested_work" in answer["answers"]:
+                answer["answers"]["source_scope"].update(choice="include", probabilities={"include":1., "exclude":0.})
+            if not first_read and research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
                 read = "read_saved_work_and_source" if compare_saved else "read_source"
+                if inspect_relationship:
+                    read = "inspect_relationship"
                 if reservation_source:
                     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT_WITH_SOURCE
                     read = ADVENTURE_EDIT_WITH_SOURCE
                 answer["answers"]["requested_work"].update(choice=read,
                     probabilities={k: float(k == read) for k in body["questions"]["requested_work"]["criteria"]})
             for name, item in answer["answers"].items():
+                if name == "requested_result" and evidence == "reservation":
+                    item.update(choice="use_action", probabilities={
+                        key:float(key == "use_action") for key in body["questions"][name]["criteria"]})
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published or source or world_page or session_kind or sheet else "review_after_reads"
+                    choice = "finish_if_selected_reads_succeed" if published or source or (
+                        world_page and (not review_move or (len(self.calls) > 2 and not second_review))) or (
+                        session_kind and not review_move) or sheet else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
@@ -1095,11 +1438,25 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
                         target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
                             session_kind, "Session notes")
+                        if session_kind in ("compare_records", "without_notes"):
+                            target = ("Original Adventure", "Combat rosters")
+                            if session_kind == "compare_records":
+                                target += ("Session notes",)
                         include = candidate["kind"].startswith(target)
                         item.update(choice="include" if include else "exclude",
                                     probabilities={"include": float(include), "exclude": float(not include)})
                         continue
                     if world_page:
+                        if first_read and review_move:
+                            include = candidate["label"] == ("Canals" if len(self.calls) == 2 else "Canals ledger")
+                            item.update(choice="include" if include else "exclude",
+                                        probabilities={"include": float(include), "exclude": float(not include)})
+                            continue
+                        if review_move == "read_source" and (len(self.calls) == 2 or (third_read and len(self.calls) == 3)):
+                            include = candidate["label"] == ("Forest" if len(self.calls) == 2 else "Meadow")
+                            item.update(choice="include" if include else "exclude",
+                                        probabilities={"include": float(include), "exclude": float(not include)})
+                            continue
                         if candidate["label"].startswith("Canals") or candidate["label"] == "Harbor":
                             assert "névé" in candidate["kind"]
                             item.update(choice="include", probabilities={"include": 1., "exclude": 0.})
@@ -1113,9 +1470,94 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         item["probabilities"] = {"include": 1.0, "exclude": 0.0}
             return httpx2.Response(200, request=req, json=answer)
 
+    optional_calls = []
+    native_observations = []
     class Answer(WriterWire):
         async def handle_async_request(self, req):
+            if experiment is not None:
+                experiment[1].append(req.content)
             packet = json.loads(req.content)
+            if first_read and not optional_calls:
+                assert [t["name"] for t in packet["tools"]] == ["read_source"]
+                optional_calls.append(packet)
+                if first_read == "read":
+                    call = dict(type="function_call", id="fc_initial", name="read_source", call_id="call_gap",
+                                status="completed", arguments=json.dumps(dict(detail="Where did Névé hide it?")))
+                    result = dict(id="resp_initial", object="response",
+                        created_at=1, status="completed", model="gpt-6-luna", service_tier="fast",
+                        output=[call], usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
+                        input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60)))
+                    if not packet["stream"]:
+                        return httpx.Response(200, request=req, json=result)
+                    chunks = [
+                        dict(type="response.output_item.added", output_index=0,
+                            item=dict(call, arguments="", status="in_progress")),
+                        dict(type="response.function_call_arguments.delta", item_id=call["id"],
+                            output_index=0, delta=call["arguments"]),
+                        dict(type="response.function_call_arguments.done", item_id=call["id"],
+                            name=call["name"], output_index=0, arguments=call["arguments"]),
+                        dict(type="response.output_item.done", output_index=0, item=call),
+                        dict(type="response.completed", response=result)]
+                    return httpx.Response(200, request=req, headers={"content-type":"text/event-stream"},
+                        text="".join("data: "+json.dumps(chunk)+"\n\n" for chunk in chunks))
+            if packet["text"]["format"]["name"] == "world_evidence_review":
+                assert review_move and not self.calls
+                assert packet["parallel_tool_calls"] is False and packet["store"] is False
+                assert [t["name"] for t in packet["tools"]] == ["read_source"]
+                assert packet["text"]["format"]["schema"]["properties"]["move"]["enum"] == ["finish","clarify"]
+                reconsider = second_review and len(decisions.calls) == 3
+                assert "22222222-2222-4222-8222-222222222222" not in req.content.decode()
+                if session_kind:
+                    assert "The ferryman joined." in req.content.decode()
+                else:
+                    assert ("silver bell" in req.content.decode()) == ((reconsider and not third_read) or review_move != "read_source")
+                assert ("unhelpful first read" in req.content.decode()) == (review_move == "read_source")
+                if review_timeout and reconsider:
+                    raise httpx.ReadTimeout("Synthetic review timeout", request=req)
+                if first_read:
+                    native_observations.append(packet)
+                    initial, call, output = packet["input"]
+                    assert call == dict(type="function_call", call_id="call_gap", name="read_source",
+                        arguments=json.dumps(dict(detail="Where did Névé hide it?")))
+                    assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
+                    assert set(json.loads(initial["content"])) == {"question", "dialogue_reference"}
+                    seen = json.loads(output["output"])
+                    observed, = seen["saved_pages"]
+                    assert observed["title"] == "Canals"
+                    assert [x["label"] for x in seen["remaining"]] == ["Canals ledger"]
+                    scripted_move = {
+                        "Névé hid the silver bell.": "finish",
+                        "Névé hid the silver bell.\n\nTwo accounts disagree about which canal.": "clarify",
+                        "The unhelpful first read.": "read_source",
+                    }[observed["text"]]
+                    assert scripted_move == review_move
+                    assert "dialogue_reference" not in output["output"]
+                if reconsider:
+                    initial, call, output = packet["input"]
+                    assert call == dict(type="function_call", call_id="call_first", name="read_source",
+                                        arguments=json.dumps(dict(detail="Which canal?")))
+                    assert output["type"] == "function_call_output" and output["call_id"] == call["call_id"]
+                    assert "unhelpful first read" in initial["content"] and "unhelpful first read" not in output["output"]
+                    assert "dialogue_reference" not in json.loads(output["output"])
+                response_move = scripted_move if first_read else ("finish" if reconsider and not third_read else review_move)
+                detail = "Where is the bell?" if reconsider else "Which canal?"
+                result = json.dumps(dict(move=response_move, detail="" if response_move == "finish" else detail))
+                return httpx.Response(200, request=req, json=dict(id="resp_review", object="response", created_at=1,
+                    status="completed",model="gpt-6-luna",service_tier="fast",
+                    output=[dict(type="function_call", id="fc_review", name="read_source",
+                        call_id="call_second" if reconsider else "call_first", status="completed",
+                        arguments=json.dumps(dict(detail=detail))) if response_move == "read_source" else
+                        dict(type="message",id="msg_review",role="assistant",status="completed",
+                        content=[dict(type="output_text",text=result,annotations=[])])],
+                    usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
+                        input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))
+            if check_empty_frame:
+                assert packet["tools"] == [] and packet["parallel_tool_calls"] is False
+                assert packet["store"] is False and packet["text"]["format"]["strict"] is True
+                assert set(json.loads(packet["input"][2]["content"])) == {"user_question"}
+            if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
+                if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
+                    assert "Each factual segment" not in packet["instructions"]
             if adventure_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
                 correction = "Éphanna heard four bells" if reply_relation == "amend" else "Éphanna heard three bells"
@@ -1173,13 +1615,36 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 else:
                     assert supplied == {"name": "Ironhide Brute", "status": "unavailable"}
                     segment = dict(kind="discussion", text="I can’t confirm its hit points.")
+            elif session_kind in ("compare_records", "without_notes"):
+                # Controlled provider fixture. Expected answers never enter the input.
+                work = json.loads(packet["input"][0]["content"])
+                records = work["completed_sessions"]["records"]
+                assert {r["session_group"] for r in records} == {1}
+                assert "For each premise drawn from a session passage" in packet["instructions"]
+                assert "cut from the roster." not in req.content.decode()
+                passages = {p["kind"]: p for r in records for p in r["passages"]}
+                assert ("scene_note" in passages) == (session_kind == "compare_records")
+                assert ("stayed behind" in req.content.decode()) == (session_kind == "compare_records")
+                def claim(source, quote):
+                    return dict(kind="session_record_claim", text=quote,
+                                selection_id=passages[source]["selection_id"], supporting_quote=quote)
+                writer_claims = [
+                    claim("original_plan", "Send a diver, pilot and scout."),
+                    claim("prepared_roster", "Pilot\nScout"),
+                ]
+                if session_kind == "compare_records":
+                    writer_claims.append(claim("scene_note", "Pilot went out. Scout stayed behind."))
+                segment = dict(kind="discussion", text="Scout was held back. Diver was cut from the roster."
+                               if session_kind == "compare_records" else "Participation is unknown.")
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
-                assert "session_record_claim" in packet["instructions"]
+                assert ("session_record_claim" in packet["instructions"]) == bool(selected["passages"])
+                assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":
                     note, reflection = selected["passages"]
                     assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
+                    assert "Each factual segment" in packet["instructions"]
                     assert "session_record_claim" in json.dumps(packet["text"]["format"])
                     segment = dict(kind="session_record_claim", text="The notes say the ferryman joined.",
                                    selection_id=note["selection_id"], supporting_quote=note["text"])
@@ -1192,7 +1657,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     segment = dict(kind="discussion", text="I can’t verify participation.")
             elif world_page:
                 work = json.loads(packet["input"][0]["content"])
-                page, = work["related_authored_pages"]["pages"]
+                pages = work["related_authored_pages"]["pages"]
+                if session_kind == "mixed":
+                    assert "For each premise drawn from a session passage" in packet["instructions"]
+                    assert "related_page_claim" in json.dumps(packet["text"]["format"])
+                if review_move == "read_source":
+                    assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in pages[0]["markdown"]
+                else:
+                    assert len(pages) == 1
+                page = pages[-1]
                 assert set(page) == {"title", "read_id", "markdown"} and page["title"].startswith("Canals")
                 assert "private red herring" not in req.content.decode()
                 assert "early ferry" not in req.content.decode() and "somewhere else" not in req.content.decode()
@@ -1235,6 +1708,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             segments = [segment]
+            if session_kind in ("compare_records", "without_notes"):
+                segments = [*writer_claims, segment]
             if surface == "play" and evidence == "source":
                 segments.append(dict(kind="discussion", text="What if the bells call the players home?"))
             if evidence == "offer" and not reply_relation:
@@ -1244,10 +1719,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
                     basis_quote="Éphanna heard the guard." if quoted else "Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
             if writer_segments is not None:
-                segments = segments + writer_segments if placement == "source" and not self.calls else writer_segments
+                segments = segments + writer_segments if source_placement and not self.calls else writer_segments
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
                                         limitations=list(writer_limitations),
                                         requested_detail_gaps=[dict(question_phrase=phrase) for phrase in writer_gaps]))
+            if first_read == "prose":
+                from application_state.agent_conversation.first_read import tools
+                self.expected_tools = tools()
             response = await super().handle_async_request(req)
             if not json.loads(req.content).get("stream"):
                 return response
@@ -1342,7 +1820,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     resolve_plan = agent._work_resolver, agent._historical_work_resolver
     for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
         monkeypatch.setattr(agent, name, forbidden)
-    if placement and placement != "chat":
+    if placement and placement not in {"chat", "split_source"}:
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         if build_placement:
             _install_saved_read(monkeypatch, agent, world, surface, saved_origin, saved_markdown,
@@ -1361,6 +1839,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         app.include_router(live_router)
         app.include_router(conversation_library.router)
         monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+    if experiment is not None:
+        from apps.live_control_server.services.world_experiment import install
+        install(app, world_id=world, manifest=experiment[0], observe=experiment[2])
     client_options = ({"base_url": owner_headers["Origin"], "headers": owner_headers}
                       if hosted else {"base_url": "http://test"})
 
@@ -1620,7 +2101,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from apps.live_control_server.services.build_construction_stream import reply_sink
         token = reply_sink.set(lambda *_: None)
         try:
-            lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            with monkeypatch.context() as first:
+                if historical_writer:
+                    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+                    first.setattr(PlanJevWriter, "_pi_direct", False)
+                lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            if evidence == "reclaim":
+                assert bool(lost.graph_context_execution.events[-1].pi_direct) is not historical_writer
             from application_state.agent_conversation import library
             expired = library.read_turn_status(world, request.turn_id, expected_conversation_id=lost.conversation_id)
             assert expired["status"] == "expired" and expired["turn_id"] == lost.turn_id
@@ -1672,7 +2159,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         reply = pi_world_loop._Worker.reply
 
         def lose_terminal(worker, result, *args):
-            if result == "written" and not lost:
+            if isinstance(result, dict) and "written" in result and not lost:
                 from application_state.agent_conversation import library
 
                 saved = library.read_turn_status(world, request.turn_id)
@@ -1691,6 +2178,57 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    if first_read == "read" and review_move == "revoked":
+        assert events[-1]["kind"] == "error"
+        assert len(optional_calls) == len(decisions.calls) == 1
+        assert not wire.calls and not preparations and not queries
+        assert not any(e["kind"] == "draft_requested" for e in events)
+        initial = wire.adapter.fence.turn
+        first_read = review_move = None
+        world_page = research = False
+        again = asyncio.run(post(stream=True, overrides=dict(client_work_state="none", working_text=None,
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
+            message="Give me another possibility.")))
+        frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
+        assert frames[-1]["kind"] == "result", frames[-1]
+        assert len(wire.calls) == 1 and len(decisions.calls) == 2
+        assert wire.adapter.fence.turn.conversation_id == initial.conversation_id
+        return
+    if review_timeout:
+        assert events[-1]["kind"] == "error" and not wire.calls
+        assert all(event["kind"] != "draft_requested" for event in events)
+        initial = wire.adapter.fence.turn
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=initial.turn_id)
+        observed = [o for o in trace.observations if getattr(o, "review_basis", None)]
+        assert [o.outcome for o in observed] == ["authorized", "response_received", "authorized", "failed"]
+        assert observed[0].provider_attempt_id != observed[2].provider_attempt_id == observed[3].provider_attempt_id
+        assert len(decisions.calls) == 3
+        world_page = research = False
+        again = asyncio.run(post(stream=True, overrides=dict(client_work_state="none", working_text=None,
+            surface=dict(surface_id="workspace", instance_id="empty"), origin_work=None,
+            client_thread_id=str(uuid4()), turn_id=str(uuid4()), conversation_baseline=capture_pointer(),
+            message="Give me another possibility.")))
+        assert again.status_code == 200, again.text[:400]
+        frames = [json.loads(line[5:]) for line in again.text.splitlines() if line.startswith("data:")]
+        assert frames[-1]["kind"] == "result", frames[-1]
+        assert len(wire.calls) == 1 and len(decisions.calls) == 4
+        assert all(event["kind"] != "draft_requested" for event in frames)
+        assert wire.adapter.fence.turn.conversation_id == initial.conversation_id
+        return
+    if review_move == "revoked":
+        assert events[-1]["kind"] == "error" and not wire.calls
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        assert not any(getattr(o, "review_basis", None) for o in trace.observations)
+        return
+    if review_move == "invalid":
+        assert events[-1]["kind"] == "error" and not wire.calls
+        trace, = service.list_context_trace_attempts(world_id=world, turn_id=wire.adapter.fence.turn.turn_id)
+        auth, failed = [o for o in trace.observations if getattr(o, "review_basis", None)]
+        assert (auth.outcome, failed.outcome) == ("authorized", "failed")
+        assert failed.provider_attempt_id == auth.provider_attempt_id
+        assert failed.input_tokens == 600 and failed.output_tokens == 100
+        return
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
     proposed = placement in {"propose", "selection", "retired", "source"}
@@ -1737,7 +2275,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page or session_kind == "review")
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page or session_kind in ("review", "compare_records", "without_notes"))
     if evidence in {"source", "graph"} and (source or published):
         from application_state.agent_conversation.library import read_active_messages
         preview = saved["citation_preview"]
@@ -1813,12 +2351,15 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "A drowned bell" in saved["assistant_text"] and "editor_json" not in str(saved)
         suggestion = "build_suggestion_id" if build_placement else "plan_suggestion_id"
         assert (suggestion in saved) == proposed
-        assert len(draft_requests) == int(placement not in {"chat", "stale"})
+        assert len(draft_requests) == int(not correction and placement not in {"chat", "stale", "split_source"})
         assert len(decisions.calls) == 1 + int(proposed or placement in {"unresolved", "fault"}) + 2 * int(source)
         if source:
             assert "Éphanna heard" in saved["assistant_text"]
             assert saved["citation_preview"]["native_body_citations"]
-            assert saved["build_suggestion_basis"] == saved_origin["work"]
+            if proposed:
+                assert saved["build_suggestion_basis"] == saved_origin["work"]
+            else:
+                assert "build_suggestion_basis" not in saved
             assert len(preparations) == len(queries) == 1
         assert len(wire.calls) == 1
         first = json.loads(decisions.calls[0].content)
@@ -1826,7 +2367,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert "Alpha." not in str(first)
         prompt = json.loads(wire.calls[0].content)
         fallback = "requested page suggestion is unavailable" if build_placement else "No reviewable change was created"
-        assert (fallback in prompt["instructions"]) == (placement != "chat" and not proposed)
+        assert (fallback in prompt["instructions"]) == (not correction and placement not in {"chat", "split_source"} and not proposed)
         assert "Private other paragraph" not in str(prompt)
         assert ("Alpha." in str(prompt)) == proposed
         # Move to Home before the next Send, including after a missing editor or a placement outage.
@@ -1846,17 +2387,63 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert (len(draft_requests), len(decisions.calls)) == (before[0], before[1]+1)
         followup = json.loads(decisions.calls[-1].content)["state"]
         assert followup["user_utterance"] == "Give me another possibility."
-        exchange, = followup["completed_exchanges"]
-        assert exchange["earlier_request"] == request.message
-        assert "A drowned bell" in exchange["earlier_reply"] and "Alpha." not in str(followup)
+        if experiment and experiment[0].get("opening", {}).get("representation") == "roles":
+            assert list(followup) == ["surface", "user_utterance", "prior_dialogue"]
+            assert followup["prior_dialogue"] == [
+                {"role": "user", "content": request.message[:15]},
+                {"role": "assistant", "content": saved["assistant_text"][:15]}]
+        else:
+            exchange, = followup["completed_exchanges"]
+            assert exchange["earlier_request"] == request.message
+            assert "A drowned bell" in exchange["earlier_reply"]
+        assert "Alpha." not in str(followup)
         assert "Alpha." not in str(json.loads(wire.calls[-1].content))
         return
+    turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    if first_read:
+        assert len(optional_calls) == 1
+        assert len(native_observations) == int(bool(review_move) and review_move not in {"bounded", "no_calls"})
+        if first_read == "read":
+            for request_call in decisions.calls[1:]:
+                assert "post_read_plan" not in json.loads(request_call.content)["questions"]
+            state = json.loads(decisions.calls[1].content)["state"]
+            assert state["missing_detail"] == "Where did Névé hide it?"
+            assert "public_rules_lookup" not in str(state)
+            from application_state.agent_conversation.native_retrieval import native_follow_up
+            follow = native_follow_up(turn.graph_context_execution.events)
+            assert (follow.detail if follow else None) == ("Which canal?" if review_move == "read_source" else None)
+            from application_state.agent_conversation.first_read import witness
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+            execution = turn.graph_context_execution
+            call = witness(execution)
+            assert call.call_id == "call_gap"
+            start, = (e for e in execution.events if getattr(e, "first_read", None))
+            for key, changed in [("call_id", "swapped"), ("arguments", '{"detail":"elsewhere"}'),
+                                 ("provider_attempt_id", uuid4())]:
+                altered = start.model_copy(update={"first_read": call.model_copy(update={key: changed})})
+                with pytest.raises(ValueError):
+                    witness(execution.model_copy(update={"events": [*execution.events[:start.sequence], altered]}))
+            for count in (start.sequence - 2, start.sequence, start.sequence + 1):
+                prefix = execution.model_copy(update={"events": execution.events[:count]})
+                assert not recoverable_writer_handoff(turn.model_copy(update={
+                    "status":"running", "graph_context_execution": prefix}))
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if source or evidence == "world_page_stale" or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
+    if review_move:
+        frame = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+        assert ("unresolved_question" in frame) == (review_move == "clarify")
+        if review_move == "clarify":
+            assert frame["unresolved_question"]["detail"] == "Which canal?"
+        if review_move == "read_source":
+            assert len(frame["related_authored_pages"]["pages"]) == (3 if third_read else 2)
+            assert json.loads(decisions.calls[2].content)["state"]["missing_detail"] == "Which canal?"
+            if third_read:
+                assert json.loads(decisions.calls[3].content)["state"]["missing_detail"] == "Where is the bell?"
+    assert len(decisions.calls) == int(research) + (4 if third_read else 2 if review_move == "read_source" or source or (evidence == "world_page_stale" and not first_read) or session_kind == "stale" or evidence in {"sheet_stale", "sheet_offline"} else 1)
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
-        assert list(opening["questions"]) == ["requested_work"]
+        scope = experiment is None or experiment[0].get("opening", {}).get("optional_lookup", True)
+        assert list(opening["questions"]) == (["requested_work", "source_scope"] if scope else ["requested_work"])
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
@@ -1865,7 +2452,6 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             ({"graph_connect", "preview_graph_connect", "inspect_relationship", "how_to_connect",
               "graph_add", "graph_create_and_connect"} if hosted and surface in ("build", "plan") else set()) |
             ({"read_current_draft", "read_draft_and_source"} if draft_offer else set()))
-    turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     if session_kind == "review":
         from application_state.agent_conversation.world_session_answers import claim_projector, validate_claims
         from tests.hosted_world_discussion import check_hosted_history
@@ -1891,6 +2477,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 validate_claims(invalid, execution)
     if world_page:
         assert "Névé hid the silver bell." in saved["assistant_text"]
+        if not first_read:
+            assert "public_rules_lookup" in decisions.calls[1].content.decode()
         claim, = turn.completion.answer_segments
         assert claim.kind == "related_page_claim" and claim.page.title.startswith("Canals")
         for call in [*decisions.calls, *wire.calls]:
@@ -1901,7 +2489,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from application_state.agent_conversation.library import read_active_messages
 
         execution = turn.graph_context_execution
-        read, = records(execution)
+        page_reads = records(execution)
+        assert len(page_reads) == (3 if third_read else 2 if review_move == "read_source" else 1)
+        read = page_reads[-1]
         assert read.read_id == claim.read_id
         preview = read_active_messages(world)["messages"][-1]["citation_preview"]
         assert preview == saved["citation_preview"] and preview["surface_id"] == surface
@@ -1922,7 +2512,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         for mutation in ("foreign", "revision", "duplicate"):
             data = execution.model_dump(mode="json", by_alias=True)
             pages = next(e["world_pages"] for e in data["events"] if e.get("world_pages"))
-            pointer = next(row for row in pages if row["title"].startswith("Canals"))
+            pointer = next(row for row in pages if row["document_id"] == str(claim.page.document_id))
             if mutation == "foreign":
                 pointer["world_id"] = "elsewhere"
             elif mutation == "revision":
@@ -2026,7 +2616,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, recoverable_writer_handoff
 
     execution = turn.graph_context_execution
-    start = next(i for i, event in enumerate(execution.events) if type(event) in NATIVE_WRITER_TYPES)
+    start = max(i for i, event in enumerate(execution.events) if type(event) in NATIVE_WRITER_TYPES)
 
     def can_resume(end):
         prefix = execution.model_copy(update={"events": execution.events[:end]})
@@ -2047,7 +2637,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     else:
         assert not readonly_batch_enabled(execution)
     assert not can_resume(0)
-    assert can_resume(start) and can_resume(start + 1)
+    assert can_resume(start)
+    assert can_resume(start + 1) == (first_read != "prose")
     assert not can_resume(start + 2)
     assert preparations == [world] * int(research)
     assert bool(turn.completion.native_assertion_citations) == published
@@ -2168,7 +2759,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "plan_suggestion_id" not in summary and "plan_suggestion_basis" not in summary
             assert asyncio.run(read()).status_code == 409
     else:
-        assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
+        direct_chat = "Use conversation as evidence" in instructions
+        assert ("A citation does not select an edit target" in instructions) == (
+            not direct_chat and not (draft and draft.get("requested_change")))
+        if direct_chat:
+            assert "revision_offer" not in instructions and "revision_offer" not in str(
+                json.loads(wire.calls[0].content)["text"]["format"])
     if draft and draft.get("requested_change"):
         assert "A question about story possibilities" not in instructions
         assert "Buddy prints each entry" not in instructions
@@ -2292,7 +2888,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     complete(Change(dispatch, "different command"))
                 with psycopg.connect(application_state_dsn) as conn:
                     assert inspect(conn, world, conversation, {current.turn_id: result.assistant_text})[current.turn_id] == completed.saved_passage
-                return completed
+                return opening.Resolution(completed, transition.outcome)
 
             first, = (b for b in opening.bindings() if b.capability is catalog.CONNECT)
             spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",),
@@ -2408,6 +3004,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             with pytest.raises(ValueError, match="supporting claims"):
                 verify_focus_locked(conn, pending, missing)
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
+        if not (adventure_accept or prep_repeat):
+            from apps.live_control_server.services import pi_world_loop
+            monkeypatch.setattr(pi_world_loop, "run_loop", lambda **_: pytest.fail("World revision opened a second loop"))
         for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             if adventure_accept and reply_relation == "accept":
@@ -2897,6 +3496,7 @@ def test_world_catalogs_require_current_world_access(monkeypatch):
 @pytest.mark.parametrize(("surface", "kind"), [
     ("workspace", "review"), ("plan", "review"), ("build", "review"), ("play", "review"),
     ("workspace", "plan"), ("workspace", "preparation"), ("workspace", "stale"), ("workspace", "mixed"),
+    ("workspace", "reason"),
 ])
 def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_path, request, surface, kind):
     from application_state.errors import ApplicationStateNotFoundError
@@ -2914,7 +3514,13 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         title = "A" * 176 + f" [prior](/play?world=private-scope&run={uuid4()}&evidence_revision=2)"
         monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(
             markdown=f"# {title}\n\n{V2_SOURCE_MARKDOWN}"))
-    run = sessions.ended_session("The ferryman joined.", "The Watcher stayed home.")
+    reasoning = kind == "reason"
+    if reasoning:
+        kind = "review"
+    thought = "The Watcher stayed home."
+    if reasoning:
+        thought += " [prior](/adventure?documentId=22222222-2222-4222-8222-222222222222)"
+    run = sessions.ended_session("The ferryman joined.", thought)
     actual = campaign_session.read_campaign_session
     opened = []
 
@@ -2938,13 +3544,16 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
             application_state_dsn, monkeypatch, tmp_path, surface,
             "world_page" if kind == "mixed" else "unavailable", request,
             message_override="What happened last session and what did Névé hide?",
-            hosted=boundary, session_kind=kind)
+            hosted=boundary, session_kind=kind, review_move="finish" if reasoning else None)
     read, = opened
     assert str(read["run_id"]) == run and read["world_id"] == "managed" and read["review_revision"] == 1
     assert read["include_plan"] == (kind == "plan")
     assert read["include_preparation"] == (kind == "preparation")
     execution = turn.graph_context_execution
     event, = (e for e in execution.events if e.kind == "world_session_read_v1")
+    if reasoning:
+        stop, = (e.scheduler_stop for e in execution.events if e.kind == "native_read_batch_concluded_v1")
+        assert stop.review.move == "finish" and stop.review.basis_event_id == event.event_id
     if kind == "review":
         claim, = turn.completion.answer_segments
         assert claim.source == "scene_note" and claim.support.quote == "The ferryman joined."
@@ -2954,6 +3563,12 @@ def test_world_selects_session_evidence(application_state_dsn, monkeypatch, tmp_
         assert "private-scope" not in visible_record(event.record)["title"]
     if kind == "stale":
         assert event.record is None
+        from application_state.agent_conversation.native_batch_completion import stopped_round_reads
+        from application_state.agent_conversation.native_retrieval import NativeSchedulerStopV1, eligible_offer_sha256
+        stop = NativeSchedulerStopV1(reason="exhausted", basis_event_id=event.event_id,
+                                     eligible_offer_sha256=eligible_offer_sha256((), ()))
+        assert stopped_round_reads(turn.graph_context_receipt, execution, event.selection_event_id,
+                                   before_sequence=event.sequence + 1, stop=stop) == ()
         assert not any(e.kind == "native_read_batch_concluded_v1"
                        and e.selection_event_id == event.selection_event_id for e in execution.events)
         return
@@ -3203,3 +3818,300 @@ def test_run_offer_requires_grounded_discussion_without_explicit_reference(work)
     assert enabled(run, rules, frame, execution) is (work in {"discuss", "read_source"})
     intent.authored_references = object()
     assert not enabled(run, rules, frame, execution)
+
+
+@pytest.mark.parametrize("mode", ["read", "prose"])
+def test_world_optional_first_read(application_state_dsn, monkeypatch, tmp_path, request, mode):
+    from tests.page_fixtures import create_page_fixture, save_page
+    page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+        kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+        authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace",
+        "world_page" if mode=="read" else "direct", request, first_read=mode,
+        message_override="What did Névé hide?" if mode=="read" else "Invent a complication.")
+
+
+@pytest.mark.parametrize("tied", [False, True])
+def test_world_no_optional_lookup(application_state_dsn, monkeypatch, tmp_path, request, tied):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      message_override="Invent a complication without checking my notes.", tied_scope=tied)
+
+
+@pytest.mark.parametrize("move,variant", [
+    ("finish", True), ("finish", False), ("bounded", False), ("no_calls", False), ("read_source", False), ("clarify", False), ("revoked", False)])
+def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, request, move, variant):
+    from tests.page_fixtures import create_page_fixture, save_page
+    from apps.live_control_server.services.pi_evidence_review import EvidenceReview
+    if move == "revoked":
+        start = EvidenceReview.start
+        def revoke(self, *args):
+            with monkeypatch.context() as lost:
+                lost.setattr(self.adapter, "authorize_saved_context", lambda _: False)
+                return start(self, *args)
+        monkeypatch.setattr(EvidenceReview, "start", revoke)
+    known = "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222)."
+    observed = {"read_source": "The unhelpful first read.",
+                "clarify": known + "\n\nTwo accounts disagree about which canal."}.get(move, known)
+    for title, body in [("Canals", observed), ("Canals ledger", known)]:
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title=title,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, body)
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    evidence = []
+    profile = {"version": "world_experiment_v1"}
+    if move in {"bounded", "no_calls"}:
+        profile.update(review=dict(reads=1) if move == "bounded" else dict(calls=0))
+    if variant:
+        profile.update(reasoning="Check timing.", synthesis="Be brief.", review_read_description="Find the missing timing.",
+                       writer_effort="medium", review=dict(output_tokens=512, effort="medium", calls=1))
+
+    def retain(wire):
+        with (tmp_path / "private-review.jsonl").open("ab") as out:
+            out.write(wire + b"\n")
+        evidence.append(json.loads(wire))
+        return sha256(wire).hexdigest()
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
+        first_read="read", review_move=move, message_override="What did Névé hide and where?",
+        experiment=(profile, [], retain))
+    first, = [r["data"] for r in evidence if r["kind"] == "first_read"]
+    assert first["allowed"] == (move != "revoked")
+    assert first["call"]["call_id"] == "call_gap"
+    assert first["remaining"] == (2 if move == "revoked" else 0 if move == "bounded" else 1)
+    reviews = [r for r in evidence if r["kind"] == "review"]
+    replies = [r for r in evidence if r["kind"] == "review_response"]
+    if move in {"bounded", "no_calls"}:
+        budget, = [e["data"] for e in evidence if e["kind"] == "review_budget"]
+        key = "reads" if move == "bounded" else "calls"
+        assert budget["stop"] == key and budget["remaining"][key] == 0
+        assert budget["limits"]["reads"] == budget["remaining"]["reads"] + 1
+        assert len([e for e in evidence if e["kind"] == "ballot"]) == 1
+        assert not reviews and not replies
+        assert len([r for r in evidence if r["kind"] == "writer"]) == 2
+        return
+    assert len(reviews) == len(replies) == int(move != "revoked")
+    if move == "finish":
+        from apps.live_control_server.services.pi_evidence_review import INSTRUCTIONS, READ
+        review = json.loads(reviews[0]["data"]["body"])
+        assert review["instructions"] == INSTRUCTIONS + ("\n\nCheck timing." if variant else "")
+        assert review["reasoning"]["effort"] == ("medium" if variant else "low")
+        assert review["max_output_tokens"] == (512 if variant else 1024)
+        if variant:
+            assert all(json.loads(e["data"]["body"])["reasoning"]["effort"] == "medium"
+                       for e in evidence if e["kind"] == "writer")
+            budget, = [e["data"] for e in evidence if e["kind"] == "review_budget"]
+            assert budget["remaining"]["calls"] == budget["remaining"]["reads"] == 1
+        tool, = review["tools"]
+        assert tool == dict(READ, type="function", strict=True,
+                            description=profile.get("review_read_description", READ["description"]))
+        writers = [json.loads(r["data"]["body"]) for r in evidence if r["kind"] == "writer"]
+        from application_state.agent_conversation.first_read import tools
+        assert len(writers) == 2
+        assert writers[0]["tools"] == tools() and writers[1]["tools"] == []
+        for writer in writers:
+            assert writer["instructions"].endswith("Be brief.") == variant
+            assert "Check timing." not in writer["instructions"]
+    for a, b in zip(reviews, replies):
+        assert a["data"]["provider_attempt_id"] == b["data"]["provider_attempt_id"]
+
+
+@pytest.mark.parametrize("with_notes", [True, False])
+def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
+    """Inspect an actual writer request and reopen each scripted claim against its own read."""
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.play import campaign_session
+    from application_state.play.session_encounter_types import TemplatePin
+    from tests.application_state import test_play_run_editions_postgres as editions
+    from tests.application_state import test_session_evidence_consumers as sessions
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+    from tests.hosted_world_discussion import hosted_discussion
+
+    monkeypatch.setattr(editions, "WORLD", "managed")
+    monkeypatch.setattr(sessions, "WORLD", "managed")
+    markdown = V2_SOURCE_MARKDOWN.replace("### The Gate", "### The Gate\nSend a diver, pilot and scout.")
+    monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(markdown=markdown))
+    run = sessions.ended_session("Pilot went out. Scout stayed behind.", "Strong tides.")
+    actual = campaign_session.read_campaign_session
+    roster = campaign_session.PreparedRoster("scene:gate", TemplatePin(encounter_id=uuid4(), revision=1,
+        digest="sha256:" + "1"*64), "Docks", ("Pilot", "Scout"))
+
+    def with_roster(**kwargs):
+        assert str(kwargs["run_id"]) == run
+        result = actual(**kwargs)
+        return replace(result, preparation=(roster,)) if kwargs["include_preparation"] else result
+
+    monkeypatch.setattr(campaign_session, "read_campaign_session", with_roster)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
+            message_override="Which crew were planned, prepared and actually sent out on the water?",
+            hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
+    *claims, summary = turn.completion.answer_segments
+    assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
+    assert summary.text == ("Scout was held back. Diver was cut from the roster." if with_notes
+                            else "Participation is unknown.")
+    for index, claim in enumerate(claims):
+        opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
+        assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
+        with pytest.raises(ValueError):
+            answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
+
+@pytest.mark.parametrize("custom", [False, True])
+@pytest.mark.parametrize("read", [False, True])
+def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request, custom, read):
+    from hashlib import sha256
+    from application_state.agent_conversation.response_prompt import VOICE
+    from apps.live_control_server.services.world_experiment import Profile
+    from apps.live_control_server.services.world_observation import verify
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    profile = {"version": "world_experiment_v1"}
+    if custom:
+        profile["writer_voice"] = "Keep the response concise."
+    wires, exports = [], {}
+
+    def retain(raw):
+        row = json.loads(raw)
+        exports.setdefault(row["id"], []).append(raw)
+        return sha256(raw).hexdigest()
+
+    if read:
+        from tests.page_fixtures import create_page_fixture, save_page
+        page = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed", title="Canals",
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, "Névé hid the [silver bell](/build?documentId=22222222-2222-4222-8222-222222222222).")
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page" if read else "direct",
+                      request, check_empty_frame=not read, experiment=(profile, wires, retain),
+                      first_read="read" if read else None, message_override="What did Névé hide?" if read else None)
+    observed = []
+    for chunks in exports.values():
+        rows = verify(chunks, client=json.loads(chunks[0])["client"], world="managed",
+                      profile_sha256=Profile.model_validate(profile).digest(), final_sha256=sha256(chunks[-1]).hexdigest())
+        if any(row["kind"] == "start" for row in rows):
+            observed.append(rows)
+    rows, = observed
+    kinds = [row["kind"] for row in rows]
+    assert kinds.count("start") == kinds.count("opening") == 1
+    assert kinds.count("request") == kinds.count("exchange")
+    assert rows[-1]["data"]["unacknowledged"] is None
+    assert rows[-1]["data"]["returned"] is True
+    assert all(row["attempt"] == row["data"]["attempt"]
+               and row["durable_turn_id"] == row["data"]["turn"]
+               and row["conversation_id"] == row["data"]["conversation"]
+               for row in rows if row["kind"] in {"opening", "writer", "ballot", "review"})
+    assert kinds.count("writer") == len(wires) == 1 + read
+    assert kinds.count("review") == kinds.count("review_response")
+    writers = [row["data"] for row in rows if row["kind"] == "writer"]
+    assert [item["body"].encode() for item in writers] == wires
+    for wire in wires:
+        assert json.loads(wire)["instructions"].startswith(profile.get("writer_voice", VOICE.text) + "\n\n")
+        assert b"world_experiment_v1" not in wire
+
+@pytest.mark.parametrize("mode", ["pi_terminal_loss", "reclaim", "kill_writer"])
+def test_private_attempt_recovery(application_state_dsn, monkeypatch, tmp_path, request, mode):
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    journal = tmp_path / "private-observations.jsonl"
+
+    def retain(wire):
+        with journal.open("ab") as sink:
+            sink.write(wire + b"\n")
+        return sha256(wire).hexdigest()
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", mode, request,
+                      experiment=({"version": "world_experiment_v1"}, [], retain))
+    streams = {}
+    for wire in journal.read_bytes().splitlines():
+        row = json.loads(wire)
+        streams.setdefault(row["id"], []).append(row)
+    sends = [rows for rows in streams.values() if any(row["kind"] == "start" for row in rows)]
+    assert sends
+    if mode == "kill_writer":
+        assert sends[0][-1]["kind"] == "writer"
+        assert not any(row["kind"] == "end" for row in sends[0])
+        return
+    assert all(rows[-1]["kind"] == "end" for rows in streams.values())
+    if mode == "pi_terminal_loss":
+        assert sends[0][-1]["data"]["unacknowledged"] is not None
+    if mode == "reclaim":
+        first, resumed = [r for rows in sends for r in rows
+                          if r["client"] == sends[0][0]["client"] and r["kind"] == "writer"]
+        assert first["durable_turn_id"] == resumed["durable_turn_id"]
+        for field in ("provider_attempt_id", "request_id", "sha256"):
+            assert first["data"][field] == resumed["data"][field]
+        assert first["data"]["sdk_attempt_id"] != resumed["data"]["sdk_attempt_id"]
+
+
+def test_local_opening_sections(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    profile = dict(version="world_experiment_v1", opening=dict(
+        optional_lookup=False, discussion="Chat contrast.", evidence="Source contrast."))
+    events = []
+
+    def retain(raw):
+        events.append(json.loads(raw))
+        return sha256(raw).hexdigest()
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct",
+                      request, experiment=(profile, [], retain))
+    opening, = [json.loads(e["data"]["body"]) for e in events if e["kind"] == "opening"]
+    writer, = [json.loads(e["data"]["body"]) for e in events if e["kind"] == "writer"]
+    assert list(opening["questions"]) == ["requested_work"]
+    menu = opening["questions"]["requested_work"]["criteria"]
+    assert menu["discuss"].endswith(" Chat contrast.")
+    assert menu["read_source"].endswith(" Source contrast.")
+    assert writer["tools"] == [] and "contrast." not in str(writer)
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play", "workspace"])
+def test_local_observer_parity(application_state_dsn, monkeypatch, tmp_path, request, surface):
+    """Same request and empty history. Only the local observation installation changes."""
+    import asyncio
+    from hashlib import sha256
+    from uuid import uuid4
+    from application_state.agent_conversation.types import ConversationCommand
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    journal = tmp_path / "private-parity.jsonl"
+
+    def retain(raw):
+        with journal.open("ab") as out:
+            out.write(raw + b"\n")
+        return sha256(raw).hexdigest()
+
+    def inspect(service, world, capture_pointer, post, wire, decisions, **_):
+        pointer = service.get_world_pointer(world)
+        if pointer.active_conversation_id is not None:
+            service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
+                expected_pointer_revision=pointer.revision,
+                expected_active_conversation_id=pointer.active_conversation_id))
+        answer = asyncio.run(post(stream=True, overrides=dict(conversation_baseline=capture_pointer())))
+        assert answer.status_code == 200
+        rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
+        assert len(rows) == len(decisions.calls) == len(wire.calls) == 1
+        assert rows[0].assistant_text
+        return decisions.calls[0].content, wire.calls[0].content, rows[0].assistant_text
+
+    def send(profile):
+        with monkeypatch.context() as patch:
+            return _world_discussion(application_state_dsn, patch, tmp_path, surface, "direct", request,
+                retry_probe=inspect, experiment=profile,
+                writer_segments=[dict(kind="discussion", text="A distant bell rings.")])
+
+    ordinary = send(None)
+    assert not journal.exists()
+    observed = send(({"version":"world_experiment_v1"}, [], retain))
+    assert ordinary == observed
+    rows = [json.loads(line) for line in journal.read_bytes().splitlines()]
+    assert [r["data"]["body"].encode() for r in rows if r["kind"] in ("opening", "writer")] == list(ordinary[:2])
