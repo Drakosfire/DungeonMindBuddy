@@ -1032,3 +1032,28 @@ def test_b03_route_score_fails_on_missing_reused_or_changed_inputs(
     oracle.write_bytes(b"[ ]")
     with pytest.raises(ValueError, match="Changed"):
         score._matrix(oracle, cases, {})
+
+
+@pytest.mark.parametrize("field", ["turn_id", "body", "frame"])
+def test_b03_mismatched_readback_blocks_credit(monkeypatch, field):
+    from unittest.mock import Mock
+    from evals.families import retrieval_readback as reader, retrieval_score as scorer
+
+    position = Mock()
+    position.verify.return_value = {"turn_id": "t"}
+    proof = dict(turn_id="t", body="body", frame="frame", rows=[])
+    monkeypatch.setattr(reader, "reopen", lambda *args: proof | {field: "different"})
+    monkeypatch.setattr(
+        scorer, "_groups", lambda *args: pytest.fail("unexpected grading")
+    )
+    with pytest.raises(ValueError, match="changed packet"):
+        scorer.score_position(
+            None,
+            [],
+            position,
+            {},
+            {},
+            {"frame_sha256": "frame"},
+            {"body_sha256": "body"},
+            {},
+        )
