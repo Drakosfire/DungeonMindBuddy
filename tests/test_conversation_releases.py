@@ -110,3 +110,20 @@ def test_ignore_git_overrides(tmp_path, releases, monkeypatch):
     prepare(repo, tmp_path / "lab", left, right, harness)
     assert source.read_bytes() == original
     assert (repo / "apps/file").read_text() == "uncommitted"
+
+
+def test_private_snapshots_remain_verifiable(tmp_path, releases):
+    repo, left, right, harness = releases
+    final = commit(repo, {"apps/file": "later"})
+    reference = commit(repo, {"apps/file": "reference"})
+    lab = tmp_path / "lab"
+    prepare(repo, lab, left, final, harness, reference=reference)
+    repo.rename(tmp_path / "unavailable")
+    for arm in ("control", "candidate", "supplemental"):
+        d = lab / (arm + "-src")
+        assert git(d, "merge-base", left, final) == left
+        assert git(d, "show", reference + ":apps/file") == "reference"
+        assert git(d, "show", "HEAD:apps/file") == (
+            "old" if arm == "control" else "later"
+        )
+        assert git(d, "status", "--porcelain") == ""
