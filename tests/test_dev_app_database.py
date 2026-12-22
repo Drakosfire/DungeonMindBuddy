@@ -28,7 +28,7 @@ def test_symlinked_dotenv_cannot_remove_external_file(
     (lease_directory / "environment").symlink_to(other, target_is_directory=True)
     monkeypatch.setattr(dev_app_database, "read_owner", lambda *_: {"allocation": "confirmed"})
 
-    with pytest.raises(ValueError, match="dotenv directory cannot be a symlink"):
+    with pytest.raises(ValueError, match="environment directory cannot be a symlink"):
         dev_app_database.operate("down", Path("/fixture/docker.sock"))
 
     assert protected.read_text(encoding="utf-8") == "owned by another workspace\n"

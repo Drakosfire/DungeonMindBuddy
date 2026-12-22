@@ -122,6 +122,27 @@ def wait_ready(socket: Path, container_id: str) -> None:
             time.sleep(1)
 
 
+def run_owned_python(job: str, code: str, dsn: str, lock_fd: int, *args: str) -> str:
+    environment = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "PYTHONPATH": str(ROOT / "src"),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "DMB_DOTENV_ROOT": str(STATE / "environment"),
+        DSN_ENV: dsn,
+    }
+    result = subprocess.run(
+        [sys.executable, "-c", code, *args], cwd=ROOT, env=environment,
+        capture_output=True, text=True, timeout=120, check=False, pass_fds=(lock_fd,),
+    )
+    log = STATE / f"{job}.log"
+    password = urlsplit(dsn).password
+    output = (result.stdout + result.stderr).replace(dsn, "<disposable App DSN>")
+    private_write(log, output.replace(password, "<redacted>") if password else output)
+    if result.returncode:
+        raise RuntimeError(f"Disposable App {job} failed; see {log}")
+    return result.stdout.splitlines()[-1]
+
+
 def restore_schema(dsn: str, lock_fd: int) -> str:
     code = """
 from application_state.local_play_bootstrap import apply_bootstrap, format_report
@@ -131,23 +152,36 @@ if report.schema_status != "ready" or report.schema_current != report.schema_hea
     raise SystemExit(1)
 print(report.schema_current)
 """
-    environment = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "PYTHONPATH": str(ROOT / "src"),
-        "PYTHONDONTWRITEBYTECODE": "1",
-        DSN_ENV: dsn,
-    }
-    result = subprocess.run(
-        [sys.executable, "-c", code], cwd=ROOT, env=environment,
-        capture_output=True, text=True, timeout=120, check=False, pass_fds=(lock_fd,),
-    )
-    log = STATE / "bootstrap.log"
-    password = urlsplit(dsn).password
-    output = (result.stdout + result.stderr).replace(dsn, "<disposable App DSN>")
-    private_write(log, output.replace(password, "<redacted>") if password else output)
-    if result.returncode:
-        raise RuntimeError(f"App schema bootstrap failed; see {log}")
-    return result.stdout.splitlines()[-1]
+    return run_owned_python("bootstrap", code, dsn, lock_fd)
+
+
+def seed_world_fixture(socket: Path, owner: dict, lock_fd: int) -> dict:
+    container = inspect_owned(socket, owner)
+    if (
+        owner.get("removal_requested")
+        or owner["revision"] != checkout_revision()
+        or not owner.get("schema_revision")
+        or container is None
+        or not container["State"]["Running"]
+        or container["State"]["StartedAt"] != owner.get("started_at")
+        or loopback_port(container) != owner.get("port")
+    ):
+        raise ValueError("Start this checkout's disposable App database before seeding")
+    root = STATE / "fixture"
+    validate_private_directory(root, create=True)
+    code = """
+import json
+from pathlib import Path
+import sys
+from scripts.dev_offline_fixture import seed_fixture
+print(json.dumps(seed_fixture(Path(sys.argv[1]))))
+"""
+    result = run_owned_python("seed", code, app_dsn(owner), lock_fd, str(root))
+    return {"status": "seeded", **json.loads(result)}
+
+
+def app_dsn(owner: dict) -> str:
+    return f"postgresql://{ROLE}:{owner['password']}@127.0.0.1:{owner['port']}/{DATABASE}"
 
 
 def start_db(socket: Path, receipt: Path, owner: dict | None, lock_fd: int) -> dict:
@@ -202,7 +236,7 @@ def start_db(socket: Path, receipt: Path, owner: dict | None, lock_fd: int) -> d
                  allocation="confirmed", schema_revision=None)
     private_write(receipt, json.dumps(owner))
     wait_ready(socket, container_id)
-    dsn = f"postgresql://{ROLE}:{owner['password']}@127.0.0.1:{port}/{DATABASE}"
+    dsn = app_dsn(owner)
     schema = restore_schema(dsn, lock_fd)
     current = inspect_owned(socket, owner)
     if current is None or not current["State"]["Running"] or current["State"]["StartedAt"] != started_at:
@@ -215,23 +249,25 @@ def start_db(socket: Path, receipt: Path, owner: dict | None, lock_fd: int) -> d
             "schema_revision": schema, "dotenv_root": str(environment)}
 
 
-def validate_dotenv_directory(*, create: bool) -> None:
-    directory = STATE / "environment"
+def validate_private_directory(directory: Path, *, create: bool) -> None:
     if directory.resolve() != directory:
-        raise ValueError("The disposable dotenv directory cannot be a symlink")
+        raise ValueError(f"The disposable {directory.name} directory cannot be a symlink")
     if create:
         directory.mkdir(mode=0o700, exist_ok=True)
     if directory.exists() and (
         not directory.is_dir() or directory.stat().st_uid != os.getuid()
         or directory.stat().st_mode & 0o077
     ):
-        raise ValueError("The disposable dotenv directory must be private and owned by this user")
+        raise ValueError(f"The disposable {directory.name} directory must be private and owned by this user")
 
 
 def operate(action: str, socket: Path) -> dict:
     receipt = STATE / "owner.json"
-    if action != "start" and not receipt.exists():
-        return {"status": "absent"}
+    if not receipt.exists():
+        if action == "seed":
+            raise ValueError("Start this checkout's disposable App database before seeding")
+        if action != "start":
+            return {"status": "absent"}
     if STATE.resolve() != STATE:
         raise ValueError("The checkout's App database state directory cannot be a symlink")
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -240,9 +276,13 @@ def operate(action: str, socket: Path) -> dict:
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         owner = read_owner(receipt, socket) if receipt.exists() else None
-        validate_dotenv_directory(create=action == "start")
+        validate_private_directory(STATE / "environment", create=action == "start")
         if action == "start":
             return start_db(socket, receipt, owner, lock.fileno())
+        if action == "seed":
+            if owner is None:
+                raise ValueError("Start this checkout's disposable App database before seeding")
+            return seed_world_fixture(socket, owner, lock.fileno())
         if owner is None:
             return {"status": "absent"}
         container = inspect_owned(socket, owner)
@@ -278,7 +318,7 @@ def operate(action: str, socket: Path) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("start", "status", "down"))
+    parser.add_argument("action", choices=("start", "seed", "status", "down"))
     parser.add_argument("--socket", type=Path, default=Path("/var/run/docker.sock"))
     args = parser.parse_args()
     try:
