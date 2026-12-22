@@ -97,6 +97,43 @@ and its result is unknown, status reports an unconfirmed lease. Keep the
 receipt so a later down can confirm ownership and remove the container.
 Use the live Play runbook above for operator state.
 
+## Disposable fixture website
+
+On Linux, run from a clean Buddy checkout after locked setup:
+
+```sh
+./run app-db start
+./run app-db seed
+./run fixture-web serve
+```
+
+Open the printed loopback URL. Select **Lantern Harbor** to work with the
+starter Plan **At the Quay** from **Load Adventure**. The launcher builds the
+current frontend and
+serves it with the real Buddy API on a single OS-assigned port. It uses the
+same checkout's disposable App database, private temporary storage and a
+fresh local-operator environment. For direct API writes, use the printed
+scheme, host and port as the `Origin` header. This workflow covers the Plan
+editor.
+Model-assisted and external-service workflows require their own configuration.
+
+From a second terminal in the same checkout:
+
+```sh
+./run fixture-web status
+./run fixture-web down
+./run app-db down
+```
+
+Status reports serving revision, URL, and whether the API and frontend
+responded as expected. A modified checkout or a different HEAD invalidates
+the revision match. Stop the website before removing its database. After a
+normal stop, the bundle and temporary files are removed while the App
+database remains available for reopening the Plan. If the launcher was
+interrupted, down checks the launcher lock before removing recorded scratch.
+Use a separate checkout
+to run a second fixture website with its own database and port.
+
 ## Normal runtime
 
 Terminal 1:
