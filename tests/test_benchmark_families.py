@@ -3568,3 +3568,36 @@ def test_b08_extraction_receipts():
     passes.pop("actor_pass")
     with pytest.raises(ValueError, match="inventory"):
         extraction_check(data, calls, True, None)
+
+
+def test_b08_reject_identical_content_at_old_revision():
+    from types import SimpleNamespace
+    from evals.families.ingestion_publication import verify_revision
+
+    artifact = SimpleNamespace(workspace_document_id="a", workspace_document_revision=1, content_sha256="same")
+    with pytest.raises(ValueError, match="revision"):
+        verify_revision(dict(document="a", revision=2, digest="same"), artifact)
+
+
+def test_b08_unsettled_and_paths(monkeypatch, tmp_path):
+    from evals.families.ingestion_run import pending_counts, private_paths
+
+    op = dict(work_id=1, run_id="run")
+    report = dict(operation=op, binding=dict(binding_version=2), unsettled=[
+        dict(**op, binding_version=2, state=s) for s in ("published", "deferred")])
+    assert pending_counts(report) == {"published": 1, "deferred": 1}
+    report["unsettled"][0]["work_id"] = 2
+    with pytest.raises(ValueError, match="unsettled"):
+        pending_counts(report)
+    monkeypatch.setenv("DMB_MANAGED_WORLD_DATA_ROOT", str(tmp_path))
+    (tmp_path / "clones.json").touch()
+    for name in ("DUNGEONMIND_LIVE_SESSION_DIR", "DUNGEONMIND_WORLD_GRAPH_ROOT", "DMB_ARTIFACT_DATA_ROOT"):
+        (tmp_path / name).mkdir()
+        monkeypatch.setenv(name, str(tmp_path / name))
+    private_paths(tmp_path)
+    (tmp_path / name / "old").touch()
+    with pytest.raises(ValueError, match="directory"):
+        private_paths(tmp_path)
+    monkeypatch.setenv(name, str(tmp_path / "DUNGEONMIND_LIVE_SESSION_DIR"))
+    with pytest.raises(ValueError, match="directory"):
+        private_paths(tmp_path)

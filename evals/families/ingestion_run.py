@@ -221,6 +221,7 @@ def score(row, packet, calls):
         extracted = report["extraction"]
         require(
             len(calls) >= 4
+            and extracted["revision"] == source["revision"]
             and extracted["run"] == op["run_id"]
             and extracted["campaign"] == row["campaign"]
             and all(c["status"] == "completed" for c in calls),
@@ -276,6 +277,7 @@ def score(row, packet, calls):
         .get("document", {})
         .get("campaign_id"),
         decisions=dict(decisions),
+        unsettled={} if settled else pending_counts(report),
         support=dict(status),
         calls=calls,
     )
@@ -326,6 +328,50 @@ def read_page(row, out):
     )
 
 
+def pending_counts(report):
+    counts = Counter()
+    op = report["operation"]
+    for item in report["unsettled"]:
+        require(
+            item["work_id"] == op["work_id"]
+            and item["run_id"] == op["run_id"]
+            and item["binding_version"] == report["binding"]["binding_version"],
+            "B08 unsettled drift",
+        )
+        counts[item["state"]] += 1
+    return dict(counts)
+
+
+def private_paths(root):
+    require(
+        Path(os.environ["DMB_MANAGED_WORLD_DATA_ROOT"]).resolve() == root,
+        "B08 lab root",
+    )
+    names = (
+        "DUNGEONMIND_LIVE_SESSION_DIR",
+        "DUNGEONMIND_WORLD_GRAPH_ROOT",
+        "DMB_ARTIFACT_DATA_ROOT",
+    )
+    paths = [Path(os.environ[name]) for name in names]
+    require(
+        len(set(p.resolve() for p in paths)) == 3
+        and all(
+            p.is_dir()
+            and not p.is_symlink()
+            and p.resolve().parent == root
+            and not any(p.iterdir())
+            for p in paths
+        ),
+        "B08 private directory",
+    )
+    require(
+        set(root.iterdir()) == set(paths) | {root / "clones.json"}
+        and (root / "clones.json").is_file()
+        and not (root / "clones.json").is_symlink(),
+        "B08 lab contents",
+    )
+
+
 def construct(root, clones):
     import psycopg
     from evals.think_with_me.fixture import _database
@@ -338,16 +384,7 @@ def construct(root, clones):
         and os.environ.get("OPENAI_API_KEY"),
         "B08 local setup",
     )
-    for name in [
-        "DMB_MANAGED_WORLD_DATA_ROOT",
-        "DUNGEONMIND_LIVE_SESSION_DIR",
-        "DUNGEONMIND_WORLD_GRAPH_ROOT",
-        "DMB_ARTIFACT_DATA_ROOT",
-    ]:
-        require(
-            Path(os.environ[name]).resolve().is_relative_to(root),
-            "B08 private directory",
-        )
+    private_paths(root)
     app, core = clones["app"], clones["core"]
     require(app["database"] != core["database"], "B08 shared database")
     for clone, var, query, schema in zip(
