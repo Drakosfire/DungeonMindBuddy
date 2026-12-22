@@ -61,3 +61,45 @@ verify SQL, browser, provider accounting, effects, citations and recovery separa
 The mounted controls in tests/test_plan_jev_harness.py cover direct and native
 reads, revocation and terminal loss. tests/test_world_experiment.py exercises
 replay corruption, acknowledgment loss and authority isolation.
+
+## Fresh synthetic templates
+
+Run from the Buddy checkout root with the locked Python environment, the
+local Docker image `pgvector/pgvector@sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b`
+(use docker pull with that exact reference if absent), and a clean
+DungeonMind Git checkout at the revision in `evals.conversation_first.lab.CORE`.
+Use its checkout root containing alembic.ini and migrations. No sign-in,
+provider credentials, dumps or database URLs are required. To exercise
+migration, rollback, both clone pairs and teardown without dispatching, run
+
+```sh
+export PYTHONPATH="$PWD/src:$PWD"
+test "$(docker image inspect --format '{{.Id}}' pgvector/pgvector@sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b)" = "$(.venv/bin/python -c 'from evals.conversation_first.lab import IMAGE; print(IMAGE)')" || exit 1
+export TEST_CONVERSATION_CORE_CHECKOUT=/absolute/path/to/pinned/DungeonMind
+.venv/bin/python -m pytest -q tests/test_conversation_lab.py
+```
+
+Inside a dedicated launcher process use
+`with synthetic.templates(migrations, workspace, paired=True) as pins:`
+from `evals.conversation_first`. Both arguments are Paths. Supply a new
+workspace below a private directory. This context owns an ephemeral
+loopback cluster and changes process environment until exit. Use the App
+owner connection for disposable clones of each pinned template. Replace
+only the database name in each worker's App owner and Core reader URLs.
+Keep credentials out of reports. Finish workers and release all clones
+before exiting the context.
+
+Both arms must clone the **same** templates. Keep the physical database
+pins, record (including world and sources), receipts and schemas privately.
+The paired template includes the crossing and two searchable notes.
+With paired=False both databases are migrated and empty. Provision the
+supplemental World separately on each writable clone before switching to
+the restricted Core reader. No record or receipts are returned in that mode.
+
+The logical_sha256 identifies the recipe independently of generated record
+IDs and timestamps. Hash compact sorted JSON in UTF-8 with ensure_ascii=False
+over version world_seed_v1, schemas, core revision, image ID, principal
+local_operator and paired boolean, plus plan Markdown and sources for the
+paired family only. See synthetic.fingerprint for exact keys. Bind the
+checkout and physical evidence independently. Keep historical dump-based
+registrations on lab.templates.

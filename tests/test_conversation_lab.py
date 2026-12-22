@@ -78,3 +78,95 @@ def test_rollback_proof(tmp_path, row):
     else:
         with pytest.raises(ValueError, match="rollback"):
             lab._confirm(f)
+
+
+def test_logical_seed(monkeypatch):
+    from evals.conversation_first import synthetic
+
+    paired = synthetic.fingerprint(paired=True)
+    empty = synthetic.fingerprint(paired=False)
+    assert paired == "8011b49d7d0b25fb626a7165146ad08260397155718d6245b8212580cca76dab"
+    assert empty == "280f0ff3040b564ba32dc55e3ef36d815ecc036012c6b143874445836c7c23a0"
+    monkeypatch.setattr(synthetic.fixture, "MARKDOWN", "different")
+    assert synthetic.fingerprint(paired=True) != paired
+    assert synthetic.fingerprint(paired=False) == empty
+    with pytest.raises(ValueError):
+        synthetic.fingerprint(paired=1)
+
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_clean_templates(tmp_path, monkeypatch, paired):
+    import os
+    from pathlib import Path
+    from evals.conversation_first import synthetic as s
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+
+    root = os.environ.get("TEST_CONVERSATION_CORE_CHECKOUT")
+    if not root:
+        pytest.skip("requires pinned Core checkout and local Docker")
+    monkeypatch.setenv(s.APP_DSN, "must-not-use")
+    monkeypatch.setenv(s.CORE_DSN, "must-not-use")
+    with s.templates(Path(root), tmp_path / "fresh", paired=paired) as pins:
+        assert ("record" in pins) is paired
+        assert ("receipts" in pins) is paired
+        assert pins["app"]["oid"] != pins["core"]["oid"]
+        owner = os.environ[s.APP_DSN].rsplit("/", 1)[0] + "/"
+        reader = os.environ[s.CORE_DSN].rsplit("/", 1)[0] + "/"
+        with (
+            s.disposable_benchmark_database(owner + "postgres", pins["app"]) as a,
+            s.disposable_benchmark_database(owner + "postgres", pins["app"]) as b,
+            s.disposable_benchmark_database(owner + "postgres", pins["core"]) as c,
+            s.disposable_benchmark_database(owner + "postgres", pins["core"]) as d,
+        ):
+            assert len({x["oid"] for x in (a, b, c, d)}) == 4
+            for app, core in ((a, c), (b, d)):
+                os.environ[s.APP_DSN] = owner + app["database"]
+                os.environ[s.CORE_DSN] = reader + core["database"]
+                lab.require_read_only_core(os.environ[s.CORE_DSN])
+                s.check_schemas(dict(app=app, core=core))
+                if paired:
+                    s.native.verify(
+                        app,
+                        core,
+                        pins["record"],
+                        pins["receipts"],
+                        NativeGraphPrincipal("operator", "gm", "local_operator"),
+                    )
+                else:
+                    with s.psycopg.connect(owner + core["database"]) as conn:
+                        assert conn.execute(
+                            "SHOW transaction_read_only"
+                        ).fetchone() == ("off",)
+    assert os.environ[s.APP_DSN] == os.environ[s.CORE_DSN] == "must-not-use"
+
+
+def test_failed_publication_releases_cluster(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    from evals.conversation_first import synthetic as s
+
+    root = os.environ.get("TEST_CONVERSATION_CORE_CHECKOUT")
+    if not root:
+        pytest.skip("requires pinned Core checkout and local Docker")
+    docker = lab.docker
+    lifecycle = []
+
+    def observe(*args, **kwargs):
+        result = docker(*args, **kwargs)
+        if args[0] in ("run", "stop"):
+            lifecycle.append((args[0], result.strip()))
+        return result
+
+    def fail(*args):
+        raise RuntimeError("publication interrupted")
+
+    monkeypatch.setenv(s.APP_DSN, "original-app")
+    monkeypatch.setenv(s.CORE_DSN, "original-core")
+    monkeypatch.setattr(lab, "docker", observe)
+    monkeypatch.setattr(s.native, "publish", fail)
+    with pytest.raises(RuntimeError, match="publication interrupted"):
+        with s.templates(Path(root), tmp_path / "failure", paired=True):
+            pytest.fail("Unverified template escaped")
+    assert lifecycle == [("run", lifecycle[0][1]), ("stop", lifecycle[0][1])]
+    assert os.environ[s.APP_DSN] == "original-app"
+    assert os.environ[s.CORE_DSN] == "original-core"
