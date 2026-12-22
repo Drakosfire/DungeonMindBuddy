@@ -53,7 +53,9 @@ def identity(gate, bundle):
     if budgets != [27] * 54:
         raise ValueError("Unexpected B05 budget")
     actual.update(
-        history="54-independent-editor-copies", surface="world-unmarked-editor"
+        history="54-independent-editor-copies",
+        surface="world-unmarked-editor",
+        retrieval="fresh-world-readonly-core",
     )
     frozen.update(
         cases=suite.binding(lab.matrix()),

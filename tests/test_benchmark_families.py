@@ -3096,7 +3096,7 @@ def test_b05_registration_and_receipt(tmp_path, monkeypatch):
     static = gate.digest(inventory)
     monkeypatch.setenv("DMB_BENCHMARK_STATIC_SHA", static)
     monkeypatch.setenv("DMB_BENCHMARK_STATIC_PIN", str(inventory))
-    observed = dict(run.BASE)
+    observed = dict(run.BASE, history="18-independent-threads",surface="mounted-empty-Home",retrieval="empty-world-readonly-core")
     monkeypatch.setattr(run.home_run, "identity", lambda *args: (dict(observed), {"bundle": static}))
     actual, frozen = run.identity(gate, tmp_path)
     assert frozen["sends"] == 54 and sum(frozen["max_requests_per_send"]) == 1458
