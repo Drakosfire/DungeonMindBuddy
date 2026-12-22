@@ -2666,7 +2666,7 @@ def test_b05_discard_requires_reopen_and_no_write():
 
 
 @pytest.mark.parametrize("choice", ["save", "dismiss"])
-def test_b05_controlled_build_reviews(choice, monkeypatch):
+def test_b05_controlled_build_reviews(choice, monkeypatch, tmp_path):
     import os
     from pathlib import Path
     from evals.families import authoring_build as build, authoring_turn as turn
@@ -2682,6 +2682,17 @@ def test_b05_controlled_build_reviews(choice, monkeypatch):
         verdict = build.audit(root, position, choice)
         if key == "B02":
             assert verdict == dict(reason="no_suggestion", changes={}, unchanged=True)
+            directory = tmp_path / "sample"
+            (directory / key).mkdir(parents=True)
+            (directory / key / "block-commands.json").write_text('[{"phase":"choice"}]')
+            with monkeypatch.context() as patch:
+                def recorded(folder, name):
+                    return turn.load(root / folder.relative_to(tmp_path), name)
+
+                patch.setattr(build, "load", recorded)
+                patch.setattr(build.agency_build, "load", recorded)
+                with pytest.raises(ValueError, match="Commands without suggestion"):
+                    build.audit(tmp_path, position, choice)
             continue
         assert all(verdict["checks"].values()), verdict
         data = turn.load(root / "sample", "confirmation")
