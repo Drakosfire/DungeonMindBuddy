@@ -3423,3 +3423,58 @@ def test_b08_stage_once(monkeypatch, tmp_path):
     monkeypatch.setattr(pages, "_import", imported)
     jobs = pages.stage(tmp_path, None, None, iter(pages.inputs()))
     assert tuple(work.source_id for work, _ in jobs) == pages.ORDER
+
+
+def test_b08_graph_support():
+    from hashlib import sha256
+    from evals.families.ingestion_publication import classify
+
+    text = "Élan"
+    digest = sha256(text.encode()).hexdigest()
+    source = dict(text=text, document="page", revision=2, digest=digest)
+    opened = dict(status="available", evidence_ref_id="ref", current=True,
+                  origin=["page", "registry-revision:2"], body_text=text, body_sha256=digest,
+                  span_start_byte=0, span_end_byte=2, span_sha256=sha256("É".encode()).hexdigest())
+    candidate = dict(state="published", payload=dict(result=dict(
+        assertion_results=[dict(durable_assertion_id="assertion")])))
+
+    def score(**changes):
+        return classify(source, candidate, {"assertion": ["ref"]}, {"ref": dict(opened, **changes)})
+
+    assert score() == "exact"
+    assert score(status="unavailable") == "unavailable"
+    assert score(current=False) == "restricted"
+    assert score(origin=["page", "registry-revision:1"]) == "other_revision"
+    assert score(span_start_byte=-1) == "bad_span"
+    assert score(span_end_byte=1, span_sha256=sha256(b"\xc3").hexdigest()) == "bad_span"
+    assert score(body_text="elan") == "byte_mismatch"
+    assert score(span_sha256=digest) == "byte_mismatch"
+    with pytest.raises(ValueError, match="identity"):
+        score(evidence_ref_id="other")
+    assert classify(source, candidate, {"assertion": None}, {}) == "missing_assertion"
+    assert classify(source, candidate, {"assertion": []}, {}) == "no_references"
+    candidate["payload"] = dict(reason="existing_identity")
+    assert classify(source, candidate, {}, {}) == "identity_only"
+    candidate["state"] = "rejected"
+    assert classify(source, candidate, {}, {}) == "rejected"
+
+
+def test_b08_current_graph_and_rejection_inventory():
+    from types import SimpleNamespace
+    from apps.live_control_server.services.recap_ingest_context import recap_binding_token
+    from evals.families.ingestion_publication import WORLD, check_journal, verify_binding
+
+    binding = dict(managed_world_id=WORLD, native_world_id="graph", binding_version=1)
+    token = recap_binding_token(SimpleNamespace(**binding))
+    verify_binding(binding, token)
+    with pytest.raises(ValueError, match="rebound"):
+        verify_binding(dict(binding, binding_version=2), token)
+    row = SimpleNamespace(state="rejected", payload={"reason": "unknown_candidate_endpoint"})
+    journal = {("edge", "reader-rejected-edge:3"): row}
+    check_journal([], [3], journal)
+    for ordinals in ([], [2], [3, 4], [3, 3]):
+        with pytest.raises(ValueError, match="coverage"):
+            check_journal([], ordinals, journal)
+    row.payload["reason"] = "unrelated"
+    with pytest.raises(ValueError, match="reader rejection"):
+        check_journal([], [3], journal)
