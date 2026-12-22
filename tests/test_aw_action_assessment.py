@@ -1479,3 +1479,55 @@ def test_b04_original_browser_and_interruption_replay(monkeypatch):
             m.setattr(b.interrupted, "load", changed)
             m.setattr(b, "build_browser_terminal", altered_terminal)
             b.replay(directory, root / "wire" / job["id"], targets, job)
+
+
+def test_b04_worker_snapshot_binding():
+    from hashlib import sha256
+    import json
+    import pytest
+    from evals.families.agency_worker import _document
+
+    digest = sha256(b"text").hexdigest()
+    work = dict(kind="build", object_id="doc", expected_revision=2, expected_content_sha256=digest)
+    body = dict(record=dict(world_id="w", document_id="doc", revision=2),
+                committed_markdown="text", committed_content_sha256=digest)
+    raw = json.dumps(body).encode()
+    data = dict(body=body, raw_body_hex=raw.hex(), raw_body_sha256=sha256(raw).hexdigest(), http_status=200)
+    assert _document(data, "w", work, "text") == body
+    for changed in [dict(data, raw_body_hex="00"), dict(data, http_status=503), dict(data, body={})]:
+        with pytest.raises(ValueError):
+            _document(changed, "w", work)
+    with pytest.raises(ValueError):
+        _document(data, "other", work)
+    with pytest.raises(ValueError):
+        _document(data, "w", work, "changed")
+    plan = dict(body["record"], markdown="text", content_sha256=digest, revision_n=1,
+                object_revision=2, has_divergent_working_copy=False)
+    target = dict(work, kind="plan", expected_revision_n=1)
+    assert _document(plan, "w", target, "text") == plan
+    with pytest.raises(ValueError):
+        _document(dict(plan, has_divergent_working_copy=True), "w", target, "text")
+
+
+def test_b04_synthetic_batch(monkeypatch):
+    import os
+    from pathlib import Path
+    import pytest
+    from evals.families import agency_worker as worker
+
+    if "B04_MEMBERS" not in os.environ:
+        pytest.skip("Optional closed synthetic B04 prefix")
+    roots = [Path(entry) for entry in os.environ["B04_MEMBERS"].split(os.pathsep)]
+    results = worker.audit_batch(roots)
+    assert len(results) == 7
+    assert all(row["original_unchanged"] and not row["interrupted"] for row in results)
+    assert [row["owner"]["status"] for row in results[4:]] == ["pass", "pass", "unproven"]
+    with pytest.raises(ValueError, match="Reused"):
+        worker.audit_batch([roots[0], roots[0]])
+    with pytest.raises(ValueError, match="fixture"):
+        worker.audit_batch([roots[1]])
+    load = worker.load
+    for change in ("app-removed", "core-removed", "verified-member"):
+        with monkeypatch.context() as m, pytest.raises(ValueError):
+            m.setattr(worker, "load", lambda root, key: {} if key == change else load(root, key))
+            worker.audit_batch(roots[:1])

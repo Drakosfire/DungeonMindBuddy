@@ -204,3 +204,27 @@ and B04_BOUND_6 at the synthetic fixture roots with sample and wire
 directories for clarification, interrupted DISCUSS-1, Build confirmation
 and Adventure review. Run tests/test_aw_action_assessment.py with
 -k agency_ using the managed runner. Keep all raw records private.
+
+## Isolated member and cleanup
+
+Run each scheduled position in a separate process. The evaluation-only
+agency_worker module has no CLI. Only a verified launcher may call record
+with real providers. Enter member(pins, bundle, root, job) under the pinned
+scheduler binding, using the registered App and Core template identities.
+It creates disposable clones, seeds both Worlds, changes Core to the reader,
+and opens the actual editor. Verify readiness before releasing the Send.
+Call record(*active, root, job) once using the returned session, journey and
+wire. Leave the member before advancing. Never reuse a process or an output
+directory. On early exit preserve the first attempt and stop the schedule.
+
+The initial and after snapshots bracket the original Send and transcript
+reload, before any operator confirmation. A change there vetoes success
+independently of the later owner result. Interrupted turns have no owner
+exercise. Both clone removal receipts are required. Use audit_batch(roots)
+to recheck a closed schedule prefix against the saved records in order.
+An incomplete prefix is never a full scorecard. The optional test
+test_b04_synthetic_batch takes B04_MEMBERS as seven private synthetic
+member directories separated by the operating system path separator.
+Each must have its own sample, fixture, wire and cleanup evidence. This
+test expects two successful simulated Build recoveries and a marked
+Adventure scene with incomplete source coverage.
