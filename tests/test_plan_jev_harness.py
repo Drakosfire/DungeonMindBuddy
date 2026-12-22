@@ -1034,6 +1034,17 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
         "Could someone hide in the branches?",
         "What did we settle on and what is still open?",
     ]
+    from apps.live_control_server.services import pi_world_loop
+    exchange = pi_world_loop._Worker.exchange
+    terminals = []
+
+    def capture(worker, payload, *args, **kwargs):
+        event = exchange(worker, payload, *args, **kwargs)
+        if event == "complete":
+            terminals.append(json.loads(payload)["result"])
+        return event
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", capture)
     suggestion = "One possibility is a blue lantern."
 
     def inspect(service, world, capture_pointer, post, wire, **_):
@@ -1048,6 +1059,7 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
             rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
             assert len(rows) == len(wire.calls) == number + 1
             assert rows[-1].assistant_text == suggestion
+            assert terminals == [dict(written=row.assistant_text) for row in rows]
             packet = json.loads(wire.calls[-1].content)
             work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
             assert work["dialogue_reference"] == history
@@ -2000,7 +2012,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         reply = pi_world_loop._Worker.reply
 
         def lose_terminal(worker, result, *args):
-            if result == "written" and not lost:
+            if isinstance(result, dict) and "written" in result and not lost:
                 from application_state.agent_conversation import library
 
                 saved = library.read_turn_status(world, request.turn_id)
