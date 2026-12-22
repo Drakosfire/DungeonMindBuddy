@@ -16,15 +16,18 @@ APP_DATABASE_ENV = "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL"
 PORT_VARIABLES = ("DUNGEONMIND_SERVER_PORT", "BUDDY_API_PORT", "BUDDY_UI_PORT")
 
 
-def probe(*argv: str, cwd: Path = ROOT) -> str | None:
+def run_probe(*argv: str, cwd: Path = ROOT) -> subprocess.CompletedProcess[str] | None:
     try:
-        result = subprocess.run(
-            argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, timeout=5, check=False,
+        return subprocess.run(
+            argv, cwd=cwd, capture_output=True, text=True, timeout=5, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def probe(*argv: str, cwd: Path = ROOT) -> str | None:
+    result = run_probe(*argv, cwd=cwd)
+    return result.stdout.strip() if result is not None and result.returncode == 0 else None
 
 
 def check(name: str, status: str, detail: str, remedy: str | None = None) -> dict:
@@ -34,7 +37,29 @@ def check(name: str, status: str, detail: str, remedy: str | None = None) -> dic
     return result
 
 
-def port_checks(ports: tuple[str, str, str]) -> list[dict]:
+def listener_ports(ports: tuple[str, str, str]) -> set[str] | None:
+    if shutil.which("ss"):
+        listeners = probe("ss", "-H", "-ltn")
+        if listeners is None:
+            return None
+        rows = [line.split() for line in listeners.splitlines()]
+        return {fields[3].rsplit(":", 1)[-1] for fields in rows if len(fields) >= 4}
+
+    if not shutil.which("lsof"):
+        return None
+    occupied = set()
+    for port in ports:
+        result = run_probe("lsof", f"-iTCP:{port}", "-sTCP:LISTEN")
+        if result is None:
+            return None
+        if result.returncode == 0:
+            occupied.add(port)
+        elif result.returncode != 1 or result.stdout or result.stderr:
+            return None
+    return occupied
+
+
+def port_checks(ports: tuple[str, str, str], *, graph_profile: bool) -> list[dict]:
     for port in ports:
         if not re.fullmatch(r"[1-9][0-9]{0,4}", port) or int(port) > 65535:
             return [check("ports", "blocked", "A configured port is invalid.",
@@ -43,23 +68,15 @@ def port_checks(ports: tuple[str, str, str]) -> list[dict]:
         return [check("ports", "blocked", "Two services have the same port.",
                       "Set DUNGEONMIND_SERVER_PORT, BUDDY_API_PORT and BUDDY_UI_PORT to distinct ports.")]
 
-    listener_tool = shutil.which("ss")
-    if listener_tool:
-        listeners = probe(listener_tool, "-H", "-ltn")
-    else:
-        return [check("ports", "attention", "Listener inspection requires ss.",
-                      "Install iproute2 or inspect the ports with an available local tool.")]
-    if listeners is None:
-        return [check("ports", "attention", "Could not read the local listener table.",
-                      "Check ss output locally before starting the launcher.")]
+    occupied = listener_ports(ports)
+    unknown = "blocked" if graph_profile else "attention"
+    if occupied is None:
+        return [check("ports", unknown, "Could not read the local listener table.",
+                      "Install or repair ss or lsof before checking ports.")]
 
-    occupied = set()
-    for line in listeners.splitlines():
-        fields = line.split()
-        if len(fields) >= 4:
-            occupied.add(fields[3].rsplit(":", 1)[-1])
+    status = "blocked" if graph_profile else "attention"
     return [
-        check(name, "attention", f"Port {port} has a listener with unverified ownership.",
+        check(name, status, f"Port {port} has a listener with unverified ownership.",
               f"Use an owned port or set {name} before starting an isolated workspace.")
         if port in occupied else check(name, "ok", f"Port {port} has no visible TCP listener.")
         for name, port in zip(PORT_VARIABLES, ports, strict=True)
@@ -68,6 +85,13 @@ def port_checks(ports: tuple[str, str, str]) -> list[dict]:
 
 def inspect(server_root: Path, ports: tuple[str, str, str]) -> list[dict]:
     checks = []
+    graph_profile = bool(os.environ.get("DMB_AGENT_GRAPH_LOCAL_PROFILE"))
+    if graph_profile:
+        for name in ("DUNGEONMIND_SERVER_ROOT", "DMB_MANAGED_WORLD_DATA_ROOT"):
+            if not os.environ.get(name):
+                checks.append(check(name, "blocked", f"The local Graph profile requires {name}.",
+                                    "Set the explicit path for the owned local Graph profile."))
+
     for executable in ("uv", "node", "npm", "curl", "flock", "setsid", "lsof", "ps"):
         if shutil.which(executable) is None:
             checks.append(check(executable, "blocked", "Command is unavailable on PATH.",
@@ -95,7 +119,10 @@ def inspect(server_root: Path, ports: tuple[str, str, str]) -> list[dict]:
         checks.append(check("dungeonmind_server", "blocked", f"No server entry point found under {server_root}.",
                             "Put DungeonMindServer beside Buddy or set DUNGEONMIND_SERVER_ROOT to its checkout."))
     else:
-        revision = probe("git", "rev-parse", "--short", "HEAD", cwd=server_root)
+        git_root = probe("git", "rev-parse", "--show-toplevel", cwd=server_root)
+        revision = None
+        if git_root is not None and Path(git_root).resolve() == server_root:
+            revision = probe("git", "rev-parse", "--short", "HEAD", cwd=server_root)
         checks.append(check("dungeonmind_server", "ok", f"Server checkout {revision or 'revision unknown'} at {server_root}."))
 
     bundle = ROOT / "apps/pi-worker/dist/worker.mjs"
@@ -112,7 +139,7 @@ def inspect(server_root: Path, ports: tuple[str, str, str]) -> list[dict]:
         checks.append(check("application_state", "attention", f"{APP_DATABASE_ENV} is not exported.",
                             "Configure the owned application database using the local Play runbook. Doctor does not read dotenv files."))
 
-    return checks + port_checks(ports)
+    return checks + port_checks(ports, graph_profile=graph_profile)
 
 
 def main() -> int:

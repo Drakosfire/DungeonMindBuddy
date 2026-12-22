@@ -42,6 +42,7 @@ def doctor_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         path.chmod(0o700)
 
     monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("DMB_AGENT_GRAPH_LOCAL_PROFILE", raising=False)
     monkeypatch.setenv("DUNGEONMIND_SERVER_ROOT", str(server))
     monkeypatch.setenv("DUNGEONMIND_SERVER_PORT", "7860")
     monkeypatch.setenv("BUDDY_API_PORT", "8000")
@@ -88,3 +89,37 @@ def test_doctor_explains_conflicting_ports_and_missing_pi_bundle(
     assert checks["ports"]["status"] == "blocked"
     assert "build" in checks["pi_worker"]["remedy"]
     assert not (doctor_checkout / ".run").exists()
+
+
+def test_graph_doctor_rejects_occupied_port_and_missing_explicit_paths(
+    doctor_checkout: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_PROFILE", "owned-fixture")
+    monkeypatch.delenv("DUNGEONMIND_SERVER_ROOT", raising=False)
+    monkeypatch.delenv("DMB_MANAGED_WORLD_DATA_ROOT", raising=False)
+    result = invoke_doctor(doctor_checkout)
+    assert result.returncode == 1, result.stderr
+    checks = {item["name"]: item for item in json.loads(result.stdout)["checks"]}
+    for name in ("DUNGEONMIND_SERVER_ROOT", "DMB_MANAGED_WORLD_DATA_ROOT", "BUDDY_UI_PORT"):
+        assert checks[name]["status"] == "blocked"
+    assert not (doctor_checkout / ".run").exists()
+
+
+def test_doctor_does_not_report_an_ancestor_git_revision(
+    doctor_checkout: Path, tmp_path: Path,
+) -> None:
+    git = tmp_path / "bin/git"
+    git.write_text(
+        "#!/bin/sh\n"
+        'case "$2" in\n'
+        '  --show-toplevel) printf "%s\\n" "$PWD/.." ;;\n'
+        '  --short) printf "%s\\n" abc123 ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    git.chmod(0o700)
+    result = invoke_doctor(doctor_checkout)
+    assert result.returncode == 0, result.stderr
+    checks = {item["name"]: item for item in json.loads(result.stdout)["checks"]}
+    assert "revision unknown" in checks["dungeonmind_server"]["detail"]
+    assert "abc123" not in result.stdout
