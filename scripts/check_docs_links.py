@@ -16,6 +16,8 @@ from markdown_it.common.utils import normalizeReference
 
 ENTRYPOINTS = (
     "AGENTS.md",
+    "apps/live-control-ui/AGENTS.md",
+    "evals/AGENTS.md",
     "README.md",
     "Docs/Design/INDEX-design-agent-source-set.md",
     "Docs/Process/STEWARD-CYCLE.md",
