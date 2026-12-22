@@ -179,15 +179,16 @@ VARIANT_BASE = ResponsePromptComponent(
 )
 
 
+def _segment_kinds(schema):
+    items = schema.get("properties", {}).get("answer_segments", {}).get("items", {})
+    return tuple(variant.get("properties", {}).get("kind", {}).get("const")
+                 for variant in items.get("anyOf", ()))
+
+
 def _needs_citation_guidance(schema):
     """Omit only for a known, closed set of non-citing segment types."""
-    items = schema.get("properties", {}).get("answer_segments", {}).get("items", {})
-    variants = items.get("anyOf", ())
-    return not variants or any(
-        variant.get("properties", {}).get("kind", {}).get("const")
-        not in ("discussion", "proposal", "revision_offer")
-        for variant in variants
-    )
+    kinds = _segment_kinds(schema)
+    return not kinds or any(kind not in ("discussion", "proposal", "revision_offer") for kind in kinds)
 
 
 DIRECT = ResponsePromptComponent("direct_dialogue", "2", """Use conversation as evidence of what each speaker said. Respect the GM's current constraints.
@@ -365,14 +366,19 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
     if completed_sessions:
         if not world_discussion:
             raise ValueError("Completed sessions require a World discussion")
-        components += (ResponsePromptComponent("completed_sessions", "2",
-            "Honor the GM's latest session correction. Records sharing a session_group "
-            "describe one session. Compare named entries across the original plan, prepared roster and "
-            "play account. Only notes or closing reflections can establish who participated or was "
-            "explicitly left out. Silence leaves participation unknown. Explain material gaps or conflicts. "
-            "Support each premise separately with a session_record_claim using its selection_id and "
-            "a short unique supporting_quote copied from that passage. Distinguish your conclusion "
-            "or new idea from the recorded facts."),)
+        if "session_record_claim" not in _segment_kinds(answer_schema or {}):
+            components += (ResponsePromptComponent("session_gap", "1",
+                "No usable session passage was supplied. Explain any material uncertainty. "
+                "Keep claims supported by other sources separate."),)
+        else:
+            components += (ResponsePromptComponent("completed_sessions", "2",
+                "Honor the GM's latest session correction. Records sharing a session_group "
+                "describe one session. Compare named entries across the original plan, prepared roster and "
+                "play account. Only notes or closing reflections can establish who participated or was "
+                "explicitly left out. Silence leaves participation unknown. Explain material gaps or conflicts. "
+                "For each premise drawn from a session passage, use a separate session_record_claim with "
+                "its selection_id and a short unique supporting_quote copied from that passage. Keep other "
+                "sources, your conclusion and new ideas distinct."),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if plan_discussion and not rules_instructions and task in ("answer", "plan_contextual_discussion"):

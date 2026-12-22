@@ -1609,7 +1609,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 work = json.loads(packet["input"][0]["content"])
                 records = work["completed_sessions"]["records"]
                 assert {r["session_group"] for r in records} == {1}
-                assert "Support each premise separately" in packet["instructions"]
+                assert "For each premise drawn from a session passage" in packet["instructions"]
                 assert "cut from the roster." not in req.content.decode()
                 passages = {p["kind"]: p for r in records for p in r["passages"]}
                 assert ("scene_note" in passages) == (session_kind == "compare_records")
@@ -1628,7 +1628,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
-                assert "session_record_claim" in packet["instructions"]
+                assert ("session_record_claim" in packet["instructions"]) == bool(selected["passages"])
+                assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":
                     note, reflection = selected["passages"]
                     assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
@@ -1646,6 +1647,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif world_page:
                 work = json.loads(packet["input"][0]["content"])
                 pages = work["related_authored_pages"]["pages"]
+                if session_kind == "mixed":
+                    assert "For each premise drawn from a session passage" in packet["instructions"]
+                    assert "related_page_claim" in json.dumps(packet["text"]["format"])
                 if review_move == "read_source":
                     assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in pages[0]["markdown"]
                 else:

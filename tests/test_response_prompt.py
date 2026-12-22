@@ -190,8 +190,14 @@ def test_compact_discussion_preserves_evidence_and_replay_boundaries():
 
 def test_session_and_dialogue_guidance_follow_available_evidence():
     plain = compose_response_prompt(world_discussion=True)
-    recall = compose_response_prompt(world_discussion=True, prior_dialogue=True, completed_sessions=True)
-    for fragment in ("session_group", "GM chose or adopted", "Support each premise separately"):
+    choices = [{"properties": {"kind": {"const": "session_record_claim"}}}]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    recall = compose_response_prompt(world_discussion=True, prior_dialogue=True, completed_sessions=True,
+                                     answer_schema=schema)
+    empty = compose_response_prompt(world_discussion=True, completed_sessions=True, answer_schema={})
+    assert "session_record_claim" not in empty.instructions
+    assert "No usable session passage" in empty.instructions
+    for fragment in ("session_group", "GM chose or adopted", "For each premise drawn from a session passage"):
         assert fragment not in plain.instructions
         assert recall.instructions.count(fragment) == 1
     assert "session_group" not in compose_response_prompt(world_discussion=True, prior_dialogue=True).instructions
