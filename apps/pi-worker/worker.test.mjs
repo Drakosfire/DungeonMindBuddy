@@ -437,7 +437,7 @@ test("Pi consumes evidence review in the original source scope before writing", 
     .at(-1).event,"read");
 });
 
-test("Discussion consumes admitted speakers once through the local conversation tool", () => {
+test("Discussion binds the original speakers without a synthetic history read", () => {
   const choice = {work:"discuss", revision:false};
   const events = exchange([lookup,answer(1,choice),answer(2,material),answer(3,"written")]);
   const history = world.messages.slice(0,-1);
@@ -448,6 +448,23 @@ test("Discussion consumes admitted speakers once through the local conversation 
   const single = exchange([{...lookup,messages:[world.messages.at(-1)]},
     answer(1,choice),answer(2,material),answer(3,"written")]);
   assert.deepEqual(JSON.parse(single[2].input[0].content).dialogue_reference, []);
+});
+
+test("turn ten keeps every admitted speaker with and without source offers", () => {
+  const history = Array.from({length:18}, (_, i) => ({
+    role:i % 2 ? "assistant" : "user", content:"Turn " + i + " — 🐌"
+  }));
+  const messages = [...history, world.messages.at(-1)];
+  for (const start of [{...lookup, messages}, {phase:"world", menu:["discuss"], reads:[], messages}]) {
+    const choice = {work:"discuss", revision:false};
+    const events = exchange([start,answer(1,choice),answer(2,material),answer(3,"written")]);
+    assert.deepEqual(events.map(r=>r.event), ["world","context","write","complete"]);
+    assert.deepEqual(JSON.parse(events[2].input[0].content).dialogue_reference, history);
+    const basis = [messages,start.menu,start.reads,choice];
+    const expected = chain(createHash("sha256").update(JSON.stringify(basis)).digest("hex"), {conversation:history});
+    assert.equal(events[1].digest, expected);
+    assert.equal(events[2].digest, expected);
+  }
 });
 
 function executionSites(file, tree) {
