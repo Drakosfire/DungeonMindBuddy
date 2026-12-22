@@ -3741,7 +3741,7 @@ def test_b07_network_free_first_attempt_and_replay(tmp_path):
     assert len(seen) == 1
 
 
-def test_b07_planner_replays_tool_and_statblock_without_traffic(tmp_path, monkeypatch):
+def test_b07_planner_replays_tool_and_statblock_without_traffic(tmp_path, monkeypatch, caplog, capsys):
     import httpx
     import json
     from evals.families import planner_run as run
@@ -3777,4 +3777,43 @@ def test_b07_planner_replays_tool_and_statblock_without_traffic(tmp_path, monkey
     result = run.one(tmp_path, inputs, case, online=True)
     assert result == run.one(tmp_path, inputs, case, online=False)
     assert len(count) == 3 and [c["stat"] for c in result["calls"]] == [False, True, False]
+    assert "Short." not in caplog.text + capsys.readouterr().err
     assert not result["passed"]
+
+
+@pytest.mark.parametrize("rounds,statblocks,extra", [(1, 2, "stat"), (26, 0, "planner"),
+                                                    (26, 2, "planner"), (1, 0, "retry")])
+def test_b07_wire_stops_before_transport(tmp_path, rounds, statblocks, extra):
+    import httpx
+    from evals.families.planner_wire import MODEL, URL, PlannerWire
+    from src.agent.planner import STATBLOCK_VIA_RESPONSES_SYSTEM, planner_turn_text_format
+
+    sent = []
+
+    def reply(request):
+        sent.append(request)
+        return httpx.Response(200, json=dict(id=f"resp_{len(sent)}", status="completed", model=MODEL,
+            usage=dict(input_tokens=8, output_tokens=2, total_tokens=10, input_tokens_details=dict(cached_tokens=0))))
+
+    wire = PlannerWire(tmp_path, "test", "rules", [], live=httpx.MockTransport(reply))
+
+    def send(kind):
+        body = dict(model=MODEL, input=[dict(type="message", role="user", content="test")])
+        if kind == "stat":
+            body.update(instructions=STATBLOCK_VIA_RESPONSES_SYSTEM)
+        else:
+            body.update(instructions="rules", tools=[], tool_choice="auto", truncation="auto",
+                        text=planner_turn_text_format())
+            if wire.previous:
+                body.update(previous_response_id=wire.previous, input=[dict(type="function_call_output")])
+        wire.handle_request(httpx.Request("POST", URL, json=body,
+                            headers={"x-stainless-retry-count": "1" if kind == "retry" else "0"}))
+
+    send("planner")
+    for _ in range(statblocks):
+        send("stat")
+    for _ in range(rounds - 1):
+        send("planner")
+    with pytest.raises(ValueError, match="B07"):
+        send(extra)
+    assert wire.blocked and len(sent) == rounds + statblocks

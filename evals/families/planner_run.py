@@ -4,6 +4,8 @@ import argparse
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import logging
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -169,6 +171,16 @@ def registration(gate):
     return actual, frozen, entry, plan
 
 
+@contextmanager
+def quiet():
+    previous = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        yield
+    finally:
+        logging.disable(previous)
+
+
 def one(folder, inputs, case, *, online):
     instructions, tools = inputs
     path, scenario, prompt = case
@@ -194,6 +206,7 @@ def one(folder, inputs, case, *, online):
         return original(scenario, detail, **kw)
 
     with (
+        quiet(),
         TemporaryDirectory() as tmp,
         openai.OpenAI(
             api_key=os.environ["OPENAI_API_KEY"] if online else "offline",
