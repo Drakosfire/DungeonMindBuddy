@@ -15,17 +15,16 @@ ENDPOINTS = {
 
 def observe(original, stream):
     async def timed(self, request):
-        if (
-            str(request.url) not in ENDPOINTS
-            or request.method != "POST"
-            or "trace" in request.extensions
-        ):
+        if str(request.url) not in ENDPOINTS or request.method != "POST":
             return await original(self, request)
+        previous = request.extensions.get("trace")
         key = sha256(request.content).hexdigest()
         start = None
 
         async def trace(name, info):
             nonlocal start
+            if previous is not None:
+                await previous(name, info)
             now = monotonic_ns()
             if name == "http11.receive_response_headers.started":
                 start = now
@@ -38,7 +37,10 @@ def observe(original, stream):
         try:
             return await original(self, request)
         finally:
-            request.extensions.pop("trace", None)
+            if previous is None:
+                request.extensions.pop("trace", None)
+            else:
+                request.extensions["trace"] = previous
 
     return timed
 

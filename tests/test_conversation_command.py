@@ -121,3 +121,32 @@ def test_wait_clock(tmp_path):
     )
     (span,) = w.windows(tmp_path, "candidate")
     assert span.evidence_id == "candidate:attempt" and span.end_ns > span.start_ns
+
+
+def test_clock_keeps_original_trace():
+    import asyncio
+    import io
+    import httpx2
+    from evals.conversation_first import provider_wait as w
+    from apps.live_control_server.services.agent_turn_trace import send_with_wire_timing
+
+    seen = []
+    req = httpx2.Request(
+        "POST", "https://ai-gateway.vercel.sh/typesafe/v1/systemone", content=b"review"
+    )
+    stream = io.StringIO()
+
+    async def send(self, r):
+        for name in [
+            "send_request_body.complete",
+            "receive_response_headers.started",
+            "receive_response_headers.complete",
+        ]:
+            await r.extensions["trace"]("http11." + name, {})
+        return 42
+
+    class Transport:
+        handle_async_request = w.observe(send, stream)
+
+    assert asyncio.run(send_with_wire_timing(Transport(), req, seen.append)) == 42
+    assert seen == ["body_sent"] and stream.getvalue() and "trace" not in req.extensions
