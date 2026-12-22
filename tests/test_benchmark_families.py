@@ -3542,3 +3542,38 @@ def test_b08_transport_sdk(monkeypatch, tmp_path):
         assert len(sent) == 6
         with pytest.raises(ValueError, match="failed transport"):
             wire.readback(tmp_path / "retry")
+
+
+def test_b09_positions():
+    from evals.families import recovery_cases as cases
+
+    rows = cases.schedule()
+    nodes = [row["node"] for row in rows]
+    assert cases.check_collection(iter(nodes)) == rows
+    assert sum(r["followup"] for r in rows) == 12
+    assert next(r["variant"] for r in rows if r["series"] == "graph-original") == "atomic-False"
+    for wrong in (nodes[:-1], nodes[::-1], nodes + nodes[:1], nodes[:1] + nodes[:-1]):
+        with pytest.raises(ValueError, match="collection"):
+            cases.check_collection(wrong)
+
+
+@pytest.mark.parametrize("stage", ["retrieval", "writer", "handoff", "commit"])
+def test_b09_delivery_credit(stage):
+    from evals.families.recovery_cases import world_loss
+
+    events = ["opening", "query", "retrieval", "selection", "handoff", "writer", "commit"]
+    events = events[:events.index(stage)+1]
+    if stage == "handoff":
+        events.append("writer")
+    delivered = stage in ("handoff", "commit")
+    outcome = dict(status="completed" if delivered else "unconfirmed",
+                   assistant_text="saved" if delivered else None, attempt=1)
+    assert world_loss(stage, events, outcome)
+    assert not world_loss(stage, events + ["opening"], outcome)
+    assert not world_loss(stage, events[::-1], outcome)
+    assert not world_loss(stage, events + ["commit"], outcome)
+    assert not world_loss(stage, events, dict(outcome, attempt=2))
+    assert not world_loss(stage, events, dict(outcome, assistant_text=None if delivered else "invented"))
+    assert not world_loss(stage, events, dict(outcome, attempt=True))
+    assert not world_loss(stage, events, dict(outcome, assistant_text="  "))
+    assert not world_loss(stage, events, dict(outcome, assistant_text=True))
