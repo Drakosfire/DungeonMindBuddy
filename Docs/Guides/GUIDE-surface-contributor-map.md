@@ -129,10 +129,10 @@ define the expected readback and failure behavior.
 [worldQuestionDelivery](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.ts)
 and [useConversationRecovery](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts)
 resolve the retained turn identity. The
-[Agent routes](../../apps/live_control_server/routes/agent.py) expose saved
-World turn reads backed by Buddy's
-[conversation repository](../../src/application_state/agent_conversation/repository.py).
-Authorization and durable state stay with Buddy's application database.
+[conversation library route](../../apps/live_control_server/routes/conversation_library.py)
+serves the saved turn outcome after verifying its World and account scope. The
+[conversation library](../../src/application_state/agent_conversation/library.py)
+reads durable state from Buddy's application database.
 
 Use the [client delivery cases](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
 and the [saved-turn acknowledgement test](../../tests/test_saved_turn_recovery.py)
@@ -180,19 +180,19 @@ edits after reopen. Use the [Run architecture](../Design/ARCHITECTURE-playable-m
 and [Combat roadmap](../Roadmaps/ROADMAP-combat.md) to locate the owning contracts.
 
 [PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx)
-consumes [Run routes](../../apps/live_control_server/routes/play_runs.py).
+consumes [World Run v2 routes](../../apps/live_control_server/routes/play_runs.py).
 [CombatSurfacePage](../../apps/live-control-ui/src/combat/CombatSurfacePage.tsx)
 calls the [encounter routes](../../apps/live_control_server/routes/combat_encounters.py)
 and Buddy's [encounter state service](../../src/application_state/combat_encounters/service.py).
 Buddy App owns admitted Run and encounter state. World material and its revisions
 come through DungeonMind's authorized integration.
 
-Use the [run mount checks](../../tests/test_live_play_runs.py) and the
+Use the [World Run reopen checks](../../tests/test_world_play_runs_v2.py) and the
 [encounter persistence and conflict checks](../../tests/test_live_combat_encounters.py).
 For the actual browser path, follow the [local Play runbook](../Runbooks/RUNBOOK-local-play-dogfood.md).
 
 ```sh
-uv run pytest -q tests/test_live_play_runs.py::test_real_app_mount_creates_gets_and_lists_exact_binding tests/test_live_combat_encounters.py::test_world_scoped_encounter_http_create_open_save_and_conflict
+uv run pytest -q tests/test_world_play_runs_v2.py::test_world_plan_http_run_reopens_exact_pin_after_save_and_discard tests/test_live_combat_encounters.py::test_world_scoped_encounter_http_create_open_save_and_conflict
 ```
 
 ### Build recap and World evidence
