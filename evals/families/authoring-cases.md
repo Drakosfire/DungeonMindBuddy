@@ -204,3 +204,33 @@ For optional controlled replays set B05_PLAN_REVIEWS to the private log
 directory with plan-replay-{save,dismiss}-Plan-{P01-1,X02-1,X02-2}.log
 using the first-line convention above. These tests cannot establish
 semantic quality, reader or Play rendering, or any live model score.
+
+### Read-only disclosure
+
+Run `authoring_reader.inspect(ui, root, position, choice)` under the shared
+frontend lock with the locked Node, Chromium, clean pinned UI and npm
+dependencies. Pass the private member root and original frozen inputs.
+Use discuss for X01, save or dismiss for a completed review journey.
+The call verifies the original turn, replays any owner packet and returns
+two private observations and a separate structural and disclosure result.
+For interrupted turns and incomplete owner evidence keep the failed step
+and leave downstream rendering unproven. Never infer acceptance from a
+clean render. An unchanged document can render perfectly.
+
+For replay, recover the two input strings with `documents`, rerun
+`render(ui, pair)` and compare the observations before recomputing
+`replay(position, asset, pair[1], *observations)`. Retain the exact UI tree
+and browser version with run settings. The pinned Markdown parser and
+ReadOnlyBodyContent component run offline in fresh Chromium pages. Verify
+each top-level callout against its own kind, title, ordered paragraphs and
+body. Require visible text initially and after reopening, and retained
+hidden text during collapse. A malformed starter invalidates the check.
+Report normalization, structure, disclosure and browser errors separately.
+This checks the component against saved Markdown. It does not exercise
+a hosted reader route, presentation styling, media downloads or Play.
+
+Run the existing family tests with B05_UI to exercise ten canonical pairs.
+With B05_BUILD_REVIEWS and B05_PLAN_REVIEWS also set, the tests replay
+the twelve independent controlled owner pairs. The selected Build rewrite
+with no suggestion verifies only the original page. All these inputs use
+controlled responses or canonical fixtures and carry no live writer credit.
