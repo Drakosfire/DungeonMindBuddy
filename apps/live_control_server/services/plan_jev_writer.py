@@ -742,6 +742,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.build_reservation import build_opening
             from application_state.agent_conversation.conversation_drafts import editable_chat_requested
             prompt = compose_response_prompt(
+                answer_schema=self.output_format["schema"],
                 build_review=("placed" if "build_suggestion" in self.proof else "chat")
                     if self.shared and receipt.work_context.surface_id == "world"
                     and build_opening(turn.graph_context_execution) is not None else None,

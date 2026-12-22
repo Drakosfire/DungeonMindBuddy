@@ -177,13 +177,27 @@ VARIANT_BASE = ResponsePromptComponent(
 )
 
 
-def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
+def _needs_citation_guidance(schema):
+    """Omit only for a known, closed set of non-citing segment types."""
+    items = schema.get("properties", {}).get("answer_segments", {}).get("items", {})
+    variants = items.get("anyOf", ())
+    return not variants or any(
+        variant.get("properties", {}).get("kind", {}).get("const")
+        not in ("discussion", "proposal", "revision_offer")
+        for variant in variants
+    )
+
+
+def compose_response_prompt(*, task='answer', answer_schema=None, rules_instructions=None, related_page_instructions=None,
                             completed_sessions=False, world_sheets=False, suggestion_unavailable=False, editable_chat=False, accent_preview=None, build_review=None,
                             single_variant_base=False, build_source_status=False, prior_dialogue=False, graph_save_readback=False, graph_guidance=False,
                             build_clarification_choices=False, current_draft=None, saved_work=None, world_discussion=False, plan_discussion=False, run_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     world_reply = world_discussion and not (current_draft and current_draft.get("requested_change"))
-    components = (VOICE, EVIDENCE, CITATIONS, WORLD_OUTPUT if world_reply else OUTPUT)
+    components = (VOICE, EVIDENCE)
+    if not world_reply or answer_schema is None or _needs_citation_guidance(answer_schema):
+        components += (CITATIONS,)
+    components += (WORLD_OUTPUT if world_reply else OUTPUT,)
     if task not in TASKS:
         raise ValueError('Unknown conversation response task')
     if build_clarification_choices and task != "clarify":

@@ -122,3 +122,23 @@ def test_scene_evidence_applies_only_to_adventure_discussion(task):
     for profile in ({"world_discussion": True}, {"run_discussion": True},
                     {"plan_discussion": True, "rules_instructions": "Use rules."}):
         assert "shortest offered authored_excerpt" not in compose_response_prompt(**profile).instructions
+
+
+@pytest.mark.parametrize("extra", [None, "native_body_claim", "related_page_claim", "future_claim"])
+def test_world_citation_guidance_tracks_actual_output_choices(extra):
+    kinds = ["discussion", "proposal", "revision_offer"]
+    if extra:
+        kinds.append(extra)
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    prompt = compose_response_prompt(world_discussion=True, prior_dialogue=True,
+                                    revision_offers=True, answer_schema=schema)
+    names = [item["name"] for item in prompt.manifest()["components"]]
+    assert ("citations" in names) == bool(extra)
+    assert ("Each factual segment" in prompt.instructions) == bool(extra)
+    assert {"evidence", "dialogue_recall", "revision_offer"} <= set(names)
+
+
+def test_world_unknown_schema_preserves_citation_guidance():
+    prompt = compose_response_prompt(world_discussion=True, answer_schema={})
+    assert "Each factual segment" in prompt.instructions
