@@ -2,6 +2,8 @@
 
 **Hold. The release shipped to main. The comparison stopped after 10 of 40 Sends.** The separate 59-Send schedule completed. Across both schedules 69 original requests produced saved answers. The 30 unreached positions include the entire continuous Adventure conversation on both releases. There is no paired score or tenth-turn quality result.
 
+**Later evidence.** The [separate diagnostic](pi-composition-diagnostic-2026-12-21.md) covered the 30 previously unsent positions. The original stop and grades below remain unchanged.
+
 ## What shipped
 
 [Canonical composition design](../../Docs/Design/DESIGN-prompt-composition.md) and roadmap in #8340. #8343 conditions citation instructions on available selectors. #8345 omits only the verified empty evidence frame for direct World discussion and reconstructs it for replay. #8347 repairs a synthetic Play owner receipt. #8349 aligns the direct conversation schema, instructions and fresh validation. An ordinary follow-up can carry nine exchanges without acquiring source revision options. Explicit edits, active revisions, substantive evidence and permissions retain their own contracts.
