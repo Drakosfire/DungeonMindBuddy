@@ -3237,3 +3237,63 @@ def test_b05_release_rechecks_after_audit(tmp_path, monkeypatch, fault):
         return run._release(None, "receipt", {}, {}, args, 1, browser, wire)
     with pytest.raises(ValueError, match="revoked|Closed browser|Provider attempt|Missing previous|Reused B05"):
         run._release(None, "receipt", {}, {}, args, 1, browser, wire)
+
+
+def test_b05_closed_prefix(tmp_path):
+    from evals.families import authoring_replay as replay
+    roots = [tmp_path / f"member-{i}" for i in range(3)]
+    for root in roots:
+        root.mkdir()
+    for root in roots[:-1]:
+        (root/"released").touch()
+        (root/"closure.json").touch()
+    assert replay.prefix(tmp_path,"failed") == roots[:2]
+    with pytest.raises(ValueError,match="Incomplete"):
+        replay.prefix(tmp_path,"completed")
+    (roots[0]/"closure.json").unlink()
+    with pytest.raises(ValueError,match="Missing"):
+        replay.prefix(tmp_path,"failed")
+    (tmp_path/"member-5").mkdir()
+    with pytest.raises(ValueError,match="gap"):
+        replay.prefix(tmp_path,"failed")
+
+
+def test_b05_preview_distinguishes_semantic_blocks():
+    from evals.families import authoring_replay as replay
+    def node(kind):
+        return dict(type="callout",attrs=dict(kind=kind),content=[prose])
+    prose=dict(type="paragraph",content=[dict(type="text",text="GM Note")])
+    pair=[node("read-aloud"),node("gm-note")]
+    p={"id":"P01"}
+    assert replay.preview(p,pair)["structure"]
+    assert not replay.preview(p,pair[::-1])["structure"]
+    assert not replay.preview(p,[pair[0],prose])["structure"]
+    assert not replay.preview({"id":"B02"},pair[:1])["title"]
+    pair[0]["attrs"]["label"]="First sight"
+    assert replay.preview({"id":"B02"},pair[:1])["title"]
+
+
+def test_b05_provider_ids_and_unknown_tokens(tmp_path):
+    from evals.families import authoring_replay as replay
+    replay.immutable_save(tmp_path,"provider-calls",dict(a=dict(model="L",input_tokens=1,output_tokens=None)))
+    seen=set()
+    assert replay.usage(tmp_path,seen)=={"L":dict(calls=1,input_tokens=1,output_tokens_unknown=1)}
+    with pytest.raises(ValueError,match="Repeated"):
+        replay.usage(tmp_path,seen)
+
+
+@pytest.mark.parametrize("field,value", [("thread","other"),("turn","other"),("reloadMismatch",False),("visible_ms",99),("first_prose_ms",3)])
+def test_b05_display_swap_and_effect_evidence(tmp_path,field,value):
+    from evals.families import authoring_replay as r
+    turn=dict(interrupted=False,delivery=dict(turn_id="T"))
+    decision=dict(delivery=["reload_mismatch"],changes={},events=["write"])
+    display=dict(turn="T",thread="C",reloadMismatch=True,first_prose_ms=1,visible_ms=2)
+    for folder in ("ok","changed"):
+        path=tmp_path/folder
+        r.immutable_save(path,"verified-display",display if folder=="ok" else dict(display,**{field:value}))
+        r.immutable_save(path,"browser",dict(first=dict(ms=1),completion=dict(ms=2)))
+        r.immutable_save(path,"reload-evidence",dict(saved=dict(turn_id="T",conversation_id="C")))
+    row=r.measurements(tmp_path/"ok",turn,decision)
+    assert row["browser_events"]==["write"] and row["effects"]=={} and row["delivery"]==["reload_mismatch"]
+    with pytest.raises(ValueError,match="Unbound"):
+        r.measurements(tmp_path/"changed",turn,decision)
