@@ -30,6 +30,6 @@ The worker overlay uses the reviewed #8386 head (9c8398ea2dd8bbd1d746586911f8286
 Run the command from a clean Buddy checkout using the candidate Python and
 the registered OverMind revision. Supply DMB_SLICE_FIVE_PYTHON with the absolute
 path of the control interpreter. Use --check before release. The frozen evaluator
-is f9829e8c0c04. Both workers and the supplemental build are constructed again
+is 5d41c13da49d. Both workers and the supplemental build are constructed again
 for the one admitted dispatch. Keep prior runs separate. Report measured overhead
 without treating timing as a release decision.

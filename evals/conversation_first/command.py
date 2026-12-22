@@ -21,8 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "d88478760453e9f397b841f32311d95221f1a940"
-EVALUATOR = "f9829e8c0c048a52095e6b8ca5dc185e962ebed9"
+OM = "c11b99f82f90d93ff4eb6ff0d935b1ff0e0697d6"
+EVALUATOR = "5d41c13da49da848a096f1663c981efd5abdb24f"
 
 
 def clean():
