@@ -203,7 +203,7 @@ def test_prestart_failure_leaves_normal_first_turn_retry(workers, monkeypatch, t
     assert run(None, AsyncMock(return_value="committed")) == "committed"
 
 
-def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None):
+def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None, reviewer=None):
     from types import SimpleNamespace
 
     adapter = SimpleNamespace(request=SimpleNamespace(message="Make a legend."))
@@ -223,7 +223,7 @@ def _world_turn(work, *, dialogue=(), dispatch=None, place=None, invoke=None):
 
     def send():
         return asyncio.run(pi.run_conversation(driver, adapter=adapter, dialogue=dialogue, write=writer,
-                                               transport=None, place=place, invoke=invoke))
+                                               transport=None, place=place, invoke=invoke, reviewer=reviewer))
 
     return send, rounds, writer
 
@@ -590,3 +590,33 @@ def test_placement_in_original_pi_invocation(workers, monkeypatch, mode):
     assert place.await_count == int(not chat)
     assert rounds.decide.await_count == 1 + int(mode == "source")
     writer.assert_awaited_once()
+
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_review_uses_exact_pi_tool_result(workers, monkeypatch, corrupt):
+    from types import SimpleNamespace
+
+    payload = '{"saved_pages":[{"text":"dock 🔔"}]}'
+    reviewer = Mock()
+    reviewer.offer.side_effect = [None, dict(observation=payload, offers=["read_source", "clarify", "finish"])]
+    reviewer.decide = AsyncMock(return_value=SimpleNamespace(move="finish", detail=""))
+    reviewer.apply.side_effect = lambda vote, rounds: setattr(rounds, "current", None)
+    send, rounds, writer = _world_turn("read_source", reviewer=reviewer)
+    following = iter([_ballot("dock", "select_candidates"), _ballot("other", "finish_retrieval")])
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", next(following))
+    if corrupt:
+        receive = pi.socket.socket.recv
+
+        def substitute(sock, size):
+            data = receive(sock, size)
+            return data.replace(b"dock", b"deck") if b'"event":"review"' in data else data
+
+        monkeypatch.setattr(pi.socket.socket, "recv", substitute)
+        with pytest.raises(pi.PiUnavailable, match="invalid event"):
+            send()
+        reviewer.decide.assert_not_awaited()
+        writer.assert_not_awaited()
+        assert pi._IDLE.empty()
+    else:
+        assert send() == "saved"
+        reviewer.decide.assert_awaited_once_with(payload)
+        writer.assert_awaited_once()

@@ -69,6 +69,14 @@ authorized writer recovery keep their explicit owners.
 
 ## Reviewing a read
 
+For an evidence review, Pi keeps the latest successful selected batch as a tool
+result after removing internal menu updates. Its text contains the entire
+admitted review snapshot. The private `review.input` carries this exact text.
+The host compares the full frame with the offer and checks the projection
+against current state before using it for inference. Never log the frame.
+Earlier snapshots, candidate menus and role-like text inside records cannot
+supply additional speaker messages.
+
 Only an open World source search can offer a review. A settled, reviewable
 batch must have read a page or session and have another candidate. The host
 skips mixed Rules batches and oversized observations. The same Pi loop can

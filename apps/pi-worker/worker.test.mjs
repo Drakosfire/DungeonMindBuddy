@@ -23,10 +23,14 @@ function exchange(messages, status = 0) {
   assert.equal(result.status, status);
   const frames = result.stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   for (const frame of frames) {
-    // Only the private World writer payload may contain conversation bytes.
+    // Only a bound review or the private writer payload may contain conversation bytes.
     const {input, ...header} = frame;
     assert.ok(!JSON.stringify(header).includes("private content"));
-    if (input !== undefined) {
+    if (frame.event === "review") {
+      assert.equal(messages[0].phase, "world");
+      assert.equal(typeof input, "string");
+      assert.equal(input, messages[frame.sequence-1].result.observation);
+    } else if (input !== undefined) {
       assert.equal(frame.event, "write");
       assert.equal(messages[0].phase, "world");
       assert.ok(frame.sequence >= 3);
@@ -409,6 +413,7 @@ test("another review needs another selected batch and stops at the per-attempt l
   const events = exchange([...again,answer(9,{move:"finish",detail:""}),answer(10,material),answer(11,"written")]);
   assert.deepEqual(events.map(r=>r.event),["world","read","choose","read","review","read","choose",
     "read","review","context","write","complete"]);
+  assert.deepEqual(events.filter(r=>r.event==="review").map(r=>r.input),[review.observation, second.observation]);
   const last = [...again,answer(9,{move:"read_source",detail:"Who was there?"}),
     answer(10,{...ballot,observation:"last menu"}),answer(11,{...select,selection:"d".repeat(64)})];
   const stopped = exchange([...last,answer(12,{...review,observation:"three records"})],1);
