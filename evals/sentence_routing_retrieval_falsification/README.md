@@ -580,7 +580,6 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --corpus-root corpus/eldyrwild-markdown \
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s2_v1.json \
   --output evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_c1s2_report.json \
-  --c1s2-canvas-tsx out/canvases/c1s2-breadcrumb-query-benchmark-review.canvas.tsx \
   --skip-c1s1-canvas-refresh
 ```
 
@@ -622,7 +621,6 @@ uv run python -m evals.sentence_routing_retrieval_falsification.breadcrumb_query
   --corpus-root corpus/eldyrwild-markdown \
   --gold evals/sentence_routing_retrieval_falsification/gold/breadcrumb_query_natural_c1s3_v1.json \
   --output evals/sentence_routing_retrieval_falsification/artifacts/runs/<date>/breadcrumb_query_natural_c1s3_report.json \
-  --c1s3-canvas-tsx out/canvases/c1s3-breadcrumb-query-benchmark-review.canvas.tsx \
   --skip-c1s1-canvas-refresh --skip-c1s2-canvas-refresh
 ```
 
