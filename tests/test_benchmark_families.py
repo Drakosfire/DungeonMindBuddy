@@ -3817,3 +3817,25 @@ def test_b07_wire_stops_before_transport(tmp_path, rounds, statblocks, extra):
     with pytest.raises(ValueError, match="B07"):
         send(extra)
     assert wire.blocked and len(sent) == rounds + statblocks
+
+def test_b07_mill_opening_binding_and_isolation():
+    from evals.families import mill_opening as m
+    from evals.creative_partner import home
+
+    previous = home.schedule(campaign=True)
+    previous_pages = m.campaign_pages.sources
+    assert len(previous) == 9 and m.home_wire.LIMIT == 6
+    with m.protocol():
+        schedule = home.schedule(campaign=True)
+        assert tuple(tuple(k for k,_ in group) for group in schedule) == m.GROUPS
+        assert [len(g) for g in schedule] == [4, 2, 3]
+        assert len(m.campaign_pages.sources()) == 7
+        assert m.home_wire.LIMIT == 12
+        doc = m.EVIDENCE.read_text()
+        assert all("“"+prompt+"”" in doc for group in schedule for _,prompt in group)
+        assert [k for group in schedule for k,_ in group if k.startswith("O")] == [
+            "O11", "O13", "O21", "O23", "O12", "O22"]
+        with pytest.raises(ValueError,match="Unknown Home"):
+            home.steps(previous[0], campaign=True)
+    assert home.schedule(campaign=True) == previous and m.home_wire.LIMIT == 6
+    assert m.campaign_pages.sources is previous_pages
