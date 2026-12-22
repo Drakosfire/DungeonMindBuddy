@@ -267,6 +267,7 @@ class PlanJevDispatch:
                 from application_state.agent_conversation.first_read import witness
                 if first := witness(adapter.fence.turn.graph_context_execution):
                     fields["first_gap"] = first.detail
+                    fields["observe_result"] = True
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'

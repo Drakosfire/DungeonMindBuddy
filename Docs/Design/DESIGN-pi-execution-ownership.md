@@ -100,3 +100,20 @@ redispatch uncertain I/O. Existing terminal recovery and the next Send
 remain independent. The host retains scope, lease, accounting, source
 authorization, validation and persistence. An offer or request cannot
 disclose an editor or invoke an action.
+
+### Continuation from the observed result
+
+On native first requests, Jev selects offered evidence. It no longer has to
+predict whether an unseen result will be sufficient. The versioned
+`observe_result` field distinguishes these ballots from historical plans.
+After a settled read with eligible remaining records, the original question
+and admitted dialogue accompany the actual native function call. Its output
+holds the new observation and the remaining options once. Pi can finish,
+clarify, or spend the remaining opportunity on a focused request. The
+existing server checks authorize every read and validate the stop. No new
+opening, tool allowance or write authority is created.
+
+The host still owns missing, stale, oversized and unavailable observation
+handling. A revoked grant interrupts before material is fetched. A fresh
+Send remains possible. Original Jev-led retrieval retains its conditional
+batch plan and existing continuation ceiling.

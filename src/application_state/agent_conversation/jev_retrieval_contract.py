@@ -182,11 +182,14 @@ class NativePlanBatchDecisionInputV3(NativeRetrievalDecisionInputV2):
     """Readonly discussion may designate its successful final batch."""
     schema_: Literal["dmb_native_plan_batch_decision_input_v3"] = Field(
         default="dmb_native_plan_batch_decision_input_v3", alias="schema")
+    observe_result: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     first_gap: StrictStr | None = Field(default=None, min_length=1, max_length=320, exclude_if=lambda value: value is None)
     world_review: WorldEvidenceReview | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def review_requests_navigation(self):
+        if self.observe_result and not self.first_gap:
+            raise ValueError("Observing evidence requires a native first request")
         if self.world_review and (
             self.world_review.move != "read_source" or self.bounded_continuation
             or "select_candidates" not in self.allowed_operations
@@ -438,7 +441,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             raise ValueError("Revision response requires the initial World decision")
         questions.extend(ChoiceDecisionQuestion(name=name, options=options, question=question)
                          for name, question, options in reply_questions(request.revision_objective.pending_prompt()))
-    if _planned_input(request):
+    if _planned_input(request) and not getattr(request, "observe_result", None):
         questions.append(ChoiceDecisionQuestion(name='post_read_plan',
             options=('review_after_reads', 'finish_if_selected_reads_succeed'),
             question=('Make a conditional collection plan for this offered batch, independently of individual relevance votes. '
@@ -645,7 +648,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         expected.add("source_scope")
     if world_opening and request.result_format:
         expected.add("requested_result")
-    if _planned_input(request):
+    if _planned_input(request) and not getattr(request, "observe_result", None):
         expected.add('post_read_plan')
     menu = {}
     if getattr(request, "revision_objective", None) is not None:
@@ -677,6 +680,10 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
             ) else "finish_retrieval",
             selected_handles=(),
         )
+    if type(request) is NativePlanBatchDecisionInputV3 and request.observe_result:
+        # No prediction about unseen evidence. A follow-up spends the last opportunity.
+        choices["post_read_plan"] = ("finish_if_selected_reads_succeed" if request.world_review
+                                     else "review_after_reads")
     return _selection_from_choices(request, choices)
 
 

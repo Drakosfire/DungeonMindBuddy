@@ -96,6 +96,7 @@ class EvidenceReview:
         if api_key is not None:
             self.options["api_key"] = api_key
         self.continued = {}
+        self.first_request = None
         self.previous = self.previous_call = None
         self._clear()
 
@@ -112,6 +113,7 @@ class EvidenceReview:
         if (self.continued or not opening.optional_research or not self.driver.finished
                 or adapter.authorize_saved_context(turn.world_id) is not None):
             raise PermissionError("World research scope changed")
+        self.first_request = call
         self.continued[call.provider_attempt_id] = opening.event_id
         self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
         self.driver.finished = False
@@ -255,11 +257,19 @@ class EvidenceReview:
         self.trace, self.calls = self.adapter.trace, self.driver.calls
         from generationengine.tool_turn import AnswerFormat, Message, ToolDefinition, ToolExchange, ToolTurn
 
-        history = ()
-        if self.previous is not None:
+        history, objective = (), projection
+        if self.first_request is not None:
+            from generationengine.tool_turn import ToolCall
+            # Preserve the question and admitted dialogue once. Return only
+            # newly observed data under the exact provider-issued call ID.
+            observed = dict(self.state)
+            objective = _compact({k: observed.pop(k) for k in ("question", "dialogue_reference")})
+            history = (ToolExchange(call=ToolCall(**self.first_request.wire()), output=_compact(observed)),)
+        elif self.previous is not None:
+            objective = _compact(self.previous)
             history = (ToolExchange(call=self.previous_call, output=_compact(_additional(self.previous, self.state))),)
         turn = ToolTurn(model=MODEL, instructions=INSTRUCTIONS, service_tier="fast", max_output_tokens=1024,
-            messages=(Message(role="user", content=_compact(self.previous) if history else projection),),
+            messages=(Message(role="user", content=objective),),
             tools=(ToolDefinition(**READ),), history=history,
             answer_format=AnswerFormat(name=FORMAT, parameters=SCHEMA))
         return await resolve_arguments(self, None, instructions=INSTRUCTIONS, name=FORMAT,
