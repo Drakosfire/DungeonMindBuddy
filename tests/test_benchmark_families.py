@@ -910,3 +910,47 @@ def test_b03_archive_checks_every_handle_and_ordered_span():
     for rows in [[row, row], [row | dict(proofs=[])]]:
         with pytest.raises(ValueError, match="Duplicate or empty"):
             _index(rows)
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_b03_same_evidence_cannot_substitute_another_document(surface):
+    from evals.families.retrieval_readback import _archive_origin, WORLD
+    from evals.families.retrieval_inputs import DOCUMENTS
+
+    plan = surface == "plan"
+    obj, _, rev, n, sha = DOCUMENTS[0 if plan else 1]
+    basis = dict(world_id=WORLD, document_id=obj, content_sha256=sha)
+    if plan:
+        basis.update(object_revision=rev, revision_n=n)
+    else:
+        basis.update(registry_revision=rev)
+    work = {"surface_id": surface, ("plan_basis" if plan else "source_basis"): basis}
+    route = "saved-" + surface
+    _archive_origin(route, work)
+    for key, value in list(basis.items()):
+        basis[key] = "different"
+        with pytest.raises(ValueError, match="saved work"):
+            _archive_origin(route, work)
+        basis[key] = value
+
+
+def test_b03_historical_plan_requires_exact_frame(monkeypatch):
+    from types import SimpleNamespace as Obj
+    from application_state.agent_conversation import native_writer as writer
+    from application_state.agent_conversation.native_evidence_view import (
+        PLAN_EVIDENCE_HEADING,
+    )
+    from evals.families.retrieval_readback import _evidence
+
+    monkeypatch.setattr(writer, "model_frame", lambda *a, **k: {})
+    monkeypatch.setattr(
+        "application_state.agent_conversation.native_evidence_view.plan_frame_for_prose",
+        lambda host, prose: {"version": "retained"},
+    )
+    packet = dict(
+        turn=Obj(graph_context_receipt=Obj(work_context=Obj(surface_id="plan"))),
+        payload={"input": [{"content": PLAN_EVIDENCE_HEADING + "old"}]},
+        authorization=Obj(frame_sha256="0" * 64),
+    )
+    with pytest.raises(ValueError, match="frame mismatch"):
+        _evidence(packet, None)

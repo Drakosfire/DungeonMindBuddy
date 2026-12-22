@@ -137,6 +137,36 @@ def _assertions(turn, prefix, items, principal):
             yield assertion(*item, opened)
 
 
+def _evidence(packet, prefix):
+    # Older saved Plan prose predates relationship labels. Use the product's
+    # version discriminator and still require the exact authorization hash.
+    from application_state.agent_conversation.native_evidence_view import (
+        PLAN_EVIDENCE_HEADING,
+        plan_frame_for_prose,
+    )
+    from application_state.agent_conversation.native_writer import (
+        model_frame,
+        read_evidence_records,
+    )
+    from application_state.agent_conversation.types import canonical_sha256
+
+    turn = packet["turn"]
+    if turn.graph_context_receipt.work_context.surface_id != "plan":
+        frame, _, records = _writer_evidence(packet)
+        return frame, records
+    (content,) = [
+        m["content"]
+        for m in packet["payload"]["input"]
+        if isinstance(m.get("content"), str)
+        and m["content"].startswith(PLAN_EVIDENCE_HEADING)
+    ]
+    host = model_frame(turn.graph_context_receipt, prefix, passages_only=True)
+    frame = plan_frame_for_prose(host, content)
+    if canonical_sha256(frame) != packet["authorization"].frame_sha256:
+        raise ValueError("B03 Plan evidence frame mismatch")
+    return frame, read_evidence_records(prefix, frame, passages_only=True)
+
+
 def reopen(ready, prepared, terminal):
     """Reopen one authorized packet against the caller's audited, read-only lab."""
     import os
@@ -168,7 +198,7 @@ def reopen(ready, prepared, terminal):
     prefix = execution.model_copy(
         update={"events": execution.events[: packet["authorization"].sequence]}
     )
-    frame, _, records = _writer_evidence(packet)
+    frame, records = _evidence(packet, prefix)
     if records["native_statements"]:
         raise ValueError("B03 statement readback unsupported")
     principal = NativeGraphPrincipal("local_operator", "gm", "local_session")
@@ -235,6 +265,29 @@ def _index(rows):
     return by_key
 
 
+def _archive_origin(route, work):
+    from .retrieval_inputs import DOCUMENTS
+
+    saved = route.startswith("saved-")
+    surface = route.split("-")[1]
+    if work["surface_id"] != (surface if saved else "world") or (
+        not saved and work["origin_surface_id"] != surface
+    ):
+        raise ValueError("Historical route mismatch")
+    if saved:
+        plan = surface == "plan"
+        obj, _, revision, n, content = DOCUMENTS[0 if plan else 1]
+        basis = work["plan_basis" if plan else "source_basis"]
+        if (
+            basis["world_id"] != WORLD
+            or basis["document_id"] != obj
+            or basis["content_sha256"] != content
+            or basis["object_revision" if plan else "registry_revision"] != revision
+            or (plan and basis["revision_n"] != n)
+        ):
+            raise ValueError("Historical saved work mismatch")
+
+
 def historical(route, folder, cases):
     """Compare every offered handle and its ordered spans to one historical ledger."""
     import json
@@ -255,15 +308,11 @@ def historical(route, folder, cases):
             json.loads((d / (name + ".json")).read_bytes())
             for name in ("context-ready", "context-request", "context-stop")
         ]
-        saved = route.startswith("saved-")
-        surface = route.split("-")[1]
-        work = terminal["turn"]["graph_context_receipt"]["work_context"]
-        if (
-            terminal["turn"]["user_text"] != case["question"]
-            or work["surface_id"] != (surface if saved else "world")
-            or (not saved and work["origin_surface_id"] != surface)
-        ):
-            raise ValueError("Historical route or question mismatch")
+        _archive_origin(
+            route, terminal["turn"]["graph_context_receipt"]["work_context"]
+        )
+        if terminal["turn"]["user_text"] != case["question"]:
+            raise ValueError("Historical question mismatch")
         result = reopen(ready, request, terminal)
         if not archived[key] or _index(result["rows"]) != _index(archived[key]):
             raise ValueError(f"Changed historical B03 support on {key}")
