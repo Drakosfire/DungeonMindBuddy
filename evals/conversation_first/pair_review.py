@@ -94,7 +94,12 @@ def paired(root, pairs, *, replay=False, schedule=None):
             sorted(pairs, reverse=bool(i)),
         )
 
-    prefs = both(preference)
+    # Keep short-case readers in separate processes but cap their concurrent
+    # resource use while the paired browsers are active.
+    def readers(fn):
+        return both(fn) if schedule is None else [fn(0), fn(1)]
+
+    prefs = readers(preference)
 
     def shape(k):
         fields = dict(
@@ -124,7 +129,7 @@ def paired(root, pairs, *, replay=False, schedule=None):
             keys,
         )
 
-    grades = both(lambda i: grade(i, sorted(pairs, reverse=bool(i))))
+    grades = readers(lambda i: grade(i, sorted(pairs, reverse=bool(i))))
     sides = ("left", "right")
 
     def sig(row):

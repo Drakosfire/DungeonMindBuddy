@@ -128,3 +128,26 @@ def test_strict_review(raw):
     altered[2][1]["item"]["text"] = raw
     with pytest.raises(ValueError):
         decode(altered, schema, "r1")
+
+
+def test_bounded_short_reader_order(monkeypatch, tmp_path):
+    from evals.conversation_first import pair_review as p
+
+    calls = []
+
+    def observe(root, name, task, packet, schema, *, replay):
+        calls.append(name)
+        if len(calls) == 3:
+            raise StopIteration
+        return {"B01": dict(left="a", right="b", choice="tie")}, None
+
+    def forbidden(*args):
+        raise AssertionError("Concurrent short reads")
+
+    monkeypatch.setattr(p, "both", forbidden)
+    monkeypatch.setattr(p, "consult", observe)
+    import pytest
+
+    with pytest.raises(StopIteration):
+        p.paired(tmp_path, {"B01": [[["q", "a"]], [["q", "b"]]]}, schedule={"B01": 0})
+    assert calls == ["pref0-B01-left", "pref1-B01-left", "grade0-B01-left"]

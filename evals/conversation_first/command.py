@@ -21,8 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "4980fc60796e7e7513f1a985b557369fa14cabed"
-EVALUATOR = "9c8398ea2dd8bbd1d746586911f828658a856d75"  # reviewed #8386 before B05
+OM = "bd373d24d728634291c44a2cf037babded802a71"
+EVALUATOR = "6c5ad6e2244f0282b24cccdd6998500ab9e1a6a5"
 
 
 def clean():
@@ -107,7 +107,7 @@ def collect(root, children):
         if code or not (root / (name + ".closed")).exists():
             raise RuntimeError("Stopped " + name)
 
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(1) as short, ThreadPoolExecutor(3) as pool:
         release("pair")
         full_report.pair_review.order(root, list(score.messages())[10:], False)
         for block in range(11):
@@ -122,7 +122,8 @@ def collect(root, children):
                 if stopped:
                     raise RuntimeError("Pair stopped before group closure")
                 sleep(0.08)
-            jobs.append(pool.submit(full_report.pair_batch, root, block, False))
+            queue = short if block < 10 else pool
+            jobs.append(queue.submit(full_report.pair_batch, root, block, False))
             print("Closed paired group", block, flush=True)
         completed("pair")
         for arm in assembly.ARMS:

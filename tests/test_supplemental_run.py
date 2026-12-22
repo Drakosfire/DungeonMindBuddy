@@ -172,7 +172,7 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
         single_loop=True,
         max_reviews=2,
     )
-    assert list(run.FAMILIES) == ["static", "supplemental", "automation"]
+    assert list(run.FAMILIES) == ["queued", "supplemental", "automation"]
     for change in [dict(series="proof"), dict(schedule="0" * 64)]:
         with pytest.raises(ValueError):
             run.registration(gate, values, dict(frozen, **change))

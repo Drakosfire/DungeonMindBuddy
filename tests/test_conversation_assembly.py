@@ -91,7 +91,7 @@ def test_prepare_only(tmp_path, monkeypatch):
     assert len(runs) == 3
     assert sorted(r[4] for r in runs if "--prepare" in r) == ["candidate", "control"]
     (single,) = [r for r in runs if "--series" in r]
-    assert single[3:6] == ["prepare", "--series", "static"]
+    assert single[3:6] == ["prepare", "--series", "queued"]
     assert single[-2:] == ["--bundle", "candidate"]
 
 
