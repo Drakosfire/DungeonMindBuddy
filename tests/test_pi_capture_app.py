@@ -191,6 +191,15 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
     finally:
         pi._shutdown()
     summary = pc.verify(path, *args, **options)
+    if not interrupted:
+        capture = path / "pi-capture.json"
+        record = json.loads(capture.read_bytes())
+        assert record["writers"][0].pop("pi_direct") is True
+        changed = path.parent / "changed"
+        changed.mkdir()
+        (changed / capture.name).write_text(json.dumps(record))
+        with pytest.raises(ValueError, match="direct envelope"):
+            pc.verify(changed, *args, **options)
     assert summary["invocation_count"] == 1
     assert summary["terminal_reason"] == ("interrupted" if interrupted else "written")
     assert len(summary["review_provider_attempt_ids"]) == int(review) + int(second)
@@ -243,14 +252,5 @@ def test_worker(evidence, application_state_dsn, monkeypatch, tmp_path, request)
         assert events == ["world", "context", "write", "complete"]
     else:
         assert events[:3] == ["world", "read", "choose"]
-    if not interrupted:
-        capture = path / "pi-capture.json"
-        record = json.loads(capture.read_bytes())
-        assert record["writers"][0].pop("pi_direct") is True
-        changed = path.parent / "changed"
-        changed.mkdir()
-        (changed / capture.name).write_text(json.dumps(record))
-        with pytest.raises(ValueError, match="direct envelope"):
-            pc.verify(changed, *args, **options)
     assert summary["projected"]
     assert len(summary["writer_provider_attempt_ids"]) == 1
