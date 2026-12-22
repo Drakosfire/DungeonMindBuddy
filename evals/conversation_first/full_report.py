@@ -18,6 +18,7 @@ from . import pair_review, journey_review, measurement
 from .assembly import ARMS
 from .lanes import load
 from .readers import save
+from .provider_wait import windows
 
 require = full_replay.require
 
@@ -61,6 +62,7 @@ def pairs(lab, indices):
     result = {}
     for n in indices:
         group = admission.schedule()[n]
+        prior = {a: [] for a in ARMS}
         for k, msg in group:
             trajectories = result[k] = []
             for arm in ARMS:
@@ -69,6 +71,17 @@ def pairs(lab, indices):
                     load(d / "clone.json") == load(d / "removed.json"), "Open group"
                 )
                 h = load(d / k / "history-after.json")["turns"]
+                require(
+                    [
+                        (t["turn_id"], t["user_text"], t["assistant_text"])
+                        for t in h[:-1]
+                    ]
+                    == prior[arm],
+                    "Changed trajectory prefix",
+                )
+                prior[arm].append(
+                    (h[-1]["turn_id"], h[-1]["user_text"], h[-1]["assistant_text"])
+                )
                 require(
                     h[-1]["user_text"] == msg and all(t["assistant_text"] for t in h),
                     "Missing original answer",
@@ -138,7 +151,27 @@ def journey_batch(root, rows, creative, replay):
         folder.mkdir()
     if creative:
         return journey_review.creative(folder, rows[52:], replay=replay)
-    return journey_review.recall_read(folder, rows[:52], replay=replay)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def part(bounds):
+        start, end = bounds
+        d = folder / str(start)
+        if not replay:
+            d.mkdir()
+        a, b, times = journey_review.recall_read(d, rows[start:end], replay=replay)
+        return [
+            {str(int(k) + start): v for k, v in item.items()} for item in [a, b]
+        ], times
+
+    grades, disputes, times = {}, {}, []
+    with ThreadPoolExecutor(2) as pool:
+        for (a, b), spans in pool.map(
+            part, [(0, 10), (10, 20), (20, 30), (30, 40), (40, 52)]
+        ):
+            grades.update(a)
+            disputes.update(b)
+            times.extend(spans)
+    return grades, disputes, times
 
 
 def journey_report(root):
@@ -181,9 +214,12 @@ def report(root):
     p, first, u = paired_report(root)
     s, last, v = journey_report(root)
     measurement.verify_coverage(first + last)
+    for arm in (*ARMS, "supplemental"):
+        u.extend(windows(lab / arm, arm))
     return json.loads(
         json.dumps(
             dict(
+                inputs=load(root / "inputs.json"),
                 receipts=receipts,
                 positions=first + last,
                 paired=p,

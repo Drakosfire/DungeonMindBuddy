@@ -115,7 +115,8 @@ def verify(root):
     data = full_report.report(root)
     timing = load(root / "timing.json")
     if (
-        load(root / "report.json") != data
+        data["inputs"]["start"] != timing["start"]
+        or load(root / "report.json") != data
         or (root / "report.md").read_text() != full_report.summary(data)
         or score.binding(data) != timing["report"]
         or measurement.breakdown(

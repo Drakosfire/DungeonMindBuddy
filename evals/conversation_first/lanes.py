@@ -93,7 +93,12 @@ def spawn(stack, lab, arm, config, channel=None):
         ]
     log = stack.enter_context((root / "worker.log").open("x"))
     return subprocess.Popen(
-        [sys.executable, "-m", *args],
+        [
+            sys.executable,
+            str(Path(__file__).with_name("provider_wait.py")),
+            str(root / "wait.jsonl"),
+            *args,
+        ],
         cwd=cwd,
         env=env,
         stdout=log,
