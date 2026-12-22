@@ -63,6 +63,38 @@ SLICE_FOUR_FILES = (
 
 
 SLICE_FIVE = (SLICE_FOUR[1], "9b47f646517c4a0d7d51e23a19e0df1e04693ff2")
+SLICE_SIX = (SLICE_FIVE[1], "66fdc2a74b6eae2561039824da913b2470e83674")
+SIX_REPORT = ROOT + "slice-six-admission.md"
+SIX_UI = "931a717db1635e5b7eef2e3edd89030c4973bd440b0592407bbfa4282b0da20f"
+SIX_WORKERS = ("c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
+               "3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a")
+ENGINES = ("bd4abcdcb0271d2932ddcd9f6faec2e7533f468e","acafeb0afd7d89aa27c13bf0793d132bf011da9b")
+INVENTORIES = ("c9d7f452802eb988813ac379d68f07743dd964a0056423f40d351e20a5a8e42c",
+               "0149f618555b86d43e0036c7346220b69a0ce83ae4470bc22251cab43e52b39e")
+MANIFESTS = {
+    "uv.lock": ("e7146a2835aa2149aa56f49d2de3b960d78c10790710af23ad515492286575ae",
+                "bcc0d1ee485846f010e55bab73cd747c26b48bf57e1a5a5391700471b762491c"),
+    "pyproject.toml": ("0d269a5740d6dfe734772d9ca1f4b2c3b88820531f70b10a7596fed4e7d922e0",
+                       "67ca2be4d38075bdec17b802e0892a4660dc8a452363ce6f39a328bae86cd7c9"),
+}
+
+
+def engine_binding(arm):
+    idx = ARMS.index(arm)
+    return dict(commit=ENGINES[idx], inventory=INVENTORIES[idx],
+                manifests={k:v[idx] for k,v in MANIFESTS.items()})
+
+
+def check_engine(arm, files):
+    vcs = json.loads(distribution("generationengine").read_text("direct_url.json"))
+    expected = engine_binding(arm)
+    if (vcs["url"] != "https://github.com/Drakosfire/GenerationEngine.git"
+            or vcs["vcs_info"]["commit_id"] != expected["commit"]
+            or vcs["vcs_info"]["requested_revision"] != expected["commit"]
+            or any(files[k] != v for k,v in expected["manifests"].items())):
+        raise ValueError("Wrong release dependencies")
+
+
 SLICE_FIVE_FILES = (
     "evals/creative_partner/home.py",
     "evals/creative_partner/home_lab.py",
@@ -91,6 +123,12 @@ SLICE_FIVE_FILES = (
 
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
+    if releases == SLICE_SIX and arm == "control":
+        expected = a.git("diff","--name-only","--no-renames",*releases,"--","evals").splitlines()
+        allowed = tuple(x for x in expected if not x.endswith(".md") and not x.startswith((ROOT,"evals/twm")))
+        if extra != allowed or a.git("diff","--name-only",releases[1],"HEAD","--",*extra):
+            raise ValueError("Unbound Slice 6 evaluation files")
+        return
     if releases == SLICE_FIVE and arm == "control":
         if extra != SLICE_FIVE_FILES or a.git("diff", "--name-only", releases[1], "HEAD", "--", *extra):
             raise ValueError("Unbound Slice 5 evaluation files")
@@ -125,6 +163,8 @@ def loop_contract(product):
 
 def options(product):
     loop = loop_contract(product)
+    if product.get("revision") == SLICE_SIX[1]:
+        loop["native_calls"] = True
     result = dict(expected_scheduler=product["scheduler"], projection=True)
     if product["registered_reads"]:
         for fn in (pi_capture.observe, pi_capture.verify):
@@ -138,6 +178,16 @@ def options(product):
 
 
 def check_release_options(spec):
+    six = tuple(spec[k]["revision"] for k in ARMS) == SLICE_SIX
+    if six != (spec.get("evidence") == SIX_REPORT):
+        raise ValueError("Wrong Slice 6 evidence")
+    if six:
+        for arm, scheduler in zip(ARMS, SIX_WORKERS, strict=True):
+            row = spec[arm]
+            if (row.get("bundle") != SIX_UI or row.get("scheduler") != scheduler
+                    or row.get("registered_reads") is not True or not same_record(
+                        loop_contract(row), dict(single_loop=True, max_reviews=2))):
+                raise ValueError("Wrong Slice 6 build or observer")
     if tuple(spec[k]["revision"] for k in ARMS) == SLICE_FIVE:
         for arm in ARMS:
             if spec[arm].get("registered_reads") is not True or not same_record(
@@ -188,6 +238,8 @@ def products(spec):
         if a.git("cat-file", "-t", rev) != "commit":
             raise ValueError("Expected release commit")
         for path in (*LOCKS, *(ROOT + n for n in FROZEN)):
+            if spec["evidence"] == SIX_REPORT and path in MANIFESTS:
+                continue
             if tree(path) != a.git("rev-parse", BASE + ":" + path) or tree(
                 path
             ) != a.git("rev-parse", "HEAD:" + path):
@@ -261,6 +313,15 @@ def inspect_pair(gate, spec, arm):
         ]
         for n in reference["dependencies"]
     }
+    if spec["evidence"] == SIX_REPORT:
+        check_engine(arm, freeze["files"])
+        if deps["generationengine"] != ENGINES[ARMS.index(arm)]:
+            raise ValueError("Wrong engine")
+        # Keep both ordered pins in the common freeze after checking this arm.
+        freeze["arm_dependencies"] = {k:engine_binding(k) for k in ARMS}
+        for name in MANIFESTS:
+            freeze["files"][name] = MANIFESTS[name][0]
+        deps["generationengine"] = ENGINES[0]
     freeze.update(dependencies=deps, python=platform.python_version(), schemas=SCHEMAS)
     for name in ("dependencies", "python", "schemas", "roles", "provider_policy"):
         if freeze[name] != reference[name]:
@@ -386,6 +447,12 @@ def matched(spec, arm, pair):
     pins = spec["pins"]
     if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
+    if tuple(pair[k]["revision"] for k in ARMS) == SLICE_SIX:
+        deps = dict(spec["runtime"]["dependencies"])
+        if deps["generationengine"]["sha256"] != INVENTORIES[ARMS.index(arm)]:
+            raise ValueError("Wrong installed engine inventory")
+        deps["generationengine"] = dict(sha256=INVENTORIES)
+        spec = dict(spec, runtime=dict(spec["runtime"], dependencies=deps))
     return c3.matched(dict(spec, pins=dict(pins, scheduler=pair)))
 
 
@@ -400,7 +467,7 @@ class ReleasePair(c3.LocalPair):
         self.options = options(self.products[arm])
 
     def verify_browser_entry(self, recipe):
-        if self.release_spec["evidence"] != STATIC_REPORT:
+        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT):
             return super().verify_browser_entry(recipe)
         # Byte-for-byte registered UI on both arms, including all lazy chunks.
         from evals.buddy_benchmark.browser_capture import verified_bundle
