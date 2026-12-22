@@ -3,6 +3,14 @@
 This is a navigation guide for contributors. The linked decisions, policy and
 code own their respective contracts. Check the serving revision for deployed behavior.
 
+## Signed-in draft delivery
+
+Keep the scoped `X-Buddy-Draft-Stream` header on the authenticated World
+stream. The server requests a draft only when needed. Do not attach editor
+contents at intake or require a ready editor for ordinary chat. Verify the
+[hosted path](../Reports/REPORT-conversation-slice-eight.md#production-verification)
+separately because local operator experiments bypass this transport.
+
 ## Follow a turn
 
 1. Start with Buddy's [Agent runtime port](../../apps/live_control_server/services/agent_runtime.py),

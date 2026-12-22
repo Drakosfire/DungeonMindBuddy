@@ -1,6 +1,6 @@
 # Conversation First · Slice 8 handoff
 
-[Candidate 3572142b8e3](https://github.com/Drakosfire/DungeonMindBuddy/commit/3572142b8e36d07b33661b1ac5e51df72534d1a0) merged on 22 December 2026. CONVERSATION owns runtime integrity, release and recovery. THINK WITH ME owns the two registrations, independent measurement, scoring and future tuning. This record establishes the engineering handoff. Production and closure require their own evidence.
+[Candidate 3572142b8e3](https://github.com/Drakosfire/DungeonMindBuddy/commit/3572142b8e36d07b33661b1ac5e51df72534d1a0) merged on 22 December 2026. CONVERSATION owns runtime integrity, release and recovery. THINK WITH ME owns the two registrations, independent measurement, scoring and future tuning. This record establishes the engineering handoff. See [production verification](#production-verification) for the serving revision and outstanding checks.
 
 ## Reviewed product
 
@@ -145,3 +145,49 @@ THINK WITH ME owns quality, evidence selection experiments, attribution,
 citation use, launcher preflight and overhead. CONVERSATION owns any loss
 of authorized observations, runtime authority, delivery and forward recovery.
 Preserve the quality HOLD. No sealed or signed-in credit follows from this run.
+
+## Production verification
+
+The [release decision](https://github.com/Drakosfire/DungeonMindBuddy/pull/8471#issuecomment-7967205771)
+cleared the default runtime for deployment. The quality HOLD and the failed
+automation target remain with THINK WITH ME. No experimental settings shipped.
+
+1. [Initial activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51167894748/attempts/3)
+   served `75169e8276b` after two connection timeouts. The signed-in stream
+   dropped `X-Buddy-Draft-Stream`. Chat worked, but an explicit unsaved-text
+   question could not reach the draft. Local operator tests bypassed this transport.
+2. [Main repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/8481) and
+   [serving repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/8482)
+   preserved the scoped header on the signed-in stream. The regression test
+   failed before the fix. Both branches passed 296 focused tests and type checks.
+   The 99-Send assessment above predates this hosted UI change.
+3. [Final activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/51171795703)
+   verified `ff750d0f523b1703b7602cfad77000cbcfa4a961` and image
+   `sha256:21e661ef541ff1ef8acbbdcd72a9510a79aa17adfc6af75b1e4308a57d4950b4`.
+   Readiness returned 200 and the unauthenticated protected check returned 401.
+   Guest settings stayed unchanged. For recovery, reconcile in-flight requests
+   and deploy a forward successor compatible with existing authorizations and
+   event readers. Do not resend an uncertain operation or restore an older reader.
+
+### Signed-in observations on the repaired build
+
+| Check | Observed result |
+| --- | --- |
+| Continuity | Submitted on empty Build, moved to Adventure while sending, corrected clocks to sundials, resumed play and received an answer with the editor unavailable. Returned to Build, reloaded and continued on Home without a document. Home recalled sundials. |
+| Additional workspaces | Ingest recalled the gate name. Statblock had no available statblock and still invented a guard. Surface restricted Live Control to local operators and still recalled the guard's weapon. |
+| Draft and authorized edit | A fresh marker entered immediately before Send with unsaved status appeared in the writer input and answer. The reviewed suggestion preserved every original sentence. The card stayed unchanged before Save. After Save and reload exactly one sentence had been added to the original card. |
+| Evidence | Asked on Graph, moved to Players during generation, opened the cited Build passage and matched the quote to saved revision 3. Reopened the same passage after reload. |
+| Recovery | Reloaded Combat Tracker during Send. The recovered reply and a follow-up on Home retained the correction. On Home a later second Send showed Sending while the first still showed Checking for a reply. Both appeared once in order after reload, with 19 replies for 19 requests. This is a display check, not a provider attempt count. |
+| Narrow browser | At 390 × 844 the composer retained focus, sending and saved status appeared and the transcript scrolled to the latest reply. A correction and a creative follow-up survived reload. This does not establish physical keyboard or screen reader behavior. |
+
+Some explicit edit requests produced inline prose before one reached review.
+One play question about sunset produced only an evidence limitation. An
+earlier correction repeated the old premise. Keep these as quality findings.
+The reviewed edit proves a working path, not consistent action selection.
+CONVERSATION retains responsibility for delivery, authority and recovery.
+The [contributor contract](../../AGENTS.md#domain-contracts) and
+[runtime guide](../Guides/GUIDE-agent-context-and-runtime.md) govern changes.
+
+The disposable Adventure moved to recoverable Trash. Its stopped session
+remains in history. Real-phone verification and removal of both dedicated
+test conversations are pending.
