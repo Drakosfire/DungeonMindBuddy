@@ -249,6 +249,18 @@ were lost to ambiguous titles. On twelve, lifting rose from 57 to 64 of
 repeated titles and relevance of unique matches separately. Require new
 blind qualification. No authority to execute or change saved encounters.
 
+### SL9a · Qualify extraction configurations under $5
+
+Research only. SL8 retained the evidence for Animal Friendship but lifted
+2/5 requirements. Keep SL7 as the comparison control. Freeze SL8 packets,
+aliases, instructions and JSON contract. Compare 13 model and effort
+configurations on Animal Friendship twice, Darkvision and Heroism once.
+Score proposals and audits separately for supported requirements, complete
+safe spells, inventions, citations and repeat differences. Record cost,
+latency and failed requests. Stop before exceeding $5 across 104 attempts.
+Recommend four candidates plus the historical control. Hold the full
+bakeoff, graph admission and Combat execution pending a separate decision.
+
 ### SL8 · Resolve a repeated name by its role
 
 **Darkvision passed offline. Animal Friendship regressed. Hold promotion.**
