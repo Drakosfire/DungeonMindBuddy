@@ -166,3 +166,15 @@ The registration binds the audit digest. Preserve the socket checks and
 original group indices. The candidate opens B05 first, control B07.
 Each arm continues through B10 and then its intact A01–10 thread. No retry,
 no new copy of an earlier answer, no pooled or qualification score.
+
+## Automated release preparation
+
+[prepare](conversation_first/releases.py) takes an existing trusted local Buddy
+repository, a new private directory and full baseline, candidate and reviewed
+harness commits. It creates three disposable shared clones, leaving the source
+index untouched. Keep the source object store available throughout the run.
+Both paired clones take executable evaluation files from the candidate and
+the Think With Me and twm launcher paths from the harness. The supplemental
+candidate takes only Think With Me. The resulting single-parent commit IDs
+are deterministic. No product code is executed. A clean overlay still needs
+the existing product, frozen inputs, build and admission checks before use.
