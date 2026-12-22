@@ -154,9 +154,9 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
         surface="ordinary-world-navigation",
         history="cold-continuous-controls-memory-bridge",
     )
-    frozen = dict(series="supplemental", schedule=run.ORIGINAL)
+    frozen = dict(series="static", schedule=run.ORIGINAL)
     record, plan = run.registration(gate, values, frozen)
-    assert record["baseline"] == "b0b2e1b54f1e465be990412acfc134ea1a187a40"
+    assert record["baseline"] == "9b47f646517c4a0d7d51e23a19e0df1e04693ff2"
     assert record["capabilities"] == dict(
         values, apps=run.PRIOR["apps"], src=run.PRIOR["src"]
     )
@@ -166,6 +166,7 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
         assert (k in plan["inherit"]) == (v == record["capabilities"][k])
     assert plan["mode"] == "ablation"
     assert run.OPTIONS == dict(
+        native_calls=True,
         expected_scheduler=run.PRODUCT["scheduler"],
         projection=True,
         registered_reads=True,
@@ -176,3 +177,16 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
     for change in [dict(series="proof"), dict(schedule="0" * 64)]:
         with pytest.raises(ValueError):
             run.registration(gate, values, dict(frozen, **change))
+
+
+def test_native_review_reporting():
+    from evals.think_with_me.journey_replay import review_moves
+
+    read = dict(name="read_source", call_id="call_first", arguments='{"detail":"Where?"}')
+    finish = dict(move="finish", detail="")
+    raw = [dict(response=json.dumps(r)) for r in (read, finish)]
+    assert review_moves(dict(native_calls=True, reviews=raw)) == ["read_source", "finish"]
+    legacy = dict(reviews=[dict(response=json.dumps(dict(move="read_source", detail="Where?")))])
+    assert review_moves(legacy) == ["read_source"]
+    with pytest.raises(ValueError, match="unbound native read"):
+        review_moves(dict(legacy, native_calls=True))

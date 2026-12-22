@@ -567,3 +567,9 @@ def test_native_delta():
     ):
         with pytest.raises(ValueError):
             pc._decision(invalid)
+
+
+def test_legacy_review_wire():
+    instructions, schema = pc._legacy_review()
+    assert sha256(instructions.encode()).hexdigest() == "1865b1d9953a06166a13d25ea2030fd97bc13643de703a891c8c68f460533b96"
+    assert schema["properties"]["move"]["enum"] == ["read_source", "clarify", "finish"]

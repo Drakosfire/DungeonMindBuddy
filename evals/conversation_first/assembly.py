@@ -43,20 +43,19 @@ def environment(folder):
     return env
 
 
+def interpreter(arm):
+    if arm not in (*ARMS,"supplemental"):
+        raise ValueError("Unknown arm")
+    return os.environ["DMB_SLICE_FIVE_PYTHON"] if arm=="control" else sys.executable
+
+
 def build(lab, arm):
     folder = lab / (arm + "-src")
     env = environment(folder)
     if arm in ARMS:
-        from evals.twm_slices import SLICE_FIVE
+        from evals.twm_slices import SIX_UI
 
-        catalog = json.loads(
-            (
-                Path(env["DUNGEON_RESEARCH_ROOT"]) / "Research/preflight/catalog.json"
-            ).read_bytes()
-        )
-        env["DMB_LOCAL_UI_DIGEST"] = catalog["buddy-think-slices-" + SLICE_FIVE[1]][
-            "freeze"
-        ]["products"][arm]["bundle"]
+        env["DMB_LOCAL_UI_DIGEST"] = SIX_UI
     with (lab / (arm + ".log")).open("x") as log:
         for app in ("pi-worker", "live-control-ui"):
             subprocess.run(
@@ -86,7 +85,7 @@ def build(lab, arm):
             return
         subprocess.run(
             [
-                sys.executable,
+                interpreter(arm),
                 "-m",
                 "evals.twm_slice_build",
                 str(lab / arm),
@@ -130,12 +129,12 @@ def invoke(lab, arm, mode):
             cmd.extend(["--bind-build", str(lab / arm)])
 
     subprocess.run(
-        [sys.executable, "-m", *cmd], env=environment(folder), cwd=folder, check=True
+        [interpreter(arm), "-m", *cmd], env=environment(folder), cwd=folder, check=True
     )
 
 
 def plans(root, lab, *, baseline, candidate, harness):
-    from evals.twm_slices import BASE, STATIC_REPORT
+    from evals.twm_slices import BASE, SIX_REPORT
     from evals.think_with_me.supplemental_run import PRODUCT, PRIOR
 
     if (baseline, candidate) != (PRIOR["revision"], PRODUCT["revision"]):
@@ -148,7 +147,7 @@ def plans(root, lab, *, baseline, candidate, harness):
         spec = {
             arm: json.loads((lab / arm / "release.json").read_bytes()) for arm in ARMS
         }
-        spec["evidence"] = STATIC_REPORT
+        spec["evidence"] = SIX_REPORT
         with (lab / "pair.json").open("x") as out:
             json.dump(spec, out, sort_keys=True)
         (lab / "supplemental").mkdir(mode=0o700)

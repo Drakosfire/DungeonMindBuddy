@@ -42,12 +42,12 @@ def receipt(lab, arm):
     else:
         manifest = load(lab / "pair.json")
         require(
-            v["frozen"]["evidence"] == manifest["evidence"] == product.STATIC_REPORT
+            v["frozen"]["evidence"] == manifest["evidence"] == product.SIX_REPORT
             and all(
                 manifest[a]["revision"] == rev
                 and manifest[a]
                 == {k: v["frozen"]["products"][a][k] for k in manifest[a]}
-                for a, rev in zip(ARMS, product.SLICE_FIVE, strict=True)
+                for a, rev in zip(ARMS, product.SLICE_SIX, strict=True)
             ),
             "Wrong paired family or product",
         )

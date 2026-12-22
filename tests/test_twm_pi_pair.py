@@ -762,3 +762,30 @@ def test_unused_rejects_receipt_drift():
     with pytest.raises(ValueError, match="receipt changed"):
         s.diagnostic_evidence(gate)
     assert s.family({}, dict(evidence=s.DIAGNOSTIC_REPORT)) == s.UNREACHED
+
+
+def test_native_release_inventory_is_ordered():
+    from evals import twm_slices as s
+
+    products = {arm: dict(scheduler=s.SIX_WORKERS[i], bundle=s.SIX_UI,
+                          revision=s.SLICE_SIX[i], single_loop=True,
+                          max_reviews=2, registered_reads=True)
+                for i, arm in enumerate(s.ARMS)}
+    s.check_release_options(dict(products, evidence=s.SIX_REPORT))
+    signatures = []
+    for i, arm in enumerate(s.ARMS):
+        row = products[arm]
+        assert s.options(row).get("native_calls", False) is (i == 1)
+        data = recipe(arm)
+        data["pins"]["scheduler"] = row["scheduler"]
+        data["browser_capture"] = dict(bundle_inventory=dict(sha256=s.SIX_UI))
+        deps = data["runtime"]["dependencies"]
+        deps["generationengine"] = dict(sha256=s.INVENTORIES[i])
+        signatures.append(s.matched(data, arm, products))
+        deps["generationengine"]["sha256"] = s.INVENTORIES[1-i]
+        with pytest.raises(ValueError, match="engine inventory"):
+            s.matched(data, arm, products)
+    assert signatures[0] == signatures[1]
+    products["control"]["scheduler"] = s.SIX_WORKERS[1]
+    with pytest.raises(ValueError, match="Slice 6"):
+        s.check_release_options(dict(products, evidence=s.SIX_REPORT))

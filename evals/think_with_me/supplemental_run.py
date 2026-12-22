@@ -37,8 +37,8 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("automation-interruption.md")
-FAMILIES = {"static": "buddy-pi-composition-static","supplemental": "buddy-pi-composition-supplemental",
+STATIC = Path(__file__).with_name("slice-six-admission.md")
+FAMILIES = {"static": "buddy-pi-native-six","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -55,19 +55,26 @@ LOCAL = dict(
     DMB_AGENT_GRAPH_AUTH_MODE="local_operator",
     DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
 )
-PRIOR = dict(
+LEGACY = dict(
     revision="b0b2e1b54f1e465be990412acfc134ea1a187a40",
     apps="d6518407d95b88a2bbe0850ea4726e0865b38456",
     src="649d20ef127db73bccee30fe57922a88cf9fcf45",
     scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
 )
-PRODUCT = dict(
+PRIOR = dict(
     revision="9b47f646517c4a0d7d51e23a19e0df1e04693ff2",
     apps="16991bedbc7a2ec3ab31124973392d29cc9faaf0",
     src="e30b077ae9818c9c91a8305659ece57fb4db9994",
-    scheduler=PRIOR["scheduler"],
+    scheduler=LEGACY["scheduler"],
+)
+PRODUCT = dict(
+    revision="66fdc2a74b6eae2561039824da913b2470e83674",
+    apps="4ffcc99037e4f0097f0d76af9ff84c3f0973fb48",
+    src="810f370984fa81edfece8b65ab328dd55c918f46",
+    scheduler="3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a",
 )
 OPTIONS = dict(
+    native_calls=True,
     expected_scheduler=PRODUCT["scheduler"],
     projection=True,
     registered_reads=True,
@@ -112,7 +119,7 @@ def identity(gate, bundle, series):
         or binary != PRODUCT["scheduler"]
     ):
         raise ValueError("Unexpected product, observer overlay or scheduler")
-    if series not in FAMILIES:
+    if series != "static":
         raise ValueError("Unregistered schedule")
     groups, fixtures = worlds.schedule(node)
     if digest([list(groups.items()), fixtures]) != ORIGINAL:
@@ -206,9 +213,9 @@ def registration(gate, actual, frozen):
             repeat_reason="First fresh measurement of full automation overhead. Preserve original exposures and holds.",
         )
     if frozen["series"]=="static":
-        plan.update(question="Does verified asset delivery support the automated journey?",
-            prior_work="Earlier automation stopped before supplemental release. Original Slice 5 recall retained separately.",
-            repeat_reason="New static transport following a stopped paired measurement. Independent automation timing only.")
+        plan.update(question="How does Slice 6 perform on 52 recall, four attribution and three implicit creative turns?",
+            prior_work="Slice 5 supplemental evidence is retained separately.",
+            repeat_reason="First Slice 6 assessment with native source calls. Whole release only.")
     return record, plan
 
 
