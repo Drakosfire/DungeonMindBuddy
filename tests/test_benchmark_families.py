@@ -2010,3 +2010,108 @@ def test_agency_negative_semantic_grade(case, field):
     report = chat.grade(case, **args)
     assert report["decision"]["chose_chat"] and report["decision"]["chat_only"]
     assert report["assessment"]["status"] == report["status"] == "fail"
+
+
+def test_b04_registration_and_receipt(tmp_path, monkeypatch):
+    import os
+    import json
+    from evals.families import agency_run as run
+
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = run.admission.policy()
+    gate.ROOT = tmp_path
+    observed = dict(run.BASE, apps="A", src="S")
+    monkeypatch.setattr(run.home_run, "identity", lambda *args: (dict(observed), {}))
+    actual, frozen = run.identity(gate, tmp_path)
+    assert frozen["sends"] == 7 and sum(frozen["max_requests_per_send"]) == 164
+    entry, plan = run.registration(gate, actual, frozen)
+    gate.validate(entry, plan, actual, frozen)
+    with pytest.raises(ValueError, match="Frozen"):
+        gate.validate(entry, plan, actual, dict(frozen, sends=8))
+    with pytest.raises(ValueError, match="Inheritance"):
+        gate.validate(entry, plan, dict(actual, writer="other"), frozen)
+    counts = {k: 1 for k in gate.requirements(entry, actual)}
+    with pytest.raises(ValueError):
+        gate.verify_measurements(set(counts), dict(counts, monitored_tables=0))
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan))
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({run.FAMILY: dict(entry, known=["drift"])}))
+    with pytest.raises(ValueError, match="Unreviewed"):
+        run.admitted(gate, path, tmp_path)
+    catalog.write_text(json.dumps({run.FAMILY: entry}))
+    expected = run.admitted(gate, path, tmp_path)
+    params = run.FAMILY, path, run.EVIDENCE, actual, frozen
+    with gate.experiment(*params, check=True):
+        assert not (tmp_path / "receipts").exists()
+    with gate.experiment(*params, construct=lambda: counts) as receipt:
+        run.require_receipt(gate, receipt, expected, counts)
+        with pytest.raises(ValueError, match="receipt"):
+            run.require_receipt(gate, receipt, expected, dict(counts, sends=0))
+        with pytest.raises(ValueError):
+            run.unused(receipt.parent, gate)
+    with pytest.raises(ValueError, match="receipt"):
+        run.require_receipt(gate, receipt, expected, counts)
+    with pytest.raises(ValueError):
+        run.unused(receipt.parent, gate)
+
+
+@pytest.mark.parametrize("stop", [None, 0, 3])
+def test_b04_release_order(tmp_path, monkeypatch, stop):
+    import argparse
+    from contextlib import contextmanager
+    import json
+    import os
+    from evals.families import agency_run as run
+
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = run.admission.policy()
+    gate.ROOT = tmp_path
+    monkeypatch.setattr(run.admission, "policy", lambda: gate)
+    actual = dict(run.BASE, apps="a", src="s", history="h", surface="w", retrieval="r")
+    frozen = dict(sends=7)
+    monkeypatch.setattr(run, "identity", lambda *_: (actual, frozen))
+    entry, plan = run.registration(gate, actual, frozen)
+    args = argparse.Namespace(mode="run", plan=tmp_path / "plan.json", bundle=tmp_path,
+                              templates=tmp_path / "t.json", output=tmp_path / "result")
+    args.plan.write_text(json.dumps(plan))
+    args.templates.write_text("{}")
+    (tmp_path / "catalog.json").write_text(json.dumps({run.FAMILY: entry}))
+    counts = {k: 1 for k in gate.requirements(entry, actual)}
+    events = []
+
+    @contextmanager
+    def ready(args, position, expected, seen):
+        assert len(events) == 2 * position
+
+        def send(receipt):
+            run.require_receipt(gate, receipt, expected, counts)
+            events.append(("released", position))
+
+        yield argparse.Namespace(send=send), counts
+        (args.output / f"member-{position}").mkdir()
+
+    def audit(roots):
+        position = len(roots) - 1
+        events.append(("audit", position))
+        if position == stop:
+            raise ValueError("Stop on incomplete evidence")
+        return [dict(delivery=dict(hard=[]))] * len(roots)
+
+    monkeypatch.setattr(run, "ready", ready)
+    monkeypatch.setattr(run.lab, "audit_batch", audit)
+    if stop is None:
+        run.execute(args)
+    else:
+        with pytest.raises(ValueError, match="incomplete evidence"):
+            run.execute(args)
+    n = 7 if stop is None else stop + 1
+    expected = [(k, i) for i in range(n) for k in ("released", "audit")]
+    assert events == expected
+    receipt, = (tmp_path / "receipts").glob("*/*.json")
+    assert gate.load(receipt)["status"] == ("completed" if stop is None else "failed")
+    with pytest.raises(ValueError, match="Previously dispatched"):
+        run.execute(args)
+    assert events == expected

@@ -228,3 +228,50 @@ member directories separated by the operating system path separator.
 Each must have its own sample, fixture, wire and cleanup evidence. This
 test expects two successful simulated Build recoveries and a marked
 Adventure scene with incomplete source coverage.
+
+## Coordinated local assessment on 674202b
+
+Compare descriptively with the serial arm of
+[RA-BUILD-PLAN-LOCAL-1](../right-action-baseline.md#current-local-build-and-plan-baseline)
+on f27277c. Both used Jev 1.14.0 and GPT-6 Luna policy. The World host,
+application, state reader, isolated Core per member and two new DISCUSS
+cases differ. Report matched case checks, no aggregate change claim,
+promotion or attribution. Preserve the historical 90 and current 96
+denominators. Never give a discussion answer credit for an operation.
+
+Use a clean evaluator commit with sole parent
+674202bd304d548134841920d44e0b625ca7c412. Copy these files only from the
+reviewed launcher revision, preserving modes.
+
+- evals/families/agency_*.py and agency_*.cjs
+- evals/creative_partner/home*.py
+- evals/think_with_me/{c3_capture.py,interrupted.py,page.cjs,reload_evidence.py,turns.py}
+
+Use the [pinned build](current-674202b.md) and
+[disposable local templates](../creative_partner/home.md#empty-home-lab).
+Keep the pinned research checkout and every raw artifact private. Use
+absolute paths. See the repository managed runner for the offline tests
+in tests/test_benchmark_families.py and tests/test_aw_action_assessment.py.
+
+```sh
+python -m evals.families.agency_run prepare --bundle "$bundle" --plan "$private/plan.json"
+# Review registration.json in the owning DungeonOverMind catalog first.
+python -m evals.families.agency_run check --bundle "$bundle" --plan "$private/plan.json"
+# Only on fresh reviewed admission, once
+python -m evals.families.agency_run run --bundle "$bundle" --plan "$private/plan.json" --templates "$private/templates.json" --output "$private/observed"
+```
+
+The first child constructs the real worker and waits for a verified
+receipt. Each subsequent child proves the same readiness before release.
+The parent and child recheck the closed prefix. Construction includes
+the actual scheduler probe without model traffic. No live resume or
+retry. A failed first provider smoke or an unverified member stops the
+schedule. An evidenced later delivery failure remains a failure, even if
+later independent cases can proceed. Keep first member timing separate
+because its readiness precedes release. Keep blind grading and product
+failures separate from completion of the evidence protocol.
+
+For offline replay, use agency_worker.audit_batch on the ordered
+member-0 through member-6 directories of a completed run. For a stop,
+recheck only the closed prefix and report the original stopped attempt
+separately. A verified member file is evidence, not an answer grade.
