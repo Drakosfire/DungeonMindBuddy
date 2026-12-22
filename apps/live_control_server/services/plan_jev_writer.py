@@ -932,8 +932,26 @@ class PlanJevWriter:
             messages=tuple(Message(**m) for m in self.messages),
             answer_format=AnswerFormat(name=self.output_format["name"], parameters=self.output_format["schema"]),
             max_output_tokens=self.output_reserve or None, reasoning_effort=self.reasoning_effort, service_tier="fast")
-        return await generate_tool_turn(turn, gate=gate, transport=transport, api_key=api_key,
-            on_delta=preview.delta if preview else None)
+        # GE sanitizes SDK exceptions. Retain our own pre-network refusal locally.
+        from generationengine import GenerationEngineError
+        from generationengine.text_dispatch import TextDispatchGate
+        refusal = None
+
+        async def admit(prepared):
+            nonlocal refusal
+            try:
+                return await gate.authorize(prepared)
+            except Exception as exc:
+                refusal = exc
+                raise
+
+        try:
+            return await generate_tool_turn(turn, gate=TextDispatchGate(admit, gate.record),
+                transport=transport, api_key=api_key, on_delta=preview.delta if preview else None)
+        except GenerationEngineError:
+            if refusal is not None:
+                raise refusal from None
+            raise
 
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
