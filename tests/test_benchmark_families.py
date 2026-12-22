@@ -3577,3 +3577,56 @@ def test_b09_delivery_credit(stage):
     assert not world_loss(stage, events, dict(outcome, attempt=True))
     assert not world_loss(stage, events, dict(outcome, assistant_text="  "))
     assert not world_loss(stage, events, dict(outcome, assistant_text=True))
+
+
+def test_b09_new_turn_requires_same_history_and_no_duplicate():
+    from evals.families.recovery_followup import MESSAGE, ANSWER, succeeded
+
+    prior = dict(world_id="w", conversation_id="c", turn_id="t1", client_turn_id="a",
+                 assistant_text=None, sequence=1)
+    second = dict(prior, turn_id="t2", client_turn_id="b", user_text=MESSAGE, sequence=2,
+                  assistant_text=ANSWER, status="completed", attachments=[])
+    payload = dict(turn_id="b", client_thread_id="b", message=MESSAGE,
+                   conversation_baseline=dict(expected_active_conversation_id="c"))
+    reply = dict(turn_id="b", answer=dict(text=ANSWER), conversation=dict(conversation_id="c"))
+    record = dict(prior=prior, response=reply, elapsed_ns=37, code=200, request=payload, next_turn=second,
+                  pointer="c", ids=["t1", "t2"], reopened=prior, decisions=1, writers=1,
+                  effects_before=[["a", "committed"]], effects_after=[["a", "committed"]])
+    assert succeeded(record)
+    assert not succeeded(dict(record, response=dict(reply, answer=dict(text="different"))))
+    for key, value in dict(code=503, pointer="new", decisions=2, writers=True,
+                           effects_after=[["b", "committed"]], ids=["t1"],
+                           reopened=dict(prior, assistant_text="changed"), next_turn=None).items():
+        assert not succeeded(dict(record, **{key: value}))
+    for key, value in dict(turn_id="t1", client_turn_id="a", assistant_text="",
+                           conversation_id="new", world_id="other", sequence=3,
+                           user_text="other", status="running", attachments=["new"]).items():
+        assert not succeeded(dict(record, next_turn=dict(second, **{key: value})))
+
+
+def test_b09_capture_requires_complete_phases(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from evals.families.recovery_cases import schedule
+    from evals.families.recovery_capture import Capture, grade
+
+    cases = schedule()
+    capture = Capture(tmp_path)
+    capture.pytest_collection_finish(SimpleNamespace(items=[SimpleNamespace(nodeid=c["node"]) for c in cases]))
+    case = cases[0]
+    for name in ("setup", "call", "teardown"):
+        report = SimpleNamespace(nodeid=case["node"], when=name, outcome="passed", duration=1.)
+        capture.pytest_runtest_logreport(report)
+    row = json.loads((tmp_path / "case-00.json").read_text())
+    assert grade(case, row) == dict(original="pass", followup=None)
+    with pytest.raises(ValueError, match="duplicate"):
+        capture.pytest_runtest_logreport(report)
+    with pytest.raises(ValueError, match="position"):
+        grade(cases[1], row)
+    row["phases"]["teardown"]["outcome"] = "failed"
+    assert grade(case, row)["original"] == "unknown"
+    row["phases"]["teardown"]["outcome"] = "passed"
+    row["phases"]["call"]["outcome"] = "failed"
+    assert grade(case, row)["original"] == "fail"
+    with pytest.raises(ValueError, match="capture error"):
+        grade(case, dict(row, original_ns=12))
