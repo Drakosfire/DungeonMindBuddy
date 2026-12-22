@@ -249,17 +249,20 @@ were lost to ambiguous titles. On twelve, lifting rose from 57 to 64 of
 repeated titles and relevance of unique matches separately. Require new
 blind qualification. No authority to execute or change saved encounters.
 
-### SL9a · Qualify extraction configurations under $5
+### SL9a · Extraction smoke complete
 
-Research only. SL8 retained the evidence for Animal Friendship but lifted
-2/5 requirements. Keep SL7 as the comparison control. Freeze SL8 packets,
-aliases, instructions and JSON contract. Compare 13 model and effort
-configurations on Animal Friendship twice, Darkvision and Heroism once.
-Score proposals and audits separately for supported requirements, complete
-safe spells, inventions, citations and repeat differences. Record cost,
-latency and failed requests. Stop before exceeding $5 across 104 attempts.
-Recommend four candidates plus the historical control. Hold the full
-bakeoff, graph admission and Combat execution pending a separate decision.
+[Masked review and receipts](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL9a-results.md)
+cover 13 configurations on three spells, including Animal Friendship
+twice. $4.9172 of $5 spent. 102 calls, two failed audits, two unfunded
+audits. Five configurations completed all four trials safely. Terra low
+was fastest among them and Luna high cheapest. Terra high lost the caster
+damage rule in both audits. Check every citation span before scoring.
+
+Proposed full comparison awaits approval. Carry Terra low, Luna high,
+Sonnet high and DeepSeek Pro high alongside Flash without reasoning.
+Helium also swept. Keep it in reserve. Validate spending enforcement and
+preserve separate proposal and audit scores. No production promotion,
+graph admission or Combat execution. SL7 remains the comparison control.
 
 ### SL8 · Resolve a repeated name by its role
 
