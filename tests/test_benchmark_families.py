@@ -2165,3 +2165,40 @@ def test_b04_stalled_worker_never_releases(monkeypatch):
     interrupt.assert_called_once_with(process.pid, run.signal.SIGINT)
     assert process.join.call_args_list == [call(10), call(60)]
     process.terminate.assert_not_called()
+
+
+def test_b04_replay_inventory(tmp_path):
+    from evals.families import agency_score as score
+
+    path = tmp_path / "grade.json"
+    path.write_text("{}")
+    before = score.digest(tmp_path)
+    path.write_text("[]")
+    assert before != score.digest(tmp_path)
+    with pytest.raises(ValueError, match="inventory"):
+        score.replay(tmp_path)
+
+
+def test_b04_completed_study_replay():
+    import os
+    from pathlib import Path
+    from evals.families import agency_score as score
+
+    if not os.environ.get("OBS4"):
+        pytest.skip("requires private completed B04 study")
+    report = score.replay(Path(os.environ["OBS4"]))
+    assert report["coverage"] == {"pass": 1, "fail": 2, "unproven": 3, "unregistered": 90}
+    assert [r["status"] for r in report["rows"]] == [
+        "unproven", "fail", "unproven", "unproven", "pass", "pass", "fail"
+    ]
+    assert [r["drafts"] for r in report["rows"]] == [0, 0, 0, 0, 1, 1, 0]
+    assert report["usage"] == {
+        "jev-1.14.0": dict(calls=9, input_tokens=7910, output_tokens=1281),
+        "gpt-6-luna": dict(calls=7, input_tokens=6563, output_tokens=931),
+    }
+
+
+def test_b04_changed_original_vetoes_owner_pass():
+    from evals.families.agency_score import owner_status
+
+    assert owner_status(dict(owner=dict(status="pass"), original_unchanged=False)) == "fail"
