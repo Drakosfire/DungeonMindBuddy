@@ -53,9 +53,9 @@ def build(lab, arm):
     folder = lab / (arm + "-src")
     env = environment(folder)
     if arm in ARMS:
-        from evals.twm_slices import SIX_UI
+        from evals.twm_slices import SEVEN_UI
 
-        env["DMB_LOCAL_UI_DIGEST"] = SIX_UI
+        env["DMB_LOCAL_UI_DIGEST"] = SEVEN_UI[ARMS.index(arm)]
     with (lab / (arm + ".log")).open("x") as log:
         for app in ("pi-worker", "live-control-ui"):
             subprocess.run(
@@ -134,7 +134,7 @@ def invoke(lab, arm, mode):
 
 
 def plans(root, lab, *, baseline, candidate, harness):
-    from evals.twm_slices import BASE, SIX_REPORT
+    from evals.twm_slices import BASE, SEVEN_REPORT
     from evals.think_with_me.supplemental_run import PRODUCT, PRIOR
 
     if (baseline, candidate) != (PRIOR["revision"], PRODUCT["revision"]):
@@ -147,7 +147,7 @@ def plans(root, lab, *, baseline, candidate, harness):
         spec = {
             arm: json.loads((lab / arm / "release.json").read_bytes()) for arm in ARMS
         }
-        spec["evidence"] = SIX_REPORT
+        spec["evidence"] = SEVEN_REPORT
         with (lab / "pair.json").open("x") as out:
             json.dump(spec, out, sort_keys=True)
         (lab / "supplemental").mkdir(mode=0o700)

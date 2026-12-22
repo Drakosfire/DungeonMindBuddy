@@ -37,8 +37,8 @@ from . import (
 )
 from .reload_evidence import load
 
-STATIC = Path(__file__).with_name("slice-six-admission.md")
-FAMILIES = {"static": "buddy-pi-native-six","supplemental": "buddy-pi-composition-supplemental",
+STATIC = Path(__file__).with_name("slice-seven-admission.md")
+FAMILIES = {"static": "buddy-pi-optional-seven","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -62,16 +62,16 @@ LEGACY = dict(
     scheduler="c215ad13ec3afd25a847f45657784b8e6d1f966825fd4e9c2b69edc2b98019b9",
 )
 PRIOR = dict(
-    revision="9b47f646517c4a0d7d51e23a19e0df1e04693ff2",
-    apps="16991bedbc7a2ec3ab31124973392d29cc9faaf0",
-    src="e30b077ae9818c9c91a8305659ece57fb4db9994",
-    scheduler=LEGACY["scheduler"],
-)
-PRODUCT = dict(
     revision="66fdc2a74b6eae2561039824da913b2470e83674",
     apps="4ffcc99037e4f0097f0d76af9ff84c3f0973fb48",
     src="810f370984fa81edfece8b65ab328dd55c918f46",
     scheduler="3674cf2a402d6b29c9000e1619c4540578712d9bed10ca1679f314d0a674e87a",
+)
+PRODUCT = dict(
+    revision="d3408baead2326ab8c679ceef0c7877db7bf9fbd",
+    apps="a99ccba27cc2f2ceaae5ce7c490efb8cf8f674d3",
+    src="d5b05c34457b9fff30b1d7ac32d467e5f0d5f75d",
+    scheduler="ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5",
 )
 OPTIONS = dict(
     native_calls=True,

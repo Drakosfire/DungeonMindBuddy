@@ -21,8 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "b7722bbc2a06e26ebfb76bda4653864fcf78b963"
-EVALUATOR = "07a9e3de6b235ed6bcd65c49bdd940cfd25dc2d3"
+OM = "e02203a1ad33e9fd514bdb298edaface01073de7"
+EVALUATOR = "3d813589f9b778e506738e938d3db59596cd65b8"
 
 
 def clean():
@@ -38,7 +38,7 @@ def clean():
 
 def prepare(root):
     lab = root / "lab"
-    base, candidate = twm_slices.SLICE_SIX
+    base, candidate = twm_slices.SLICE_SEVEN
     pins = assembly.plans(
         SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
     )
