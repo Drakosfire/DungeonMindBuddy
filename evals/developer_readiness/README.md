@@ -36,3 +36,32 @@ lower-cost model. Keep expected answers and evaluator logic outside the
 candidate workspaces. Follow the
 [shared research preflight](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/README.md)
 for admission and provenance.
+
+### Navigation pilot v1
+
+[Navigation tasks](navigation-v1.json) cover World conversation admission, Plan
+editing, interrupted delivery, and handoff authority. The pilot exercises
+discovery only. Every task starts a fresh, ephemeral Codex session with a
+read-only checkout, no approvals, a pinned CLI version, and exact requested model and
+reasoning settings. The provider's execution model is unknown from these events. There are no product model calls or application starts.
+
+The launcher runs each arm only after admission to the shared research catalog.
+Use `python3 -m evals.developer_readiness.navigation --help` for arguments. Start
+with `--describe` to obtain the observed pins, then use `--check` for admission.
+Use a fresh, full checkout without working-tree changes or local data. Keep
+other candidate refs out of the control checkout. Place receipts outside it. Compare the same model and
+reasoning configuration across revisions. Run a separate pair for the
+lower-cost model, with the same tasks and judgment standard.
+
+The launcher records raw Codex events and stderr, elapsed seconds, input,
+cached input and output tokens, completed command count and the cited answer.
+Raw events can contain repository excerpts. Keep them in the private receipt
+directory and publish aggregate results. The separate evaluator follows the
+[fixed rubric](navigation-review-v1.md). Keep expected answers outside the trial
+checkout, review responses without the arm identity when feasible, and record
+incomplete arms and environment differences before drawing conclusions.
+
+The run receipt lists the planned case order. Agent failures get a failed case
+receipt, and later cases still run while the checkout stays pinned. A case
+missing from the results file was unattempted or interrupted before it could
+write its outcome.
