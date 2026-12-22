@@ -915,7 +915,18 @@ class PlanJevWriter:
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
             **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
             'tools': [], 'stream': self._reply_sink is not None,
+            **({'parallel_tool_calls': False, 'store': False} if self._pi_input_sha256 else {}),
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
+
+    async def _pi_answer(self, gate, transport, api_key, preview):
+        from generationengine.tool_turn import AnswerFormat, Message, ToolTurn, generate_tool_turn
+
+        turn = ToolTurn(model=self.model, instructions=self.instructions,
+            messages=tuple(Message(**m) for m in self.messages),
+            answer_format=AnswerFormat(name=self.output_format["name"], parameters=self.output_format["schema"]),
+            max_output_tokens=self.output_reserve or None, reasoning_effort=self.reasoning_effort, service_tier="fast")
+        return await generate_tool_turn(turn, gate=gate, transport=transport, api_key=api_key,
+            on_delta=preview.delta if preview else None)
 
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
@@ -1155,31 +1166,39 @@ class PlanJevWriter:
 
                 options["sdk_event_observer"] = preview = BuildAnswerObserver(self._reply_sink,
                     first_preview=lambda: self._note_timing("first_preview"))
-            provider = PlanWriterProvider(**options)
-            client = GenerationClient(text_providers={'openai':provider})
+            projected = self._pi_input_sha256 is not None
+            provider = client = None
+            if not projected:
+                provider = PlanWriterProvider(**options)
+                client = GenerationClient(text_providers={'openai':provider})
         started = perf_counter()
         stage = self.failure_stage = "generation"
         try:
             with sdk_preparation:
                 sdk_preparation.enter_context(measure("writer_sdk_preparation"))
-                request = TextRequest(provider='openai',model=self.model,
-                    user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
-                    temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
-                    json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
-                    # Passage review can take longer than the default writer deadline.
-                    deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
-                    max_conformance_retries=0,max_transport_retries=0)
-                if self._ready_sink is not None:
-                    self._ready_sink(None)
-                if self._reply_sink is None:
-                    result = await client.generate_structured(request)
+                if projected:
+                    if self._ready_sink is not None:
+                        self._ready_sink(None)
+                    result = await self._pi_answer(options["dispatch_gate"], transport, api_key, preview)
                 else:
-                    from .build_reply_writer import generate_build_reply
+                    request = TextRequest(provider='openai',model=self.model,
+                        user_prompt=json.dumps(self.messages,ensure_ascii=False),system_prompt=self.instructions,
+                        temperature=None,reasoning_effort=self.reasoning_effort,max_output_tokens=self.output_reserve or None,
+                        json_schema=self.output_format['schema'],schema_name=self.output_format['name'],
+                        # Passage review can take longer than the default writer deadline.
+                        deadline_ms=120_000 if self.output_format['name'] in VARIANT_PASSAGE_FORMATS else None,
+                        max_conformance_retries=0,max_transport_retries=0)
+                    if self._ready_sink is not None:
+                        self._ready_sink(None)
+                    if self._reply_sink is None:
+                        result = await client.generate_structured(request)
+                    else:
+                        from .build_reply_writer import generate_build_reply
 
-                    result = await generate_build_reply(client, request)
+                        result = await generate_build_reply(client, request)
             self._note_timing("sdk_result")
             self.observe(result.observation,status='ok')
-            if self.call is not None and provider.actual_response is not None:
+            if self.call is not None and provider is not None and provider.actual_response is not None:
                 self.call['response_service_tier'] = provider.actual_response.service_tier
             stage = 'draft'
             if not self.shared:
@@ -1187,7 +1206,15 @@ class PlanJevWriter:
                     self.capture_draft(provider.actual_response)
             stage = self.failure_stage = 'capture'
             with measure_storage("writer_reply_capture"):
-                reply = self.capture(result,provider.actual_response,provider)
+                if projected:
+                    if (not isinstance(result.output, str) or result.observation.response_model != self.model
+                            or not self.prepared or result.observation.provider_attempt_count != 1
+                            or result.observation.retry_count != 0 or result.observation.state.value != "completed"):
+                        raise _ReplyRejected("plan_writer_response_identity_mismatch", "Invalid Pi terminal")
+                    received, self.received_event = self.received_event, None
+                    reply = capture_native_reply(self.adapter, self.rules, self.prepared, received, result.output)
+                else:
+                    reply = self.capture(result,provider.actual_response,provider)
             self._note_timing("reply_captured")
             from application_state.agent_conversation import revision_output
             reassess = (self.shared and self.output_format["name"] == revision_output.FORMAT
@@ -1195,8 +1222,8 @@ class PlanJevWriter:
             if self.shared and not reassess:
                 with measure_storage("writer_draft_capture"):
                     from application_state.agent_conversation.native_execution import NativePlanActionV3
-                    self.capture_draft(provider.actual_response, selected_text=(reply.text
-                        if type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
+                    self.capture_draft(None if projected else provider.actual_response, selected_text=(reply.text
+                        if projected or type(self.adapter._broker_execution().policy.action) is NativePlanActionV3 else None))
             if self.call is not None:
                 with measure_storage("writer_usage_capture"):
                     self.call['duration_ms']=(perf_counter()-started)*1000
@@ -1204,7 +1231,7 @@ class PlanJevWriter:
                     self._usage_recorded = True
         except BaseException as exc:
             self._note_timing("failed")
-            response=provider.actual_response
+            response=None if projected else provider.actual_response
             if response is not None and getattr(response,'status',None)=='incomplete':
                 self.output_limit_exceeded = getattr(getattr(response,'incomplete_details',None),'reason',None)=='max_output_tokens'
             self.observe(getattr(exc,'observation',None),status='error')
@@ -1232,7 +1259,8 @@ class PlanJevWriter:
             finally:
                 try:
                     with measure("writer_client_close"):
-                        await client.aclose()
+                        if client is not None:
+                            await client.aclose()
                 except BaseException:
                     self._note_timing("failed")
                     self.adapter.context_capture.observe({"kind":"failure", "phase":"delivery",

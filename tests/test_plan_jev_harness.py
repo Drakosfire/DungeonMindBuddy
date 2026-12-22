@@ -1051,6 +1051,7 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
             packet = json.loads(wire.calls[-1].content)
             work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
             assert work["dialogue_reference"] == history
+            assert packet["tools"] == [] and packet["store"] is False
             assert question == {"user_question": message}
             assert "revision_offer" not in str(packet["text"]["format"])
             assert "Use conversation as evidence" in packet["instructions"]
@@ -1407,6 +1408,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
                         input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))
             if check_empty_frame:
+                assert packet["tools"] == [] and packet["parallel_tool_calls"] is False
+                assert packet["store"] is False and packet["text"]["format"]["strict"] is True
                 assert set(json.loads(packet["input"][2]["content"])) == {"user_question"}
             if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
                 if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
