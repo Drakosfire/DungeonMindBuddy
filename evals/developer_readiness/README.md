@@ -1,0 +1,38 @@
+# Developer Agent Readiness Benchmark
+
+The benchmark evaluates coding agents working on DungeonMindBuddy. Buddy's
+product-agent evaluations have their own runners and results.
+
+## Pre-change repository baseline
+
+The [inventory](baseline-inventory-v1.json) records Buddy at 17c6bcfa3896,
+before the first readiness PR. Reproduce it from any checkout that has that
+commit. The command uses Git objects and requires neither service startup nor a
+model call.
+
+```sh
+python3 evals/developer_readiness/snapshot.py 17c6bcfa389607e2e81efbd30d81e1bbb74010d5 \
+  | diff -u evals/developer_readiness/baseline-inventory-v1.json -
+```
+
+Pass a different commit to inventory a candidate. The JSON identifies its tree,
+counts tracked files, classifies plan paths by location, and records the root
+policy and dependency lock blobs. Counts measure tree contents. Use issues, PRs,
+and owning documents to determine whether a particular handoff remains active.
+
+The original checkout passed 241 curated documentation link checks and 20
+focused tests in an existing Python 3.13.12 environment. The checked boundaries
+were Scope-B recap fixtures, canvas paths, and external PR review parsing. These
+observations establish the pre-change repository inventory and focused
+verification control. Fresh-agent effectiveness and clean-room startup require
+separate paired trials.
+
+## Comparative trials
+
+Pin both repository revisions, task inputs, independent scoring and the
+executing agent settings before running a comparison. Use equivalent tool
+access, fresh sessions, and the same configuration on both sides. Include a
+lower-cost model. Keep expected answers and evaluator logic outside the
+candidate workspaces. Follow the
+[shared research preflight](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/README.md)
+for admission and provenance.

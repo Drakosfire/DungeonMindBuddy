@@ -5,6 +5,9 @@ then [AGENTS.md](../../AGENTS.md) and the current assignment for the applicable
 verification standard, scope and isolation. This guide routes you to tools; it
 does not replace that policy or make every listed test necessary for every edit.
 
+For repository-level measurements, use the [Developer Agent Readiness Benchmark](../../evals/developer_readiness/README.md).
+Its Git inventory can compare exact revisions without starting Buddy.
+
 ## Find the owning boundary
 
 Use the [documentation map](../README.md) to find the relevant domain guide,

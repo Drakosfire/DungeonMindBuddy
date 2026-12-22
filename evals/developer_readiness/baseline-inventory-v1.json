@@ -1,0 +1,23 @@
+{
+  "counts": {
+    "archived_plan_files": 196,
+    "cursor_files": 44,
+    "cursor_rules": 23,
+    "markdown_documents": 3788,
+    "top_level_handoffs": 1913,
+    "tracked_files": 10763
+  },
+  "lockfiles": {
+    "apps/live-control-ui/package-lock.json": "61531af4f881f6adf66e291bebaa752341d96918",
+    "apps/pi-worker/package-lock.json": "84e62983fbacc4cb5351a82d616e13cf23fa6d8f",
+    "uv.lock": "59d7489fbfb1cf2384a7c205bb51291fb46f929e"
+  },
+  "revision": "17c6bcfa389607e2e81efbd30d81e1bbb74010d5",
+  "root_agent_policy": {
+    "blob": "36cb7833d8271168fa09e27db285bcab38ecf676",
+    "bytes": 14445,
+    "lines": 157
+  },
+  "schema": "dmb_developer_readiness_inventory_v1",
+  "tree": "bc4b3073464db7669572a5f9b46a77952369e545"
+}
