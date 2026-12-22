@@ -9,6 +9,15 @@ should survive a change of view, a level comparison or a question to Buddy.
 
 Buddy owns this workstream. Players is the first consumer. The delivery record below separates hosted acceptance, local fixture checks and research limits.
 
+## SL11 · Reconstruct casting sources offline
+
+Use Mira and Sleep to distinguish list eligibility, book membership,
+class preparation and a separate always-prepared feat grant. Reuse
+[SL10 source bindings](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL10-results.md).
+Require both source-specific DCs, independent rejection of invalid
+preparation and abstention on lost evidence. No new inference, named
+spell exceptions, live sheet edits, resource spending or promotion.
+
 ## Delivery evidence
 
 2026-12-18 · The linked activation logs and individual PR threads retain image identities, exact-head reviews, checks and retries.
