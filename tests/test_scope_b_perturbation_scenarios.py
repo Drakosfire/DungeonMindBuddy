@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import textwrap
 from pathlib import Path
@@ -14,11 +15,13 @@ from evals.session_recap_ingest_vertical_slice.scope_b_grader import (
     collect_scope_b_recap_ingest_violations,
 )
 from evals.session_recap_ingest_vertical_slice.step1_recap_ingest_run import (
+    build_recap_ingest_user_message,
     load_scope_b_scenario,
 )
 from src.agent.planner import PlanningTurnDetail
 from src.agent.recap_context import RecapContext, resolve_recap_context
 from tests.test_recap_write_output_schema import _valid_payload
+
 
 _SCENARIO_DIR = (
     Path(__file__).resolve().parents[1]
@@ -29,6 +32,13 @@ _SCENARIO_DIR = (
 _CAMPAIGN_HUB = "Longmont Campaign/Campaign 2"
 _CAMPAIGN_ID = "longmont-c2"
 _TARGET_RECAP_PATH = f"{_CAMPAIGN_HUB}/Session Recaps/Session 20 - Recap.md"
+
+
+def test_scope_b_recap_prompt_matches_pinned_baseline() -> None:
+    prompt = build_recap_ingest_user_message("synthetic notes", raw_notes_corpus_rel="raw.md")
+    assert hashlib.sha256(prompt.encode()).hexdigest() == (
+        "66f649479a5c40ec39ec4d65b1f82a5c95f983bd38c1dd1474d34599d7ef2727"
+    )
 
 
 def _scenario_paths() -> list[Path]:

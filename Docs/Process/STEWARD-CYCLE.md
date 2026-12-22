@@ -3,8 +3,7 @@
 **Status:** ACTIVE PROCESS REFERENCE
 **Use for:** a person or agent explicitly assigned design or review responsibility for one bounded capability.
 **Foundational law:** [`AGENTS.md`](../../AGENTS.md)
-**External PR mechanics:** [`.cursor/skills/external-agent-pr-loop/SKILL.md`](../../.cursor/skills/external-agent-pr-loop/SKILL.md)
-**Slice template:** [`.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md`](../../.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md)
+**Historical example:** [external-agent handoff template](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md)
 
 Responsibilities derive from the bounded assignment, not a standing Steward role. This wording grants no additional merge, runtime, provider, or model authority. This document covers **assignment judgment**: what to read, how to decompose work, when parallel lanes are safe, what belongs in one handoff, how to make it durable, how to activate/dispatch it, what PR topology is authorized, how to review findings, and when the next slice may be dispatched.
 
@@ -70,8 +69,6 @@ authorized PR topology: <serial / stacked / parallel-independent>
 ```
 
 If repository authorities disagree with each other or `main`, or the observed open-PR shape does not match an explicit handoff-owned topology decision, repair that contradiction before choosing the next dependent slice.
-
-Detailed re-anchor discipline lives in `.cursor/rules/anchor.mdc`.
 
 ## 2. Decompose candidate capabilities
 
@@ -223,7 +220,7 @@ If the mission/invariant/contract itself is unresolved, split, reconnaissance, o
 
 ## 5. Write and pin the HANDOFF
 
-The handoff is a **slice payload**, not a tutorial. Use the canonical template for work that needs it. An existing durable pinned assignment or a short pinned brief is enough for routine, explicitly authorized, single-PR work when it records the outcome, invariant, write ownership, any real start prerequisite, and how the result will be verified. Serial is the default; call out stacked or parallel work explicitly. Do not require a separate handoff PR.
+The handoff is a **slice payload**, not a tutorial. Use the historical example above for format when helpful. An existing durable pinned assignment or a short pinned brief is enough for routine, explicitly authorized, single-PR work when it records the outcome, invariant, write ownership, any real start prerequisite, and how the result will be verified. Serial is the default; call out stacked or parallel work explicitly. Do not require a separate handoff PR.
 
 The designer explicitly named in the bounded assignment owns the handoff until its exact content is durably addressable on a pinned ref. The handoff may be on `main`, a branch, a PR, or another durable repository location. The default sequence is:
 

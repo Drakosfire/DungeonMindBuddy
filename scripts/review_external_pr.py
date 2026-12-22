@@ -3,8 +3,7 @@
 manual `gh + git + sed` dance the parent agent runs against every PR
 opened by an external (Codex-style) worker.
 
-Subcommands map onto `.cursor/rules/external-agent-pr-loop.mdc` § 2
-("PR review — gates before reading the diff"):
+Use the subcommand help for arguments and verification options:
 
     fetch   — Produce a single structured pre-review summary combining PR
               metadata, the file-level diff, and (when ``--handoff`` is
@@ -56,8 +55,7 @@ Design constraints:
   printed JSON to stdout so agents can pipe into ``jq`` or read it
   back with ``json.load``.
 
-See ``.cursor/rules/external-agent-pr-loop.mdc`` § "Reviewer scripts
-(token-efficient)" for end-to-end usage patterns.
+Repository review and merge authority is documented in AGENTS.md.
 """
 
 from __future__ import annotations
@@ -205,11 +203,8 @@ class HandoffSections:
 def parse_handoff(path: Path) -> HandoffSections:
     """Parse a ``HANDOFF-*.md`` file into a flat dict keyed by ``§N``.
 
-    The parser is intentionally heuristic — it matches the structure
-    documented in `.cursor/rules/external-agent-pr-loop.mdc` § 1 and
-    will silently skip any handoff that uses a different section
-    layout. Callers should treat empty sections as "not parsed" and
-    fall back to manual review.
+    The parser expects numbered headings in the historical handoff format.
+    Callers should treat empty sections as unparsed and review them manually.
     """
     raw = path.read_text(encoding="utf-8")
     matches = list(_SECTION_RE.finditer(raw))

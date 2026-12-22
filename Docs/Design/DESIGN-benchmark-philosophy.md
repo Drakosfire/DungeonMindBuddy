@@ -169,7 +169,7 @@ Why it matters: This is the closest test to the actual user experience. A GM ask
 
 ### Tier 4: Corpus Coverage (no separate runner — diagnosed from Tier 3 failures)
 
-Not a formal benchmark suite. Instead, when Tier 3 questions fail with `fail_incomplete` and zero `stale_hits`, the failure is diagnosed as a data gap — the rubric expects facts that were never ingested. The `corpus-gap-auditor` subagent (`.cursor/agents/corpus-gap-auditor.md`) automates the trace: search corpus for missing tokens, identify which documents need ingesting, ingest them, and re-run.
+Not a formal benchmark suite. Instead, when Tier 3 questions fail with `fail_incomplete` and zero `stale_hits`, the failure is diagnosed as a data gap — the rubric expects facts that were never ingested. Trace the gap to missing corpus material before ingesting and re-running. The [historical corpus gap audit procedure](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/agents/corpus-gap-auditor.md) records the original workflow.
 
 Why it matters: Distinguishing "the pipeline is broken" from "the data isn't there" prevents wasted debugging effort. Early benchmark iterations conflated these two failure modes.
 

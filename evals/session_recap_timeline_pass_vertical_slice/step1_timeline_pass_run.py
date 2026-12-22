@@ -8,7 +8,7 @@ The planner's writer surface is bound in **autonomous (one-phase) mode**: a sing
 ``append_timeline_row`` model call commits, with the dispatcher running a hidden
 preview→commit loopback that preserves the writer's allowlist / payload validators /
 ``file_state_token`` CAS. Operator-driven flows (e.g. ``recap-write``) keep the legacy
-two-phase surface; see ``.cursor/rules/corpus-two-phase-commit.mdc``.
+two-phase surface described in the Scope-B recap ingest benchmark.
 
 Run (from repo root)::
 

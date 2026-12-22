@@ -1,9 +1,9 @@
 # Citation-Grounded Corpus Architecture
 
 **Date created:** 2026-04-23
-**Status:** Partially implemented. `SourceAnchor` now ships on `evidence_units` and propagates to `facts` during ingestion; remaining scope covers `event_records`, render-surface citations, and stale-anchor linting. Captures decisions reached in the [Canonicalize benchmark deflation antipattern](9406c41d-809c-45e3-b485-6b3d9a017076) discussion thread.
+**Status:** Partially implemented. `SourceAnchor` now ships on `evidence_units` and propagates to `facts` during ingestion; remaining scope covers `event_records`, render-surface citations, and stale-anchor linting. Captures decisions reached in the discussion “Canonicalize benchmark deflation antipattern” (9406c41d-809c-45e3-b485-6b3d9a017076).
 **Scope:** End-to-end change to how the corpus, fact store, and benchmarks treat provenance. Affects ingestion (`src/ingestion/`), the fact store (`src/store.py`), every recap-derived render artifact (timeline.md, dossier prose, hub paragraphs), and the Stage A / Stage B benchmark surfaces.
-**Replaces / supersedes:** No prior doc. The design's load-bearing antipattern is canonicalized in `.cursor/rules/gold-realignment-vs-deflation.mdc`; the build-time contract intuition is in `.cursor/rules/verify-before-debug.mdc`.
+**Replaces / supersedes:** No prior doc. Related prior decisions appear in the [historical benchmark deflation rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/gold-realignment-vs-deflation.mdc) and the [historical verification rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/verify-before-debug.mdc).
 
 ---
 
@@ -224,8 +224,8 @@ The capture-layer benchmark gold rewrite, render-layer gate split, and Stage A /
 
 ## 12. References
 
-- `.cursor/rules/gold-realignment-vs-deflation.mdc` — the antipattern this design defeats structurally
-- `.cursor/rules/verify-before-debug.mdc` — the build-time contract intuition
+- [historical benchmark deflation rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/gold-realignment-vs-deflation.mdc) — the antipattern this design defeats structurally
+- [historical verification rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/verify-before-debug.mdc) — the build-time contract intuition
 - `Docs/Plans/EXPERIMENT-Session-Recap-Timeline-Pass-Benchmark.md` — current Stage A / Stage B benchmark whose TP1 grader is the case study driving this design
 - `Docs/Plans/GUARDRAILS-Sentence-Grounded-Ingestion-Vision.md` — operational checklist that keeps canonical-vs-derived boundaries and stage contracts enforced in day-to-day changes
 - `Docs/Plans/EXPERIMENT-Sentence-Routing-Retrieval-Falsification.md` — falsification suite plan (Stage A deterministic capture → Stage B hub routing → Stage D scoped retrieval fit; see `PLAN-Sentence-Routing-Stages-B-through-D.md` §3 for explicit harness / artifact names)

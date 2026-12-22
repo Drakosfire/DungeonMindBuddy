@@ -314,4 +314,4 @@ These need explicit product/design decisions before broad migration:
 - `Docs/CONVENTION-PC-Hub.md`
 - `Docs/CONVENTION-Location-Hub.md`
 - `Docs/Learnings/LEARNINGS-Corpus-Layout-For-LLM-Grounding.md`
-- `.cursor/rules/corpus-layout-conventions.mdc`
+- [historical corpus layout rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/corpus-layout-conventions.mdc)

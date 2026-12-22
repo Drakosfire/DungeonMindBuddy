@@ -109,7 +109,7 @@ from bootstrap_env import load_dungeonmindbuddy_dotenv  # noqa: E402
 
 _SLICE_DIR = Path(__file__).resolve().parent
 _GOLD_SCENARIO = _SLICE_DIR / "gold" / "scope_b_session_20.json"
-_SKILL_PATH = Path(_REPO_ROOT) / ".cursor/skills/recap-write/SKILL.md"
+_SKILL_PATH = _SLICE_DIR / "fixtures" / "recap_write_skill.md"
 _ALLOW_WRITES_ENV = "DUNGEONMIND_PLANNER_ALLOW_WRITES"
 
 
@@ -130,12 +130,7 @@ def _strip_markdown_frontmatter(text: str) -> str:
 
 
 def load_skill_markdown_for_prompt(*, max_chars: int = 24_000) -> str:
-    """Load SKILL.md body (no YAML frontmatter) for inclusion in the user message."""
-    if not _SKILL_PATH.is_file():
-        return (
-            "(Skill file not found at `.cursor/skills/recap-write/SKILL.md`; "
-            "use the recap-write skill from the repo.)\n"
-        )
+    """Load the pinned recap-write fixture body for inclusion in the user message."""
     body = _strip_markdown_frontmatter(_SKILL_PATH.read_text(encoding="utf-8")).strip()
     if len(body) > max_chars:
         body = body[:max_chars] + "\n\n…(skill excerpt truncated for prompt size)…\n"
