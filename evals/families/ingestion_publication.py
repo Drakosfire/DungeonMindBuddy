@@ -167,16 +167,23 @@ def collect(root, row, record):
             return report
     data = publication.load_reviewable_extraction_data(root, op["run_id"])
     artifact = data.source_artifact
+    verify_revision(source, artifact)
     require(
         data.run.run_id == op["run_id"]
-        and artifact.workspace_document_id == doc
         and artifact.world_id == WORLD
         and artifact.campaign_id == row["campaign"]
         and artifact.content_sha256 == row["digest"]
         and data.source_bytes == row["text"].encode(),
         "B08 extraction source drift",
     )
+    usage = data.run.components["pass_telemetry"]
+    raw_usage = publication.get_component_bytes(
+        run_id=data.run.run_id, kind=usage.kind, content_sha256=usage.sha256
+    )
+    require(sha256(raw_usage).hexdigest() == usage.sha256, "B08 usage digest")
     report["extraction"] = dict(
+        revision=artifact.workspace_document_revision,
+        usage=json.loads(raw_usage),
         run=data.run.run_id,
         campaign=data.run.campaign_id,
         session=data.run.session_id,
@@ -256,3 +263,11 @@ def collect(root, row, record):
         status = classify(source, packet, report["assertions"], report["evidence"])
         report["candidates"].append(dict(journal=packet, support=status))
     return report
+
+
+def verify_revision(source, artifact):
+    require(
+        artifact.workspace_document_id == source["document"]
+        and artifact.workspace_document_revision == source["revision"],
+        "B08 extraction revision",
+    )
