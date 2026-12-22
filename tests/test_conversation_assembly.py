@@ -119,3 +119,18 @@ def test_cache_verifies_all_bytes(tmp_path, monkeypatch):
     assert result.parent == target and (result / "index.html").read_text() == "original"
     (source / "unknown").write_text("extra")
     assert ui.cached_bundle(target, gate) is None
+
+
+def test_report_rejects_other_family(tmp_path, monkeypatch):
+    from evals.conversation_first import full_report as r
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    monkeypatch.setattr(r.admission, "policy", lambda: None)
+    immutable_save(tmp_path, "pair", dict(evidence=paired.FULL_REPORT))
+    immutable_save(
+        tmp_path / "control/run",
+        "verified",
+        dict(frozen=dict(evidence=paired.FULL_REPORT)),
+    )
+    with pytest.raises(ValueError, match="Wrong paired"):
+        r.receipt(tmp_path, "control")
