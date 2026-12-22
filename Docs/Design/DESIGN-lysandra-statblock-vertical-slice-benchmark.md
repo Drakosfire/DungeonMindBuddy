@@ -309,11 +309,11 @@ When corpus text changes, **gates fail until gold is updated** — intentional (
 - Agent loop: `src/agent/planner.py` (`run_planning_turn_detailed`, `make_tool_dispatcher`, `_planner_tools_responses`).
 - Intent + skill routing: `src/agent/skill_pipeline.py`, `src/npc_statblock_pipeline/canonical_intent.py`.
 - Corpus path tools: `src/agent/corpus_path_tools.py`.
-- NPC power-increase skill (human/IDE): `.cursor/skills/npc-power-increase/SKILL.md`.
+- [historical NPC power-increase protocol](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/npc-power-increase/SKILL.md).
 - Flow doc: `Docs/Plans/FLOW-npc-power-skill-pipeline.md`.
 - Naming conventions: `Docs/Plans/NAMING-benchmark-vs-runtime.md`.
-- Corpus layout rules: `.cursor/rules/corpus-layout-conventions.mdc`.
-- LLM context discovery rules: `.cursor/rules/llm-context-discovery.mdc`.
+- [historical corpus layout rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/corpus-layout-conventions.mdc).
+- [historical context discovery rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/llm-context-discovery.mdc).
 - Stepped eval pattern: `evals/planner_slice/live_eval.py`.
 - Gate completion signpost: `evals/lysandra_vertical_slice/GATES.md`.
 

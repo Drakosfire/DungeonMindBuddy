@@ -76,7 +76,7 @@ The live packet catalog does not yet include a combat module. `apps/live-control
 
 `Docs/Guides/FLOW-npc-power-skill-pipeline.md` defines the intended handoff shape: user text → intent → skill → research → attach → prose → combine. Its gap is the typed handoff object from planner/corpus context into generator/review/store.
 
-`.cursor/skills/npc-power-increase/SKILL.md` is also explicit: research first, attach the canonical statblock with `load_context_markdown`, then produce prose. Generation is not part of that skill unless explicitly requested. Do not bypass this grounding step when integrating generation.
+The [historical NPC power-increase protocol](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/npc-power-increase/SKILL.md) recorded the same grounding sequence: research first, attach the canonical statblock with `load_context_markdown`, then produce prose. Generation is not part of that skill unless explicitly requested. Do not bypass this grounding step when integrating generation.
 
 ### 2.7 Writer safety boundary
 
