@@ -212,6 +212,8 @@ consumer is Sleep. Other spells still require manual cost reconciliation.
 
 ## Semantic character interpretation
 
+[H4 action construction](https://github.com/Drakosfire/RulesIngestion/blob/e2030ce576bcbc5cede760852cc34b2e28d20ef4/evals/semantic_lifting/srd_effects/action_factory/README.md) distinguished Mira’s two grants and available payments offline. Keep each accepted occurrence bound to its edition, grant, pool and current revision. Ephanna’s PHB Archfey grant remains outside the SRD proof. Preserve the existing live provider.
+
 Players owns accepted sheet facts, corrections, resource identity and
 the binding between each grant and its casting choices. Retain incomplete
 choices and distinct source occurrences. Never use a label match to grant
