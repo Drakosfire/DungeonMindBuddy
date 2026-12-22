@@ -127,3 +127,13 @@ session and sheet outcomes separate from successful records. No unavailable
 record supplies a read ID, citation or support. This applies only at an
 empty remaining offer. Normal success and review still require actual
 evidence. Changed access is a denial, never a stale-page fallback.
+
+### World transcript delivery
+
+World conversation renders the same reply Markdown while streaming, while
+citation controls load and from saved history. The host attaches verified
+citation controls to the saved segments. It must preserve the author's
+qualifications, including a final uncited limitation. Rendering may style
+the text but cannot delete an answer segment. Navigation changes the next
+Send's origin only. No display transition calls the model or saves a
+second answer.
