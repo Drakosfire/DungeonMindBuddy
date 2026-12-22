@@ -1122,7 +1122,7 @@ def test_b03_single_packet_scores_only_its_question(monkeypatch, tmp_path):
         assert score["missing"] == ([] if covered else [key])
 
 
-def test_b03_wire_budget_and_sink():
+def test_b03_wire_budget_and_sink(tmp_path, monkeypatch):
     import json
     from evals.families import retrieval_wire as w
     from apps.live_control_server.services import pi_evidence_review as review
@@ -1176,6 +1176,48 @@ def test_b03_wire_budget_and_sink():
 
     full = [row(i) for i in range(24)] + [structured(24), structured(25)]
     assert w.check(full) == w.LIMITS
+    import asyncio
+    import httpx
+    from types import SimpleNamespace
+
+    seen = []
+
+    async def fake(_, request):
+        seen.append(str(request.url))
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake)
+    monkeypatch.setattr(review.EvidenceReview, "admit", lambda self, prepared: None)
+
+    async def attempt(mode):
+        wire = w.PacketWire(tmp_path / mode)
+        with wire.guard(), wire.send():
+            async with httpx.AsyncClient(trust_env=False) as client:
+                await client.post(jev, content=bytes.fromhex(full[0]["body_hex"]))
+                payload = bytes.fromhex(full[-1]["body_hex"])
+                state = json.loads(json.loads(payload)["input"][0]["content"])
+                if mode != "missing":
+                    review.EvidenceReview.admit(
+                        SimpleNamespace(state=state),
+                        SimpleNamespace(body=payload, attempt_id="fixture"),
+                    )
+                await client.post(
+                    luna,
+                    content=payload
+                    if mode != "changed"
+                    else bytes.fromhex(full[-2]["body_hex"]),
+                )
+                if mode == "reused":
+                    await client.post(luna, content=payload)
+
+    asyncio.run(attempt("valid"))
+    assert seen == [jev, luna]
+    for mode in ("missing", "changed", "reused"):
+        seen.clear()
+        with pytest.raises(ValueError, match="Unexpected B03"):
+            asyncio.run(attempt(mode))
+        assert seen == ([jev, luna] if mode == "reused" else [jev])
+
     data = json.loads(bytes.fromhex(full[-1]["body_hex"]))
     data["input"][0]["content"] = "Write the answer"
     with pytest.raises(ValueError):
