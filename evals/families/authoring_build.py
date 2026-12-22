@@ -262,6 +262,9 @@ def audit(root, position, choice):
     final = lab._document(load(directory, "post-review"), WORLD, work)
     if target is None:
         require(
+            not (path / "block-commands.json").exists(), "Commands without suggestion"
+        )
+        require(
             opening == data == {"unavailable": "no_suggestion"},
             "Unexpected Build review",
         )

@@ -245,6 +245,7 @@ def checks(data, changes, initial, final):
         preview_matched=data["applied"]["content"] == expected,
         revision=final["object_revision"] == initial["object_revision"] + 1
         and final["revision_n"] == initial["revision_n"] + 1
+        and final["work_revision_id"] != initial["work_revision_id"]
         and final["content_sha256"] != initial["content_sha256"]
         and not final["has_divergent_working_copy"],
         saved=commands
@@ -305,6 +306,9 @@ def audit(root, position, choice):
         return dict(reason=reason, changes=changes, unchanged=initial == final)
 
     if target is None:
+        require(
+            not (path / "block-commands.json").exists(), "Commands without suggestion"
+        )
         require(data == {"unavailable": "no_suggestion"}, "Unexpected Adventure review")
         return missed("no_suggestion")
     require(

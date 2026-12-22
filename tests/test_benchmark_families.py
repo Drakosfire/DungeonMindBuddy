@@ -2793,3 +2793,17 @@ def test_b05_adventure_controlled_receipts(choice, monkeypatch):
                     altered[phase]["review"]["body"]["review"]["applications"][0][field] = "other"
                 assert not plan.checks(altered, verdict["changes"], turn.load(directory,"initial"),
                                        turn.load(directory,"post-review"))["saved"]
+            initial = turn.load(directory, "initial")
+            original_id = initial["work_revision_id"]
+            reused = deepcopy(record)
+            for phase in ("after", "final"):
+                reused[phase]["page"]["body"]["work_revision_id"] = original_id
+                receipt = reused[phase]["review"]["body"]["review"]["applications"][0]
+                receipt["saved_work_revision_id"] = original_id
+            assert not plan.checks(reused, verdict["changes"], initial, reused["final"]["page"]["body"])["revision"]
+        with monkeypatch.context() as patch:
+            patch.setattr(plan, "target_for", lambda *args: None)
+            patch.setattr(plan, "load", lambda folder, name: {"unavailable":"no_suggestion"}
+                          if name in {"opening","confirmation"} else turn.load(folder, name))
+            with pytest.raises(ValueError, match="Commands without suggestion"):
+                plan.audit(root, position, choice)
