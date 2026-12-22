@@ -97,3 +97,16 @@ def test_invalid(tmp_path, releases, mode):
     }[mode]
     with pytest.raises(ValueError):
         prepare(repo, tmp_path / "lab", a, b, harness)
+
+
+def test_ignore_git_overrides(tmp_path, releases, monkeypatch):
+    repo, left, right, harness = releases
+    git(repo, "add", "apps/file")
+    source = repo / ".git" / "index"
+    original = source.read_bytes()
+    monkeypatch.setenv("GIT_INDEX_FILE", str(source))
+    monkeypatch.setenv("GIT_DIR", str(repo / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
+    prepare(repo, tmp_path / "lab", left, right, harness)
+    assert source.read_bytes() == original
+    assert (repo / "apps/file").read_text() == "uncommitted"

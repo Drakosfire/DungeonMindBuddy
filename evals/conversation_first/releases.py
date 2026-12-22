@@ -8,8 +8,15 @@ import subprocess
 
 
 def git(root, *args, **kwargs):
+    # Git hooks and wrappers may redirect even a command with an explicit cwd.
+    env = kwargs.pop("env", os.environ)
+    clean = {
+        k: v
+        for k, v in env.items()
+        if not k.startswith("GIT_") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))
+    }
     return subprocess.check_output(
-        ["git", *args], cwd=root, text=True, **kwargs
+        ["git", *args], cwd=root, env=clean, text=True, **kwargs
     ).strip()
 
 
