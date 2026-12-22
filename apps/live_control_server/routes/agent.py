@@ -2715,6 +2715,9 @@ def _execute_turn_in_session(body: AgentTurnRequest, request: Request) -> dict[s
             raise
         trace.complete_phase(auth_span)
 
+        from apps.live_control_server.services.world_experiment import bind
+        bind(request.app, principal, body, trace)
+
         from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
         prefer_saved_turn = any(

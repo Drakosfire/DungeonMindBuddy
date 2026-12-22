@@ -785,6 +785,8 @@ class PlanJevWriter:
                                              and receipt.work_context.surface_id == 'build'),
                 build_source_status=(type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
+            from .world_experiment import writer_prompt
+            prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
             self.instructions = prompt.instructions
             self.prompt_components = prompt.manifest()  # Host-only inspectability.
         else:
@@ -894,6 +896,9 @@ class PlanJevWriter:
         self._initialize_dispatch(adapter)
 
     def _initialize_dispatch(self, adapter):
+        if self.prompt_components is None:
+            from .world_experiment import writer_prompt
+            writer_prompt(getattr(adapter, "trace", None), None)
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
         self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False
