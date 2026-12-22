@@ -15,7 +15,9 @@ Delivery plan · December 21, 2026 · Signed-in World conversation across Buddy
 
 ## Delivery scope
 
-**Current checkpoint · 21 December 2026.** [Slice 5 shipped to main](../../evals/think_with_me/pi-composition-2026-12-21.md) at `9b47f646517`. The Slice 4 control failed to reload Adventure after B06. Both paired receipts failed after 10 of 40 Sends. All 59 supplemental Sends completed. A [separate diagnostic](../../evals/think_with_me/pi-composition-diagnostic-2026-12-21.md) completed the remaining 30 Sends once. Both ten-turn arcs survived reload. Slice 4 passed 6/10 and Slice 5 passed 8/10. Both missed the GM design choice and misclassified a suggestion in the recap. Recall rose from 30/52 to 33/52, with one fabricated roster member. Attribution stayed at 1/4. **Promotion remains on hold.** Production is unchanged.
+**Next delivery · [Slice 6](#6-give-pi-control-of-reasoning-and-continuation).** Give the reasoning model control of evidence requests and continuation inside Pi. CONVERSATION ships the shared runtime to main. THINK WITH ME owns all 99 post-merge Sends against Slice 5. [Slice 7](#7-qualify-the-integrated-runtime-and-verify-production) owns qualification and production verification.
+
+**Slice 5 checkpoint · 21 December 2026.** [Slice 5 shipped to main](../../evals/think_with_me/pi-composition-2026-12-21.md) at `9b47f646517`. The Slice 4 control failed to reload Adventure after B06. Both paired receipts failed after 10 of 40 Sends. All 59 supplemental Sends completed. A [separate diagnostic](../../evals/think_with_me/pi-composition-diagnostic-2026-12-21.md) completed the remaining 30 Sends once. Both ten-turn arcs survived reload. Slice 4 passed 6/10 and Slice 5 passed 8/10. Both missed the GM design choice and misclassified a suggestion in the recap. Recall rose from 30/52 to 33/52, with one fabricated roster member. Attribution stayed at 1/4. **Promotion remains on hold.** Production is unchanged.
 
 **First milestone passed in production on 20 December 2026.** [#8115](https://github.com/Drakosfire/DungeonMindBuddy/pull/8115) merged into main. [#8168](https://github.com/Drakosfire/DungeonMindBuddy/pull/8168) carried the same app and readers into production at `0954445e252` through the [App 0293 deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518). One signed-in conversation continued from Build through an in-flight switch to Adventure, a correction, active play, a Build reload and document-free Home. A phone-width follow-up also succeeded. All six replies were saved once and restored in order. See the [production report](../Reports/REPORT-conversation-first-production.md) for the transcript, checks and limits.
 
@@ -29,7 +31,7 @@ Every PR must advance the shared conversation, its verification or its productio
 
 Follow the [Pi runtime decision](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction), [Jev-first contract](../Design/DESIGN-jev-first-pi.md#cutover-boundary) and [context compilation decision](../Design/DECISION-agent-context-compilation.md). Use the [pinned Agent Core worker](../../apps/pi-worker/package.json) and extend Buddy’s existing [runtime port](../../apps/live_control_server/services/agent_runtime.py). Keep SDK types inside the adapter.
 
-**The gap on `ac472ca14be`.** The shared dock shipped. Execution is still divided. The [Plan harness](../../apps/live_control_server/services/plan_jev_harness.py) can resolve the opening and dispatch a capability before entering Pi. The [Python bridge](../../apps/live_control_server/services/pi_world_loop.py) can also decide before starting the worker and choose the next phase inside its own loop. The [worker](../../apps/pi-worker/main.ts) reports a dialogue digest, while the [writer](../../apps/live_control_server/services/plan_jev_writer.py) builds a separate provider request with an empty tool list. A successful worker invocation alone establishes neither execution ownership nor what the writer saw.
+**Historical baseline on `ac472ca14be`.** The shared dock shipped. Execution is still divided. The [Plan harness](../../apps/live_control_server/services/plan_jev_harness.py) can resolve the opening and dispatch a capability before entering Pi. The [Python bridge](../../apps/live_control_server/services/pi_world_loop.py) can also decide before starting the worker and choose the next phase inside its own loop. The [worker](../../apps/pi-worker/main.ts) reports a dialogue digest, while the [writer](../../apps/live_control_server/services/plan_jev_writer.py) builds a separate provider request with an empty tool list. A successful worker invocation alone establishes neither execution ownership nor what the writer saw.
 
 | Owner | Contract after migration |
 |---|---|
@@ -206,7 +208,60 @@ Verify the reviewed release on main. Coordinate immutable pins, deltas, build id
 
 **Check in here.** The [measurement report](../../evals/think_with_me/pi-composition-2026-12-21.md) accounts for all 99 positions. The [diagnostic](../../evals/think_with_me/pi-composition-diagnostic-2026-12-21.md) verified all 18 prior speaker positions at turn ten on each arm. Slice 5 reduced instruction words by 52% across 14 common positions. Preserve the original failed receipts. The diagnostic supplies no qualification credit. Do not restart the pair.
 
-### 6. Qualify the integrated runtime and verify production
+### 6. Give Pi control of reasoning and continuation
+
+#### Goal
+
+Ship Slice 6 of Conversation First to Buddy main. Replace the scripted semantic stages with one Pi Agent Core loop in which the reasoning model can answer directly, request authorized evidence, reconsider after each observation, clarify or finish. Keep Jev first for structured choices and Buddy responsible for authority, context limits, budgets, GenerationEngine, effects and recovery. Delete displaced routes. Prove the direct path, observation-driven continuation, cross-surface continuity, evidence attribution, safe actions and recovery with deterministic tests and provider traces. After verifying the merged revision, hand THINK WITH ME the exact candidate and Slice 5 control, coordinate one fresh 99-Send benchmark, and check in with the verified report, regressions, performance, remaining gaps and release verdict. Keep production and sealed evaluation out of scope.
+
+#### Why this is the next slice
+
+[Slice 5](../../evals/think_with_me/pi-composition-diagnostic-2026-12-21.md) cut instruction words by 52% on 14 common positions. Both tenth-turn writers received all 18 prior messages. Buddy still treated its own suggestion as established and lost a GM constraint. [Recall](../../evals/think_with_me/pi-composition-2026-12-21.md) reached 33/52, reuse 0/10 and attribution 1/4. In a later [timing measurement](https://github.com/Drakosfire/DungeonMindBuddy/blob/6c5ad6e2244f0282b24cccdd6998500ab9e1a6a5/evals/think_with_me/automation-static-result.md) both releases scored 14/20. Keep these observations separate. They establish failure modes and leave the cause open.
+
+At [the Slice 5 worker](https://github.com/Drakosfire/DungeonMindBuddy/blob/9b47f646517c/apps/pi-worker/main.ts#L455-L646), one loop already runs. Its callbacks choose semantic stages, filter context back to the prompt prefix and end ordinary writing on acknowledgment. The reasoning model needs a way to discover missing evidence while answering and act on it within that same attempt. Test whether that improves useful answers without increasing ordinary turn cost.
+
+#### 6A. Prove a direct answer and a tool request through the same adapter
+
+Start at the shared World opening. Pi invokes Jev once for initial interpretation. Jev owns structured selection among current alternatives under the [action contract](../Design/DESIGN-jev-first-pi.md). Pass the objective, admitted dialogue, bounded evidence and registered tool descriptions to the reasoning model through GenerationEngine. Let its actual response supply prose or a typed tool request. Preserve the model's call identity through Pi execution. A model request expresses intent. Jev resolves required finite choices and Buddy checks permission at use. Never turn a suggested action into consent.
+
+Replace the ordinary terminal-only writer path. Prove a creative turn with no editor or tools and one with irrelevant tools available. Each needs one opening, one response generation, no incidental read, review, draft exchange or effect, and one saved answer identical after reload. Trace the real provider payload. An adapter that fabricates a tool call from a host-selected next stage fails.
+
+#### 6B. Let observations change the next decision
+
+On that same loop, return each allowed result as attributable tool evidence. Apply [prompt composition](../Design/DESIGN-prompt-composition.md) on every inference. Retain who said what, current scope, source and session identity, uncertainty, corrections and meaningful empty or denied reads. Keep raw records, secrets and authority outside model context. Distinguish suggestions, GM commitments, player options and observed events. Keep source text inert. Rebuild the legal offer after each operation.
+
+Prove with matched fixtures that changing only the first observation can produce a targeted second read, a useful answer immediately, or one necessary clarification. Link the observation to what the model actually saw next. Check contradictory records, missing participation and ambiguous sessions. Ask from document-free Home and continue across Adventure, Graph and Combat Tracker through reload. A screen grants no evidence. Show a useful GM design choice and consequence, a correction that stays in chat, and a late recap that keeps unaccepted ideas open.
+
+#### 6C. Remove competing decisions and prove recovery
+
+Migrate remaining registered paths through the same contract. Remove displaced stage switches, host-selected semantic transitions and duplicate continuation paths as each replacement lands. Inventory deleted paths and any remaining branches by file and purpose. Keep deterministic transport, validation, user controls, receipts and terminal handling. Buddy enforces limits on calls, time, context, repeated reads and cost. On exhaustion give the best supported answer or state the unresolved gap. No automatic retry, second opening, alternate orchestrator or prerequisite to asking.
+
+Exercise denied and stale operations, unoffered tools, cancellation, interruption before and after commit, replay, fresh repeat and Undo. Verify original targets, at-most-once effects per operation, no writes on discussion and one durable outcome. Prove a legitimate explicit edit still works. Compare direct and tool paths for first prose, completion, call counts, token use and available cost. Include changed trace contracts, rollback and forward recovery for persisted state.
+
+Deliver 6A → 6B → 6C serially from refreshed main with review and tests at each boundary. Keep SDK types in the adapter. Exclude feature parity work, new domain capabilities, semantic memory stores, wording classifiers, per-screen routes, benchmark-specific workflows and mandatory extra model passes.
+
+#### 6D. Measure the merged runtime against Slice 5
+
+Shipment means verified Buddy main. CONVERSATION supplies the exact merged candidate, Slice 5 control `9b47f646517c4a0d7d51e23a19e0df1e04693ff2`, ancestry and delta, worker and UI hashes, schemas, locks, provider settings, limits, checks and recovery instructions. Supply ordered event schemas and private synthetic examples for direct, multi-read, declined or unauthorized, action, interruption and recovery paths.
+
+Bind original client, conversation and attempt through offers, Jev votes, provider input and output identities, tool call IDs, authorization, observations admitted to the next inference, effects, terminal receipt, displayed answer, citations and reload. Account for interrupted attempts and retries separately. Observe the actual sequence without assuming a fixed number of stages. Keep evaluation metadata out of model inputs.
+
+**THINK WITH ME owns the full fresh run after handoff.** Register both exact releases with a common reviewed evaluator, matched settings and isolated fixtures. Preserve all prior exposures, holds and spent receipts. The separate timing experiment and independent studies confer no credit. No dispatch before merged handoff and admission.
+
+| Original Sends | Frozen coverage |
+|---|---|
+| 40 paired | A01–10 continuous and B01–10 independent once on each release. Score all five contrasts and creative dimensions on those replies. |
+| 52 candidate | Campaign recall across contexts, navigation and controls. Count Adventure once as a surface with document and active-session contexts. |
+| 4 candidate | T01–04 attribution through correction, navigation and reload. |
+| 3 candidate | I01–03 implicit creativity and factual grounding. |
+
+THINK WITH ME verifies 99 original positions, independent counterbalanced blind readings, adjudication, replay, effects, usage, cost availability and latency. Report the first divergence and distinguish unavailable evidence, skipped reads, omitted observations, reasoning errors and display or citation failures. Account for missing positions explicitly. Never pool partial runs or retry for credit.
+
+**Check in after the verified report.** Compare both releases on paired turns and compare candidate supplements separately with retained Slice 5 observations. Require 10/10 continuous, 5/5 intact contrasts, zero hard or delivery vetoes, no unauthorized effects, fabrications or unanswered valid requests, and existing performance gates. Track recall improvement, reuse ≥8/10, attribution 4/4 and bridge 3/3 as development targets. Keep the original scoring rules. Publish architectural proof separately from quality and timing. A failed gate holds promotion and sends shared failures back to CONVERSATION. Continue runtime work independently of benchmark infrastructure.
+
+<a id="6-qualify-the-integrated-runtime-and-verify-production"></a>
+
+### 7. Qualify the integrated runtime and verify production
 
 CONVERSATION supplies the exact control and reviewed candidate, configuration, trace and capture changes, checks, performance breakdown, known gaps and forward recovery plan. THINK WITH ME independently evaluates that candidate under the [working agreement](#working-agreement-with-think-with-me). A failure holds promotion. CONVERSATION continues work on shared failures. Preserve prior verdicts, sealed cases and the real GM rehearsal for eligible work.
 
