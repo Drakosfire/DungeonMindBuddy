@@ -116,7 +116,8 @@ class EvidenceReview:
         from .world_observation import current
         events = current()
         from .world_experiment import review_limits
-        remaining = min(MAX_REVIEWS, review_limits(getattr(adapter, "trace", None)).reads)
+        limits = review_limits(getattr(adapter, "trace", None))
+        remaining = min(MAX_REVIEWS, limits.reads)
         if (self.continued or not opening.optional_research or not self.driver.finished
                 or adapter.authorize_saved_context(turn.world_id) is not None):
             if events is not None:
@@ -128,6 +129,8 @@ class EvidenceReview:
         if events is not None:
             events.emit("first_read", provider_attempt_id=str(call.provider_attempt_id), allowed=True,
                         call=call.wire(), remaining=remaining-len(self.continued))
+        if limits.final_first_batch:
+            self._within_limits(limits)
         self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
         self.driver.finished = False
         return self.driver.prepare_rounds(**self.decision_options)
@@ -193,7 +196,7 @@ class EvidenceReview:
                          admission_ms=None if limits.admission_ms is None else max(0, limits.admission_ms - elapsed))
         stop = next((key for key in ("calls", "reads", "admission_ms") if remaining[key] == 0), None)
         if (events := current()) is not None:
-            events.emit("review_budget", remaining=remaining, stop=stop)
+            events.emit("review_budget", limits=limits.model_dump(), remaining=remaining, stop=stop)
         return stop is None
 
     def renew(self):

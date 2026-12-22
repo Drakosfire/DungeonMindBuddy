@@ -23,6 +23,10 @@ class ReviewLimits(BaseModel):
     admission_ms: int | None = Field(default=None, ge=1, le=60000)
     effort: Literal["minimal", "low", "medium"] = "low"
 
+    @property
+    def final_first_batch(self):
+        return self.reads == 1 or self.calls == 0
+
     @model_validator(mode="after")
     def supported(self):
         if self.calls == 0:
