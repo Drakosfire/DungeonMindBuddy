@@ -14,7 +14,7 @@ A generic `workspace` may offer a reader with `X-Buddy-Draft-Stream` on a World 
 
 [BuddyApp](../../apps/live-control-ui/src/BuddyApp.tsx) mounts the personal World conversation above page selection. A page with no capabilities already gets conversation. For a custom workspace, pass the result of `registerWorkspace(account, world, instance)` to the [World host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx) as its `workspace` binding. Use a stable opaque instance per context. Scope an optional `draftReader` to the current revision and retire it on navigation. The [Atlas fixture](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx) exercises registration through the test layout.
 
-The [ownership test](../../apps/live-control-ui/src/agentInteraction/conversationOwnership.test.ts) checks production TypeScript imports and the literal turn endpoint. Pages may use registration helpers and types. Keep the composer, request owner and dispatch in their shared modules. Run `python scripts/ci_contract.py run world-conversation-ui` from the repository root. [The negative controls](../Design/DESIGN-world-conversation-cutover-inventory.md#c4--ownership-after-cutover) cover failures visible only during interaction.
+The [ownership test](../../apps/live-control-ui/src/agentInteraction/conversationOwnership.test.ts) checks production TypeScript imports and the literal turn endpoint. Pages may use registration helpers and types. Keep the composer, request owner and dispatch in their shared modules. Run `npm exec -- vitest run src/agentInteraction/conversationOwnership.test.ts` from `apps/live-control-ui`. [The negative controls](../Design/DESIGN-world-conversation-cutover-inventory.md#c4--ownership-after-cutover) cover failures visible only during interaction.
 
 ## What Buddy brings together
 
@@ -89,3 +89,129 @@ to select exact-source checks. The local operator profile
 and a hosted signed-in session have different admission conditions; check the
 [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md) and
 the actual release before claiming hosted availability.
+
+## Capability routes
+
+Start at the contract and work through the owning boundary for the behavior you
+are changing. Run Python examples from the repository root and Vitest examples
+from `apps/live-control-ui`. The [verification guide](GUIDE-development-verification.md)
+covers browser proof and owned disposable databases.
+
+### World question admission
+
+Preserve ordinary Send and the next question when a surface capability fails.
+The [G0 admission contract](../Design/DESIGN-unified-world-conversation.md#g0-admission-boundaries)
+governs intake and the [Jev-first contract](../Design/DESIGN-jev-first-pi.md)
+governs the admitted turn.
+
+[WorldConversationHost](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx)
+mounts the shared owner. [WorldConversationSession](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx)
+uses the [World turn transport](../../apps/live-control-ui/src/api/worldTurnApi.ts).
+[Agent routes](../../apps/live_control_server/routes/agent.py) bind the World
+and conversation scope for the [turn service](../../apps/live_control_server/services/agent_turn_service.py).
+Buddy owns admission and saved turn state. DungeonMind supplies authorized World
+knowledge, and the Pi worker and GenerationEngine execute admitted model work.
+
+The [shell test](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx)
+exercises continued intake during object and source outages.
+
+```sh
+npm exec -- vitest run src/agentInteraction/WorldConversationShell.test.tsx -t 'through object and source outages'
+```
+
+### World turn delivery and recovery
+
+Recover the original admitted turn if delivery is interrupted. The
+[conversation experience design](../Design/DESIGN-conversation-experience.md)
+and [cutover checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory)
+define the expected readback and failure behavior.
+
+[worldQuestionDelivery](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.ts)
+and [useConversationRecovery](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts)
+resolve the retained turn identity. The
+[conversation library route](../../apps/live_control_server/routes/conversation_library.py)
+serves the saved turn outcome after verifying its World and account scope. The
+[conversation library](../../src/application_state/agent_conversation/library.py)
+reads durable state from Buddy's application database.
+
+Use the [client delivery cases](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
+and the [saved-turn acknowledgement test](../../tests/test_saved_turn_recovery.py)
+for exact identity after recovery. The backend test requires an owned App database.
+
+```sh
+npm exec -- vitest run src/agentInteraction/worldQuestionDelivery.test.ts
+```
+
+```sh
+uv run pytest -q tests/test_saved_turn_recovery.py::test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch
+```
+
+### Adventure Plan editing and save
+
+Keep edits attached to the correct World and document revision through save
+and reopen. The [workspace identity contract](../Design/CONTRACT-workspace-document-identity-v1.md)
+governs document identity and first-save retries.
+
+[PlanSurfacePage](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx)
+owns the editing and pending-save UI. It calls [live document transport](../../apps/live-control-ui/src/api/liveApi.ts),
+the [live write routes](../../apps/live_control_server/routes/live.py),
+and the [prepare and commit service](../../apps/live_control_server/services/tiptap_markdown_write.py).
+Use [workspace document routes](../../apps/live_control_server/routes/workspace_documents.py)
+for identity, inventory and creation. Buddy owns workspace drafts and the
+World-scoped document write. Governed publication of World knowledge follows the
+[World authoring contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md).
+
+The [Plan component tests](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
+exercise exact World saves and reopen. The [live writer tests](../../tests/test_live_tiptap_markdown_write.py)
+verify the exact World boundary before preparation and commit.
+
+```sh
+npm exec -- vitest run src/planSurface/PlanSurfacePage.test.tsx -t 'saves and reopens without another create'
+```
+
+```sh
+uv run pytest -q tests/test_live_tiptap_markdown_write.py::test_world_plan_write_is_bound_to_exact_world_before_prepare_and_commit
+```
+
+### Adventure session and Combat continuity
+
+Keep the running session tied to its admitted Runbook and preserve encounter
+edits after reopen. Use the [Run architecture](../Design/ARCHITECTURE-playable-material-and-runtime.md)
+and [Combat roadmap](../Roadmaps/ROADMAP-combat.md) to locate the owning contracts.
+
+[PlaySurfacePage](../../apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx)
+consumes [World Run v2 routes](../../apps/live_control_server/routes/play_runs.py).
+[CombatSurfacePage](../../apps/live-control-ui/src/combat/CombatSurfacePage.tsx)
+calls the [encounter routes](../../apps/live_control_server/routes/combat_encounters.py)
+and Buddy's [encounter state service](../../src/application_state/combat_encounters/service.py).
+Buddy App owns admitted Run and encounter state. World material and its revisions
+come through DungeonMind's authorized integration.
+
+Use the [World Run reopen checks](../../tests/test_world_play_runs_v2.py) and the
+[encounter persistence and conflict checks](../../tests/test_live_combat_encounters.py).
+For the actual browser path, follow the [local Play runbook](../Runbooks/RUNBOOK-local-play-dogfood.md).
+
+```sh
+uv run pytest -q tests/test_world_play_runs_v2.py::test_world_plan_http_run_reopens_exact_pin_after_save_and_discard tests/test_live_combat_encounters.py::test_world_scoped_encounter_http_create_open_save_and_conflict
+```
+
+### Build recap and World evidence
+
+Admit selected sources into the correct review workflow, with publication bound
+to a governed World operation. The [source authoring contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md)
+and [source ingestion contributor map](GUIDE-source-ingestion-and-evidence.md)
+cover artifact identity, evidence and publication.
+
+Start in [BuildSurfacePage](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx),
+then the [recap routes](../../apps/live_control_server/routes/recap_ingest.py)
+for process admission or the [source statement routes](../../apps/live_control_server/routes/source_statements.py)
+for evidence interactions. Buddy owns pending work and review. DungeonMind
+owns durable World facts and provenance, with WorldKeeper coordinating the
+supported publication path.
+
+Start with the [recap admission checks](../../tests/test_live_recap_ingest_api.py)
+and follow the source ingestion guide for the affected publication gate.
+
+```sh
+uv run pytest -q tests/test_live_recap_ingest_api.py
+```
