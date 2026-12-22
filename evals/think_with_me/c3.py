@@ -153,12 +153,15 @@ class LocalPair(Worker):
         super().__init__(*args)
         self.arm = arm
 
+    def verify_browser_entry(self,recipe):
+        verify_entry(self.arm, recipe["browser_capture"], self.recipe.parent, both_world=self.both_world)
+
     def construct(self):
         gate = a.policy()
         recipe = gate.load(self.recipe)
         if self.channel is None or recipe["pair"]["arm"] != self.arm:
             raise ValueError("Both pinned peers required")
-        verify_entry(self.arm, recipe["browser_capture"], self.recipe.parent, both_world=self.both_world)
+        self.verify_browser_entry(recipe)
         if recipe != gate.load(self.recipe):
             raise ValueError("Recipe changed during bundle build")
         counts = super().construct()

@@ -161,7 +161,7 @@ def products(spec):
         r"evals/think_with_me/[a-z0-9_-]+\.md", spec["evidence"]
     ):
         raise ValueError("Invalid slice manifest")
-    if spec["evidence"] in (DIAGNOSTIC_REPORT, FULL_REPORT) and tuple(
+    if spec["evidence"] in (DIAGNOSTIC_REPORT, FULL_REPORT, STATIC_REPORT) and tuple(
         spec[arm]["revision"] for arm in ARMS
     ) != SLICE_FIVE:
         raise ValueError("Mismatched prior report products")
@@ -301,10 +301,13 @@ def diagnostic_evidence(gate):
                 audit="6f0d1aaa9bc730e48168aac396f65eddad7c34ed0e32bf333df803178b79de00")
 
 
+STATIC_REPORT = ROOT + "automation-interruption.md"
 FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
 
 
 def family(pair, freeze=None):
+    if freeze and freeze.get("evidence")==STATIC_REPORT:
+        return PREFIX+"static-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==FULL_REPORT:
         return PREFIX+"automation-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence") == DIAGNOSTIC_REPORT:
@@ -346,6 +349,11 @@ def plan(gate, actual, freeze):
             success="Verify all 99 new original positions with under 60 seconds orchestration overhead. Preserve quality failures.",
             repeat_reason="First fresh one-command automation measurement. Prior split runs lack end-to-end timing. No qualification credit.",
         )
+    if freeze.get("evidence")==STATIC_REPORT:
+        result.update(question="Can verified static delivery and cached build verification meet the full automation target?",
+          prior_work="The first automation attempt stopped on a deferred asset failure at B03 after seven replies. Earlier interrupted and split runs remain separate.",
+          success="Verify all 99 new originals and measure under 60 seconds overhead. No promotion.",
+          repeat_reason="Independent transport and orchestration experiment with a new browser and build contract. No prior receipt reused.")
     return result
 
 
@@ -390,6 +398,17 @@ class ReleasePair(c3.LocalPair):
         self.products = freeze["products"]
         self.family = family(self.products, freeze)
         self.options = options(self.products[arm])
+
+    def verify_browser_entry(self, recipe):
+        if self.release_spec["evidence"] != STATIC_REPORT:
+            return super().verify_browser_entry(recipe)
+        # Byte-for-byte registered UI on both arms, including all lazy chunks.
+        from evals.buddy_benchmark.browser_capture import verified_bundle
+        from evals.think_with_me.mount import require_static
+        verify_build(recipe,self.products[self.arm])
+        spec=recipe["browser_capture"]
+        verified_bundle(spec,self.recipe.parent)
+        require_static(spec["bundle_inventory"]["sha256"])
 
     def open_group(self, index):
         group = super().open_group(index)

@@ -31,7 +31,7 @@ def receipt(lab, arm):
         identifier = v["id"]
         v = v["receipt"]
         require(
-            v["family"] == supplemental_run.FAMILIES["automation"],
+            v["family"] == supplemental_run.FAMILIES["static"],
             "Wrong supplemental family",
         )
         record = gate.load(gate.ROOT / "catalog.json")[v["family"]]
@@ -40,6 +40,17 @@ def receipt(lab, arm):
             gate.requirements(record, v["actual"]), v["measurements"]
         )
     else:
+        manifest = load(lab / "pair.json")
+        require(
+            v["frozen"]["evidence"] == manifest["evidence"] == product.STATIC_REPORT
+            and all(
+                manifest[a]["revision"] == rev
+                and manifest[a]
+                == {k: v["frozen"]["products"][a][k] for k in manifest[a]}
+                for a, rev in zip(ARMS, product.SLICE_FIVE, strict=True)
+            ),
+            "Wrong paired family or product",
+        )
         product.check_receipt(gate, v, arm)
         identifier = Path(load(run / "receipt.json")["path"]).stem
     require(
@@ -201,6 +212,19 @@ def journey_report(root):
     )
 
 
+def cache_status(lab, arm):
+    folder = lab / arm
+    digest = load(lab / "pair.json")[arm]["bundle"]
+    require(
+        admission.policy().digest(folder / "bundle.json") == digest,
+        "Changed UI manifest",
+    )
+    marker = folder / "cache-hit.json"
+    if marker.exists():
+        require(load(marker) == dict(inventory=digest), "Unbound build cache")
+    return dict(hit=marker.exists(), inventory=digest)
+
+
 def report(root):
     lab = root / "lab"
     receipts = {arm: receipt(lab, arm) for arm in (*ARMS, "supplemental")}
@@ -220,6 +244,7 @@ def report(root):
         json.dumps(
             dict(
                 inputs=load(root / "inputs.json"),
+                cache={a: cache_status(lab, a) for a in ARMS},
                 receipts=receipts,
                 positions=first + last,
                 paired=p,
@@ -240,6 +265,10 @@ def summary(data):
         "99 original Sends. Local development timing only. Prior holds remain.",
         "",
     ]
+    lines.append(
+        "Verified UI cache hits "
+        + str([a for a, v in data["cache"].items() if v["hit"]])
+    )
     for arm, rep in data["paired"]["reports"].items():
         s = rep["original"]
         lines.append(

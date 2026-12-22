@@ -91,5 +91,46 @@ def test_prepare_only(tmp_path, monkeypatch):
     assert len(runs) == 3
     assert sorted(r[4] for r in runs if "--prepare" in r) == ["candidate", "control"]
     (single,) = [r for r in runs if "--series" in r]
-    assert single[3:6] == ["prepare", "--series", "automation"]
+    assert single[3:6] == ["prepare", "--series", "static"]
     assert single[-2:] == ["--bundle", "candidate"]
+
+
+def test_cache_verifies_all_bytes(tmp_path, monkeypatch):
+    import hashlib
+    from evals import twm_slice_build as ui
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    gate = SimpleNamespace(digest=lambda p: hashlib.sha256(p.read_bytes()).hexdigest())
+    prior = tmp_path / "conversation-full-prior"
+    prior.mkdir(mode=0o700)
+    old = prior / "lab/control"
+    target = tmp_path / "conversation-full-current/lab/control"
+    target.mkdir(parents=True)
+    source = old / "buddy-conversation-test"
+    source.mkdir(parents=True)
+    index = source / "index.html"
+    index.write_text("original")
+    immutable_save(old, "bundle", ui.inventory(source, gate.digest))
+    monkeypatch.setenv("DMB_LOCAL_UI_DIGEST", gate.digest(old / "bundle.json"))
+    index.write_text("changed")
+    assert ui.cached_bundle(target, gate) is None
+    index.write_text("original")
+    result = ui.cached_bundle(target, gate)
+    assert result.parent == target and (result / "index.html").read_text() == "original"
+    (source / "unknown").write_text("extra")
+    assert ui.cached_bundle(target, gate) is None
+
+
+def test_report_rejects_other_family(tmp_path, monkeypatch):
+    from evals.conversation_first import full_report as r
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    monkeypatch.setattr(r.admission, "policy", lambda: None)
+    immutable_save(tmp_path, "pair", dict(evidence=paired.FULL_REPORT))
+    immutable_save(
+        tmp_path / "control/run",
+        "verified",
+        dict(frozen=dict(evidence=paired.FULL_REPORT)),
+    )
+    with pytest.raises(ValueError, match="Wrong paired"):
+        r.receipt(tmp_path, "control")

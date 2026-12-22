@@ -27,6 +27,14 @@ from evals.buddy_benchmark.turn_inventory import (
 from .fixture import BODY
 
 
+def require_static(expected):
+    import hashlib
+    if os.environ.get("DMB_BENCHMARK_STATIC_SHA") != expected or hashlib.sha256(
+        Path(os.environ["DMB_BENCHMARK_STATIC_PIN"]).read_bytes()
+    ).hexdigest() != expected:
+        raise ValueError("Static route is not bound to the registered bundle")
+
+
 class Mounted:
     journey = None
     arm = None
