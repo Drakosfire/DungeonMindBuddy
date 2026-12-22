@@ -4,7 +4,7 @@
 
 **[Mechanical time deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50712246855)** — Combat now records fictional boundaries. Add a recurring step to preview its first check. Use **Began now** for a correction and **World history** in the global Effects panel for a GM-only view of the saved revision.
 
-**Sleep and concentration** · [SL3 and SL4 passed offline for Sleep](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/README.md). The live self-target bug is still open.
+**Sleep and concentration** · [Rust matched 14 SRD Sleep cases and transferred to Hideous Laughter offline](https://github.com/Drakosfire/RulesIngestion/pull/104). The live self-target bug is still open.
 
 ## Rules graph and Combat
 
@@ -33,6 +33,14 @@ Use the [existing H4 proof](https://github.com/Drakosfire/DungeonOverMind/blob/m
 | Incapacitation interrupts concentration | Resolve consequences within one tick. Preserve unrelated conditions and the committed spend. |
 | One target saves | Remove that target’s grant and pending instruction. Keep other recipients until the parent ends or their own grants end. |
 | Darkvision | Separate spell and sense identities. Check range, eight-hour duration and expiry against the reviewed source before automation. |
+
+The [offline proposal contract](https://github.com/Drakosfire/RulesEngine/blob/2b5cc2d/contracts/effect-lifecycle.md)
+takes a legal cast, explicit outcomes and ordered occurrences. A failed
+self-save cancels maintenance and the cast’s pending checks in one proposed
+tick. Removing one recipient’s grant preserves unrelated sources. The
+repeat-success case leaves the remaining Sleep lifecycle unspecified.
+Damage ends Sleep locally but prompts a save with Advantage for Hideous
+Laughter. The existing PHB implementation still owns live behavior.
 
 ### Criteria for replacing a curated action
 
@@ -68,7 +76,7 @@ Session 32 feedback closed for concentration #7680, recurring effects #7684, act
 | Deferred by GM · World publication | The graph view is derived from saved Combat state. The current World admission contract pins revision 2 | Review a separate migration with DungeonMind and WorldKeeper before permanent publication. Preserve existing temporal scopes and historical evidence |
 | Later · C3 | [Player-controlled companions #7678](https://github.com/Drakosfire/DungeonMindBuddy/issues/7678) remains open. Encounter companions shipped. Character-level persistence and preparation remain | Bring a companion from a character through preparation into Play with controller identity and usable creature details. Preserve its own turn and independent removal |
 | Open · self-target concentration | The live staged action lacks the full interruption chain | Verify the owner, target and tick cases above before rollout |
-| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | Qualify graph-backed decisions | Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
+| Offline · [H4](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#h4--rulesengine-bridge) | Initial requests and staged effects passed offline for the reviewed SRD examples | Follow the [rules foundation](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md#rules-foundation). No live substitution |
 | Deferred · RB9 | Hex | Wait for the shared execution path. Verify cost, chosen target and concentration before enabling it. |
 | Deferred · RB10 | Contextual triggers | Use recorded fictional ticks and subscriptions. Resolve a qualifying event once per affected actor. |
 | Deferred · RB11 | Duration across encounters | Establish elapsed World time, publication dependencies and recovery before carrying active grants between encounters. |
