@@ -269,6 +269,10 @@ class PlanJevDispatch:
                     fields["first_gap"] = first.detail
                     from application_state.agent_conversation.native_retrieval import native_follow_up
                     fields["observe_result"] = True
+                    from .world_experiment import stage_settings
+                    settings = stage_settings(getattr(adapter, "trace", None))
+                    if settings and settings.review and settings.review.final_first_batch:
+                        fields["final_first_batch"] = True
                     fields["continued_review"] = native_follow_up(adapter.fence.turn.graph_context_execution.events)
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):

@@ -1072,6 +1072,13 @@ def test_world_evidence_review_only_narrows_navigation():
     prior = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?")
     observed = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True)
     assert observed.digest != prior.digest
+    bounded = c.NativePlanBatchDecisionInputV3(**fields, first_gap="Where?", observe_result=True, final_first_batch=True)
+    restored = type(bounded).model_validate_json(bounded.model_dump_json(by_alias=True))
+    assert restored.digest == bounded.digest != observed.digest
+    assert "final_first_batch" not in observed.model_dump()
+    assert c.prepare_decision(restored) == c.prepare_decision(observed)
+    with pytest.raises(ValidationError, match="bounded first batch"):
+        c.NativePlanBatchDecisionInputV3(**fields, final_first_batch=True)
     assert [q.name for q in c.prepare_decision(observed).questions] == [
         q.name for q in c.prepare_decision(prior).questions if q.name != "post_read_plan"]
     proof = dict(provider_attempt_id=uuid4(), basis_event_id=uuid4(),

@@ -900,6 +900,12 @@ class PlanJevWriter:
             from .world_experiment import writer_prompt
             writer_prompt(getattr(adapter, "trace", None), None)
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
+        from .world_experiment import stage_settings
+        profile = stage_settings(getattr(adapter, "trace", None))
+        if profile and profile.writer_effort:
+            if self.prompt_components is None:
+                raise ValueError("Writer effort requires a composed response")
+            self.reasoning_effort = profile.writer_effort
         self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False
         self._draft_capture_attempted = False

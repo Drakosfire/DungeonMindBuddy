@@ -145,3 +145,41 @@ reads remain available. The profile cannot add work choices or alter
 action authority. Attached references, pending revision objectives and
 older opening versions do not support this presentation. An incompatible
 opening fails before dispatch. Unchanged opening settings are rejected.
+
+## Model settings and optional review limits
+
+The current opening and ballot contracts admit only jev-1.14.0. The
+ordinary writer and review use gpt-6-luna. These IDs come from product
+policy. A manifest cannot substitute a different model, transport or
+endpoint. Compare the actual serialized model IDs with the registered
+product before grading. Unsupported model fields fail validation.
+
+Use writer_effort for composed replies and review.effort for evidence
+review. Supported levels are minimal, low and medium. Review defaults to
+low. Without a writer override the existing task policy applies.
+
+```json
+{"version":"world_experiment_v1","writer_effort":"medium","review":{"calls":1,"reads":2,"output_tokens":512,"admission_ms":5000}}
+```
+
+Review calls may be limited to 0–2, optional native read opportunities to
+1–2 and review output to 128–1,024 tokens per call. Defaults are the upper
+bounds. A first writer tool call spends one read. With one opportunity
+its successful first batch can finish without another review. To suppress
+the first offer entirely use opening.optional_lookup=false. Explicit reads,
+ballots, the final answer and domain actions retain their own authority
+and ceilings. A batch can contain several records.
+
+The optional admission_ms limit (1–60,000) runs from reviewer construction
+to each offer. It does not cancel an admitted request. Review eligibility
+still requires the product checks. For eligible offers with review settings
+the private review_budget event reports remaining allowances and the first
+exhausted limit. Join first_read and review events to count actual work.
+Keep earlier refusals and stages that never ran separate from exhausted
+budgets. An unused setting is not evidence of a successful contrast.
+
+When calls=0 or reads=1 the first accepted tool call records its budget
+stop before source preparation. That event establishes the limit only.
+Verify the selection, authorization, actual read outcome and final writer
+input separately. A stop alone proves neither a successful read nor the
+eligibility of another review.

@@ -1,6 +1,7 @@
 """Optional evidence reviews inside one World Pi lease. No tool or write authority."""
 from hashlib import sha256
 import json
+from time import monotonic
 from uuid import UUID
 
 from application_state.agent_conversation.jev_retrieval_contract import (
@@ -96,6 +97,8 @@ class EvidenceReview:
         if api_key is not None:
             self.options["api_key"] = api_key
         self.continued = {}
+        self.review_started = monotonic()
+        self.review_calls = 0
         self.first_request = None
         self.previous = self.previous_call = None
         self._clear()
@@ -112,17 +115,22 @@ class EvidenceReview:
         turn = adapter.fence.turn
         from .world_observation import current
         events = current()
+        from .world_experiment import review_limits
+        limits = review_limits(getattr(adapter, "trace", None))
+        remaining = min(MAX_REVIEWS, limits.reads)
         if (self.continued or not opening.optional_research or not self.driver.finished
                 or adapter.authorize_saved_context(turn.world_id) is not None):
             if events is not None:
                 events.emit("first_read", provider_attempt_id=str(call.provider_attempt_id), allowed=False,
-                            call=call.wire(), remaining=MAX_REVIEWS-len(self.continued))
+                            call=call.wire(), remaining=remaining-len(self.continued))
             raise PermissionError("World research scope changed")
         self.first_request = call
         self.continued[call.provider_attempt_id] = opening.event_id
         if events is not None:
             events.emit("first_read", provider_attempt_id=str(call.provider_attempt_id), allowed=True,
-                        call=call.wire(), remaining=MAX_REVIEWS-len(self.continued))
+                        call=call.wire(), remaining=remaining-len(self.continued))
+        if limits.final_first_batch:
+            self._within_limits(limits)
         self.driver._prepare_discussion_source(opening, capabilities, first_read=call)
         self.driver.finished = False
         return self.driver.prepare_rounds(**self.decision_options)
@@ -168,11 +176,28 @@ class EvidenceReview:
         material = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
         if len(material.encode()) > 24000:
             return None
+        from .world_experiment import stage_settings
+        profile = stage_settings(getattr(self.adapter, "trace", None))
+        if profile and profile.review and not self._within_limits(profile.review):
+            return None
         self.identity = _identity(turn)
         self.state = state
         self.current = current
         self.selected = selected
         return dict(observation=material, offers=MOVES)
+
+    def _within_limits(self, limits):
+        # Every review may request one further read. Never offer one without room.
+        from .world_observation import current
+        elapsed = int((monotonic() - self.review_started) * 1000)
+        remaining = dict(calls=limits.calls - self.review_calls,
+                         reads=max(0, limits.reads - len(self.continued)),
+                         output_tokens=limits.output_tokens,
+                         admission_ms=None if limits.admission_ms is None else max(0, limits.admission_ms - elapsed))
+        stop = next((key for key in ("calls", "reads", "admission_ms") if remaining[key] == 0), None)
+        if (events := current()) is not None:
+            events.emit("review_budget", limits=limits.model_dump(), remaining=remaining, stop=stop)
+        return stop is None
 
     def renew(self):
         adapter = self.adapter
@@ -191,6 +216,7 @@ class EvidenceReview:
         if (self.prepared or UUID(prepared.attempt_id) in self.continued
                 or (limit is not None and size + 1024 > limit)):
             raise ValueError("Duplicate or oversized evidence review")
+        self.review_calls += 1
         self.prepared = prepared
         self._observe("authorized")
         from .world_observation import current, provider
@@ -283,14 +309,15 @@ class EvidenceReview:
         elif self.previous is not None:
             objective = _compact(self.previous)
             history = (ToolExchange(call=self.previous_call, output=_compact(_additional(self.previous, self.state))),)
-        from .world_experiment import review_prompt
+        from .world_experiment import review_prompt, review_limits
+        limits = review_limits(self.trace)
         instructions, read = review_prompt(self.trace)
-        turn = ToolTurn(model=MODEL, instructions=instructions, service_tier="fast", max_output_tokens=1024,
+        turn = ToolTurn(model=MODEL, instructions=instructions, service_tier="fast", max_output_tokens=limits.output_tokens, reasoning_effort=limits.effort,
             messages=(Message(role="user", content=objective),),
             tools=(ToolDefinition(**read),), history=history,
             answer_format=AnswerFormat(name=FORMAT, parameters=SCHEMA))
         return await resolve_arguments(self, None, instructions=instructions, name=FORMAT,
-                                       schema=SCHEMA, effort="low", validate=None, evidence=self, turn=turn)
+                                       schema=SCHEMA, effort=limits.effort, validate=None, evidence=self, turn=turn)
 
     def apply(self, review, rounds):
         if (self.review is None or review != self.review or rounds.current is not self.current
