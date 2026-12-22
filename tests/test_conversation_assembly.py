@@ -136,3 +136,20 @@ def test_report_rejects_other_family(tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError, match="Wrong paired"):
         r.receipt(tmp_path, "control")
+
+
+def test_seven_pin_isolation():
+    spec = dict(evidence=paired.SEVEN_REPORT)
+    for i, arm in enumerate(paired.ARMS):
+        spec[arm] = dict(revision=paired.SLICE_SEVEN[i], bundle=paired.SEVEN_UI[i],
+                         scheduler=paired.SEVEN_WORKERS[i], registered_reads=True,
+                         single_loop=True, max_reviews=2)
+        assert paired.options(spec[arm])["native_calls"] is True
+    paired.check_release_options(spec)
+    assert paired.engine_binding("control", paired.SEVEN_REPORT) == paired.engine_binding("candidate")
+    for key in ("revision", "scheduler", "bundle"):
+        swapped = dict(spec, candidate=dict(spec["candidate"], **{key:spec["control"][key]}))
+        with pytest.raises(ValueError):
+            paired.check_release_options(swapped)
+    with pytest.raises(ValueError):
+        paired.check_release_options(dict(spec, evidence=paired.SIX_REPORT))

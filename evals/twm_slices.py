@@ -79,15 +79,33 @@ MANIFESTS = {
 }
 
 
-def engine_binding(arm):
+SLICE_SEVEN = (SLICE_SIX[1], "d3408baead2326ab8c679ceef0c7877db7bf9fbd")
+SEVEN_REPORT = ROOT + "slice-seven-admission.md"
+SEVEN_UI = (SIX_UI, "787705843ac77e78dc76bec6bc1232cd1857fde1d2eddb21b79c72b840209ff4")
+SEVEN_WORKERS = (SIX_WORKERS[1], "ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5")
+SEVEN_INVENTORIES = (INVENTORIES[1], "55bdcf8abe9446a6e4606e4fcfb6259898df6cd83ccbe6d1017c899597386fbc")
+
+
+def engine_binding(arm, evidence=SIX_REPORT):
     idx = ARMS.index(arm)
+    if evidence == SEVEN_REPORT:
+        if arm == "control":
+            return engine_binding("candidate")
+        return dict(
+            commit="0b37528eb774f8ed410b68fc55c76023339ddffd",
+            inventory=SEVEN_INVENTORIES[idx],
+            manifests={
+                "uv.lock": "90a9c7455175d9bdfc758028a0361791310a3c21444bab842434b8800bdba1b0",
+                "pyproject.toml": "b3584a6dcdbe8159e6de62c0b354cd5e3966bc3e281980caaa76587b88dd3286",
+            },
+        )
     return dict(commit=ENGINES[idx], inventory=INVENTORIES[idx],
                 manifests={k:v[idx] for k,v in MANIFESTS.items()})
 
 
-def check_engine(arm, files):
+def check_engine(arm, files, evidence=SIX_REPORT):
     vcs = json.loads(distribution("generationengine").read_text("direct_url.json"))
-    expected = engine_binding(arm)
+    expected = engine_binding(arm, evidence)
     if (vcs["url"] != "https://github.com/Drakosfire/GenerationEngine.git"
             or vcs["vcs_info"]["commit_id"] != expected["commit"]
             or vcs["vcs_info"]["requested_revision"] != expected["commit"]
@@ -123,7 +141,7 @@ SLICE_FIVE_FILES = (
 
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
-    if releases == SLICE_SIX and arm == "control":
+    if releases in (SLICE_SIX, SLICE_SEVEN) and arm == "control":
         expected = a.git("diff","--name-only","--no-renames",*releases,"--","evals").splitlines()
         allowed = tuple(x for x in expected if not x.endswith(".md") and not x.startswith((ROOT,"evals/twm")))
         if extra != allowed or a.git("diff","--name-only",releases[1],"HEAD","--",*extra):
@@ -163,7 +181,7 @@ def loop_contract(product):
 
 def options(product):
     loop = loop_contract(product)
-    if product.get("revision") == SLICE_SIX[1]:
+    if product.get("revision") in SLICE_SEVEN:
         loop["native_calls"] = True
     result = dict(expected_scheduler=product["scheduler"], projection=True)
     if product["registered_reads"]:
@@ -181,13 +199,18 @@ def check_release_options(spec):
     six = tuple(spec[k]["revision"] for k in ARMS) == SLICE_SIX
     if six != (spec.get("evidence") == SIX_REPORT):
         raise ValueError("Wrong Slice 6 evidence")
-    if six:
-        for arm, scheduler in zip(ARMS, SIX_WORKERS, strict=True):
+    seven = tuple(spec[k]["revision"] for k in ARMS) == SLICE_SEVEN
+    if seven != (spec.get("evidence") == SEVEN_REPORT):
+        raise ValueError("Wrong Slice 7 evidence")
+    if six or seven:
+        workers = SEVEN_WORKERS if seven else SIX_WORKERS
+        for arm, scheduler in zip(ARMS, workers, strict=True):
+            bundle = SEVEN_UI[ARMS.index(arm)] if seven else SIX_UI
             row = spec[arm]
-            if (row.get("bundle") != SIX_UI or row.get("scheduler") != scheduler
+            if (row.get("bundle") != bundle or row.get("scheduler") != scheduler
                     or row.get("registered_reads") is not True or not same_record(
                         loop_contract(row), dict(single_loop=True, max_reviews=2))):
-                raise ValueError("Wrong Slice 6 build or observer")
+                raise ValueError("Wrong Slice 7 build or observer" if seven else "Wrong Slice 6 build or observer")
     if tuple(spec[k]["revision"] for k in ARMS) == SLICE_FIVE:
         for arm in ARMS:
             if spec[arm].get("registered_reads") is not True or not same_record(
@@ -238,7 +261,7 @@ def products(spec):
         if a.git("cat-file", "-t", rev) != "commit":
             raise ValueError("Expected release commit")
         for path in (*LOCKS, *(ROOT + n for n in FROZEN)):
-            if spec["evidence"] == SIX_REPORT and path in MANIFESTS:
+            if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT) and path in MANIFESTS:
                 continue
             if tree(path) != a.git("rev-parse", BASE + ":" + path) or tree(
                 path
@@ -313,15 +336,18 @@ def inspect_pair(gate, spec, arm):
         ]
         for n in reference["dependencies"]
     }
-    if spec["evidence"] == SIX_REPORT:
-        check_engine(arm, freeze["files"])
-        if deps["generationengine"] != ENGINES[ARMS.index(arm)]:
+    if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT):
+        check_engine(arm, freeze["files"], spec["evidence"])
+        if deps["generationengine"] != engine_binding(arm, spec["evidence"])["commit"]:
             raise ValueError("Wrong engine")
         # Keep both ordered pins in the common freeze after checking this arm.
-        freeze["arm_dependencies"] = {k:engine_binding(k) for k in ARMS}
+        freeze["arm_dependencies"] = {k:engine_binding(k, spec["evidence"]) for k in ARMS}
         for name in MANIFESTS:
-            freeze["files"][name] = MANIFESTS[name][0]
-        deps["generationengine"] = ENGINES[0]
+            freeze["files"][name] = freeze["arm_dependencies"]["control"]["manifests"][name]
+        deps["generationengine"] = freeze["arm_dependencies"]["control"]["commit"]
+    if spec["evidence"] == SEVEN_REPORT:
+        # The historical reference predates both engines. Only its engine moves.
+        reference = dict(reference, dependencies=dict(reference["dependencies"], generationengine=ENGINES[1]))
     freeze.update(dependencies=deps, python=platform.python_version(), schemas=SCHEMAS)
     for name in ("dependencies", "python", "schemas", "roles", "provider_policy"):
         if freeze[name] != reference[name]:
@@ -447,11 +473,13 @@ def matched(spec, arm, pair):
     pins = spec["pins"]
     if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
-    if tuple(pair[k].get("revision") for k in ARMS) == SLICE_SIX:
+    releases = tuple(pair[k].get("revision") for k in ARMS)
+    if releases in (SLICE_SIX, SLICE_SEVEN):
+        inventories = SEVEN_INVENTORIES if releases == SLICE_SEVEN else INVENTORIES
         deps = dict(spec["runtime"]["dependencies"])
-        if deps["generationengine"]["sha256"] != INVENTORIES[ARMS.index(arm)]:
+        if deps["generationengine"]["sha256"] != inventories[ARMS.index(arm)]:
             raise ValueError("Wrong installed engine inventory")
-        deps["generationengine"] = dict(sha256=INVENTORIES)
+        deps["generationengine"] = dict(sha256=inventories)
         spec = dict(spec, runtime=dict(spec["runtime"], dependencies=deps))
     return c3.matched(dict(spec, pins=dict(pins, scheduler=pair)))
 
@@ -467,7 +495,7 @@ class ReleasePair(c3.LocalPair):
         self.options = options(self.products[arm])
 
     def verify_browser_entry(self, recipe):
-        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT):
+        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT, SEVEN_REPORT):
             return super().verify_browser_entry(recipe)
         # Byte-for-byte registered UI on both arms, including all lazy chunks.
         from evals.buddy_benchmark.browser_capture import verified_bundle

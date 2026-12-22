@@ -38,7 +38,7 @@ def clean():
 
 def prepare(root):
     lab = root / "lab"
-    base, candidate = twm_slices.SLICE_SIX
+    base, candidate = twm_slices.SLICE_SEVEN
     pins = assembly.plans(
         SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
     )
