@@ -50,7 +50,12 @@ def compact(root, target, baseline, candidate, harness, reference):
         ).splitlines()
     )
     # Include intervening commit headers for the gate's independent merge-base.
-    lineage = set(git(root, "rev-list", baseline + ".." + candidate).splitlines())
+    history = git(
+        root, "rev-list", "--boundary", baseline + ".." + candidate
+    ).splitlines()
+    boundary = {r[1:] for r in history if r.startswith("-")}
+    lineage = {r for r in history if not r.startswith("-")}
+    objects.update(boundary)
     objects.update(lineage)
     # Git writes the pack only inside the new, private lab. Avoid updating
     # shared pack indexes or moving files from a different filesystem.
@@ -66,7 +71,9 @@ def compact(root, target, baseline, candidate, harness, reference):
         )
         stream.seek(0)
         git(target, "index-pack", "--stdin", stdin=stream)
-    (target / ".git/shallow").write_text("\n".join(sorted(pins - lineage)) + "\n")
+    (target / ".git/shallow").write_text(
+        "\n".join(sorted((pins - lineage) | boundary)) + "\n"
+    )
     return target
 
 

@@ -127,3 +127,29 @@ def test_private_snapshots_remain_verifiable(tmp_path, releases):
             "old" if arm == "control" else "later"
         )
         assert git(d, "status", "--porcelain") == ""
+
+
+def test_prebaseline_branch_boundary(tmp_path, releases):
+    repo, fork, baseline, harness = releases
+    commit(repo, {"scratch": "preserve fixture edit"})
+    git(repo, "checkout", "-q", "--detach", fork)
+    side = commit(repo, {"feature": "work"})
+    git(repo, "checkout", "-q", "--detach", harness)
+    git(
+        repo,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@localhost",
+        "merge",
+        "-q",
+        "--no-edit",
+        side,
+    )
+    merged = git(repo, "rev-parse", "HEAD")
+    lab = tmp_path / "lab"
+    prepare(repo, lab, baseline, merged, harness)
+    repo.rename(tmp_path / "unavailable")
+    child = lab / "candidate-src"
+    assert git(child, "merge-base", baseline, merged) == baseline
+    assert fork in git(child, "rev-list", merged).splitlines()
