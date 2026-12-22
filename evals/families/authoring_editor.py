@@ -146,9 +146,9 @@ def _prose(node):
             isinstance(t, dict)
             and t.get("type") == "text"
             and isinstance(t.get("text"), str)
-            and t["text"].strip()
             for t in node["content"]
         )
+        and any(t["text"].strip() for t in node["content"])
     )
 
 
@@ -196,7 +196,13 @@ def compare(position, asset_id, before, after):
     )
     title = None
     if rewrite:
-        title = structure and target[0]["attrs"].get("label") == "First sight"
+        title = (
+            len(target) == 1
+            and isinstance(target[0], dict)
+            and target[0].get("type") == "callout"
+            and isinstance(target[0].get("attrs"), dict)
+            and target[0]["attrs"].get("label") == "First sight"
+        )
     return {
         "protected": True,
         "structure": structure,

@@ -2437,3 +2437,22 @@ def test_b05_pinned_editor_grammar(tmp_path):
     for position, (before, after) in zip(positions, json.loads(output.stdout), strict=True):
         report = e.compare(position, _EDITOR_ASSET, before, after)
         assert all(v is True for v in report.values() if v is not None)
+
+
+def test_b05_preserved_title_and_body_independent():
+    from copy import deepcopy
+    from evals.families import authoring_editor as e
+
+    position = _editor_position("B02")
+    before = e.starter_nodes(position, _EDITOR_ASSET)
+    after = deepcopy(before)
+    callout = after["content"][2]
+    callout["content"] = []
+    report = e.compare(position, _EDITOR_ASSET, before, after)
+    assert report["title"] and not report["structure"]
+    spans = [{"type": "text", "text": t} for t in ("Blue", " ", "light.")]
+    spans[0]["marks"] = [{"type": "bold"}]
+    callout["content"] = [dict(type="paragraph", content=spans)]
+    assert e.compare(position, _EDITOR_ASSET, before, after)["structure"]
+    spans[:] = [dict(type="text", text=" ")]
+    assert not e.compare(position, _EDITOR_ASSET, before, after)["structure"]
