@@ -40,3 +40,36 @@ positions unknown. Separate scorer and evaluator processes keep the 15
 positions and 72 witnesses per route. Report exact support, whole bodies,
 recap compliance, median, nearest-rank p95 and worst timings, calls and
 usage independently per route. The diagnostic compares whole shipments.
+
+## Replay after terminal receipt
+
+Use the original clean, registered product checkout and locked environment
+with the same UI bundle and node binary. Leave the evaluator overlay unchanged.
+Load the reviewed retrieval_replay.py from a separate checkout. Use no provider
+credentials. Set APP_DSN and CORE_DSN (the environment variable names defined
+in evals.buddy_benchmark.cohort_capture) to the isolated App template and
+read-only graph. Supply the private witness file only to this offline step.
+Keep the resulting report private.
+
+```python
+import importlib.util
+import os
+from pathlib import Path
+from evals.buddy_benchmark.artifacts import immutable_save
+
+spec = importlib.util.spec_from_file_location(
+    "evals.families.retrieval_replay", os.environ["B03_REPLAY_FILE"])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+report = module.replay(*(Path(os.environ[k]) for k in
+    ("NEW_OUTPUT", "MANIFEST", "B03_ORACLE", "BUNDLE")))
+immutable_save(Path(os.environ["PRIVATE_REPORT"]), "grading", report)
+```
+
+Only a matching final receipt allows replay. Closed positions must form a
+contiguous prefix. A failed schedule stays failed. Report any partially
+attempted position separately from untouched questions using its private
+transport and HTTP files. Include its costs even if the evidence cannot
+support a retrieval score. The recap audit checks the union of observed
+body and assertion ranges per registered revision, including ranges omitted
+from the writer frame. It does not infer attention or answer quality.

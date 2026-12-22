@@ -1573,3 +1573,124 @@ def test_b03_retain_primary_refusal(tmp_path, monkeypatch):
     assert "B03 close_turn failed: RuntimeError" in err.value.__notes__
     assert load(tmp_path, "observed-request") == {"case": 1}
     assert load(tmp_path, "answer-http")["body"] == response.json()
+
+
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_b03_replay_recap_union_counts_overlap_once(version):
+    import json
+    from evals.families.retrieval_replay import recap_violations
+
+    extents = {("a", "r"): ("digest", 110, 10)}
+    source = dict(
+        artifact_json=json.dumps(dict(source_artifact_id="a")),
+        revision_json=json.dumps(dict(source_revision_id="r", content_sha256="digest")),
+    )
+    read = dict(
+        kind="native_body_read_observed_v1",
+        catalog=dict(source=source),
+        excerpt=dict(section=dict(byte_start=10, byte_end=70)),
+    )
+    span = dict(
+        start_byte=50,
+        end_byte=90,
+        body_sha256="digest",
+        source_artifact_id="a",
+        source_revision_id="r",
+    )
+    other = dict(
+        kind="native_plan_assertion_read_observed_" + version,
+        reads=[dict(spans=[span])],
+    )
+    assert recap_violations([read, other], extents) == dict(ranges=2, failures=[])
+    span["end_byte"] = 91
+    assert recap_violations([read, other], extents)["failures"] == ["substantive_union"]
+    span["start_byte"] = 9
+    assert "individual_extent" in recap_violations([other], extents)["failures"]
+    span["body_sha256"] = "wrong"
+    with pytest.raises(ValueError, match="revision"):
+        recap_violations([other], extents)
+
+
+def test_b03_terminal_prefix(tmp_path):
+    from evals.families.retrieval_replay import closed_prefix
+    from evals.buddy_benchmark.artifacts import immutable_save
+
+    def paths(status):
+        return closed_prefix(tmp_path, status, range(3))
+
+    immutable_save(tmp_path / "01", "closed", {})
+    assert paths("failed") == [tmp_path / "01"]
+    for status in ("started", "verified", "completed"):
+        with pytest.raises(ValueError):
+            paths(status)
+    immutable_save(tmp_path / "03", "closed", {})
+    with pytest.raises(ValueError):
+        paths("failed")
+    immutable_save(tmp_path / "02", "closed", {})
+    assert len(paths("completed")) == 3
+    immutable_save(tmp_path / "61", "dispatch", {})
+    with pytest.raises(ValueError):
+        paths("completed")
+
+
+def test_b03_replay_response_integrity(tmp_path):
+    from evals.families.retrieval_replay import response
+    from evals.buddy_benchmark.artifacts import immutable_save
+    from hashlib import sha256
+
+    packet = dict(
+        raw_body_hex=b"{}".hex(),
+        raw_body_sha256=sha256(b"{}").hexdigest(),
+        body={},
+        http_status=200,
+    )
+    immutable_save(tmp_path, "ok", packet)
+    assert response(tmp_path, "ok", 200) == {}
+    for field, value in dict(
+        raw_body_hex="", raw_body_sha256="bad", body=1, http_status=503
+    ).items():
+        immutable_save(tmp_path, field, {**packet, field: value})
+        with pytest.raises(ValueError, match="HTTP"):
+            response(tmp_path, field, 200)
+
+
+def test_b03_reject_unclosed_after_gap(tmp_path):
+    from evals.families.retrieval_replay import closed_prefix
+
+    (tmp_path / "01").mkdir()
+    assert closed_prefix(tmp_path, "failed", range(3)) == []
+    (tmp_path / "03").mkdir()
+    with pytest.raises(ValueError):
+        closed_prefix(tmp_path, "failed", range(3))
+
+
+def test_b03_reject_counter_substitution(tmp_path):
+    from evals.families import retrieval_replay as rr
+    from evals.buddy_benchmark.artifacts import immutable_save as save
+
+    writes = {"agent." + name: 1 for name in rr.run.lab.ONCE}
+    tables = {k.split("/")[0] for k in writes}
+    counters = {
+        t + "/" + k: 0
+        for t in tables
+        for k in ("insert", "update", "delete", "truncate")
+    }
+    for name in ("good", "substitution", "negative"):
+        path = tmp_path / name
+        for key in ("clone", "removed"):
+            save(path, key, dict(database="test"))
+        before = counters.copy()
+        if name == "substitution":
+            before["extra"] = before.pop("agent.turn/delete")
+        if name == "negative":
+            before["agent.turn/delete"] = -1
+        save(
+            path,
+            "db-effects",
+            dict(before=before, after={**before, **writes}, changes=writes),
+        )
+        if name == "good":
+            assert rr.effects(path, tables) == "test"
+        else:
+            with pytest.raises(ValueError, match="counters"):
+                rr.effects(path, tables)
