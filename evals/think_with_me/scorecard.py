@@ -137,6 +137,25 @@ def unique(items):
     return result
 
 
+def _preview_segments(segments):
+    """Mirror only the saved limitation projection. Claims remain byte-bound."""
+    from application_state.agent_conversation.source_writer_output import LIMITATIONS
+
+    result = []
+    for segment in segments:
+        if segment["kind"] != "limitation":
+            result.append(segment)
+            continue
+        code = segment.get("code")
+        if not isinstance(code, str) or code not in LIMITATIONS or segment != {
+            "kind": "limitation", "code": code, "text": LIMITATIONS[code],
+            "question_phrase": None,
+        }:
+            raise ValueError("Unverified saved limitation")
+        result.append({"kind": "limitation", "text": LIMITATIONS[code]})
+    return result
+
+
 def _world_ledger_turn(directory, history, turn, load):
     """Use the exact saved preview only after binding recovery and both histories."""
     outcome = load(directory / "original-outcome.json")
@@ -192,7 +211,7 @@ def _world_ledger_turn(directory, history, turn, load):
         ):
             raise ValueError("Inconsistent World citation history")
     completion = (turn.get("plan_context") or {}).get("completion")
-    if completion is not None and binding(completion.get("answer_segments")) != binding(
+    if completion is not None and binding(_preview_segments(completion["answer_segments"])) != binding(
         preview["answer_segments"]
     ):
         raise ValueError("Conflicting Plan and World citation segments")

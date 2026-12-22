@@ -412,6 +412,8 @@ FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
 
 
 def family(pair, freeze=None):
+    if freeze and freeze.get("evidence") == EIGHT_REPORT:
+        return PREFIX + "recovery-" + pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==STATIC_REPORT:
         return PREFIX+"static-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence")==FULL_REPORT:
@@ -460,6 +462,11 @@ def plan(gate, actual, freeze):
           prior_work="The first automation attempt stopped on a deferred asset failure at B03 after seven replies. Earlier interrupted and split runs remain separate.",
           success="Verify all 99 new originals and measure under 60 seconds overhead. No promotion.",
           repeat_reason="Independent transport and orchestration experiment with a new browser and build contract. No prior receipt reused.")
+    if freeze.get("evidence") == EIGHT_REPORT:
+        result.update(
+            prior_work="First Slice 8 pair closed but receipt checkout disappeared after 25 supplemental Sends. Preserve the interrupted suite separately.",
+            repeat_reason="GM authorized one fresh 99 after receipt protection and saved limitation verification repair. No pooling.",
+        )
     return result
 
 
