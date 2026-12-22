@@ -238,7 +238,7 @@ function send(text:string,enter=false) {
 
 
 const atlas = registerWorkspace("user:gm","world","atlas");
-function fourth(binding=atlas, admitted=true, route:"combat"|"players"="combat") {
+function fourth(binding=atlas, admitted=true, route:"combat"|"players"|"graph"|"index"="combat") {
   return <StrictMode><WorldWorkspaceLayout route={route} pageAdmitted={admitted}
     workspace={binding} Conversation={RegisteredWorldConversation}>
     <div>Atlas fixture</div>
@@ -3672,4 +3672,70 @@ it.each(["build","plan","play"] as const)("preserves text entered before the adm
   fireEvent.keyDown(input,{key:"Enter"});
   await screen.findByText("Reply saved.");
   expect(requests.map(r=>r.message)).toEqual(["A thought before the editor appears."]);
+});
+
+it.each(["plan","graph"] as const)("keeps formatted evidence and its qualification on first display and reload from %s",async origin=>{
+  const fixture=await savedCitationPreviewFixture(origin==="plan"?"plan":"workspace");
+  const fact="The **River crossing** notes mention a ferryman.";
+  const limit="The retrieved evidence does not establish all the requested details.";
+  const answer=fact+"\n"+limit;
+  const record={world_id:"world",read_id:crypto.randomUUID(),record_sha256:"a".repeat(64),
+    title:"River crossing",source:"scene_note" as const,ended_at:"2026-10-16T12:45:00+00:00"};
+  cited={...fixture,answer,preview:{...fixture.preview,native_body_citations:[],answer_segments:[
+    {...record,kind:"session_record_claim",text:fact,quote_sha256:await nativeTextDigest("The ferry.")},
+    {kind:"limitation",text:limit},
+  ]}};
+  const view=render(origin==="plan"?shell("plan"):fourth(atlas,true,"graph"));
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  send("Who was there?");
+  const reply=()=>document.querySelector("[data-conversation-reply]")!;
+  await waitFor(()=>expect(reply()).toHaveTextContent("River crossing"));
+  expect(reply().querySelector("strong")).toHaveTextContent("River crossing");
+  expect(reply()).toHaveTextContent(limit);
+  await act(async()=>release());
+  await screen.findByText("Reply saved.");
+  const inspect=async()=>{
+    await screen.findByRole("button",{name:"Read Session note · River crossing · 2026-10-16"});
+    expect(reply().querySelector("strong")).toHaveTextContent("River crossing");
+    expect(reply()).toHaveTextContent(limit);
+    expect(reply().textContent).not.toContain("**");
+    expect(reply().textContent?.split(limit)).toHaveLength(2);
+    return reply().textContent;
+  };
+  const first=await inspect();
+  expect(saved[0].assistant_text).toBe(answer);
+  view.unmount();
+  render(shell("build"));
+  expect(await inspect()).toBe(first);
+  expect(requests).toHaveLength(1);
+});
+
+it("keeps the original Send and correction through Home, Build, both Adventure contexts, Graph, Players and Combat",async()=>{
+  const workspace=(route:"index"|"graph"|"players"|"combat")=>
+    fourth(registerWorkspace("user:gm","world",route),true,route);
+  const view=render(workspace("index"));
+  send("A lantern marks the crossing.");
+  await screen.findByText("Reply saved.");
+  let release!:()=>void;
+  barrier=new Promise(resolve=>{release=resolve;});
+  view.rerender(shell("build"));
+  send("Correction. It marks the safe route away.");
+  await screen.findByText("Reply 2");
+  view.rerender(shell("plan",true,false));
+  await act(async()=>release());
+  for(const [index,route] of (["plan","play","graph","players","combat"] as const).entries()){
+    view.rerender(route==="plan"||route==="play"?shell(route,true,false):workspace(route));
+    send(["Who set the light?","What might they see?","How does that connect?","Who else would know?","What might interrupt them?"][index]);
+    await waitFor(()=>expect(screen.getAllByText("Reply saved.")).toHaveLength(index+3));
+  }
+  expect(requests.map(r=>r.surface.surface_id==="workspace"?r.surface.instance_id:r.surface.surface_id))
+    .toEqual(["index","build","plan","play","graph","players","combat"]);
+  expect(requests.every(r=>r.conversation_baseline.expected_active_conversation_id===thread)).toBe(true);
+  expect(requests.slice(1).map(r=>r.conversation_baseline.observed_reply_id)).toEqual(saved.slice(0,-1).map(r=>r.turn_id));
+  view.unmount();
+  render(workspace("index"));
+  await screen.findByText("Reply 7");
+  expect(screen.getByText("Correction. It marks the safe route away.")).toBeVisible();
+  expect(requests).toHaveLength(7);
 });
