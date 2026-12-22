@@ -187,3 +187,57 @@ def test_compact_discussion_preserves_evidence_and_replay_boundaries():
         execution.events = events
         assert discussion_wire_frame(full, work, execution) is full
         assert restore_discussion_frame(brief, work, execution) is None
+
+def test_session_and_dialogue_guidance_follow_available_evidence():
+    plain = compose_response_prompt(world_discussion=True)
+    choices = [{"properties": {"kind": {"const": "session_record_claim"}}}]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    recall = compose_response_prompt(world_discussion=True, prior_dialogue=True, completed_sessions=True,
+                                     answer_schema=schema)
+    empty = compose_response_prompt(world_discussion=True, completed_sessions=True, answer_schema={})
+    assert "session_record_claim" not in empty.instructions
+    assert "No usable session passage" in empty.instructions
+    for fragment in ("session_group", "GM chose or adopted", "For each premise drawn from a session passage"):
+        assert fragment not in plain.instructions
+        assert recall.instructions.count(fragment) == 1
+    assert "session_group" not in compose_response_prompt(world_discussion=True, prior_dialogue=True).instructions
+
+
+def test_session_aliases_are_stable_without_disclosing_storage_keys(monkeypatch):
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.agent_conversation.world_session_records import (
+        Preparation, SessionRecord, WorldSessionPointer,
+    )
+
+    first = WorldSessionPointer(run_id=uuid4(), review_revision=1, title="The crossing",
+                                ended_at=datetime.now(timezone.utc), source_count=0)
+    other = first.model_copy(update={"run_id": uuid4()})
+    newer = first.model_copy(update={"review_revision": 2})
+
+    def records(pointers):
+        return [SimpleNamespace(record=SessionRecord(world_id="world", session=p,
+                  source=Preparation(rosters=()))) for p in pointers]
+
+    monkeypatch.setattr(answers, "selected_records", records)
+    before = answers.writer_records([first])["records"]
+    after = answers.writer_records([first, other, first, newer])["records"]
+    assert before == after[:1]
+    assert [row["session_group"] for row in after] == [1, 2, 1, 3]
+    assert str(first.run_id) not in str(after) and str(other.run_id) not in str(after)
+    assert "review_revision" not in str(after)
+
+@pytest.mark.parametrize("has_passage", [False, True])
+def test_rules_answer_preserves_the_base_session_contract(has_passage):
+    kinds = ["discussion"] + (["session_record_claim"] if has_passage else [])
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+    base = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    schema = {"properties": {"base_output": {"anyOf": [{"$ref": "#/$defs/Base"}, {"type": "null"}]}},
+              "$defs": {"Base": base}}
+    prompt = compose_response_prompt(world_discussion=True, answer_schema=schema,
+                                     completed_sessions=True, rules_instructions="Use rules support.")
+    assert ("session_record_claim" in prompt.instructions) == has_passage
+    assert ("No usable session passage" in prompt.instructions) != has_passage
+    assert "Each factual segment" in prompt.instructions

@@ -1031,7 +1031,14 @@ def _placement_reply(event, mode):
     return AdventureCapture(capture=capture, catalog=catalog).model_dump(mode="json", by_alias=True)
 
 
-def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path, request):
+@pytest.mark.parametrize("choice, status", [
+    ("Keep the blue lantern.", "kept"),
+    ("Drop the blue lantern.", "rejected"),
+    ("Leave the lantern open.", "unresolved"),
+    ("Keep the wind chimes.", "only suggested"),
+])
+def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path, request, choice, status):
+    """Check the exact dialogue and scripted recap delivery, independently of live model grading."""
     import asyncio
     import json
     from uuid import uuid4
@@ -1044,7 +1051,7 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
         "Correction, the keeper is a retired sailor.",
         "Leave the choice of landing place open.",
         "What sound do they hear?",
-        "Keep the wind chimes.",
+        choice,
         "Could someone hide in the branches?",
         "What did we settle on and what is still open?",
     ]
@@ -1060,10 +1067,14 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
 
     monkeypatch.setattr(pi_world_loop._Worker, "exchange", capture)
     suggestion = "One possibility is a blue lantern."
+    scripted = dict(kind="discussion", text=suggestion)
+    recap = f"The keeper is a retired sailor. The blue lantern was {status}."
 
     def inspect(service, world, capture_pointer, post, wire, **_):
         history = []
         for number, message in enumerate(questions):
+            if number == 9:
+                scripted["text"] = recap
             surface = ("workspace", "plan", "build")[number % 3]
             response = asyncio.run(post(stream=True, overrides=dict(
                 surface=dict(surface_id=surface, instance_id="empty"),
@@ -1072,7 +1083,7 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
             assert response.status_code == 200, response.text[:400]
             rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
             assert len(rows) == len(wire.calls) == number + 1
-            assert rows[-1].assistant_text == suggestion
+            assert rows[-1].assistant_text == scripted["text"]
             assert terminals == [dict(written=row.assistant_text) for row in rows]
             packet = json.loads(wire.calls[-1].content)
             work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
@@ -1082,11 +1093,19 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
             assert "revision_offer" not in str(packet["text"]["format"])
             assert "Use conversation as evidence" in packet["instructions"]
             assert ("Quote prior speakers" in packet["instructions"]) == bool(history)
+            assert ("GM chose or adopted" in packet["instructions"]) == bool(history)
+            if number == 9:
+                assert work["dialogue_reference"][14] == {"role": "user", "content": choice}
+                assert work["dialogue_reference"][8]["content"] == questions[4]
+                assert work["dialogue_reference"][17]["content"] == suggestion
+                assert recap not in str(packet)
             assert not rules["lookups"]
-            history.extend([dict(role="user", content=message), dict(role="assistant", content=suggestion)])
+            history.extend([dict(role="user", content=message), dict(role="assistant", content=scripted["text"])])
+        from application_state.agent_conversation.library import read_active_messages
+        assert read_active_messages(world)["messages"][-1]["assistant_text"] == recap
 
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
-                      retry_probe=inspect, writer_segments=[dict(kind="discussion", text=suggestion)])
+                      retry_probe=inspect, writer_segments=[scripted])
 
 
 def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, request):
@@ -1410,6 +1429,10 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     if session_kind and candidate["kind"].startswith(("Session notes", "Original Adventure", "Combat rosters")):
                         target = {"plan": "Original Adventure", "preparation": "Combat rosters"}.get(
                             session_kind, "Session notes")
+                        if session_kind in ("compare_records", "without_notes"):
+                            target = ("Original Adventure", "Combat rosters")
+                            if session_kind == "compare_records":
+                                target += ("Session notes",)
                         include = candidate["kind"].startswith(target)
                         item.update(choice="include" if include else "exclude",
                                     probabilities={"include": float(include), "exclude": float(not include)})
@@ -1581,10 +1604,32 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 else:
                     assert supplied == {"name": "Ironhide Brute", "status": "unavailable"}
                     segment = dict(kind="discussion", text="I can’t confirm its hit points.")
+            elif session_kind in ("compare_records", "without_notes"):
+                # Controlled provider fixture. Expected answers never enter the input.
+                work = json.loads(packet["input"][0]["content"])
+                records = work["completed_sessions"]["records"]
+                assert {r["session_group"] for r in records} == {1}
+                assert "For each premise drawn from a session passage" in packet["instructions"]
+                assert "cut from the roster." not in req.content.decode()
+                passages = {p["kind"]: p for r in records for p in r["passages"]}
+                assert ("scene_note" in passages) == (session_kind == "compare_records")
+                assert ("stayed behind" in req.content.decode()) == (session_kind == "compare_records")
+                def claim(source, quote):
+                    return dict(kind="session_record_claim", text=quote,
+                                selection_id=passages[source]["selection_id"], supporting_quote=quote)
+                writer_claims = [
+                    claim("original_plan", "Send a diver, pilot and scout."),
+                    claim("prepared_roster", "Pilot\nScout"),
+                ]
+                if session_kind == "compare_records":
+                    writer_claims.append(claim("scene_note", "Pilot went out. Scout stayed behind."))
+                segment = dict(kind="discussion", text="Scout was held back. Diver was cut from the roster."
+                               if session_kind == "compare_records" else "Participation is unknown.")
             elif session_kind and not world_page:
                 work = json.loads(packet["input"][0]["content"])
                 selected, = work["completed_sessions"]["records"]
-                assert "session_record_claim" in packet["instructions"]
+                assert ("session_record_claim" in packet["instructions"]) == bool(selected["passages"])
+                assert ("No usable session passage" in packet["instructions"]) == (not selected["passages"])
                 if session_kind == "review":
                     note, reflection = selected["passages"]
                     assert note["text"] == "The ferryman joined." and reflection["kind"] == "closing_reflections"
@@ -1602,6 +1647,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
             elif world_page:
                 work = json.loads(packet["input"][0]["content"])
                 pages = work["related_authored_pages"]["pages"]
+                if session_kind == "mixed":
+                    assert "For each premise drawn from a session passage" in packet["instructions"]
+                    assert "related_page_claim" in json.dumps(packet["text"]["format"])
                 if review_move == "read_source":
                     assert len(pages) == (3 if third_read else 2) and "unhelpful first read" in pages[0]["markdown"]
                 else:
@@ -1649,6 +1697,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             segments = [segment]
+            if session_kind in ("compare_records", "without_notes"):
+                segments = [*writer_claims, segment]
             if surface == "play" and evidence == "source":
                 segments.append(dict(kind="discussion", text="What if the bells call the players home?"))
             if evidence == "offer" and not reply_relation:
@@ -2211,7 +2261,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     assert saved["client_turn_id"] == request.turn_id
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
-    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page or session_kind == "review")
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source or world_page or session_kind in ("review", "compare_records", "without_notes"))
     if evidence in {"source", "graph"} and (source or published):
         from application_state.agent_conversation.library import read_active_messages
         preview = saved["citation_preview"]
@@ -3787,3 +3837,46 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         save_page(tmp_path, page.document_id, body)
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "world_page", request,
         first_read="read", review_move=move, message_override="What did Névé hide and where?")
+
+@pytest.mark.parametrize("with_notes", [True, False])
+def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, request, with_notes):
+    """Inspect an actual writer request and reopen each scripted claim against its own read."""
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from application_state.agent_conversation import world_session_answers as answers
+    from application_state.play import campaign_session
+    from application_state.play.session_encounter_types import TemplatePin
+    from tests.application_state import test_play_run_editions_postgres as editions
+    from tests.application_state import test_session_evidence_consumers as sessions
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+    from tests.hosted_world_discussion import hosted_discussion
+
+    monkeypatch.setattr(editions, "WORLD", "managed")
+    monkeypatch.setattr(sessions, "WORLD", "managed")
+    markdown = V2_SOURCE_MARKDOWN.replace("### The Gate", "### The Gate\nSend a diver, pilot and scout.")
+    monkeypatch.setattr(sessions, "create_source_run", lambda: editions.create_source_run(markdown=markdown))
+    run = sessions.ended_session("Pilot went out. Scout stayed behind.", "Strong tides.")
+    actual = campaign_session.read_campaign_session
+    roster = campaign_session.PreparedRoster("scene:gate", TemplatePin(encounter_id=uuid4(), revision=1,
+        digest="sha256:" + "1"*64), "Docks", ("Pilot", "Scout"))
+
+    def with_roster(**kwargs):
+        assert str(kwargs["run_id"]) == run
+        result = actual(**kwargs)
+        return replace(result, preparation=(roster,)) if kwargs["include_preparation"] else result
+
+    monkeypatch.setattr(campaign_session, "read_campaign_session", with_roster)
+    with hosted_discussion(monkeypatch) as boundary:
+        turn = _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "unavailable", request,
+            message_override="Which crew were planned, prepared and actually sent out on the water?",
+            hosted=boundary, session_kind="compare_records" if with_notes else "without_notes")
+    *claims, summary = turn.completion.answer_segments
+    assert [c.source for c in claims] == ["original_plan", "prepared_roster"] + (["scene_note"] if with_notes else [])
+    assert summary.text == ("Scout was held back. Diver was cut from the roster." if with_notes
+                            else "Participation is unknown.")
+    for index, claim in enumerate(claims):
+        opened = answers.open_quote(turn, "managed", turn.turn_id, index, claim.read_event_id)
+        assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
+        with pytest.raises(ValueError):
+            answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
