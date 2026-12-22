@@ -132,3 +132,7 @@ it can reach Buddy. This tests fixture construction only.
 Keep these checks distinct from the registered run. A shared setup World
 used for intercepted requests cannot substitute for the restored independent
 live repetitions.
+
+The browser accepts the authoring fixture only with an explicit checkOnly
+flag. Match the close-time browser-posts record to the single intercepted
+submission. A missing, additional or different POST invalidates setup.

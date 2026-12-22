@@ -2531,7 +2531,38 @@ def test_b05_unarmed_browser_captures():
         asset = selection["doc"]["content"][-1]["content"][0]["attrs"]["assetId"]
         witness = browser.load(path, "offline-submission")
         raw = witness["submission"]
+        browser.verify_close(path, raw)
         journey = browser.EditorJourney(p, asset, "test-tower-crossing", raw["origin_work"]["work"], path)
         journey.validate(raw, browser.load(path, "thread"), p["question"], witness["prefer"].encode())
         count += 1
     assert count == 10
+
+
+def test_b05_delayed_duplicate(tmp_path):
+    from evals.families.authoring_browser import verify_close
+    import json
+
+    submission = {"message": "Example"}
+    path = tmp_path / "browser-posts.json"
+    path.write_text(json.dumps(dict(turnPosts=[submission])))
+    verify_close(tmp_path, submission)
+    for posts in ([], [submission, submission], [{"message": "Other"}]):
+        path.write_text(json.dumps(dict(turnPosts=posts)))
+        with pytest.raises(ValueError, match="exactly one"):
+            verify_close(tmp_path, submission)
+
+
+def test_b05_requires_explicit_offline_command():
+    from subprocess import run
+    from evals.families.inventory import EVALS
+
+    run(["node", "-e", """
+      const {checkEditorCommand} = require("./page.cjs");
+      const assert = require("node:assert/strict");
+      for (const checkOnly of [undefined,false,"true",1])
+        assert.throws(()=>checkEditorCommand({authoring:{},checkOnly}), /offline/);
+      assert.throws(()=>checkEditorCommand({authoring:{},agency:{},checkOnly:true}), /offline/);
+      checkEditorCommand({authoring:{},checkOnly:true});
+      checkEditorCommand({agency:{}});
+      checkEditorCommand({message:"Ordinary"});
+    """], cwd=EVALS / "think_with_me", check=True)

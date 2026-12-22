@@ -142,7 +142,12 @@ function controlRows(nodes) {
     return {id:n.dataset.turnId, text:n.innerText, message:speaker("user"), reply:speaker("assistant")};
   });
 }
-module.exports = { controlRows, blockedSend, sendSnapshot, reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
+function checkEditorCommand(cmd) {
+  if (Object.hasOwn(cmd, "authoring") && (!cmd.authoring || cmd.agency || cmd.checkOnly !== true))
+    throw Error("Expected one offline authoring fixture");
+  if (cmd.checkOnly && !(cmd.agency || cmd.authoring)) throw Error("Missing editor fixture");
+}
+module.exports = { checkEditorCommand, controlRows, blockedSend, sendSnapshot, reviewBarrier, ensureComposer, readyToSend, measureReply, guardedReload };
 const { createInterface } = require("node:readline");
 const { performance } = require("node:perf_hooks");
 
@@ -223,9 +228,9 @@ async function main() {
         return {priorEffects};
       }
       if (cmd.message) {
+        checkEditorCommand(cmd);
         await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
-        if (cmd.authoring && cmd.agency) throw Error("Ambiguous editor fixture");
         const agency = cmd.authoring
           ? await require("../families/authoring_browser.cjs").prepare(page, cmd.authoring)
           : cmd.agency && await require("../families/agency_browser.cjs").prepare(page, cmd.agency);

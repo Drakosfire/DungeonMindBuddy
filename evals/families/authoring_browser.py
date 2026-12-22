@@ -142,6 +142,7 @@ def check_only(bundle, position, asset_id, world, work, directory):
     from evals.think_with_me.mount import browser, exchange
 
     journey = EditorJourney(position, asset_id, world, work, directory)
+    journey.initial["postReceipt"] = str(directory / "browser-posts.json")
     with browser(
         bundle, journey.record, directory, arm="candidate", journey=journey
     ) as (mount, _, _, process):
@@ -154,3 +155,12 @@ def check_only(bundle, position, asset_id, world, work, directory):
             position["question"],
             result["prefer"].encode(),
         )
+
+    verify_close(directory, result["submission"])
+
+
+def verify_close(directory, submission):
+    require(
+        load(directory, "browser-posts") == {"turnPosts": [submission]},
+        "Expected exactly one B05 POST",
+    )
