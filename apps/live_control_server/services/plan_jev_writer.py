@@ -659,7 +659,9 @@ class PlanJevWriter:
         if pi_project is not None:
             if not self.shared or receipt.work_context.surface_id != "world" or self._resumed_writer is not None:
                 raise ValueError("Pi projection requires an ordinary World request")
-            self.messages = _pi_world_input(pi_project, *frames)
+            from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
+            wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
+            self.messages = _pi_world_input(pi_project, self.provider_work, rule_frame, wire)
             self._pi_input_sha256 = canonical_sha256(self.messages)
         else:
             self.messages=[{'role':'user','content':canonical_bytes(frame).decode()} for frame in frames]

@@ -142,3 +142,33 @@ def test_world_citation_guidance_tracks_actual_output_choices(extra):
 def test_world_unknown_schema_preserves_citation_guidance():
     prompt = compose_response_prompt(world_discussion=True, answer_schema={})
     assert "Each factual segment" in prompt.instructions
+
+
+def test_compact_discussion_preserves_evidence_and_replay_boundaries():
+    from types import SimpleNamespace as Record
+
+    from application_state.agent_conversation.native_evidence_view import (
+        discussion_wire_frame, restore_discussion_frame,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+
+    direct = NativeRetrievalSelectedV1.model_construct(operation="finish_retrieval", selected_handles=[])
+    execution = Record(policy=Record(action=Record(surface_id="world")), events=[direct])
+    work = dict(requested_work="discuss", dialogue_reference=[])
+    brief = {"user_question": "Who decided?"}
+    full = restore_discussion_frame(brief, work, execution)
+    assert full["native_body_evidence"]["source_access"] == "unavailable"
+    assert discussion_wire_frame(full, work, execution) == brief
+    changed = restore_discussion_frame({"user_question": "Something else"}, work, execution)
+    assert changed != full
+    assert restore_discussion_frame(brief | {"extra": True}, work, execution) is None
+    for patch in ({"input_status": "partial"}, {"native_assertions": {"assertions": [1]}},
+                  {"native_body_evidence": {"excerpts": ["text"]}},
+                  {"native_statements": {"status": "denied"}}):
+        source = full | patch
+        assert discussion_wire_frame(source, work, execution) is source
+    for events in ([], [direct, direct], [direct.model_copy(update={"operation": "discover_more"})],
+                   [direct.model_copy(update={"world_action": "edit"})]):
+        execution.events = events
+        assert discussion_wire_frame(full, work, execution) is full
+        assert restore_discussion_frame(brief, work, execution) is None

@@ -589,6 +589,9 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                 keys.add("current_draft")
             if not isinstance(work, dict) or set(work) != keys:
                 raise ValueError("World discussion requires its exact conversation frame")
+            if semantic is None:
+                from .native_evidence_view import restore_discussion_frame
+                semantic = restore_discussion_frame(strict_json(messages[2]["content"]), work, execution)
         elif work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame
             work = play_frame(body)

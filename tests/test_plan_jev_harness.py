@@ -288,7 +288,8 @@ def test_world_discussion_with_failed_offer(application_state_dsn, monkeypatch, 
 
 @pytest.mark.parametrize("evidence", ["direct", "source", "revoke_offer"])
 def test_world_discussion_without_capabilities(application_state_dsn, monkeypatch, tmp_path, evidence, request):
-    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request)
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", evidence, request,
+                      check_empty_frame=evidence == "direct")
 
 
 @pytest.mark.parametrize("surface,with_excerpt", [
@@ -1017,7 +1018,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
-                      inspect_relationship=False):
+                      inspect_relationship=False, check_empty_frame=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1357,6 +1358,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                         content=[dict(type="output_text",text=result,annotations=[])])],
                     usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
                         input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))
+            if check_empty_frame:
+                assert set(json.loads(packet["input"][2]["content"])) == {"user_question"}
             if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
                 if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
                     assert "Each factual segment" not in packet["instructions"]
