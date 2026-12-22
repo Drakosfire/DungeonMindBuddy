@@ -1992,3 +1992,21 @@ def test_agency_rejected_edit_is_not_a_good_chat_choice():
     del openings["requested_result"]
     with pytest.raises(ValueError, match="World evidence"):
         chat.grade("CLARIFY-1", **args)
+
+
+@pytest.mark.parametrize(
+    "case,field",
+    [
+        ("CLARIFY-1", "relevant"),
+        ("CLARIFY-1", "appropriate"),
+        ("DISCUSS-2", "fulfilled"),
+    ],
+)
+def test_agency_negative_semantic_grade(case, field):
+    from evals.families import agency_chat as chat
+
+    args = _agency_chat(case)
+    args["review"][field] = False
+    report = chat.grade(case, **args)
+    assert report["decision"]["chose_chat"] and report["decision"]["chat_only"]
+    assert report["assessment"]["status"] == report["status"] == "fail"
