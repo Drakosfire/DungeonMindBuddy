@@ -66,11 +66,11 @@ implementation sequence. Buddy product execution is sequenced by DEMO.
 
 - [`../Anchors/CORPUS-ANCHOR.md`](../SOURCE_ANCHOR/CORPUS-ANCHOR.md) → `SOURCE_ANCHOR/CORPUS-ANCHOR.md`
 
-### PROCESS
+### Process authority
 
-- [`../../AGENTS.md`](../PROCESS/AGENTS.md) → `PROCESS/AGENTS.md`
-- [`../Process/STEWARD-CYCLE.md`](../PROCESS/STEWARD-CYCLE.md) → `PROCESS/STEWARD-CYCLE.md`
-- [`../../.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md`](../PROCESS/HANDOFF.template.md) → `PROCESS/HANDOFF.template.md`
+Use the live [repository policy](../../../../AGENTS.md) and
+[bounded assignment guide](../../../Process/STEWARD-CYCLE.md) when relevant. The December 13
+[process snapshot](../HISTORICAL_PROCESS/) preserves the prior export for reference.
 
 ## Explicitly retired from the immediate source bundle
 

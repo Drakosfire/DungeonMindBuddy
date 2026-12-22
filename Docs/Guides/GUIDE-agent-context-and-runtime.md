@@ -41,3 +41,27 @@ Choose tests for the invariant and surface actually changed; a filename alone
 is not evidence that a path is covered. The repository's
 [review and verification standard](../../AGENTS.md#review-and-verification)
 applies in addition to focused tests.
+
+## Changes to agent behavior
+
+Apply the [Jev-first action contract](../Design/DESIGN-jev-first-pi.md) when
+changing how the UI and runtime interpret requests and select actions. Use the
+[prompt composition contract](../Design/DESIGN-prompt-composition.md) when
+changing instructions, context, tools or output contracts. Verify what reaches
+the model on both first and continuing turns.
+
+## Conversation admission
+
+For changes to Buddy conversation, surfaces, model routing, access, recovery or tools, verify [G0](../Design/GOALS-conversation-experience.md) against the [admission boundaries](../Design/DESIGN-unified-world-conversation.md#g0-admission-boundaries). Show that losing the affected capability preserves intake and the next question. Follow the [fault matrix](../Roadmaps/ROADMAP-conversation-first.md#fault-matrix) and [focused checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory). Never use wording rules or an additional classification round to decide whether the GM may speak.
+
+## Agent action catalog
+
+Update the [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) when behavior or evidence changes and the [owning benchmark](../../evals/README.md) when action selection or permission changes.
+
+## Provider inputs and benchmark routing
+
+Keep host metadata out of serialized model inputs, including tool results. Resolve model-facing aliases on the host. Follow the [prompt policy](https://github.com/Drakosfire/DungeonOverMind/blob/main/Docs/Guides/GUIDE-model-prompt-context-boundary.md).
+
+Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
+
+This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes out of provider requests. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
