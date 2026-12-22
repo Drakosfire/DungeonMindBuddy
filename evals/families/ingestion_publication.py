@@ -87,6 +87,35 @@ def classify(source, candidate, assertions, opened):
     return "exact"
 
 
+def verify_binding(binding, token):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.recap_ingest_context import (
+        recap_binding_token,
+    )
+
+    require(
+        binding["managed_world_id"] == WORLD
+        and recap_binding_token(SimpleNamespace(**binding)) == token,
+        "B08 World rebound",
+    )
+
+
+def check_journal(expected, ordinals, journal):
+    rejected = [("edge", f"reader-rejected-edge:{n}") for n in ordinals]
+    keys = expected + rejected
+    require(
+        len(set(keys)) == len(keys) and set(keys) == journal.keys(),
+        "B08 journal coverage",
+    )
+    for key in rejected:
+        item = journal[key]
+        require(
+            item.state == "rejected"
+            and item.payload.get("reason") == "unknown_candidate_endpoint",
+            "B08 reader rejection",
+        )
+
+
 def collect(root, row, record):
     """Read the completed product job, retained extraction, journal and Core independently."""
     from application_state.ingest.document_publication import (
@@ -119,6 +148,7 @@ def collect(root, row, record):
         "B08 operation drift",
     )
     binding = publication.native.binding(WORLD)
+    verify_binding(binding, record["binding"])
     space = binding["native_world_id"]
     journal = read_publication_candidates(
         op["work_id"], binding_version=binding["binding_version"]
@@ -165,9 +195,17 @@ def collect(root, row, record):
             for x in preview.source_observations
         ]
     )
-    require(
-        len(set(expected)) == len(expected) and set(expected) <= journal.keys(),
-        "B08 missing journal row",
+    ref = data.run.components.get("consolidation_diagnostics")
+    diagnostics = {}
+    if ref is not None:
+        raw = publication.get_component_bytes(
+            run_id=data.run.run_id, kind=ref.kind, content_sha256=ref.sha256
+        )
+        require(sha256(raw).hexdigest() == ref.sha256, "B08 consolidation digest")
+        diagnostics = json.loads(raw)
+    report["reader_rejections"] = diagnostics.get("rejected_world_edge_endpoints", [])
+    check_journal(
+        expected, [item["ordinal"] for item in report["reader_rejections"]], journal
     )
     report["preview"] = expected
     repo = publication.native.repository()
@@ -193,14 +231,7 @@ def collect(root, row, record):
             candidate.run_id == op["run_id"]
             and candidate.work_id == op["work_id"]
             and candidate.binding_version == binding["binding_version"]
-            and (
-                key in expected
-                or (
-                    key[0] == "edge"
-                    and key[1].startswith("reader-rejected-edge:")
-                    and candidate.state == "rejected"
-                )
-            ),
+            and key == (candidate.kind, candidate.candidate_id),
             "B08 unexpected journal row",
         )
         if candidate.state == "published":

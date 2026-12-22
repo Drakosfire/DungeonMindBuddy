@@ -3457,3 +3457,24 @@ def test_b08_graph_support():
     assert classify(source, candidate, {}, {}) == "identity_only"
     candidate["state"] = "rejected"
     assert classify(source, candidate, {}, {}) == "rejected"
+
+
+def test_b08_current_graph_and_rejection_inventory():
+    from types import SimpleNamespace
+    from apps.live_control_server.services.recap_ingest_context import recap_binding_token
+    from evals.families.ingestion_publication import WORLD, check_journal, verify_binding
+
+    binding = dict(managed_world_id=WORLD, native_world_id="graph", binding_version=1)
+    token = recap_binding_token(SimpleNamespace(**binding))
+    verify_binding(binding, token)
+    with pytest.raises(ValueError, match="rebound"):
+        verify_binding(dict(binding, binding_version=2), token)
+    row = SimpleNamespace(state="rejected", payload={"reason": "unknown_candidate_endpoint"})
+    journal = {("edge", "reader-rejected-edge:3"): row}
+    check_journal([], [3], journal)
+    for ordinals in ([], [2], [3, 4], [3, 3]):
+        with pytest.raises(ValueError, match="coverage"):
+            check_journal([], ordinals, journal)
+    row.payload["reason"] = "unrelated"
+    with pytest.raises(ValueError, match="reader rejection"):
+        check_journal([], [3], journal)
