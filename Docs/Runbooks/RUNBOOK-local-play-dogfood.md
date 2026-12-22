@@ -89,8 +89,10 @@ port, schema and directory containing a private dotenv file. It does not start
 the API or create a World or Runbook. A repeated start on the same checkout and
 live lease reuses that database. Down verifies the lease and exact container
 before removing it and clearing the generated credentials. Closing the
-container discards its disposable data. Use the live Play runbook above for
-operator state.
+container discards its disposable data. If a Docker allocation was interrupted
+and its result is unknown, status reports an unconfirmed lease. Keep the
+receipt so a later down can confirm ownership and remove the container.
+Use the live Play runbook above for operator state.
 
 ## Normal runtime
 

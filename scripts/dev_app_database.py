@@ -43,7 +43,10 @@ def checkout_revision() -> str:
     ).strip()
 
 
-def docker(socket: Path, *args: str, env: dict[str, str] | None = None, accept_missing: bool = False) -> str | None:
+def docker(
+    socket: Path, *args: str, env: dict[str, str] | None = None,
+    accept_missing: bool = False, lock_fd: int | None = None,
+) -> str | None:
     environment = {
         key: value for key, value in os.environ.items()
         if key not in ("DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_TLS")
@@ -53,6 +56,7 @@ def docker(socket: Path, *args: str, env: dict[str, str] | None = None, accept_m
     result = subprocess.run(
         ["docker", "--host", f"unix://{socket}", *args],
         cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60, check=False,
+        pass_fds=() if lock_fd is None else (lock_fd,),
     )
     if result.returncode:
         message = result.stderr.strip()
@@ -71,7 +75,8 @@ def read_owner(path: Path, socket: Path) -> dict:
         raise ValueError("The database receipt must be owned by this user and private")
     owner = json.loads(path.read_text(encoding="utf-8"))
     if (
-        owner.get("schema") != SCHEMA
+        not isinstance(owner, dict)
+        or owner.get("schema") != SCHEMA
         or owner.get("checkout") != str(ROOT)
         or owner.get("socket") != str(socket)
         or not re.fullmatch(r"[a-f0-9]{24}", owner.get("lease", ""))
@@ -117,7 +122,7 @@ def wait_ready(socket: Path, container_id: str) -> None:
             time.sleep(1)
 
 
-def restore_schema(dsn: str) -> str:
+def restore_schema(dsn: str, lock_fd: int) -> str:
     code = """
 from application_state.local_play_bootstrap import apply_bootstrap, format_report
 report = apply_bootstrap(load_env=False)
@@ -134,7 +139,7 @@ print(report.schema_current)
     }
     result = subprocess.run(
         [sys.executable, "-c", code], cwd=ROOT, env=environment,
-        capture_output=True, text=True, timeout=120, check=False,
+        capture_output=True, text=True, timeout=120, check=False, pass_fds=(lock_fd,),
     )
     log = STATE / "bootstrap.log"
     password = urlsplit(dsn).password
@@ -145,7 +150,7 @@ print(report.schema_current)
     return result.stdout.splitlines()[-1]
 
 
-def start_db(socket: Path, receipt: Path, owner: dict | None) -> dict:
+def start_db(socket: Path, receipt: Path, owner: dict | None, lock_fd: int) -> dict:
     revision = checkout_revision()
     if owner is None:
         engine = docker(socket, "info", "--format", "{{.ID}}")
@@ -154,25 +159,37 @@ def start_db(socket: Path, receipt: Path, owner: dict | None) -> dict:
         owner = {
             "schema": SCHEMA, "checkout": str(ROOT), "revision": revision, "socket": str(socket),
             "engine": engine, "lease": secrets.token_hex(12), "password": secrets.token_urlsafe(24),
+            "allocation": "claimed",
         }
         private_write(receipt, json.dumps(owner))
+    if owner.get("removal_requested"):
+        raise RuntimeError("The lease is being removed; retry down before starting a new database")
     if owner["revision"] != revision:
         raise ValueError("The lease belongs to a different checkout revision; remove it before starting here")
     container = inspect_owned(socket, owner)
     if container is None:
+        if owner.get("allocation") == "unconfirmed":
+            raise RuntimeError("Database allocation is unconfirmed; retain the lease and inspect the exact container")
         if owner.get("container"):
             raise ValueError("The recorded container is missing; clear the old lease with down")
         compose = yaml.safe_load((ROOT / "compose.postgres.app-state.yml").read_text(encoding="utf-8"))
         image = compose["services"]["app-state-postgres-pg19"]["image"]
         if not re.fullmatch(r"postgres:[^@]+@sha256:[a-f0-9]{64}", image):
             raise ValueError("The App-state PostgreSQL image must be digest-pinned")
-        docker(
+        docker(socket, "image", "inspect", image, "--format", "{{.Id}}")
+        owner["allocation"] = "unconfirmed"
+        private_write(receipt, json.dumps(owner))
+        container_id = docker(
             socket, "run", "--detach", "--pull=never", "--name", container_name(owner),
             "--label", f"{LABEL}={owner['lease']}", "--publish", "127.0.0.1::5432",
             "--tmpfs", "/var/lib/postgresql", "--env", "POSTGRES_PASSWORD",
             "--env", f"POSTGRES_DB={DATABASE}", "--env", f"POSTGRES_USER={ROLE}", image,
-            env={"POSTGRES_PASSWORD": owner["password"]},
+            env={"POSTGRES_PASSWORD": owner["password"]}, lock_fd=lock_fd,
         )
+        if not re.fullmatch(r"[a-f0-9]{64}", container_id or ""):
+            raise ValueError("Docker did not return a confirmed container identity")
+        owner.update(container=container_id, allocation="confirmed")
+        private_write(receipt, json.dumps(owner))
         container = inspect_owned(socket, owner)
     if container is None or not container["State"]["Running"]:
         raise RuntimeError("The owned container is not running; inspect it or remove it with down")
@@ -181,21 +198,34 @@ def start_db(socket: Path, receipt: Path, owner: dict | None) -> dict:
     started_at = container["State"]["StartedAt"]
     if owner.get("started_at", started_at) != started_at:
         raise ValueError("The disposable container restarted; clear its lease with down before recreating it")
-    owner.update(container=container_id, port=port, started_at=started_at, schema_revision=None)
+    owner.update(container=container_id, port=port, started_at=started_at,
+                 allocation="confirmed", schema_revision=None)
     private_write(receipt, json.dumps(owner))
     wait_ready(socket, container_id)
     dsn = f"postgresql://{ROLE}:{owner['password']}@127.0.0.1:{port}/{DATABASE}"
-    schema = restore_schema(dsn)
+    schema = restore_schema(dsn, lock_fd)
     current = inspect_owned(socket, owner)
     if current is None or not current["State"]["Running"] or current["State"]["StartedAt"] != started_at:
         raise RuntimeError("The owned database stopped or restarted during bootstrap")
     environment = STATE / "environment"
-    environment.mkdir(mode=0o700, exist_ok=True)
     private_write(environment / ".env", f"{DSN_ENV}={dsn}\n")
     owner["schema_revision"] = schema
     private_write(receipt, json.dumps(owner))
     return {"status": "ready", "revision": revision, "container": container_id, "port": port,
             "schema_revision": schema, "dotenv_root": str(environment)}
+
+
+def validate_dotenv_directory(*, create: bool) -> None:
+    directory = STATE / "environment"
+    if directory.resolve() != directory:
+        raise ValueError("The disposable dotenv directory cannot be a symlink")
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.exists() and (
+        not directory.is_dir() or directory.stat().st_uid != os.getuid()
+        or directory.stat().st_mode & 0o077
+    ):
+        raise ValueError("The disposable dotenv directory must be private and owned by this user")
 
 
 def operate(action: str, socket: Path) -> dict:
@@ -210,13 +240,18 @@ def operate(action: str, socket: Path) -> dict:
     with (STATE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         owner = read_owner(receipt, socket) if receipt.exists() else None
+        validate_dotenv_directory(create=action == "start")
         if action == "start":
-            return start_db(socket, receipt, owner)
+            return start_db(socket, receipt, owner, lock.fileno())
         if owner is None:
             return {"status": "absent"}
         container = inspect_owned(socket, owner)
         if action == "status":
-            if container is None or not container["State"]["Running"]:
+            if owner.get("removal_requested"):
+                status = "removal-requested"
+            elif container is None and owner.get("allocation") == "unconfirmed":
+                status = "allocation-unconfirmed"
+            elif container is None or not container["State"]["Running"]:
                 status = "unavailable"
             elif owner.get("started_at") != container["State"]["StartedAt"]:
                 status = "unverified"
@@ -228,8 +263,12 @@ def operate(action: str, socket: Path) -> dict:
                 "schema_revision": owner.get("schema_revision") if status == "running" else None,
                 "port": loopback_port(container) if status == "running" else None,
             }
+        if container is None and owner.get("allocation") == "unconfirmed":
+            raise RuntimeError("Database allocation is unconfirmed; retain the lease and inspect the exact container")
         if container is not None:
-            docker(socket, "rm", "-f", container["Id"])
+            owner["removal_requested"] = True
+            private_write(receipt, json.dumps(owner))
+            docker(socket, "rm", "-f", container["Id"], lock_fd=lock.fileno())
             if inspect_owned(socket, owner) is not None:
                 raise RuntimeError("Owned container remains after removal")
         (STATE / "environment/.env").unlink(missing_ok=True)

@@ -1,0 +1,57 @@
+"""Guard disposable database lease cleanup without touching Docker."""
+
+from pathlib import Path
+
+import pytest
+
+from scripts import dev_app_database
+
+
+@pytest.fixture
+def lease_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    state = tmp_path / "state"
+    state.mkdir(mode=0o700)
+    (state / "owner.json").write_text("fixture", encoding="utf-8")
+    monkeypatch.setattr(dev_app_database, "STATE", state)
+    monkeypatch.setattr(dev_app_database, "inspect_owned", lambda *_: None)
+    return state
+
+
+def test_symlinked_dotenv_cannot_remove_external_file(
+    lease_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = tmp_path / "outside"
+    other.mkdir()
+    protected = other / ".env"
+    protected.write_text("owned by another workspace\n", encoding="utf-8")
+    (lease_directory / "environment").symlink_to(other, target_is_directory=True)
+    monkeypatch.setattr(dev_app_database, "read_owner", lambda *_: {"allocation": "confirmed"})
+
+    with pytest.raises(ValueError, match="dotenv directory cannot be a symlink"):
+        dev_app_database.operate("down", Path("/fixture/docker.sock"))
+
+    assert protected.read_text(encoding="utf-8") == "owned by another workspace\n"
+    assert (lease_directory / "owner.json").is_file()
+
+
+def test_unconfirmed_allocation_retains_the_lease(
+    lease_directory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(dev_app_database, "read_owner", lambda *_: {"allocation": "unconfirmed"})
+
+    with pytest.raises(RuntimeError, match="allocation is unconfirmed"):
+        dev_app_database.operate("down", Path("/fixture/docker.sock"))
+
+    assert (lease_directory / "owner.json").is_file()
+
+
+def test_start_does_not_race_a_pending_teardown(
+    lease_directory: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(dev_app_database, "checkout_revision", lambda: "fixture-revision")
+    monkeypatch.setattr(dev_app_database, "read_owner", lambda *_: {"removal_requested": True})
+
+    with pytest.raises(RuntimeError, match="lease is being removed"):
+        dev_app_database.operate("start", Path("/fixture/docker.sock"))
+
+    assert (lease_directory / "owner.json").is_file()
