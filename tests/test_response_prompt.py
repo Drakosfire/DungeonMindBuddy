@@ -228,3 +228,16 @@ def test_session_aliases_are_stable_without_disclosing_storage_keys(monkeypatch)
     assert [row["session_group"] for row in after] == [1, 2, 1, 3]
     assert str(first.run_id) not in str(after) and str(other.run_id) not in str(after)
     assert "review_revision" not in str(after)
+
+@pytest.mark.parametrize("has_passage", [False, True])
+def test_rules_answer_preserves_the_base_session_contract(has_passage):
+    kinds = ["discussion"] + (["session_record_claim"] if has_passage else [])
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in kinds]
+    base = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    schema = {"properties": {"base_output": {"anyOf": [{"$ref": "#/$defs/Base"}, {"type": "null"}]}},
+              "$defs": {"Base": base}}
+    prompt = compose_response_prompt(world_discussion=True, answer_schema=schema,
+                                     completed_sessions=True, rules_instructions="Use rules support.")
+    assert ("session_record_claim" in prompt.instructions) == has_passage
+    assert ("No usable session passage" in prompt.instructions) != has_passage
+    assert "Each factual segment" in prompt.instructions

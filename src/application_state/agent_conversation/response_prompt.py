@@ -366,7 +366,11 @@ def compose_response_prompt(*, direct_dialogue=False, task='answer', answer_sche
     if completed_sessions:
         if not world_discussion:
             raise ValueError("Completed sessions require a World discussion")
-        if "session_record_claim" not in _segment_kinds(answer_schema or {}):
+        # Mixed Rules answers keep the ordinary segments in base_output.
+        schema = answer_schema or {}
+        if "base_output" in schema.get("properties", {}):
+            schema = schema.get("$defs", {}).get("Base", {})
+        if "session_record_claim" not in _segment_kinds(schema):
             components += (ResponsePromptComponent("session_gap", "1",
                 "No usable session passage was supplied. Explain any material uncertainty. "
                 "Keep claims supported by other sources separate."),)
