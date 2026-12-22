@@ -1,6 +1,6 @@
 # Think with me
 
-[Jev opening and creative quality](jev-creative-isolation.md) · Bounded development proposal
+[Jev opening and creative quality](jev-creative-isolation.md) · [Results of both experiments](jev-creative-results.md)
 
 [Conditional advice diagnostic](advice-2026-12-20.md) · No advancement
 
