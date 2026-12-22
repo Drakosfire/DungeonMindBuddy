@@ -170,7 +170,7 @@ staged review to match before exercising the real button.
 
 Inspect the review until applied or discarded for up to 20 seconds after
 the panel closes. Reloading during applying can itself produce a draft
-conflict. Retain any timeout as observed. Check the editor after reload,
+conflict. Retain a panel timeout as a failed check. Match commands through browser shutdown. Check the editor after reload,
 the review and document before and after, and the independently fetched
 snapshot and mutation journal. Replay `authoring_build.audit(root, position,
 choice)` after verifying the original turn. Require every check and no
@@ -179,5 +179,5 @@ only null Build page block IDs and their otherwise empty attribute wrappers.
 This measures persistence, not the requested semantics or human quality.
 
 Set B05_BUILD_REVIEWS to the private log directory for controlled replays
-with the same first-line convention and final-{save,dismiss}-Build-{B01,B02,B03}-1.log
+with the same first-line convention and reviewed-{save,dismiss}-Build-{B01,B02,B03}-1.log
 names. These controlled responses are excluded from live denominators.

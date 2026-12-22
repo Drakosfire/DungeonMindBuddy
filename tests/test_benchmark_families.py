@@ -2652,7 +2652,7 @@ def test_b05_discard_requires_reopen_and_no_write():
         before=dict(page=pair["page"]), after=pair, final=pair,
         commands=[dict(phase="opening", body=dict(operation="open", expected_revision=0)),
                   dict(phase="choice", body=dict(operation="discard", expected_revision=1))],
-        original={"type":"doc"}, applied={"type":"doc"}, reopened={"type":"doc"},
+        original={"type":"doc"}, applied={"type":"doc"}, reopened={"type":"doc"}, panelClosed=True,
     )
     changes = {"agent.build_proposal_review/insert": 1, "agent.build_proposal_review/update": 1}
     assert all(checks(witness, changes, {}, page).values())
@@ -2666,7 +2666,7 @@ def test_b05_discard_requires_reopen_and_no_write():
 
 
 @pytest.mark.parametrize("choice", ["save", "dismiss"])
-def test_b05_controlled_build_reviews(choice):
+def test_b05_controlled_build_reviews(choice, monkeypatch):
     import os
     from pathlib import Path
     from evals.families import authoring_build as build, authoring_turn as turn
@@ -2674,7 +2674,7 @@ def test_b05_controlled_build_reviews(choice):
     if not os.environ.get("B05_BUILD_REVIEWS"):
         pytest.skip("requires controlled Build review captures")
     for key in ("B01", "B02", "B03"):
-        log = Path(os.environ["B05_BUILD_REVIEWS"]) / f"final-{choice}-Build-{key}-1.log"
+        log = Path(os.environ["B05_BUILD_REVIEWS"]) / f"reviewed-{choice}-Build-{key}-1.log"
         root = Path(log.read_text().splitlines()[0].split()[2]) / "member"
         position = turn.load(root, "fixture")["position"]
         assert position["id"] == key
@@ -2686,12 +2686,27 @@ def test_b05_controlled_build_reviews(choice):
         assert all(verdict["checks"].values()), verdict
         data = turn.load(root / "sample", "confirmation")
         path = root / "sample" / key
+        with monkeypatch.context() as patch:
+            def duplicate(directory, key):
+                value = turn.load(directory, key)
+                return value + value[-1:] if key == "block-commands" else value
+
+            patch.setattr(build, "load", duplicate)
+            with pytest.raises(ValueError, match="Late"):
+                build.audit(root, position, choice)
         wrong = dict(data["spec"], action="other")
         with pytest.raises(ValueError, match="target"):
             build.before(root / "sample", wrong, data, path)
         if choice == "save":
             final = data["final"]["page"]["body"]
             selected = turn.load(path, "editor-selection")
+            from copy import deepcopy
+            for field in ("placement_caret", "reviewed_sha256"):
+                altered = deepcopy(data)
+                for phase in ("after", "final"):
+                    altered[phase]["review"]["body"]["apply"][field] = "other"
+                assert not build.checks(altered, verdict["changes"], selected, final)["identity"]
+            assert not build.checks(dict(data, panelClosed=False), verdict["changes"], selected, final)["closed"]
             data["commands"][-1]["body"]["apply_id"] = "other"
             assert not build.checks(data, verdict["changes"], selected, final)["identity"]
             data["preview"]["content"].clear()

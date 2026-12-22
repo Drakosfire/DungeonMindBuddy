@@ -25,6 +25,7 @@ async function exercise(page, scope, spec) {
   const row=page.locator('li[data-conversation-sequence="1"][data-conversation-state="completed"]');
   const open=row.getByRole("button",{name:"Review Build suggestion",exact:true});
   const result={spec,commands:[]};
+  scope.blockCommands=result.commands;
   if(!await open.isVisible())return {...result,unavailable:"offer"};
   let phase="opening";
   page.on("request",req=>{
@@ -42,14 +43,14 @@ async function exercise(page, scope, spec) {
   const text=panel.getByRole("textbox",{name:"Suggestion text",exact:true});
   const button=panel.getByRole("button",{name:spec.choice==="save"?"Save":"Dismiss suggestion",exact:true});
   await text.waitFor({timeout:8000}).catch(e=>{if(e.name!=="TimeoutError")throw e;});
-  if(!await text.isVisible()||!await button.isEnabled())return {...result,unavailable:"placement"};
+  if(!await text.isVisible()||!await button.isVisible()||!await button.isEnabled())return {...result,unavailable:"placement"};
   result.original=await nodes(main);
   result.preview=await nodes(text);
   result.before=await owners();
   scope.finishReview=async()=>{
     phase="choice";
     await button.click({timeout:8000});
-    await panel.waitFor({state:"hidden",timeout:12000}).catch(e=>{if(e.name!=="TimeoutError")throw e;});
+    result.panelClosed=await panel.waitFor({state:"hidden",timeout:12000}).then(()=>true).catch(e=>{if(e.name!=="TimeoutError")throw e;return false;});
     await page.waitForLoadState("networkidle");
     const deadline=performance.now()+20000;
     do {

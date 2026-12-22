@@ -297,6 +297,9 @@ async function main() {
     }
   } finally {
     await browser.close();
+    if (agencyScope?.blockCommands) require("node:fs").writeFileSync(
+      require("node:path").join(require("node:path").dirname(receiptPath),"block-commands.json"),
+      JSON.stringify(agencyScope.blockCommands),{flag:"wx",mode:0o600});
     if (receiptPath) require("node:fs").writeFileSync(receiptPath,
       JSON.stringify({turnPosts,buildCommands:agencyScope.buildCommands}), {flag:"wx", mode:0o600});
   }

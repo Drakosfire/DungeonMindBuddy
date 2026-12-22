@@ -1,5 +1,7 @@
 """B05 Build owner review and independent replay after the original reload."""
 
+from hashlib import sha256
+
 from evals.buddy_benchmark.artifacts import immutable_save as save
 from evals.think_with_me.mount import exchange
 from evals.think_with_me.reload_evidence import load
@@ -168,6 +170,7 @@ def checks(data, changes, selected, final):
     steady = after == state and data["after"] == data["final"]
     result = dict(
         stable=steady,
+        closed=data["panelClosed"] is True,
         reopened=data["applied"] == data["reopened"] and data["reopened"] is not None,
         phase=[c["phase"] for c in data["commands"]]
         == ["opening"] + ["choice"] * (len(cmds) - 1),
@@ -230,6 +233,12 @@ def checks(data, changes, selected, final):
         preview_matched=_without_null_id(expected)
         == _without_null_id(data["applied"]["content"]),
         identity=commands
+        and applied.get("placement_caret")
+        == selected["from"]
+        == state["placement_caret"]
+        and applied.get("reviewed_sha256")
+        == state["markdown_sha256"]
+        == sha256(state["markdown"].encode()).hexdigest()
         and applied.get("before_editor_sha256")
         == data["suggestion"]["body"]["record"]["reservation"]["basis"]["editor_sha256"]
         and applied.get("before_draft_sha256") == work["expected_content_sha256"]
@@ -261,6 +270,10 @@ def audit(root, position, choice):
             changes=changes,
             unchanged=final == load(directory, "initial")["body"],
         )
+    require(
+        load(path, "block-commands") == data["commands"],
+        "Late or changed Build command",
+    )
     require(opening["spec"] == target, "Wrong review specification")
     if "unavailable" in opening:
         require(
