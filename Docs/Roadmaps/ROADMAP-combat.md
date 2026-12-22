@@ -231,11 +231,14 @@ recovered all 58 rejected requirements. Preserve that control for SL7.
 
 ### SL7 · Reconcile source identity before lifting
 
-**Offline research.** Join 3B claims to native source occurrences and
-provisional 4F structure. Follow the Animal Friendship continuation across
-pages 107–108, separate local Actions sections and stop before Animal Messenger.
-Require all five evidence requirements and five supported lifted results,
-valid citations throughout, no unrelated creature actions, neighbor leakage
-or invented consequences. Preserve uncertainty. Replay both closed panels
-as regressions with unchanged lifting and no arbitrary delivery ceilings.
-No admission, runtime, encounter or resolver changes.
+**Animal Friendship passed offline. Broader admission remains held.**
+[Findings and replay](https://github.com/Drakosfire/RulesIngestion/blob/main/evals/semantic_lifting/srd_effects/SL7-results.md).
+Both page fragments and the scaling clause were already in 3B.
+Provisional native paths recovered all five requirements with 15 valid
+references and no invented consequences. The stress list delivered 72
+claims instead of 2,477. No creature Actions or Animal Messenger leaked.
+Across 36 exposed cases, sixteen evidence requirements returned and ten
+were lost to ambiguous titles. On twelve, lifting rose from 57 to 64 of
+74 with two unsupported consequences. Test role-specific resolution of
+repeated titles and relevance of unique matches separately. Require new
+blind qualification. No authority to execute or change saved encounters.
