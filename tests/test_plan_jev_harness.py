@@ -1014,6 +1014,51 @@ def _placement_reply(event, mode):
     return AdventureCapture(capture=capture, catalog=catalog).model_dump(mode="json", by_alias=True)
 
 
+def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path, request):
+    import asyncio
+    import json
+    from uuid import uuid4
+
+    questions = [
+        "Help me imagine a floating orchard.",
+        "Keep the fruit silver.",
+        "Who tends the trees?",
+        "The keeper is a beekeeper.",
+        "Correction, the keeper is a retired sailor.",
+        "Leave the choice of landing place open.",
+        "What sound do they hear?",
+        "Keep the wind chimes.",
+        "Could someone hide in the branches?",
+        "What did we settle on and what is still open?",
+    ]
+    suggestion = "One possibility is a blue lantern."
+
+    def inspect(service, world, capture_pointer, post, wire, **_):
+        history = []
+        for number, message in enumerate(questions):
+            surface = ("workspace", "plan", "build")[number % 3]
+            response = asyncio.run(post(stream=True, overrides=dict(
+                surface=dict(surface_id=surface, instance_id="empty"),
+                client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+                conversation_baseline=capture_pointer(), message=message)))
+            assert response.status_code == 200, response.text[:400]
+            rows = service.list_turns(world, capture_pointer()["expected_active_conversation_id"])
+            assert len(rows) == len(wire.calls) == number + 1
+            assert rows[-1].assistant_text == suggestion
+            packet = json.loads(wire.calls[-1].content)
+            work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
+            assert work["dialogue_reference"] == history
+            assert question == {"user_question": message}
+            assert "revision_offer" not in str(packet["text"]["format"])
+            assert "Use conversation as evidence" in packet["instructions"]
+            assert ("Quote prior speakers" in packet["instructions"]) == bool(history)
+            assert not rules["lookups"]
+            history.extend([dict(role="user", content=message), dict(role="assistant", content=suggestion)])
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      retry_probe=inspect, writer_segments=[dict(kind="discussion", text=suggestion)])
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
@@ -2470,7 +2515,12 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                 assert "plan_suggestion_id" not in summary and "plan_suggestion_basis" not in summary
             assert asyncio.run(read()).status_code == 409
     else:
-        assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
+        direct_chat = "Use conversation as evidence" in instructions
+        assert ("A citation does not select an edit target" in instructions) == (
+            not direct_chat and not (draft and draft.get("requested_change")))
+        if direct_chat:
+            assert "revision_offer" not in instructions and "revision_offer" not in str(
+                json.loads(wire.calls[0].content)["text"]["format"])
     if draft and draft.get("requested_change"):
         assert "A question about story possibilities" not in instructions
         assert "Buddy prints each entry" not in instructions

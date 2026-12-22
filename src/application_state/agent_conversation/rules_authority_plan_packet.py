@@ -395,7 +395,13 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         needs_variant_format = evidence.build_local and not frame.lookups and variant_sources(evidence.work_frame)
         from .revision_offer import DIALOGUE_FORMAT, FORMAT as OFFER_FORMAT, enabled as offers_enabled, offer_version
         version = 1 if retained else 2
-        if (not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
+        # World input and its reconstructed host digest have already been verified.
+        # Older sealed requests can carry the original history-based offer format.
+        from .source_writer_output import strict_json
+        direct = (not allow_retained_format and graph_execution.policy.action.surface_id == "world"
+                  and not frame.lookups and len(body["input"]) == 3
+                  and set(strict_json(body["input"][2]["content"])) == {"user_question"})
+        if (not direct and not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
                 history=bool(getattr(receipt.assembled_input, "included_history", ())))
                 # Run guests use the ordinary answer format even with cited history.
                 and (actual_format in (OFFER_FORMAT, DIALOGUE_FORMAT) or (not allow_retained_format

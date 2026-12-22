@@ -529,6 +529,7 @@ class PlanJevWriter:
         self.projection = None
         self._composed_build_work = None
         self._resumed_writer = None
+        direct_dialogue = False
         if self.shared:
             from application_state.agent_conversation.native_writer import (
                 _model_frame_from_validated_prefix, _model_work_frame_from_validated_prefix, _validate_writer_binding,
@@ -602,9 +603,16 @@ class PlanJevWriter:
             format_version = 2
             from application_state.agent_conversation.revision_offer import enabled as offers_enabled, offer_version
             if receipt.work_context.surface_id == "world":
-                if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
-                    format_version = 12
+                from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
+                wire = self.provider_frame
+                if pi_project is not None and not rule_frame.lookups:
+                    wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
+                # The abbreviated wire proves ordinary discussion without a read or revision.
+                direct_dialogue = wire is not self.provider_frame
+                if not direct_dialogue and offers_enabled(
+                        self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
+                    format_version = 12
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
                 from .revision_selection import run_revision_author
@@ -659,8 +667,6 @@ class PlanJevWriter:
         if pi_project is not None:
             if not self.shared or receipt.work_context.surface_id != "world" or self._resumed_writer is not None:
                 raise ValueError("Pi projection requires an ordinary World request")
-            from application_state.agent_conversation.native_evidence_view import discussion_wire_frame
-            wire = discussion_wire_frame(self.provider_frame, self.provider_work, turn.graph_context_execution)
             self.messages = _pi_world_input(pi_project, self.provider_work, rule_frame, wire)
             self._pi_input_sha256 = canonical_sha256(self.messages)
         else:
@@ -760,6 +766,7 @@ class PlanJevWriter:
                 graph_save_readback=bool(not rule_frame.lookups and graph_save_readback(turn.graph_context_execution, self.provider_work)),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
+                direct_dialogue=direct_dialogue,
                 completed_sessions=bool(self.provider_work.get("completed_sessions")),
                 world_sheets=receipt.work_context.surface_id == "world" and bool(self.provider_work.get("saved_statblocks")),
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",

@@ -144,6 +144,20 @@ def test_world_unknown_schema_preserves_citation_guidance():
     assert "Each factual segment" in prompt.instructions
 
 
+def test_direct_dialogue_has_only_applicable_components():
+    choices = [{"properties": {"kind": {"const": kind}}} for kind in ("discussion", "proposal")]
+    schema = {"properties": {"answer_segments": {"items": {"anyOf": choices}}}}
+    options = dict(world_discussion=True, answer_schema=schema, direct_dialogue=True)
+    first = compose_response_prompt(**options)
+    later = compose_response_prompt(**options, prior_dialogue=True)
+    assert [c.name for c in first.components] == ["voice", "direct_dialogue"]
+    assert later.components[:-1] == first.components
+    assert later.components[-1].name == "dialogue_recall"
+    for key in ("revision_offers", "graph_guidance", "rules_instructions", "saved_work", "completed_sessions"):
+        with pytest.raises(ValueError):
+            compose_response_prompt(**options, **{key: True})
+
+
 def test_compact_discussion_preserves_evidence_and_replay_boundaries():
     from types import SimpleNamespace as Record
 
