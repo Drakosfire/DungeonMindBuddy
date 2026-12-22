@@ -225,7 +225,11 @@ async function main() {
       if (cmd.message) {
         await cleanBoundary(page);
         const reopened = await ensureComposer(composer, launcher, ready);
-        const agency = cmd.agency && await require("../families/agency_browser.cjs").prepare(page, cmd.agency);
+        if (cmd.authoring && cmd.agency) throw Error("Ambiguous editor fixture");
+        const agency = cmd.authoring
+          ? await require("../families/authoring_browser.cjs").prepare(page, cmd.authoring)
+          : cmd.agency && await require("../families/agency_browser.cjs").prepare(page, cmd.agency);
+        if (cmd.checkOnly && !agency) throw Error("Missing editor fixture");
         await composer.fill(cmd.message);
         try {
           await readyToSend(composer, send, cmd.message);

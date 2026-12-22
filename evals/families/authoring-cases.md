@@ -103,3 +103,32 @@ flock -w 180 "/tmp/dungeonmind-frontend-verification-$(id -u).lock" \
 
 This test uses a placeholder asset ID and round-trips fixtures through
 the real parser and serializer. It cannot earn a live or persistence score.
+
+## Offline browser submission
+
+Use authoring_browser.check_only inside the disposable local operator lab
+with a fresh mounted browser and empty conversation. Keep the server
+unarmed. The browser intercepts the POST and returns a local 409 before
+it can reach Buddy. This tests fixture construction only.
+
+1. Use the [empty Home lab](../creative_partner/home.md#empty-home-lab)
+   prerequisites with World name `[TEST] Tower Crossing`. Stage a synthetic
+   PNG in App for local_operator. Retain its bytes and UUID. Create a new
+   committed lore page or commit the first Plan revision from the starter.
+   Supply the original World, owner revision, content digest, document ID
+   and retained UUID independently of any browser observations.
+2. Call `check_only(bundle, position, asset_id, world, work, directory)`
+   once per editor position. Use directories named Surface-ID-number,
+   such as Build-B02-1. Recheck the retained image bytes after the check.
+   The Python adapter derives the full expected node tree and UTF-16
+   positions from the fixture. The browser selects the First sight callout
+   node for B02 and sets the end caret on the ledger paragraph otherwise.
+   It compares the document and selection again after composer focus.
+3. Set B05_CAPTURE to the parent of those private directories for the
+   focused command above. This rechecks recorded submissions against the
+   fixture grammar. It cannot independently recover the disposed database
+   identity or prove later draft admission, effects or Save.
+
+Keep these checks distinct from the registered run. A shared setup World
+used for intercepted requests cannot substitute for the restored independent
+live repetitions.
