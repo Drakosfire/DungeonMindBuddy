@@ -1,0 +1,78 @@
+"""Experiment controls belong to local bootstrap, never to a conversation request."""
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+
+from application_state.agent_conversation.response_prompt import DIRECT, VOICE, ResponsePrompt
+from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
+from apps.live_control_server.services.world_experiment import Profile, bind, install, writer_prompt
+
+DEFAULT = {"version": "world_experiment_v1"}
+CHANGED = {**DEFAULT, "writer_voice": "Give a concise answer."}
+
+
+@pytest.fixture
+def app(monkeypatch):
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    return FastAPI()
+
+
+def turn(app, *, world="a", auth="local_operator", role="gm"):
+    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="client", runtime="pi", backend="test", mode="test")
+    bind(app, SimpleNamespace(auth_method=auth, role=role), SimpleNamespace(
+        world_question=True, owner_scope=SimpleNamespace(world_id=world)), trace)
+    return trace
+
+
+@pytest.mark.parametrize("invalid", [
+    {}, {"version": "v2"}, {**DEFAULT, "tools": ["write"]}, {**DEFAULT, "endpoint": "other"},
+    *[{**DEFAULT, "writer_voice": v} for v in (" ", "b\x00", None, 3, VOICE.text, "a" * 4097)],
+])
+def test_invalid_manifest(app, invalid):
+    with pytest.raises(ValueError):
+        install(app, world_id="a", manifest=invalid)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("DMB_DEPLOYMENT_ENVIRONMENT", "production"), ("DMB_AUTH_MODE", "hosted_dms"),
+    ("DMB_DEPLOYMENT_ENVIRONMENT", ""), ("DMB_AUTH_MODE", ""),
+])
+def test_local_required_at_boot_and_use(app, monkeypatch, key, value):
+    install(app, world_id="a", manifest=CHANGED)
+    trace = turn(app)
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ValueError):
+        install(FastAPI(), world_id="a", manifest=CHANGED)
+    with pytest.raises(ValueError):
+        turn(app)
+    with pytest.raises(ValueError):
+        writer_prompt(trace, ResponsePrompt((VOICE, DIRECT)))
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"world": "b"}, {"auth": "hosted_owner"}, {"auth": "hosted_guest"}, {"role": "player"},
+])
+def test_scope(app, kwargs):
+    install(app, world_id="a", manifest=CHANGED)
+    with pytest.raises(ValueError):
+        turn(app, **kwargs)
+
+
+def test_immutable_private_profile(app):
+    manifest = dict(CHANGED)
+    key = install(app, world_id="a", manifest=manifest)
+    manifest.clear()
+    assert key == Profile.model_validate(CHANGED).digest() != Profile.model_validate(DEFAULT).digest()
+    with pytest.raises(ValueError):
+        install(app, world_id="a", manifest=DEFAULT)
+    trace = turn(app, auth="local_session")
+    assert trace.world_experiment.digest == key
+    prompt = ResponsePrompt((VOICE, DIRECT))
+    edited = writer_prompt(trace, prompt)
+    assert edited.instructions == CHANGED["writer_voice"] + "\n\n" + DIRECT.text
+    assert writer_prompt(turn(FastAPI()), prompt) is prompt
+    assert CHANGED["writer_voice"] not in str(trace.finalize(status="ok"))
+    with pytest.raises(ValueError, match="unavailable"):
+        writer_prompt(trace, ResponsePrompt((DIRECT,)))

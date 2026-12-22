@@ -1117,7 +1117,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
-                      inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False):
+                      inspect_relationship=False, check_empty_frame=False, historical_writer=False, first_read=None, tied_scope=False, experiment=None):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1465,6 +1465,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     native_observations = []
     class Answer(WriterWire):
         async def handle_async_request(self, req):
+            if experiment is not None:
+                experiment[1].append(req.content)
             packet = json.loads(req.content)
             if first_read and not optional_calls:
                 assert [t["name"] for t in packet["tools"]] == ["read_source"]
@@ -1828,6 +1830,9 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         app.include_router(live_router)
         app.include_router(conversation_library.router)
         monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+    if experiment is not None:
+        from apps.live_control_server.services.world_experiment import install
+        install(app, world_id=world, manifest=experiment[0])
     client_options = ({"base_url": owner_headers["Origin"], "headers": owner_headers}
                       if hosted else {"base_url": "http://test"})
 
@@ -3880,3 +3885,18 @@ def test_world_record_synthesis(application_state_dsn, monkeypatch, tmp_path, re
         assert opened["quote"] == claim.support.quote and opened["source"] == claim.source
         with pytest.raises(ValueError):
             answers.open_quote(turn, "managed", turn.turn_id, index, claims[index-1].read_event_id)
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_world_local_voice(application_state_dsn, monkeypatch, tmp_path, request, custom):
+    from application_state.agent_conversation.response_prompt import VOICE
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    profile = {"version": "world_experiment_v1"}
+    if custom:
+        profile["writer_voice"] = "Keep the response concise."
+    wires = []
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct", request,
+                      check_empty_frame=True, experiment=(profile, wires))
+    wire, = wires
+    assert json.loads(wire)["instructions"].startswith(profile.get("writer_voice", VOICE.text) + "\n\n")
+    assert b"world_experiment_v1" not in wire

@@ -785,6 +785,8 @@ class PlanJevWriter:
                                              and receipt.work_context.surface_id == 'build'),
                 build_source_status=(type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
+            from .world_experiment import writer_prompt
+            prompt = writer_prompt(getattr(adapter, "trace", None), prompt)
             self.instructions = prompt.instructions
             self.prompt_components = prompt.manifest()  # Host-only inspectability.
         else:
