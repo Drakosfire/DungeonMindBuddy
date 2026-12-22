@@ -1923,7 +1923,10 @@ it.each([[true, true], [true, false], [false, true]])(
     method:"POST", body:JSON.stringify(request), headers:new Headers(optIn),
   });
   expect(new Headers(fetch.mock.calls[3]?.[1]?.headers).get("X-Buddy-Draft-Stream")).toBe("1");
-  for (const headers of [{...optIn, "X-Buddy-Draft-Stream":"2"}, {...optIn, Accept:"application/json"}, optIn]) {
+  for (const headers of [
+    {...optIn, "X-Buddy-Draft-Stream":"2"}, {...optIn, Accept:"application/json"},
+    {...optIn, Prefer:" return=saved-turn "}, {...optIn, prefer:"return=saved-turn"}, optIn,
+  ]) {
     if (headers === optIn) vi.spyOn(await import("../guestWorld/guestBuildSession"), "guestBuildActive").mockReturnValue(true);
     fetch.mockResolvedValueOnce(Response.json({}));
     await api.authenticatedApiFetch("/api/live/agent/turn", {method:"POST", body:JSON.stringify(request), headers});
