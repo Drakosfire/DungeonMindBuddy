@@ -225,7 +225,12 @@ class PlanJevDriver:
                     kind="Search other mentions of this explored World subject"))
                 seen.add(key)
         if self.rules is not None and not self.rules.selected:
-            result.append(rules_candidate())
+            # Rules lookups are sealed at writer entry. A native first read
+            # can only resume World discovery, never reopen Rules authority.
+            from application_state.agent_conversation.first_read import witness
+            if not (self.adapter.request.world_question and self.adapter.fence is not None
+                    and witness(self.adapter.fence.turn.graph_context_execution)):
+                result.append(rules_candidate())
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
         query = getattr(self.adapter, 'native_query', None)
@@ -369,7 +374,7 @@ class PlanJevDriver:
             self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
-    def _prepare_discussion_source(self, intent, capabilities):
+    def _prepare_discussion_source(self, intent, capabilities, *, first_read=None):
         from uuid import uuid4
 
         from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -387,7 +392,7 @@ class PlanJevDriver:
         execution = adapter._broker_execution()
         start = NativePlaySourceStartedV1(
             event_id=uuid4(), sequence=len(execution.events),
-            pending_sha256=t.canonical_sha256(pending), intent_event_id=intent.event_id,
+            pending_sha256=t.canonical_sha256(pending), intent_event_id=intent.event_id, first_read=first_read,
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", start))

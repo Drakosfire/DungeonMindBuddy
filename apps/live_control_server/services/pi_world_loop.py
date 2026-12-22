@@ -175,15 +175,18 @@ def _bind(previous, result):
     return sha256(_encode([previous, result])).hexdigest()
 
 
-async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_request="context"):
+async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_request="context", first=False):
     """Respond to Pi with the actual authorized ballot or its sealed result.
 
     The opening selected the first tool. Only a bound read event can execute
     that selection. The native scheduler retains search and citation policy.
     """
     while True:
-        selected = rounds.current.selection_event
-        rounds.apply()
+        selected = None
+        if not first:
+            selected = rounds.current.selection_event
+            rounds.apply()
+        first = False
         current = rounds.current
         if current is None:
             if terminal_request != "context":
@@ -197,7 +200,7 @@ async def _serve_reads(worker, rounds, binding, measure, reviewer, *, terminal_r
             # Return the final tool observation when the native projection
             # supplies the authorized excerpts, before any provider dispatch.
             return binding, True
-        proposal = reviewer.offer(current, selected) if reviewer else None
+        proposal = reviewer.offer(current, selected) if reviewer and selected is not None else None
         if proposal is not None:
             binding = _bind(binding, proposal)
             projected = []
@@ -282,6 +285,10 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 work = ("read_source" if revision.relation != "repeat" and event.operation == "discover_more"
                         else "discuss")
             choice = dict(work=work, revision=revising)
+            if getattr(event, "optional_research", None):
+                if session or revising or work != "discuss" or "read_source" not in reads or not reviewer:
+                    raise PiUnavailable("Unbound World research offer")
+                choice["research"] = True
             tool = next((a for a in actions if a["work"] == work), None)
             owner = selected(event)
             if owner and not tool:
@@ -373,6 +380,22 @@ async def _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer,
                 completed = await deliver(project, resolve_target if proposal else None)
             if not projected:
                 raise PiUnavailable("Missing Pi writer input")
+            from application_state.agent_conversation.first_read import FirstRead
+            if isinstance(completed, FirstRead):
+                if not choice.get("research"):
+                    raise PiUnavailable("Unexpected research request")
+                binding = _bind(binding, completed.wire())
+                worker.reply(completed.wire(), "read", binding)
+                follow = reviewer.start(completed, event, opening.parent.capabilities)
+                try:
+                    binding, pending_read = await _serve_reads(
+                        worker, follow, binding, measure, reviewer, first=True)
+                finally:
+                    await follow.close()
+                projected = False
+                completed = await deliver(project)
+                if not projected or isinstance(completed, FirstRead):
+                    raise PiUnavailable("Unexpected second first read")
             if isinstance(completed, RevisionReassessment):
                 raise PiUnavailable("Discussion cannot reopen a revision")
         except BaseException as exc:
@@ -479,6 +502,8 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
             async def compare_pending():
                 if target := pending(adapter):
                     await resolve(target)
+            if reviewer:
+                reviewer.decision_options = dict(transport=transport, api_key=api_key, observe_round=observe_round)
             return await _world_opening(rounds, adapter, dialogue, deliver, selected, reviewer, place, invoke,
                                         compare_pending, session=session)
         if rounds is not None and getattr(rounds, "pending_answer", False):

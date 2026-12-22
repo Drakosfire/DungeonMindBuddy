@@ -115,8 +115,13 @@ def recoverable_writer_handoff(turn):
     if any(type(e) is RevisionBallot for e in events) and not any(type(e) is RevisionSelection for e in events):
         # A search finish predates the comparison. Never resume an uncertain dispatch as a writer.
         return False
-    writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
+    from .revision_output import _answer_writers
+    writers = _answer_writers(execution)
     if writers:
+        # A tool-capable dispatch belongs to its original live worker. The
+        # answer-only recovery lease cannot execute a new source request.
+        if getattr(writers[-1], "first_read_offer", False):
+            return False
         # SDK entry is acknowledged before I/O. Any suffix after the admitted
         # authorization falls outside this unstarted writer recovery.
         from .revision_output import evidence_prefix, producing_writer
@@ -131,9 +136,11 @@ def recoverable_writer_handoff(turn):
         events = execution.events
         turn = turn.model_copy(update={'graph_context_execution': execution})
     selections = native_selection_types()
+    from .native_play_source_settlement import NativePlaySourceStartedV1
+    boundary = next((e.sequence for e in events if type(e) is NativePlaySourceStartedV1 and e.first_read), -1)
     finished = any(type(event) is NativeReadBatchConcludedV1
                    or type(event) in selections and event.operation == 'finish_retrieval'
-                   for event in events)
+                   for event in events[boundary + 1:])
     if type(action) is NativeBuildActionV1:
         from .writer_evidence_selection import native_work_terminal
 
@@ -221,7 +228,8 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
     if schema not in {LEGACY_SCHEMA, SCHEMA}:
         raise ValueError('Unknown native writer evidence presentation')
-    if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
+    from .revision_output import _answer_writers
+    if _answer_writers(execution):
         raise ValueError("Native evidence projection requires the prefix before its writer")
     query = effective_native_query(receipt, execution)
     from .native_context import NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1
@@ -338,7 +346,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
             or any(type(value) is not UUID for value in (idempotency_key,conversation_id,turn_id))
             or type(attempt) is not int or attempt < 1):
         raise ValueError('Native writer work differs from its actual submission identity')
-    if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
+    from .revision_output import _answer_writers
+    if _answer_writers(execution):
         raise ValueError('Native work projection requires the prefix before its writer')
     if action.surface_id == "world":
         from .jev_retrieval_contract import RetrievalDialogue
@@ -735,7 +744,10 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:
         raise ValueError('Plan compact prose markers require native Plan prose')
-    frame,work_frame = _input_frames(body,prefix,expected_work['schema'],prose_frame=prose_frame,
+    # Content validators receive only messages. Verify the full unmodified
+    # function menu and wire below against the durable grant.
+    frames_body = dict(body, tools=[]) if authorization.first_read_offer else body
+    frame,work_frame = _input_frames(frames_body,prefix,expected_work['schema'],prose_frame=prose_frame,
         prose_work=prose_work, build_suggestion=authorization.build_suggestion is not None)
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
     from .native_execution import NativeBuildActionV1
@@ -883,9 +895,13 @@ def _read_evidence_records(prefix, frame, supports, *, passages_only):
 
 
 def _verify_request(execution, prefix, authorization, raw, body, frame, expected):
+    from .first_read import tools, MAX_OUTPUT, eligible
+    offered = authorization.first_read_offer
+    if offered and (not eligible(prefix) or not authorization.pi_direct or "tool_choice" in body):
+        raise ValueError("Unbound optional research offer")
     if getattr(authorization, "pi_direct", None) is True and (
         execution.policy.action.surface_id != "world" or body.get("store") is not False
-        or body.get("parallel_tool_calls") is not False or body.get("tools") != []
+        or body.get("parallel_tool_calls") is not False or body.get("tools") != (tools() if offered else [])
     ):
         raise ValueError("Pi terminal authorization differs from its direct request")
     from .native_execution import NativeWriterEstimatedBudgetV1
@@ -906,4 +922,4 @@ def _verify_request(execution, prefix, authorization, raw, body, frame, expected
             or t.canonical_sha256(frame) != authorization.frame_sha256
             or t.canonical_sha256(expected) != authorization.frame_sha256):
         raise ValueError("Native writer evidence differs from its actual producing SDK request")
-    validate_output_request(body,authorization.output_token_reserve)
+    validate_output_request(body,authorization.output_token_reserve or (MAX_OUTPUT if offered else 0))

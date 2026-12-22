@@ -68,7 +68,12 @@ class _Discussion(GovernedConversationRuntime):
                     rules.authoring = (action, target)
                     proof["adventure"] = last.adventure
             writer = PlanJevWriter(adapter, proof, rules, pi_project=project)
-            return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+            result = await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+            from application_state.agent_conversation.first_read import FirstRead
+            if isinstance(result, FirstRead) and driver:
+                driver.calls.extend(writer.calls)
+                writer = None
+            return result
 
         try:
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):

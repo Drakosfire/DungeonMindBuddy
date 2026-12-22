@@ -386,6 +386,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     """
     # Rebuild an admitted, unstarted request without consulting a changed editor.
     pi_direct: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    first_read_offer: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     build_suggestion: BuildWriterBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     adventure: AdventureReservation | None = Field(default=None, exclude_if=lambda value: value is None)
     discussion_saved: SavedDiscussionExcerpt | Literal["unavailable"] | None = Field(
@@ -1266,6 +1267,10 @@ class SurfaceNativeExecutionV1(Strict):
                     if type(event) is NativeBuildWriterAuthorizedV2 and not isinstance(self.policy.action, NativeBuildActionV1):
                         raise ValueError('Build work authorization cannot authorize another surface')
                     prefix = self.model_copy(update={"events": self.events[:event.sequence]})
+                    if event.first_read_offer:
+                        from .first_read import eligible, tools
+                        if (not eligible(prefix) or not event.pi_direct or event.tool_schema_sha256 != t.canonical_sha256(tools())):
+                            raise ValueError("Optional research needs an eligible discussion")
                     if event.build_suggestion is not None:
                         event.build_suggestion.placement.resolve(prefix)
                     if event.adventure is not None:

@@ -251,7 +251,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                 or strict_json(prepared.body.decode())!=expected):
             raise ValueError('Native writer actual request differs from its staged owner request')
         from application_state.agent_conversation.native_writer import validate_output_request
-        validate_output_request(expected,reserve)
+        from application_state.agent_conversation.first_read import MAX_OUTPUT
+        validate_output_request(expected,reserve or (MAX_OUTPUT if expected["tools"] else 0))
         from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1, uses_build_source_observation
         pending = uses_build_source_observation(adapter._broker_execution())
         with measure("writer_input_accounting"):
@@ -279,6 +280,8 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         if policy.action.surface_id == "world":
             if expected.get("parallel_tool_calls") is False:
                 work_commitment["pi_direct"] = True
+                if expected["tools"]:
+                    work_commitment["first_read_offer"] = True
             work_commitment["discussion_draft"] = proof.get("discussion_draft")
             work_commitment["discussion_saved"] = proof.get("discussion_saved")
             work_commitment["adventure"] = proof.get("adventure")
@@ -306,7 +309,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
         event=writer_type(prior_empty_wording=prior_empty_wording, event_id=uuid4(),sequence=len(adapter._broker_execution().events),
             provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
             serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
-            tool_schema_sha256=canonical_sha256([]),input_accounting_kind=input_kind,
+            tool_schema_sha256=canonical_sha256(expected["tools"]),input_accounting_kind=input_kind,
             input_estimator=estimator,input_tokens=estimate,output_token_reserve=reserve,
             frame_sha256=canonical_sha256(frame),included_graph_event_ids=[],included_source_read_event_ids=[],
             included_assertion_ids=[],included_relationship_ids=[],included_evidence_ref_ids=[],
@@ -914,24 +917,37 @@ class PlanJevWriter:
         # A recovered authorization must keep its original wire dialect.
         return self._pi_input_sha256 is not None or getattr(self._resumed_writer, "pi_direct", None) is True
 
+    @property
+    def _first_offer(self):
+        from application_state.agent_conversation.first_read import eligible
+        if self._resumed_writer is not None:
+            return self._resumed_writer.first_read_offer is True
+        return self._pi_direct and eligible(self.adapter.fence.turn.graph_context_execution)
+
     def _expected_request(self):
+        from application_state.agent_conversation.first_read import MAX_OUTPUT, tools
+        optional = self._first_offer
         from application_state.agent_conversation.native_writer import output_request_fields
 
         if self._pi_input_sha256 is not None and canonical_sha256(self.messages) != self._pi_input_sha256:
             raise ValueError("Pi writer input changed after validation")
         return {'model': self.model, 'input': self.messages, 'instructions': self.instructions,
-            **output_request_fields(self.output_reserve), 'text': {'format': self.output_format},
-            'tools': [], 'stream': self._reply_sink is not None,
+            **output_request_fields(self.output_reserve or (MAX_OUTPUT if optional else 0)), 'text': {'format': self.output_format},
+            'tools': tools() if optional else [], 'stream': self._reply_sink is not None,
             **({'parallel_tool_calls': False, 'store': False} if self._pi_direct else {}),
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
 
     async def _pi_answer(self, gate, transport, api_key, preview):
         from generationengine.tool_turn import AnswerFormat, Message, ToolTurn, generate_tool_turn
 
+        from generationengine.tool_turn import ToolDefinition
+        from application_state.agent_conversation.first_read import READ, MAX_OUTPUT
+        optional = self._first_offer
         turn = ToolTurn(model=self.model, instructions=self.instructions,
+            tools=(ToolDefinition(**READ),) if optional else (),
             messages=tuple(Message(**m) for m in self.messages),
             answer_format=AnswerFormat(name=self.output_format["name"], parameters=self.output_format["schema"]),
-            max_output_tokens=self.output_reserve or None, reasoning_effort=self.reasoning_effort, service_tier="fast")
+            max_output_tokens=self.output_reserve or (MAX_OUTPUT if optional else None), reasoning_effort=self.reasoning_effort, service_tier="fast")
         # GE sanitizes SDK exceptions. Retain our own pre-network refusal locally.
         from generationengine import GenerationEngineError
         from generationengine.text_dispatch import TextDispatchGate
@@ -1060,6 +1076,26 @@ class PlanJevWriter:
         self.prepared, self.authorization, self._sdk_prepared = prepared, event, prepared
         return True
 
+    def _capture_request(self, output, received):
+        from generationengine.tool_turn import ToolCall
+        from application_state.agent_conversation.first_read import FirstRead
+        from .native_rules_capture import NativeToolReply
+
+        if not isinstance(output, ToolCall) or not self.authorization.first_read_offer or received is None:
+            raise ValueError("Unbound first read")
+        call = FirstRead(provider_attempt_id=self.authorization.provider_attempt_id, **output.model_dump())
+        request_id = f"generationengine:{self.prepared.attempt_id}"
+        if not self.adapter.record_lifecycle(dict(transition="response_received", statusCode=received.http_status,
+                runtimeApiRequestId=request_id, responseSha256=sha256(call.raw().encode()).hexdigest())):
+            raise ValueError("Unacknowledged first read")
+        tool = NativeToolReply(call.call_id, call.name, call.arguments, sha256(call.arguments.encode()).hexdigest())
+        reply = NativeProviderReply(str(self.rules.native.authorization_id), request_id,
+            "openai", self.model, "responses", self.prepared.body_sha256, "tool_calls", "tool_calls",
+            None, None, 0, (tool,))
+        if not self.rules.capture_reply(reply):
+            raise ValueError("Unacknowledged research outcome")
+        return call
+
     def _revalidate_unstarted_writer(self, prepared, event):
         from application_state.errors import ApplicationStateConflictError
         from application_state.agent_conversation.native_execution import uses_build_source_observation
@@ -1160,7 +1196,8 @@ class PlanJevWriter:
 
         from .pi_world_loop import RevisionReassessment
         completed = await self.run(transport=transport, api_key=api_key)
-        if isinstance(completed, RevisionReassessment):
+        from application_state.agent_conversation.first_read import FirstRead
+        if isinstance(completed, (RevisionReassessment, FirstRead)):
             return completed
         self.adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
         return completed
@@ -1232,11 +1269,13 @@ class PlanJevWriter:
             stage = self.failure_stage = 'capture'
             with measure_storage("writer_reply_capture"):
                 if projected:
-                    if (not isinstance(result.output, str) or result.observation.response_model != self.model
+                    if (result.observation.response_model != self.model
                             or not self.prepared or result.observation.provider_attempt_count != 1
                             or result.observation.retry_count != 0 or result.observation.state.value != "completed"):
                         raise _ReplyRejected("plan_writer_response_identity_mismatch", "Invalid Pi terminal")
                     received, self.received_event = self.received_event, None
+                    if not isinstance(result.output, str):
+                        return self._capture_request(result.output, received)
                     reply = capture_native_reply(self.adapter, self.rules, self.prepared, received, result.output)
                 else:
                     reply = self.capture(result,provider.actual_response,provider)

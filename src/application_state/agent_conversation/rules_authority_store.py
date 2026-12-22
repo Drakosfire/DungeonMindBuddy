@@ -461,7 +461,8 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
     from .native_writer import _validate_writer_binding
     from .rules_authority_plan_packet import packet_input_records, _verify_bound_native_rules_packet_input
     prior = turn.graph_context_execution
-    stored = [event for event in prior.events if type(event) in NATIVE_WRITER_TYPES]
+    from .revision_output import _answer_writers
+    stored = _answer_writers(prior)
     replay = bool(stored) and (stored[-1] == authorization or authorization.prior_empty_wording is None)
     if replay and stored[-1] != authorization:
         raise ApplicationStateConflictError("Native writer authorization changed on replay")
@@ -488,6 +489,7 @@ def admit_native_writer_input_locked(conn, turn, authorization, *,
             raise ApplicationStateConflictError("Native writer input requires atomic admission")
         with storage_phase("native_writer_rules_prepare"):
             fresh_packet_proof = packet_input_records(current.execution, prepared_request_json,
+                first_read_offer=authorization.first_read_offer,
                 expected_envelope_sha256=authorization.envelope_sha256,
                 allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1))
             _, _, outputs, supports = fresh_packet_proof

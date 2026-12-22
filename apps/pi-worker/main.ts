@@ -233,9 +233,23 @@ async function invoke(start: unknown) {
     const maxReviews = 2;
     let settledBatch = false;
     let sourceScope = false;
+    let firstOffer = false;
     type Observation = {observation: string, offers: string[]};
     const usedCalls = new Set<string>();
     let pendingRead: {id:string, detail:string} | undefined;
+    function acceptRead(result: unknown) {
+      fields(result, "call_id", "name", "arguments");
+      const id = result.call_id;
+      if (typeof id !== "string" || !id.trim() || id !== id.trim() || /^\d+$/.test(id)
+          || usedCalls.has(id) || pendingRead || result.name !== "read_source"
+          || typeof result.arguments !== "string") throw Error();
+      const parsed: unknown = JSON.parse(result.arguments);
+      fields(parsed, "detail");
+      if (!validDetail(parsed.detail)) throw Error();
+      usedCalls.add(id);
+      pendingRead = {id, detail:parsed.detail};
+      return {id, name:result.name, parsed};
+    }
     function readTool(name: string, request = false): AgentTool {
       return {
         name, label: name, description: "Execute only the bound, authorized read batch.",
@@ -498,7 +512,7 @@ async function invoke(start: unknown) {
         }
         if (stage === "reply" && pendingProposal) stage = "place";
         if (stage === "reply" && revising) stage = "revision";
-        const tools = stage === "revision" ? [resolveRevision] : stage === "place" ? [placement] : canRead() ? [readTool("read_source", true)]
+        const tools = stage === "revision" ? [resolveRevision] : stage === "place" ? [placement] : (firstOffer || canRead()) ? [readTool("read_source", true)]
           : allowed.filter(k => k !== "finish_retrieval").map(k => readTool(k));
         return {context: {...context, tools}};
       },
@@ -552,7 +566,10 @@ async function invoke(start: unknown) {
       if (stage === "opening") {
         const opening = initial(textEntries(context.messages));
         const result = await ask(document ? "document" : "world", digestOf(opening));
-        fields(result, "work", document ? "selection" : "revision");
+        firstOffer = !!result && typeof result === "object" && Object.hasOwn(result, "research");
+        fields(result, "work", document ? "selection" : "revision", ...(firstOffer ? ["research"] : []));
+        if (firstOffer && (document || bound || result.research !== true || result.work !== "discuss" ||
+            result.revision || !reads.includes("read_source"))) throw Error();
         const {work} = result;
         const revision = document ? false : result.revision;
         if (document && (typeof result.selection !== "string" || !/^[a-f0-9]{64}$/.test(result.selection))) throw Error();
@@ -615,19 +632,10 @@ async function invoke(start: unknown) {
             observation.content[0].type !== "text") throw Error();
         const result = await ask("review", binding, observation.content[0].text);
         if (result && typeof result === "object" && Object.hasOwn(result, "call_id")) {
-          fields(result, "call_id", "name", "arguments");
-          const id = result.call_id;
-          if (typeof id !== "string" || !id.trim() || id !== id.trim() || /^\d+$/.test(id)
-              || usedCalls.has(id) || pendingRead || result.name !== "read_source"
-              || !allowed.includes(result.name) || typeof result.arguments !== "string") throw Error();
-          const parsed: unknown = JSON.parse(result.arguments);
-          fields(parsed, "detail");
-          if (!validDetail(parsed.detail)) throw Error();
-          usedCalls.add(id);
-          pendingRead = {id, detail:parsed.detail};
-          callId = id;
-          call = result.name;
-          args = parsed;
+          const read = acceptRead(result);
+          callId = read.id;
+          call = read.name;
+          args = read.parsed;
         } else {
           fields(result, "move", "detail");
           if (result.move === "finish" ? result.detail !== "" :
@@ -662,14 +670,23 @@ async function invoke(start: unknown) {
         // Immutable session packets have their own frozen source and speaker layout.
         const result = bound ? await ask("session_write", binding)
           : await ask("write", binding, textEntries(context.messages));
-        if (bound) {
+        if (firstOffer && result && typeof result === "object" && Object.hasOwn(result, "call_id")) {
+          const read = acceptRead(result);
+          firstOffer = false;
+          sourceScope = true;
+          reviews++;
+          binding = digestOf([binding, result]);
+          callId = read.id;
+          call = read.name;
+          args = read.parsed;
+        } else if (bound) {
           if (result !== "written") throw Error();
         } else {
           fields(result, "written");
           if (typeof result.written !== "string" || !result.written.trim()) throw Error();
           terminalText = result.written;
         }
-        stage = "done";
+        if (!call) stage = "done";
       } else throw Error();
       const stream = createAssistantMessageEventStream();
       const reason = call ? "toolUse" : "stop";

@@ -264,6 +264,9 @@ class PlanJevDispatch:
             if readonly_batch_enabled(adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
                 codec = NativePlanBatchDecisionInputV3
+                from application_state.agent_conversation.first_read import witness
+                if first := witness(adapter.fence.turn.graph_context_execution):
+                    fields["first_gap"] = first.detail
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'
@@ -284,6 +287,9 @@ class PlanJevDispatch:
                 # Only an authorized GM with the conversation draft routes can reopen drafts.
                 fields["world_opening_version"] = ("v4" if callable(getattr(adapter, "authorize_saved_context", None))
                                                     else "v2")
+                if (fields["world_opening_version"] == "v4" and not fields.get("revision_objective")
+                        and not fields["reference_kinds"]):
+                    fields["source_scope"] = "optional_v1"
                 if getattr(adapter, "resolve_saved_context", None) is not None:
                     fields["saved_origin"] = adapter.request.surface.surface_id
                 if getattr(adapter, "draft_reader", None) is not None and not adapter.request.working_text:

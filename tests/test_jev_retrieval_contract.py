@@ -1167,6 +1167,11 @@ def test_optional_research_is_bound_to_a_single_discussion_ballot(work, scope, p
         graph_revision=None, candidates=(), allowed_operations=("discover_more", "finish_retrieval"),
         world_opening_version="v4", saved_origin="plan")
     old = c.NativeRetrievalDecisionInputV2(**values)
+    for extent in ("section", "full_document", "object"):
+        attached = c.NativeRetrievalDecisionInputV2(**values, reference_kinds=(extent,))
+        assert "source_scope" not in [q.name for q in prepare_decision(attached).questions]
+        with pytest.raises(ValueError, match="fresh World discussion"):
+            c.NativeRetrievalDecisionInputV2(**values, source_scope="optional_v1", reference_kinds=(extent,))
     current = c.NativeRetrievalDecisionInputV2(**values, source_scope="optional_v1")
     assert old.digest != current.digest and "source_scope" not in old.model_dump()
     assert [q.name for q in prepare_decision(current).questions] == ["requested_work", "source_scope"]

@@ -330,6 +330,8 @@ def _validate_ballot_reads(execution):
         from .build_source_free import shared_explicit_page_work
 
         can_read = shared_explicit_page_work(execution) is not None
+    from .first_read import witness
+    research = witness(execution)
     seen, read_ids = set(), set()
     for event in execution.events:
         if isinstance(event, (RelatedPagesSelection, RelatedPageInclusion)):
@@ -350,7 +352,7 @@ def _validate_ballot_reads(execution):
                 or not auths or auths[-1].provider_attempt_id != selection.controller_attempt_id
                 or event.page.document_id in seen or event.read_id in read_ids
                 or any((e.provider,e.model,e.api_mode) == execution.policy.provider_roles.writer.identity()
-                    for e in auths)):
+                    for e in auths if research is None or e.provider_attempt_id != research.provider_attempt_id)):
             raise ValueError("Saved-page read differs from its current acknowledged selection and catalogue")
         seen.add(event.page.document_id)
         read_ids.add(event.read_id)

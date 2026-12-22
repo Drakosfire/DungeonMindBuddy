@@ -75,7 +75,28 @@ The benchmark ran the mounted World composer. Legacy callers, injected runtimes,
 The optional `source_scope=optional_v1` contract adds one question to the
 existing World opening. Keep the original `requested_work` vote. Only a raw
 discussion with an independent `include` vote above half can offer optional
-research. Ties, missing probabilities, historical openings, actions and
+research. Explicit attachments keep their own scoped acquisition path.
+Ties, missing probabilities, historical openings, actions and
 revision continuations confer no offer. Reconstruct that decision on replay.
 It never selects a read or grants access. The host must separately check
 authority, budget and the actual native tool call before reading anything.
+
+### First evidence request
+
+A fresh, authorized World discussion can now offer one strict `read_source`
+function on the same streaming GenerationEngine request that can answer in
+prose. No prior lookup or separate planning request is required. Pi accepts
+one outcome. A tool request carries its original call ID and argument string
+through the worker, transport receipt and source-start record. It spends one
+of two evidence opportunities. The authority check runs again at execution.
+Jev receives the missing detail for selection within the original World.
+Public Rules lookup closes at the first writer and is omitted on continuation.
+The subsequent writer receives the admitted evidence and its own attempt ID.
+
+Only the verified request can precede an answer writer. The original
+discussion finish cannot terminate evidence retrieval on recovery. Never
+replay a tool-capable request through the answer-only recovery path or
+redispatch uncertain I/O. Existing terminal recovery and the next Send
+remain independent. The host retains scope, lease, accounting, source
+authorization, validation and persistence. An offer or request cannot
+disclose an editor or invoke an action.

@@ -131,7 +131,7 @@ async def _send_saving_card(chat, payload, selected, case, calls):
             row = json.loads(data[6:])
             if row["kind"] != "draft_requested":
                 return
-            assert calls == [("requested_work",)] and not seen
+            assert calls == [("requested_work", "source_scope")] and not seen
             assert row.pop("world_id") == WORLD and row["purpose"] == "saved_scene"
             row.pop("kind")
             row.pop("schema")
@@ -234,7 +234,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             if "answer" in fields:
                 assert body["state"]["sheets"] == {"sheet_0": "Brute", "sheet_1": "Brutes"}
                 assert "sb_" not in str(body["state"])
-            options = {"requested_work": "prepare_combat",
+            options = {"requested_work": "prepare_combat", "source_scope": "exclude",
                        "grounding": "unresolved" if case in ("uncertain_missing", "uncertain_match") else "supported",
                        "answer": "cancel" if case == "cancel" else "sheet_0",
                        "group_0": "ambiguous" if ambiguous else "missing" if case in ("missing", "uncertain_missing") else "unique"}
@@ -320,7 +320,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         assert "prepared_roster" not in saved and read(selected).json() is None
         assert _outcome(world_chat.client, WORLD, key).json()["saved_turn"]["assistant_text"] == saved["assistant_text"]
         assert send()["turn_id"] == saved["turn_id"]
-        assert calls == [("requested_work",)]
+        assert calls == [("requested_work", "source_scope")]
         with unit_of_work() as conn:
             assert conn.execute("""SELECT t.status, a.outcome FROM agent.turn t
                 JOIN agent.objective_transition a USING (turn_id) WHERE t.turn_id=%s""",
@@ -329,7 +329,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         return
     if case in ("revoked", "late_revoked"):
         denied = world_chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
-        assert calls[-1] == (("requested_work",) if case == "late_revoked" else ("grounding", "group_0"))
+        assert calls[-1] == (("requested_work", "source_scope") if case == "late_revoked" else ("grounding", "group_0"))
         assert read(selected).json() is None
         assert denied.status_code == 403, denied.text[:380]
         monkeypatch.setattr(access, "require_conversation_access", check)
@@ -351,7 +351,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
         if case not in ("saving", "saving_choice"):
             assert "unchanged" in saved["assistant_text"] and read(selected).json() is None
             assert send()["turn_id"] == saved["turn_id"]
-            assert calls == [("requested_work",)]
+            assert calls == [("requested_work", "source_scope")]
             payload.pop("pending_scene")
             followup(saved, saved["turn_id"])
             return
@@ -359,7 +359,7 @@ def test_shared_roster_dispatch(world_chat, selected, monkeypatch, case):
             payload.pop("pending_scene")
     else:
         saved = send()
-    assert calls == [("requested_work",), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
+    assert calls == [("requested_work", "source_scope"), ("groups",)] + ([] if case == "failed" else [("grounding", "group_0")])
     previous = len(calls)
     if ambiguous:
         assert read(selected).json() is None
