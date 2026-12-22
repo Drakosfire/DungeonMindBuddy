@@ -126,20 +126,21 @@ Recover the original admitted turn if delivery is interrupted. The
 and [cutover checks](../Design/DESIGN-world-conversation-cutover-inventory.md#g0-gate-inventory)
 define the expected readback and failure behavior.
 
-[worldQuestionDelivery](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.ts)
-and [useConversationRecovery](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts)
-resolve the retained turn identity. The
+The shared [World conversation session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx)
+uses [recoveringConversation](../../apps/live-control-ui/src/agentInteraction/recoveringConversation.ts)
+and [conversationDelivery](../../apps/live-control-ui/src/agentInteraction/conversationDelivery.ts)
+to resolve the retained turn identity. The
 [conversation library route](../../apps/live_control_server/routes/conversation_library.py)
 serves the saved turn outcome after verifying its World and account scope. The
 [conversation library](../../src/application_state/agent_conversation/library.py)
 reads durable state from Buddy's application database.
 
-Use the [client delivery cases](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
+Use the [dropped-stream shell case](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx)
 and the [saved-turn acknowledgement test](../../tests/test_saved_turn_recovery.py)
 for exact identity after recovery. The backend test requires an owned App database.
 
 ```sh
-npm exec -- vitest run src/agentInteraction/worldQuestionDelivery.test.ts
+npm exec -- vitest run src/agentInteraction/WorldConversationShell.test.tsx -t 'recovers one dropped stream'
 ```
 
 ```sh
@@ -157,16 +158,16 @@ owns the editing and pending-save UI. It calls [live document transport](../../a
 the [live write routes](../../apps/live_control_server/routes/live.py),
 and the [prepare and commit service](../../apps/live_control_server/services/tiptap_markdown_write.py).
 Use [workspace document routes](../../apps/live_control_server/routes/workspace_documents.py)
-for identity, inventory and creation. Buddy owns workspace drafts and the
-World-scoped document write. Governed publication of World knowledge follows the
+for identity, creation and snapshot reopen. Buddy's [Content service](../../src/application_state/content/service.py)
+commits the Markdown revision and current pointer together. Governed publication of World knowledge follows the
 [World authoring contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md).
 
-The [Plan component tests](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
-exercise exact World saves and reopen. The [live writer tests](../../tests/test_live_tiptap_markdown_write.py)
+The [Plan Cards integration test](../../apps/live-control-ui/src/planSurface/WorldPlanCardProjection.integration.test.tsx)
+edits an existing Plan, saves it and reopens the exact committed revision. The [live writer tests](../../tests/test_live_tiptap_markdown_write.py)
 verify the exact World boundary before preparation and commit.
 
 ```sh
-npm exec -- vitest run src/planSurface/PlanSurfacePage.test.tsx -t 'saves and reopens without another create'
+npm exec -- vitest run src/planSurface/WorldPlanCardProjection.integration.test.tsx -t 'ordinary Save and fresh reopen'
 ```
 
 ```sh

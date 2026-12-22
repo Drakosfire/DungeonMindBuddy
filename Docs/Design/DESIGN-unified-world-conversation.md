@@ -52,7 +52,11 @@ Exercise each signed-in route with the same authorized fixture, including an unm
 | Buddy server | Authorize request and current access, bind origin, perform idempotent admission, dispatch runtime, persist outcome, project history and retry eligibility. | The same public saved-turn representation from terminal success, lookup and history. |
 | Dock and domain views | Render one message per logical turn, citations, optional progress and review controls. A domain view handles its own typed details. | User intent to check, retry, open a citation or review a specific action. Applying an edit remains a separate authorized domain operation. |
 
-The [World host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) currently registers surfaces and loads the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Move shared lifecycle ownership to the existing agentInteraction area. The existing [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) are the initial server integration points. Introduce a new service or table only if an owning contract cannot be met using those paths.
+The shared [World host](../../apps/live-control-ui/src/agentInteraction/WorldConversationHost.tsx)
+mounts the signed-in [World conversation session](../../apps/live-control-ui/src/agentInteraction/WorldConversationSession.tsx)
+through [WorldAgentConversation](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx).
+The [cutover inventory](DESIGN-world-conversation-cutover-inventory.md) preserves
+the earlier Plan-owned baseline. The [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) own the server lifecycle and saved outcomes. Introduce a new service or table only if an owning contract cannot be met using those paths.
 
 ## G0 admission boundaries
 
