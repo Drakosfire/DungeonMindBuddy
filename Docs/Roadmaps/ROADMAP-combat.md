@@ -32,6 +32,7 @@ Use the [existing H4 proof](https://github.com/Drakosfire/DungeonOverMind/blob/m
 | Ephanna summons Ogonob | Confirm the pinned PHB choices, derived statblock, controller, turn and dismissal. Preserve companion recovery. |
 | Incapacitation interrupts concentration | Resolve consequences within one tick. Preserve unrelated conditions and the committed spend. |
 | A concentrating caster reaches zero HP | At 7 of 20 HP with 32 damage, compare 25 temporary HP (dying) with 5 (dead). Release dependents in both cases. Only the dying caster owes an own-turn save. Stabilizing cancels it and leaves the caster unconscious. |
+| Which rules apply | Project the exact encounter revision, statblock and player pins, current effect recipients and holders. Require reviewed identities and choices, preserve unknowns, and compare Acid Splash and Relentless Hunter offline. No live substitution. |
 | One target saves | Remove that target’s grant and pending instruction. Keep other recipients until the parent ends or their own grants end. |
 | Darkvision | Separate spell and sense identities. Check range, eight-hour duration and expiry against the reviewed source before automation. |
 
