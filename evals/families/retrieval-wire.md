@@ -22,3 +22,22 @@ Collect costs separately if available. No inference registration is included.
 
 Run tests/test_benchmark_families.py with the repository test wrapper.
 The optional test_b03_four_offline_packets needs the disposable B03 lab.
+
+## Snapshot isolation
+
+Use retrieval_lab.application inside the network boundary. Each position
+uses a new App clone and a read-only Core reader on the same loopback lab.
+The host starts without four independent import and reconciliation jobs.
+With background reconciliation running, an offline rehearsal recorded
+35 document support updates during four synthetic requests. The counter
+cannot attribute those writes to the GM. They are excluded by disabling
+the background tasks in the test process rather than ignoring their writes.
+Do not generalize timing to hosted operation or to active ingestion.
+
+Check both saved documents and the graph head before and after. Keep the
+App write counters through shutdown, including attempted writes later rolled
+back. Only conversation setup and the interrupted turn journal are allowed.
+These counters identify tables and operations, not the individual changed
+rows. Require the separate context, turn and saved-history identity checks.
+Any foreign table write or missing unique receipt stops measurement.
+Preserve the private clone and removal receipts, never the connection URLs.

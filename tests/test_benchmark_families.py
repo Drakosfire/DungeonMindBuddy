@@ -704,17 +704,9 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
     """Optional real app and worker. Never use live credentials."""
     import json
     import os
-    import secrets
     from pathlib import Path
-    from unittest.mock import patch
-    from urllib.parse import urlsplit
-    from fastapi.testclient import TestClient
-    from evals.buddy_benchmark.cohort_capture import (
-        APP_DSN,
-        CORE_DSN,
-        require_read_only_core,
-    )
-    from evals.buddy_benchmark.disposable_database import disposable_benchmark_database
+    from evals.families import retrieval_lab
+    from evals.families.retrieval_readback import reopen
     from evals.families import retrieval_routes as routes, retrieval_capture as capture
     from evals.families.retrieval_inputs import questions
 
@@ -725,77 +717,50 @@ def test_b03_four_offline_packets(tmp_path, monkeypatch):
     core = os.environ["B03_LOCAL_READER"]
     for url in (core, admin):
         capture.loopback(url)
-    require_read_only_core(core)
     cases = questions(Path(os.environ["B03_BUILD_MANIFEST"]))
-    token = secrets.token_urlsafe(32)
-    for key, value in dict(
-        DMB_DEPLOYMENT_ENVIRONMENT="local",
-        DMB_AUTH_MODE="local_operator",
-        DMB_AGENT_GRAPH_AUTH_MODE="local_operator",
-        DMB_AGENT_GRAPH_AUTH_ENVIRONMENT="local",
-        DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN=token,
-        DMB_AGENT_GRAPH_SESSION_STORE=str(tmp_path / "session.json"),
-        DMB_MANAGED_WORLD_DATA_ROOT=str(tmp_path),
-        OPENAI_API_KEY="offline",
-        TYPESAFE_JEV_API_KEY="offline",
-    ).items():
-        monkeypatch.setenv(key, value)
-    for key in (
-        "DMB_ARTIFACT_DATA_ROOT",
-        "DUNGEONMIND_LIVE_SESSION_DIR",
-        "DUNGEONMIND_WORLD_GRAPH_ROOT",
-    ):
-        (tmp_path / key).mkdir(mode=0o700)
-        monkeypatch.setenv(key, str(tmp_path / key))
-    with disposable_benchmark_database(admin, pin) as clone:
-        assert urlsplit(admin).path == "/postgres" and not urlsplit(admin).query
-        monkeypatch.setenv(
-            APP_DSN, urlsplit(admin)._replace(path="/" + clone["database"]).geturl()
-        )
-        monkeypatch.setenv(CORE_DSN, core)
-        from apps.live_control_server import main
-
+    monkeypatch.setenv("OPENAI_API_KEY", "offline")
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "offline")
+    ids = set()
+    for route in routes.ROUTES:
+        directory = tmp_path / (route + "-lab")
         with (
             capture.offline(),
-            patch(
-                "apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"
-            ),
-            TestClient(
-                main.create_app(),
-                client=("127.0.0.1", 43021),
-                headers={"Authorization": "Bearer " + token},
-                raise_server_exceptions=False,
-            ) as client,
+            retrieval_lab.application(directory, admin, pin, core) as (client, tables),
         ):
-            client.get("/health/ready").raise_for_status()
-            ids = set()
-            for route in routes.ROUTES:
-                from evals.families.retrieval_wire import verify
+            assert tables > 0
+            from evals.families.retrieval_wire import verify
 
-                packet = tmp_path / route
-                result = capture.rehearse(client, packet, cases, route, "Q01")
+            packet = tmp_path / route
+            result = capture.rehearse(client, packet, cases, route, "Q01")
 
-                def read(name):
-                    return json.loads((packet / (name + ".json")).read_text())
+            def read(name):
+                return json.loads((packet / (name + ".json")).read_text())
 
-                events = read("context-trace")["body"]["attempts"][0]["observations"]
-                proof = verify(
-                    json.loads(
-                        (
-                            tmp_path / (route + "-synthetic") / "provider-rows.json"
-                        ).read_text()
-                    ),
-                    events,
-                    read("context-ready"),
-                    read("context-request"),
-                )
-                assert len(proof) == 1 and proof[0]["input_tokens"] == 31
-                assert result["origin_attached"] == route.startswith("saved-")
-                assert result["saved_excerpt"] == "none"
-                ids.add(result["turn_id"])
-                with pytest.raises(FileExistsError):
-                    capture.rehearse(client, tmp_path / route, cases, route, "Q01")
-            assert len(ids) == 4
+            events = read("context-trace")["body"]["attempts"][0]["observations"]
+            proof = verify(
+                json.loads(
+                    (
+                        tmp_path / (route + "-synthetic") / "provider-rows.json"
+                    ).read_text()
+                ),
+                events,
+                read("context-ready"),
+                read("context-request"),
+            )
+            assert len(proof) == 1 and proof[0]["input_tokens"] == 31
+            assert result["origin_attached"] == route.startswith("saved-")
+            assert result["saved_excerpt"] == "none"
+            assert (
+                reopen(
+                    read("context-ready"), read("context-request"), read("context-stop")
+                )["turn_id"]
+                == result["turn_id"]
+            )
+            ids.add(result["turn_id"])
+            with pytest.raises(FileExistsError):
+                capture.rehearse(client, tmp_path / route, cases, route, "Q01")
+        assert (directory / "removed.json").exists()
+    assert len(ids) == 4
 
 
 @pytest.mark.parametrize("override", ["PGHOSTADDR", "PGSERVICE"])
@@ -1391,3 +1356,22 @@ def test_b03_bind_once_and_stop_writer():
     for bad in (events[:-1], events[4:], events + events[:4]):
         with pytest.raises(ValueError):
             replay(bad)
+
+
+def test_b03_effects_deny_background_and_campaign_writes():
+    from evals.families import retrieval_lab as lab
+
+    expected = {"agent." + k: 1 for k in lab.ONCE}
+    lab.effects(expected)
+    for extra in (
+        "ingest.document_support_work/update",
+        "content.work_object/update",
+        "agent.turn/insert",
+        "agent.turn/delete",
+        "agent.conversation/truncate",
+        "plan_action.action/insert",
+    ):
+        with pytest.raises(ValueError):
+            lab.effects({**expected, extra: 2})
+    with pytest.raises(ValueError):
+        lab.effects({})
