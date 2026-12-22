@@ -3601,3 +3601,25 @@ def test_b08_unsettled_and_paths(monkeypatch, tmp_path):
     monkeypatch.setenv(name, str(tmp_path / "DUNGEONMIND_LIVE_SESSION_DIR"))
     with pytest.raises(ValueError, match="directory"):
         private_paths(tmp_path)
+
+
+def test_b08_completed_file_binding(tmp_path, monkeypatch):
+    from hashlib import sha256
+    import json
+    from types import SimpleNamespace
+    from evals.families import ingestion_replay as replay
+
+    gate = SimpleNamespace(digest=lambda path: sha256(path.read_bytes()).hexdigest(),
+                           load=lambda path: json.loads(path.read_bytes()))
+    (tmp_path / "score.json").write_text("[]")
+    (tmp_path / "receipt.json").write_text(json.dumps(replay.RECEIPT))
+    evidence = tmp_path / "raw.json"
+    evidence.write_text("1")
+    inventory = tmp_path / "inventory.json"
+    inventory.write_text(json.dumps({f.name: gate.digest(f) for f in tmp_path.iterdir()}))
+    monkeypatch.setattr(replay, "INVENTORY", gate.digest(inventory))
+    monkeypatch.setattr(replay, "SCORE", gate.digest(tmp_path / "score.json"))
+    replay.verify_files(gate, tmp_path)
+    evidence.write_text("2")
+    with pytest.raises(ValueError, match="inventory"):
+        replay.verify_files(gate, tmp_path)
