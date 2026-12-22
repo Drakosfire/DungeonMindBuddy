@@ -801,3 +801,156 @@ def test_b03_no_redirect_before_setup_or_rehearsal(monkeypatch, tmp_path, overri
             TestClient(FastAPI()), tmp_path / "blocked", [], "world-build", "Q01"
         )
     assert not (tmp_path / "blocked").exists()
+
+
+def test_b03_reopen_only_offered_bytes():
+    from hashlib import sha256
+    from types import SimpleNamespace as Obj
+    from evals.families.retrieval_readback import passage
+
+    body = "AéB雪C"
+    source = Obj(
+        source_artifact_id="a",
+        source_revision_id="r",
+        content_sha256=sha256(body.encode()).hexdigest(),
+    )
+    excerpt = Obj(section=Obj(byte_start=1, byte_end=7), text="éB雪")
+    selected = Obj(byte_start=4, byte_end=7)
+    support = Obj(
+        catalog=Obj(source=Obj(revision=source)),
+        read=Obj(excerpt=excerpt, event_id="e"),
+        handle="h",
+        passage=lambda: (selected, "雪"),
+    )
+    row = dict(excerpt_handle="h", text="雪")
+    proof = passage(row, support, body)
+    assert not proof["whole"]
+    assert proof["proofs"] == [
+        dict(
+            artifact="a",
+            revision="r",
+            start=4,
+            end=7,
+            body_sha256=source.content_sha256,
+            excerpt_sha256=sha256("雪".encode()).hexdigest(),
+        )
+    ]
+    for changed, opened in [
+        (row, "AéB雪D"),
+        (row | dict(text="éB雪"), body),
+        (row | dict(excerpt_handle="other"), body),
+    ]:
+        with pytest.raises(ValueError, match="passage"):
+            passage(changed, support, opened)
+    selected.byte_start = 3
+    with pytest.raises(ValueError, match="passage"):
+        passage(row, support, body)
+    selected.byte_start = 4
+    excerpt.section.byte_end = 4
+    excerpt.text = "éB"
+    with pytest.raises(ValueError, match="passage"):
+        passage(row, support, body)
+
+
+def test_b03_assertion_rejects_source_drift_and_bad_hash():
+    from hashlib import sha256
+    from types import SimpleNamespace as Obj
+    from copy import deepcopy
+    from evals.families.retrieval_readback import assertion
+
+    span = Obj(
+        source_artifact_id="a",
+        source_revision_id="r",
+        body_sha256="0" * 64,
+        start_byte=10,
+        end_byte=12,
+        text="é",
+        span_sha256=sha256("é".encode()).hexdigest(),
+    )
+    original = Obj(spans=[span])
+    observed = Obj(event_id="event")
+    assert (
+        assertion("h", observed, original, deepcopy(original))["proofs"][0]["start"]
+        == 10
+    )
+    changed = deepcopy(original)
+    changed.spans[0].source_revision_id = "old"
+    with pytest.raises(ValueError, match="support"):
+        assertion("h", observed, original, changed)
+    span.text = "ab"
+    with pytest.raises(ValueError, match="bytes"):
+        assertion("h", observed, original, deepcopy(original))
+
+
+def test_b03_reopen_requires_exact_authority():
+    from types import SimpleNamespace as Obj
+    from evals.families.retrieval_readback import HEAD, WORLD, _authority
+
+    pin = dict(
+        managed_world_id=WORLD,
+        native_world_id=WORLD,
+        revision_id=HEAD,
+        acquisition_epoch=1441,
+    )
+    _authority(Obj(**pin))
+    for key in pin:
+        with pytest.raises(ValueError, match="authority"):
+            _authority(Obj(**(pin | {key: "different"})))
+
+
+def test_b03_archive_checks_every_handle_and_ordered_span():
+    from evals.families.retrieval_readback import _index
+
+    span = dict(
+        artifact="a", revision="r", body_sha256="x", start=4, end=7, excerpt_sha256="y"
+    )
+    row = dict(kind="passage", handle="h", proofs=[span, span | dict(revision="v2")])
+    assert _index([row]) != _index([row | dict(proofs=row["proofs"][::-1])])
+    assert _index([row]) != _index([row | dict(handle="other")])
+    for rows in [[row, row], [row | dict(proofs=[])]]:
+        with pytest.raises(ValueError, match="Duplicate or empty"):
+            _index(rows)
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_b03_same_evidence_cannot_substitute_another_document(surface):
+    from evals.families.retrieval_readback import _archive_origin, WORLD
+    from evals.families.retrieval_inputs import DOCUMENTS
+
+    plan = surface == "plan"
+    obj, _, rev, n, sha = DOCUMENTS[0 if plan else 1]
+    basis = dict(world_id=WORLD, document_id=obj, content_sha256=sha)
+    if plan:
+        basis.update(object_revision=rev, revision_n=n)
+    else:
+        basis.update(registry_revision=rev)
+    work = {"surface_id": surface, ("plan_basis" if plan else "source_basis"): basis}
+    route = "saved-" + surface
+    _archive_origin(route, work)
+    for key, value in list(basis.items()):
+        basis[key] = "different"
+        with pytest.raises(ValueError, match="saved work"):
+            _archive_origin(route, work)
+        basis[key] = value
+
+
+def test_b03_historical_plan_requires_exact_frame(monkeypatch):
+    from types import SimpleNamespace as Obj
+    from application_state.agent_conversation import native_writer as writer
+    from application_state.agent_conversation.native_evidence_view import (
+        PLAN_EVIDENCE_HEADING,
+    )
+    from evals.families.retrieval_readback import _evidence
+
+    monkeypatch.setattr(writer, "model_frame", lambda *a, **k: {})
+    monkeypatch.setattr(
+        "application_state.agent_conversation.native_evidence_view.plan_frame_for_prose",
+        lambda host, prose: {"version": "retained"},
+    )
+    packet = dict(
+        turn=Obj(graph_context_receipt=Obj(work_context=Obj(surface_id="plan"))),
+        payload={"input": [{"content": PLAN_EVIDENCE_HEADING + "old"}]},
+        authorization=Obj(frame_sha256="0" * 64),
+    )
+    with pytest.raises(ValueError, match="frame mismatch"):
+        _evidence(packet, None)

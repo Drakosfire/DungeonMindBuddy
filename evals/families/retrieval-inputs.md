@@ -116,3 +116,40 @@ plus the original durable interrupted row and prepared bytes. An arbitrary
 503 cannot pass. Private artifacts include source and request text. Keep
 them local. This rehearsal has no score or live registration. No source
 selection, successful answer, citation or timing claim follows from it.
+
+## Exact text readback
+
+Run offline on the audited graph. Keep the local App connection read-only
+and use the restricted Core reader. Use the product checkout and overlay
+above plus retrieval_readback.py. Supply an archive root per route with
+the private question directories and original narrowed citation ledger.
+The frozen ledger digests belong only to historical verification.
+
+```python
+from os import environ
+from pathlib import Path
+from evals.families.retrieval_inputs import questions
+from evals.families.retrieval_readback import ARCHIVES, historical
+
+cases = questions(Path(environ["B03_BUILD_MANIFEST"]))
+for route in ARCHIVES:
+    folder = Path(environ["B03_" + route.upper().replace("-", "_")])
+    packets = historical(route, folder, cases)
+    print(route, len(packets), sum(len(p["rows"]) for p in packets.values()))
+```
+
+Set DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL and
+DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL to the isolated endpoints.
+The historical checks require the old surface for each archived turn.
+For a new position first validate the current route and original Send
+with Position.verify. Use reopen(ready, prepared, terminal) on the same
+three objects and join the returned turn, frame and request hashes.
+No archived result can stand in for a new read.
+
+Readback reconstructs the authorized writer evidence, verifies the full
+acquired section and counts only the lines actually offered. Assertion
+batches stay inside the original grant and require exact support on the
+pinned revision. No text leaves the lab. Unsupported statement handles,
+non-text assertion support, missing or changed bytes stop verification.
+A valid empty packet returns zero rows and earns no witness credit.
+Keep timing of readback outside the ordinary request.
