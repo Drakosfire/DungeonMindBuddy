@@ -21,6 +21,7 @@ from .native_source_keywords import (KEYWORD_PREFIX, KEYWORD_KIND, KEYWORD_GUIDA
 
 MODEL = "jev-1.14.0"
 PROVIDER = "typesafe"
+SAVED_RECAP_PREFIX = "Saved recap page for session "
 DIRECT_RECAP_PASSAGE_KIND = "Bounded recap read; metadata choice, not evidence"
 Operation = Literal["select_candidates", "discover_more", "finish_retrieval"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$", strict=True)]
@@ -624,6 +625,13 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
             "Whole recap reads are for exploration. They supply no writer evidence. "
             "Search and select each exact source section that supports the answer before finishing."
         )
+        if any(c.kind.startswith(SAVED_RECAP_PREFIX) for c in (*request.candidates, *request.examined_candidates)):
+            state["writer_passage_guidance"] = (
+                "Selecting a saved recap page supplies its verified text to the writer. "
+                "Use it for recorded events and participation. Labels alone supply no evidence. "
+                "For indexed sources a whole recap read only aids exploration. "
+                "Select the exact supporting source sections for those claims."
+            )
     focus = [c for c in request.examined_candidates if c.kind == RETAINED_KEYWORD_KIND]
     if focus:
         if type(request) not in _NATIVE_TYPES and not _planned_input(request):

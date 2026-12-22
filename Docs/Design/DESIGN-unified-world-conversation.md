@@ -26,7 +26,11 @@ Use completed exchanges to carry the GM’s ideas, corrections and references ac
 
 A question about a person or event can require a different page even when the GM is looking at an Adventure. Build, Adventure and Home share the same authorized World lookup. The open document supplies optional context. It cannot silently narrow a World question to that document. Respect an explicit restriction to the current work or to conversation alone.
 
-Once Jev requests evidence, the host can offer saved page titles and matching request terms from a paragraph alongside indexed sources. A navigation match supports no factual claim. Freeze the offered revisions with that turn. Send the writer only selected, verified text with local references. Reopen an exact quoted passage from its retained read after navigation or reload. A saved page alone cannot prove participation in play. An unavailable source limits claims, and independent conversation does no page discovery.
+Once Jev requests evidence, the host can offer saved page titles and matching request terms from a paragraph alongside indexed sources. A navigation match supports no factual claim. Freeze the offered revisions with that turn. Send the writer only selected, verified text with local references. Reopen an exact quoted passage from its retained read after navigation or reload. An unavailable source limits claims, and independent conversation does no page discovery.
+
+A saved page designated as a recap can establish the events and participants its passage explicitly records, even when no separate session record exists. Verify the document class, campaign and session against the committed revision in the authorized World. A heading, a mention, a plan or an interpretation alone cannot establish participation. Cite the supporting words and distinguish conflicting accounts.
+
+The evidence reviewer and writer receive the session number and a campaign group local to the ordered reads. Equal groups identify the same campaign within this request only. Ordinary pages keep their authored reference role even alongside a recap. Historical reads without the recap role keep their original meaning. After a new recap read, use a reader that understands the new role for recovery.
 
 ### Campaign recall
 

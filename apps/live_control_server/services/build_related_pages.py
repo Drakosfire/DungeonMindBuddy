@@ -11,6 +11,7 @@ from application_state.agent_conversation.build_related_pages import (
     RelatedPagesSelection,
     RelatedPageRead,
     RelatedPageClaim,
+    read_role,
     should_read_page,
 )
 from apps.live_control_server.config import (
@@ -362,7 +363,7 @@ def acquire_plan_page(adapter, pointer, selection):
     markdown = actual.pop('markdown')
     read = RelatedPageRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
         read_id=uuid4(), selection_event_id=current.event_id,
-        page=PageReference.model_validate(actual), markdown=markdown)
+        page=PageReference.model_validate(actual), markdown=markdown, role=read_role(pointer))
     adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
         'event', read, materializer=snapshot))
     return read
