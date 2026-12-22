@@ -196,3 +196,21 @@ the journal rollback control. The supplemental path migrates an empty App
 for independent World fixtures. Both verify schema heads. Preserve all
 worker receipts outside these disposable databases. Keep connection strings
 and private fixtures out of reports.
+
+## Full-suite automation plans
+
+[Assembly](conversation_first/assembly.py) prepares three plans for a
+reviewed release contract. Invoke plans with the trusted source repository,
+a new private directory, and baseline, candidate and harness SHAs.
+Use the locked environment with Node 22.23.0, offline npm cache, Chromium
+and trusted research checkout. Preparation installs dependencies without
+scripts, rebuilds both ordinary UI bundles and all three Pi workers, and
+uses the identical candidate UI for both candidate schedules.
+
+The initial contract uses the pinned Slice 4 and Slice 5 products. A new
+product needs a matching reviewed supplemental contract. The automation
+series references the split-run diagnostic and has separate identities
+from all spent receipts. Its question concerns automation timing only.
+Preparation does not append to the catalog, construct workers or send
+messages. Check mode requires the approved catalog records and binds each
+paired build to its plan. Neither draft plans nor checks authorize dispatch.

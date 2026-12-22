@@ -297,7 +297,12 @@ def diagnostic_evidence(gate):
                 audit="6f0d1aaa9bc730e48168aac396f65eddad7c34ed0e32bf333df803178b79de00")
 
 
+FULL_REPORT = ROOT + "pi-composition-diagnostic-2026-12-21.md"
+
+
 def family(pair, freeze=None):
+    if freeze and freeze.get("evidence")==FULL_REPORT:
+        return PREFIX+"automation-"+pair["candidate"]["revision"]
     if freeze and freeze.get("evidence") == DIAGNOSTIC_REPORT:
         return UNREACHED
     return PREFIX + pair["candidate"]["revision"]
@@ -314,7 +319,7 @@ def plan(gate, actual, freeze):
         if actual[name] != freeze["products"]["control"][name]
     }
     diagnostic = freeze.get("evidence") == DIAGNOSTIC_REPORT
-    return dict(
+    result = dict(
         baseline=base,
         evidence_sha256=gate.digest(a.ROOT / freeze["evidence"]),
         mode="ablation" if changes else "reproduction",
@@ -329,6 +334,15 @@ def plan(gate, actual, freeze):
         repeat_reason="Original pair stopped on control B06 reload. GM approved only unused positions." if diagnostic else
         "One fresh matched comparison against a distinct reviewed release.",
     )
+
+    if freeze.get("evidence")==FULL_REPORT:
+        result.update(
+            question="Can one command deliver the full mounted benchmark and verify its report?",
+            prior_work="Prior comparison stopped at B06. Separate unused-position diagnostic and supplemental captures are retained.",
+            success="Verify all 99 new original positions with under 60 seconds orchestration overhead. Preserve quality failures.",
+            repeat_reason="First fresh one-command automation measurement. Prior split runs lack end-to-end timing. No qualification credit.",
+        )
+    return result
 
 
 def check_receipt(gate, receipt, arm):
