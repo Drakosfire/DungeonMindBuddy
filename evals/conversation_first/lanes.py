@@ -53,6 +53,11 @@ def spawn(stack, lab, arm, config, channel=None):
     for k in (APP_DSN, CORE_DSN, "DMB_MANAGED_WORLD_DATA_ROOT"):
         env[k] = os.environ[k]
     env.update(config)
+    build = load(lab / ("candidate" if arm == "supplemental" else arm) / "build.json")
+    pin = build["browser_capture"]["bundle_inventory"]
+    env.update(
+        DMB_BENCHMARK_STATIC_PIN=pin["path"], DMB_BENCHMARK_STATIC_SHA=pin["sha256"]
+    )
     for key in (
         "DMB_BENCHMARK_BROWSER_TMPDIR",
         "DUNGEONMIND_LIVE_SESSION_DIR",
@@ -68,7 +73,7 @@ def spawn(stack, lab, arm, config, channel=None):
             "evals.think_with_me.supplemental_run",
             "run",
             "--series",
-            "automation",
+            "static",
             "--plan",
             plan,
             "--bundle",

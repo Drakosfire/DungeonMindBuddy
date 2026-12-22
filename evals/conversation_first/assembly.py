@@ -46,6 +46,17 @@ def environment(folder):
 def build(lab, arm):
     folder = lab / (arm + "-src")
     env = environment(folder)
+    if arm in ARMS:
+        from evals.twm_slices import SLICE_FIVE
+
+        catalog = json.loads(
+            (
+                Path(env["DUNGEON_RESEARCH_ROOT"]) / "Research/preflight/catalog.json"
+            ).read_bytes()
+        )
+        env["DMB_LOCAL_UI_DIGEST"] = catalog["buddy-think-slices-" + SLICE_FIVE[1]][
+            "freeze"
+        ]["products"][arm]["bundle"]
     with (lab / (arm + ".log")).open("x") as log:
         for app in ("pi-worker", "live-control-ui"):
             subprocess.run(
@@ -105,7 +116,7 @@ def invoke(lab, arm, mode):
             "evals.think_with_me.supplemental_run",
             mode,
             "--series",
-            "automation",
+            "static",
             "--plan",
             str(plan),
             "--bundle",
@@ -124,7 +135,7 @@ def invoke(lab, arm, mode):
 
 
 def plans(root, lab, *, baseline, candidate, harness):
-    from evals.twm_slices import BASE, FULL_REPORT
+    from evals.twm_slices import BASE, STATIC_REPORT
     from evals.think_with_me.supplemental_run import PRODUCT, PRIOR
 
     if (baseline, candidate) != (PRIOR["revision"], PRODUCT["revision"]):
@@ -137,7 +148,7 @@ def plans(root, lab, *, baseline, candidate, harness):
         spec = {
             arm: json.loads((lab / arm / "release.json").read_bytes()) for arm in ARMS
         }
-        spec["evidence"] = FULL_REPORT
+        spec["evidence"] = STATIC_REPORT
         with (lab / "pair.json").open("x") as out:
             json.dump(spec, out, sort_keys=True)
         (lab / "supplemental").mkdir(mode=0o700)

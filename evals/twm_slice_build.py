@@ -1,6 +1,8 @@
 """Offline World build inventory. Run from an isolated evaluator overlay."""
 
 import argparse
+import json
+import tempfile
 import fcntl
 import importlib
 import os
@@ -18,6 +20,31 @@ def inventory(folder, digest):
         for f in folder.rglob("*")
         if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
     }
+
+
+def cached_bundle(folder,gate):
+    """Copy only registered asset bytes from a prior private build on this host."""
+    expected=os.environ.get("DMB_LOCAL_UI_DIGEST")
+    if not expected:return None
+    root=folder.parents[1]
+    for trial in sorted(root.parent.glob("conversation-full-*")):
+        if trial==root or trial.is_symlink() or trial.stat().st_uid!=os.getuid() or trial.stat().st_mode&0o077:
+            continue
+        prior=trial/"lab"/folder.name
+        pin=prior/"bundle.json"
+        if not pin.is_file() or pin.resolve()!=pin or gate.digest(pin)!=expected:continue
+        files=json.loads(pin.read_bytes())
+        for source in prior.glob("buddy-conversation-*"):
+            if not source.is_dir() or source.resolve()!=source:continue
+            if any(p.is_symlink() for p in source.rglob("*")): continue
+            if inventory(source,gate.digest)!=files: continue
+            bundle=Path(tempfile.mkdtemp(prefix="buddy-conversation-",dir=folder))
+            shutil.copytree(source,bundle,dirs_exist_ok=True,symlinks=True)
+            if any(p.is_symlink() for p in bundle.rglob("*")) or inventory(bundle,gate.digest)!=files:
+                raise ValueError("Changed cached build")
+            immutable_save(folder,"cache-hit",dict(inventory=expected))
+            return bundle
+    return None
 
 
 def build(folder, reads, *, single_loop=False, max_reviews=None):
@@ -53,18 +80,20 @@ def build(folder, reads, *, single_loop=False, max_reviews=None):
         return dict(path=str(path), sha256=gate.digest(path))
 
     subprocess.run(["npm", "run", "build"], cwd="apps/pi-worker", check=True)
-    with open(
-        f"/tmp/dungeonmind-frontend-verification-{os.getuid()}.lock", "a"
-    ) as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        bundle = Path(
-            subprocess.check_output(
-                [node, "tests/buildConversationHost.mjs"],
-                cwd="apps/live-control-ui",
-                text=True,
-                env=dict(os.environ, TMPDIR=str(folder)),
-            ).splitlines()[-1]
-        ).resolve()
+    bundle = cached_bundle(folder,gate)
+    if bundle is None:
+        with open(
+            f"/tmp/dungeonmind-frontend-verification-{os.getuid()}.lock", "a"
+        ) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            bundle = Path(
+                subprocess.check_output(
+                    [node, "tests/buildConversationHost.mjs"],
+                    cwd="apps/live-control-ui",
+                    text=True,
+                    env=dict(os.environ, TMPDIR=str(folder)),
+                ).splitlines()[-1]
+            ).resolve()
     if not bundle.is_relative_to(folder) or not (bundle / "index.html").is_file():
         raise ValueError("Unexpected browser output")
     ui = pin("bundle", inventory(bundle, gate.digest))
