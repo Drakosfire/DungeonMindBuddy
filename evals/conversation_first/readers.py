@@ -29,6 +29,10 @@ def obj(fields):
 def strict(pairs):
     if len(dict(pairs)) != len(pairs):
         raise ValueError("Repeated review field")
+    if any(
+        isinstance(v, float) or isinstance(v, str) and not v.strip() for _, v in pairs
+    ):
+        raise ValueError("Expected substantive text or exact integers")
     return dict(pairs)
 
 

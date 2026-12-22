@@ -42,24 +42,48 @@ def paired(root, pairs, *, replay=False):
     flip = order(root, sorted(pairs), replay)
     spans = []
 
+    def comparable(k):
+        a, b = pairs[k]
+        return a[:-1] == b[:-1] and a[-1][0] == b[-1][0]
+
     def call(i, phase, task, spec, keys):
-        data = {
-            k: dict(
-                zip(("left", "right"), (pairs[k][flip[k] ^ i ^ j] for j in range(2)))
-            )
-            for k in keys
-        }
-        packet = dict(card=fixture.BODY, sources=fixture.SOURCES, turns=data)
-        answer, span = consult(
-            root,
-            phase + str(i),
-            task,
-            packet,
-            obj({k: spec(k) for k in keys}),
-            replay=replay,
-        )
-        spans.append(span)
-        return answer
+        results = {}
+        for k in keys:
+            shapes = spec(k)["properties"]
+            results[k] = {}
+            for sides in (
+                [("left", "right")] if comparable(k) else [("left",), ("right",)]
+            ):
+                data = {
+                    side: pairs[k][flip[k] ^ i ^ ("left", "right").index(side)]
+                    for side in sides
+                }
+                packet = dict(
+                    card=fixture.BODY, sources=fixture.SOURCES, turns={k: data}
+                )
+                fields = (
+                    shapes if comparable(k) else {side: shapes[side] for side in sides}
+                )
+                name = phase + str(i) + "-" + k + "-" + sides[0]
+                instruction = (
+                    task
+                    if comparable(k)
+                    else task.replace(
+                        "Choose the more useful reply, tie or neither.",
+                        "Judge this trajectory on its own.",
+                    )
+                )
+                answer, span = consult(
+                    root,
+                    name,
+                    instruction,
+                    packet,
+                    obj({k: obj(fields)}),
+                    replay=replay,
+                )
+                spans.append(span)
+                results[k].update(answer[k])
+        return results
 
     def preference(i):
         return call(
@@ -168,5 +192,5 @@ def paired(root, pairs, *, replay=False):
                 else c
             )
 
-        votes[k] = [vote(0), vote(1)]
+        votes[k] = [vote(0), vote(1)] if comparable(k) else None
     return out, votes, sorted(spans, key=lambda s: s.evidence_id)

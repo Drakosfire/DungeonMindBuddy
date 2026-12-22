@@ -78,13 +78,17 @@ def test_counterbalance_and_adjudication(tmp_path, monkeypatch):
     seen = []
 
     def review(root, name, task, packet, schema, replay):
+        assert len(packet["turns"]) == 1
+        name = name.split("-")[0]
         assert "candidate" not in packet
         if name.startswith("grade"):
             assert set(seen) >= {"pref0", "pref1"}
         seen.append(name)
         data = {}
         for k, s in packet["turns"].items():
-            if name.startswith("pref"):
+            if name.startswith("pref") and len(s) == 1:
+                data[k] = {next(iter(s)): "repair"}
+            elif name.startswith("pref"):
                 data[k] = dict(
                     left="decision",
                     right="repair",
@@ -107,7 +111,20 @@ def test_counterbalance_and_adjudication(tmp_path, monkeypatch):
     monkeypatch.setattr(p, "consult", review)
     pairs = {k: [[["p", "bad"]], [["p", "good"]]] for k in ["B01", "B02"]}
     result, votes, spans = p.paired(tmp_path, pairs)
-    assert len(spans) == 5
+    assert len(spans) == 10
     assert all(v == ["candidate", "candidate"] for v in votes.values())
     assert sum(row["review"]["reviewer"] == "third" for row in result.values()) == 2
     assert (result, votes, spans) == p.paired(tmp_path, pairs, replay=True)
+    pairs["B01"][0].insert(0, ["previous", "different"])
+    _, votes, _ = p.paired(tmp_path, pairs, replay=True)
+    assert votes["B01"] is None
+
+
+@pytest.mark.parametrize("raw", ['{"grade":1.0}', '{"grade":"   "}'])
+def test_strict_review(raw):
+    import copy
+
+    altered = copy.deepcopy(events)
+    altered[2][1]["item"]["text"] = raw
+    with pytest.raises(ValueError):
+        decode(altered, schema, "r1")
