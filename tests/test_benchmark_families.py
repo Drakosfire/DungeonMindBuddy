@@ -2826,9 +2826,9 @@ def test_b05_disclosure_evidence(fault):
     from evals.families import authoring_reader as reader
 
     node = reader.editor._callout("gm-note", "Timing", "Wait.")
-    expanded = dict(open=True, visible=True, text="Wait.", paragraphs=["Wait."])
+    expanded = dict(open=True, visible=True, text="Wait.", paragraphs=["Wait."], shown=["Wait."])
     row = dict(kind="gm-note", label="Timing", summary="GM note: Timing",
-               initial=expanded, expanded=deepcopy(expanded), folded=dict(expanded, open=False, visible=False))
+               initial=expanded, expanded=deepcopy(expanded), folded=dict(expanded, open=False, visible=False, shown=[None]))
     if fault == "lost":
         row["expanded"]["text"] = ""
     if fault == "visible":
@@ -2897,3 +2897,41 @@ def test_b05_saved_reader_replay():
             assert initial == saved
         else:
             assert all(v is True for v in result["structural"].values() if v is not None), (pos,result)
+
+
+def test_b05_reader_detects_hidden_second_paragraph():
+    from evals.families import authoring_reader as reader
+
+    node = reader.editor._callout("gm-note", "Timing", "Wait.")
+    node["content"].append(reader.editor._text("paragraph","Then act."))
+    texts = ["Wait.","Then act."]
+    opened = dict(open=True, visible=True, paragraphs=texts, text="".join(texts), shown=texts)
+    row = dict(kind="gm-note", label="Timing", summary="GM note: Timing",
+               initial=opened, expanded=opened.copy(),
+               folded=dict(opened, open=False, visible=False, shown=[None,None]))
+    assert reader.disclosure(node, row)
+    row["expanded"]["shown"] = ["Wait.",None]
+    assert not reader.disclosure(node, row)
+
+
+@pytest.mark.parametrize("artifact", ["opening.json","confirmation.json","post-review.json","recovery","X01/block-commands.json"])
+def test_b05_reader_rejects_review_activity_on_discussion(tmp_path, monkeypatch, artifact):
+    from evals.families import authoring_reader as reader, authoring_turn as turn
+    import json
+
+    position = _editor_position("X01","Plan")
+    directory = tmp_path / "sample"
+    (directory / "X01").mkdir(parents=True)
+    verified = dict(interrupted=False, original_unchanged=True)
+    monkeypatch.setattr(turn, "audit", lambda *args: verified)
+    (tmp_path / "verified-turn.json").write_text(json.dumps(verified))
+    (tmp_path / "fixture.json").write_text(json.dumps(dict(image=dict(asset=_EDITOR_ASSET))))
+    (directory / "after.json").write_text(json.dumps(reader.editor.fixture(position,_EDITOR_ASSET)))
+    _, pair = reader.documents(tmp_path,position,"discuss")
+    assert pair[0] == pair[1]
+    if artifact == "recovery":
+        (directory / artifact).mkdir()
+    else:
+        (directory / artifact).write_text('[{"operation":"open"}]')
+    with pytest.raises(ValueError, match="Unexpected review"):
+        reader.documents(tmp_path,position,"discuss")

@@ -33,7 +33,9 @@ async function inspect(page, markdown, js) {
       open:await detail.evaluate(el=>el.open),
       visible:await body.isVisible(),
       text:await body.textContent(),
-      paragraphs:await body.locator(":scope > p").allTextContents()
+      paragraphs:await body.locator(":scope > p").allTextContents(),
+      shown:await Promise.all((await body.locator(":scope > p").all()).map(async p=>
+        await p.isVisible()?await p.innerText():null))
     });
     const row = {
       kind:await detail.getAttribute("data-md-callout"),

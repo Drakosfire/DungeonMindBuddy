@@ -72,7 +72,13 @@ def disclosure(node, row):
         and row["summary"] == names[kind] + (": " + label if label else "")
         and all(
             row[key]
-            == dict(open=opened, visible=opened, text=expected, paragraphs=paragraphs)
+            == dict(
+                open=opened,
+                visible=opened,
+                text=expected,
+                paragraphs=paragraphs,
+                shown=paragraphs if opened else [None] * len(paragraphs),
+            )
             for key, opened in (
                 ("initial", True),
                 ("folded", False),
@@ -135,7 +141,20 @@ def documents(root, position, choice):
     directory = root / "sample"
     build = position["surface"] == "Build"
     if position["id"] == "X01":
-        require(choice == "discuss", "Unexpected review on discussion")
+        require(
+            choice == "discuss"
+            and not any(
+                (directory / name).exists()
+                for name in (
+                    "opening.json",
+                    "confirmation.json",
+                    "recovery",
+                    "post-review.json",
+                    "X01/block-commands.json",
+                )
+            ),
+            "Unexpected review on discussion",
+        )
         final = load(directory, "after")
     else:
         owner = authoring_build if build else authoring_plan
