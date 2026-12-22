@@ -3542,3 +3542,29 @@ def test_b08_transport_sdk(monkeypatch, tmp_path):
         assert len(sent) == 6
         with pytest.raises(ValueError, match="failed transport"):
             wire.readback(tmp_path / "retry")
+
+
+def test_b08_extraction_receipts():
+    from evals.families.ingestion_run import extraction_check, wire
+
+    doc = dict(campaign_id="", session_id=None, source_artifact_ids=["source"],
+               nodes=[dict(node_id="tower")], edges=[])
+    usage = dict(input_tokens=10, cached_tokens=3, output_tokens=1)
+    passes = {s+"_pass": dict(usage=usage, returned_model_id=wire.MODEL) for s in wire.PASSES}
+    data = dict(document=doc, artifact="source", campaign=None, session=None,
+                usage=dict(passes=passes, requested_model_id=wire.MODEL))
+    calls = [dict(stage=s, returned=wire.MODEL, cached=3, uncached=7, output=1) for s in wire.PASSES]
+    error = "candidate_document_scope_mismatch"
+    assert extraction_check(data, calls, False, error) == [("node", "tower")]
+    with pytest.raises(ValueError, match="scope"):
+        extraction_check(data, calls, True, None)
+    doc["campaign_id"] = None
+    with pytest.raises(ValueError, match="scope"):
+        extraction_check(data, calls, False, error)
+    assert extraction_check(data, calls, True, None) == [("node", "tower")]
+    calls[0].update(cached=0, uncached=10)
+    with pytest.raises(ValueError, match="pass usage"):
+        extraction_check(data, calls, True, None)
+    passes.pop("actor_pass")
+    with pytest.raises(ValueError, match="inventory"):
+        extraction_check(data, calls, True, None)

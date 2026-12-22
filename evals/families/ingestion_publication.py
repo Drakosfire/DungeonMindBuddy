@@ -176,7 +176,13 @@ def collect(root, row, record):
         and data.source_bytes == row["text"].encode(),
         "B08 extraction source drift",
     )
+    usage = data.run.components["pass_telemetry"]
+    raw_usage = publication.get_component_bytes(
+        run_id=data.run.run_id, kind=usage.kind, content_sha256=usage.sha256
+    )
+    require(sha256(raw_usage).hexdigest() == usage.sha256, "B08 usage digest")
     report["extraction"] = dict(
+        usage=json.loads(raw_usage),
         run=data.run.run_id,
         campaign=data.run.campaign_id,
         session=data.run.session_id,
