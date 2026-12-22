@@ -20,3 +20,25 @@ recover with this reader or a reviewed compatible successor. Do not
 automatically restore the predecessor image. Preserve the original turn
 and operation IDs when reconciling incomplete effects. Verify the
 actual serving identity and guest document digest again before staging.
+
+## Checks and cutover
+
+Independent review of 1a6ef3588f5 found no drift in the 66 carried
+files. On that commit 246 focused Python checks, 77 mounted PostgreSQL
+cases, 508 UI tests and 33 worker tests passed. The ordinary UI build
+matched all 236 asset hashes and the worker matched the handoff.
+The serving parent check passed. These are local checks.
+
+Before switching, drain active Sends and reconcile any outstanding
+writer authorizations. Rebuilding a predecessor request with changed
+dialogue instructions or session grouping can change its hash. The
+reclaim guard rejects that mismatch. Preserve the original receipt and
+do not resubmit or bypass verification. Resolve outstanding requests
+on the compatible reader before activation.
+
+Publish with `activate=false`. Automatic activation fixes
+`forward_only=false`. Use the separate image-only deployment with
+`forward_only=true` after clearance. The [App 0293 host rehearsal](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/50701739518)
+covers the existing App schema. Confirm the current restore set,
+installed helper and live parent with the operator. Neither this PR
+nor a passing build authorizes a change to production.
