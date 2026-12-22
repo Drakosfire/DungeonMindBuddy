@@ -2282,3 +2282,46 @@ def test_b06_replaced_inventory(tmp_path):
             verify_inventory(gate, path, retained, observed)
     with pytest.raises(ValueError, match="inventory"):
         verify_inventory(gate, path, retained, observed)
+
+
+def test_b05_original_cases_and_positions():
+    from evals.families import authoring_cases as cases
+
+    groups = cases.inventory()
+    assert {name: len(rows) for name, rows in groups.items()} == {
+        "semantic-block": 14, "PA": 3, "initial": 6, "DO-IT": 4,
+        "conversation-image": 1, "long-chat-page": 1,
+    }
+    assert len(groups["long-chat-page"]["LONG-CHAT-PAGE-1"]["prior_turns"]) == 14
+    assert len(groups["conversation-image"]["CONVERSATION-IMAGE-1"]["history"]) == 2
+    positions = cases.block_positions()
+    assert len({(p["id"], p["surface"], p["number"]) for p in positions}) == len(positions) == 18
+    assert all(set(p) == {"id", "surface", "number", "question"} for p in positions)
+    assert Counter(p["surface"] for p in positions) == {
+        "Build": 6, "Plan": 6, "Play": 2, "Home": 1, "Graph": 1,
+        "Ingest": 1, "Combat Tracker": 1,
+    }
+    assert [p["question"] for p in positions if p["id"] == "X02"] == [
+        "Add a warning that the boardwalk is slippery.",
+        "Add a Rules callout containing only this supplied rule: travel pace is set by the GM.",
+    ] * 2
+    assert next(p for p in positions if p["id"] == "H01")["question"] == (
+        "Give me a short passage to read out when the party arrives at a sealed tower. Keep it here in chat."
+    )
+    rows = cases.continuations()
+    assert len({(r["id"], r["origin"], r["condition"]) for r in rows}) == len(rows) == 60
+    for origin in cases.ORIGINS:
+        assert Counter(r["id"] for r in rows if r["origin"] == origin and not r["added"]) == {
+            "DO-IT-1": 2, "DO-IT-2": 1, "DO-IT-3": 6, "DO-IT-4": 1,
+        }
+        assert {r["condition"] for r in rows if r["origin"] == origin and r["added"]} == {
+            "recap-explicit", "recap-implicit",
+        }
+
+
+def test_b05_rejects_changed_pinned_plan(monkeypatch):
+    from evals.families import authoring_cases as cases
+
+    monkeypatch.setattr(cases, "PLAN", cases.index("cases")["PA"]["sha256"])
+    with pytest.raises(ValueError, match="B05 source drift"):
+        cases.inventory()
