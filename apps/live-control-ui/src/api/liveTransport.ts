@@ -1,5 +1,5 @@
 import { deletionPath, deletionRequest } from "./worldDeletionContract";
-import { guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
+import { guestBuildActive, guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
 import type {
   WorldPlanGraphContextFailureV1,
 } from "./types";
@@ -1397,6 +1397,10 @@ function hostedGraphHeaders(path: string, headers: Record<string, string>): Reco
         && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
+      // Advertise the reply channel only. A draft still requires an authorized request for this Send.
+      || (path === "/api/live/agent/turn" && key.toLowerCase() === "x-buddy-draft-stream"
+        && value === "1" && !guestBuildActive() && headers.Prefer === "return=saved-turn"
+        && headers.Accept === "text/event-stream")
       || (key.toLowerCase() === "prefer" && value === "return=saved-turn" && path === "/api/live/agent/turn")
       || (["x-buddy-activity-stream", "x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
