@@ -301,6 +301,8 @@ class PlanJevDispatch:
                     if fields.get("saved_origin") == fields["draft_origin"] and available(adapter):
                         fields["suggestion_origin"] = fields["draft_origin"]
                         fields["result_format"] = "proposal_v1"
+                from .world_experiment import configure_opening
+                configure_opening(getattr(adapter, "trace", None), fields)
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1

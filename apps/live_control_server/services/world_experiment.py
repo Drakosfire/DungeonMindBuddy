@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from application_state.agent_conversation.jev_retrieval_contract import OpeningPresentation
 from application_state.agent_conversation.response_prompt import VOICE, ResponsePrompt, ResponsePromptComponent
 
 
@@ -19,12 +20,15 @@ class Profile(BaseModel):
     version: Literal["world_experiment_v1"]
     writer_voice: str = Field(default=VOICE.text, min_length=1, max_length=4096)
 
+    opening: OpeningPresentation | None = Field(default=None, exclude_if=lambda value: value is None)
     synthesis: Section | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning: Section | None = Field(default=None, exclude_if=lambda value: value is None)
     review_read_description: Section | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_sections(self):
+        if "opening" in self.model_fields_set and self.opening is None:
+            raise ValueError("Missing opening settings")
         for name in self.model_fields_set & {"reasoning", "synthesis", "review_read_description"}:
             value = getattr(self, name)
             if value is None or "\x00" in value or not value.strip():
@@ -114,3 +118,15 @@ def review_prompt(trace):
     if run.profile.review_read_description is not None:
         tool = dict(READ, description=run.profile.review_read_description)
     return instructions, tool
+
+
+def configure_opening(trace, fields):
+    run = getattr(trace, "world_experiment", None)
+    if run is None or run.profile.opening is None:
+        return
+    _local()
+    if fields.get("source_scope") != "optional_v1":
+        raise ValueError("Opening override requires an ordinary World question")
+    fields["presentation"] = run.profile.opening
+    if not run.profile.opening.optional_lookup:
+        del fields["source_scope"]

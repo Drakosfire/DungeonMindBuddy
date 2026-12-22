@@ -1204,3 +1204,41 @@ def test_optional_research_is_bound_to_a_single_discussion_ballot(work, scope, p
     assert decode_selection(current, vote).operation == ("discover_more" if work=="read_source" else "finish_retrieval")
     with pytest.raises(ValueError):
         decode_selection(old, vote)
+
+
+@pytest.mark.parametrize("representation,order", [("pairs","after"),("roles","before")])
+def test_local_history_is_a_bounded_projection(representation, order):
+    from application_state.agent_conversation import jev_retrieval_contract as c
+    dialogue = [{"role": role, "content": f"{i}-{role}"} for i in range(4)
+                for role in ("user","assistant")] + [{"role":"user", "content":"unanswered"}]
+    args = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="a"*64,
+        question="What now?", dialogue=dialogue, candidates=(),
+        source_authority_status="unavailable", source_revision=None, graph_revision=None,
+        allowed_operations=("discover_more", "finish_retrieval"), world_opening_version="v4",
+        history_format="completed_pairs", source_scope="optional_v1")
+    presentation = dict(representation=representation, order=order, exchanges=1, characters=3)
+    parent = c.NativeRetrievalDecisionInputV2(**args, presentation=presentation)
+    prior = c.NativeRetrievalDecisionInputV2(**args)
+    assert "presentation" not in prior.model_dump()
+    restored = type(parent).model_validate_json(parent.model_dump_json(by_alias=True))
+    assert restored.digest == parent.digest != prior.digest
+    assert parent.dialogue == prior.dialogue
+    decision = c.prepare_decision(restored)
+    assert decision.questions == c.prepare_decision(prior).questions
+    state = decision.state
+    if representation == "roles":
+        assert state["prior_dialogue"] == [{"role":"user","content":"3-u"},{"role":"assistant","content":"3-a"}]
+    else:
+        assert state["completed_exchanges"] == [{"earlier_request":"3-u","earlier_reply":"3-a"}]
+    assert list(state).index("user_utterance") == (1 if order == "after" else 2)
+    wire = dict(model=c.MODEL, state=state, questions={q.name: dict(
+        type="choice", instructions=q.question, criteria=q.option_descriptions) for q in decision.questions})
+    c.validate_wire_body(restored, json.dumps(wire).encode())
+    wire["state"] = dict(reversed(list(state.items())))
+    with pytest.raises(ValueError, match="order changed"):
+        c.validate_wire_body(restored, json.dumps(wire).encode())
+    empty = c.NativeRetrievalDecisionInputV2(**args, presentation=dict(exchanges=0))
+    assert c.prepare_decision(empty).state == {"surface":"world","user_utterance":"What now?"}
+    for change in (dict(source_scope=None),dict(reference_kinds=("object",)),dict(world_opening_version="v3")):
+        with pytest.raises(ValidationError):
+            c.NativeRetrievalDecisionInputV2(**(args | change), presentation=presentation)

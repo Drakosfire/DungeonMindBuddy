@@ -786,11 +786,20 @@ def test_world_build_placement_channel(application_state_dsn, monkeypatch, tmp_p
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
-@pytest.mark.parametrize("mode", ["propose", "correct", "chat", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
+@pytest.mark.parametrize("mode", ["propose", "correct", "chat", "local_roles", "missing", "wrong_scene", "selection", "retired", "unresolved", "stale", "fault"])
 def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, request, mode):
     """Use the actual streamed question, registration, editor reply, provider gates and paired owners."""
     from application_state.content.service import create_world_plan, commit_plan
 
+    experiment = None
+    if mode == "local_roles":
+        from hashlib import sha256
+        monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+        monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+        profile = dict(version="world_experiment_v1",
+                       opening=dict(representation="roles", order="after", characters=15))
+        experiment = (profile, [], lambda raw: sha256(raw).hexdigest())
+        mode = "chat"
     obj = create_world_plan(title="Harbor", world_id="managed")
     key = str(obj.work_object_id)
     obj, rev = commit_plan(key, "The pier is quiet.", expected_revision=obj.object_revision, expected_world_id="managed")
@@ -805,7 +814,7 @@ def test_world_placement_channel(application_state_dsn, monkeypatch, tmp_path, r
     _world_discussion(application_state_dsn, monkeypatch, tmp_path, "plan", "placement", request,
         message_override=("Make that a warning instead." if mode == "correct" else
                           "Imagine trouble at the dock." if mode == "chat" else "Rewrite the selection."),
-        saved_origin=origin, placement=mode, writer_segments=[
+        saved_origin=origin, placement=mode, experiment=experiment, writer_segments=[
             dict(kind="proposal", label="invented_idea", text="A drowned bell rings in the harbor.")])
 
 
@@ -2378,9 +2387,16 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         assert (len(draft_requests), len(decisions.calls)) == (before[0], before[1]+1)
         followup = json.loads(decisions.calls[-1].content)["state"]
         assert followup["user_utterance"] == "Give me another possibility."
-        exchange, = followup["completed_exchanges"]
-        assert exchange["earlier_request"] == request.message
-        assert "A drowned bell" in exchange["earlier_reply"] and "Alpha." not in str(followup)
+        if experiment and experiment[0].get("opening", {}).get("representation") == "roles":
+            assert list(followup) == ["surface", "user_utterance", "prior_dialogue"]
+            assert followup["prior_dialogue"] == [
+                {"role": "user", "content": request.message[:15]},
+                {"role": "assistant", "content": saved["assistant_text"][:15]}]
+        else:
+            exchange, = followup["completed_exchanges"]
+            assert exchange["earlier_request"] == request.message
+            assert "A drowned bell" in exchange["earlier_reply"]
+        assert "Alpha." not in str(followup)
         assert "Alpha." not in str(json.loads(wire.calls[-1].content))
         return
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
@@ -2426,7 +2442,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
     if evidence in {"direct", "source", "draft_skipped"}:
         opening = json.loads(decisions.calls[0].content)
         assert opening["state"] == {"surface": "world", "user_utterance": request.message}
-        assert list(opening["questions"]) == ["requested_work", "source_scope"]
+        scope = experiment is None or experiment[0].get("opening", {}).get("optional_lookup", True)
+        assert list(opening["questions"]) == (["requested_work", "source_scope"] if scope else ["requested_work"])
         choices = set(opening["questions"]["requested_work"]["criteria"])
         assert choices == ({"discuss", "read_source", "editable_chat_drafts", "preview_sky_accent", "preview_theme_accent"} |
             ({"read_saved_work", "read_saved_work_and_source"} if saved_origin else set()) |
@@ -4010,3 +4027,26 @@ def test_private_attempt_recovery(application_state_dsn, monkeypatch, tmp_path, 
         for field in ("provider_attempt_id", "request_id", "sha256"):
             assert first["data"][field] == resumed["data"][field]
         assert first["data"]["sdk_attempt_id"] != resumed["data"]["sdk_attempt_id"]
+
+
+def test_local_opening_sections(application_state_dsn, monkeypatch, tmp_path, request):
+    from hashlib import sha256
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    profile = dict(version="world_experiment_v1", opening=dict(
+        optional_lookup=False, discussion="Chat contrast.", evidence="Source contrast."))
+    events = []
+
+    def retain(raw):
+        events.append(json.loads(raw))
+        return sha256(raw).hexdigest()
+
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "workspace", "direct",
+                      request, experiment=(profile, [], retain))
+    opening, = [json.loads(e["data"]["body"]) for e in events if e["kind"] == "opening"]
+    writer, = [json.loads(e["data"]["body"]) for e in events if e["kind"] == "writer"]
+    assert list(opening["questions"]) == ["requested_work"]
+    menu = opening["questions"]["requested_work"]["criteria"]
+    assert menu["discuss"].endswith(" Chat contrast.")
+    assert menu["read_source"].endswith(" Source contrast.")
+    assert writer["tools"] == [] and "contrast." not in str(writer)

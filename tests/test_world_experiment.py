@@ -143,3 +143,10 @@ def test_legacy_dump_and_redundant_tool(app):
     assert Profile.model_validate(DEFAULT).model_dump() == {**DEFAULT, "writer_voice": VOICE.text}
     with pytest.raises(ValueError, match="Redundant"):
         install(app, world_id="a", manifest={**DEFAULT, "review_read_description": READ["description"]})
+
+
+@pytest.mark.parametrize("settings", [None, {}, {"exchanges":4}, {"characters":1201},
+    {"exchanges":0,"order":"after"}, {"optional_lookup":1}, {"evidence":" "}, {"action":"save"}])
+def test_opening_overrides_rejected(app, settings):
+    with pytest.raises(ValueError):
+        install(app, world_id="a", manifest={**DEFAULT,"opening":settings})
