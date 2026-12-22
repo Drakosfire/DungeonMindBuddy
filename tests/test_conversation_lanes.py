@@ -43,10 +43,10 @@ def test_abort(monkeypatch, tmp_path):
         yield {}
 
     monkeypatch.setattr(lane, "templates", templates)
-    monkeypatch.setattr(lane, "settings", lambda path: {})
+    monkeypatch.setattr(lane, "settings", lambda path: pytest.fail("settings read before release"))
     (tmp_path / "abort").touch()
     with pytest.raises(RuntimeError, match="Unreleased"):
-        lane.lane(tmp_path, "pair", None, None, None)
+        lane.lane(tmp_path, "pair", None, None)
     assert not (tmp_path / "pair.closed").exists()
 
 
@@ -58,11 +58,11 @@ def test_abort_beats_release(monkeypatch, tmp_path, early):
 
     marker = tmp_path / "abort"
     monkeypatch.setattr(lane, "templates", templates)
-    monkeypatch.setattr(lane, "settings", lambda path: {})
+    monkeypatch.setattr(lane, "settings", lambda path: pytest.fail("settings read before release"))
     monkeypatch.setattr(lane, "recipes", lambda *args: marker.touch())
     monkeypatch.setattr(lane, "dispatch", lambda *args: pytest.fail("cancelled"))
     (tmp_path / "pair.release").touch()
     if early:
         marker.touch()
     with pytest.raises(RuntimeError, match="Unreleased"):
-        lane.lane(tmp_path, "pair", None, None, None)
+        lane.lane(tmp_path, "pair", None, None)

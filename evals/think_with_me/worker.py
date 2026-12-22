@@ -184,7 +184,7 @@ class Worker:
             raise ValueError("Changed native read path")
         self.check_seed(dsn)
         session = stack.enter_context(
-            browser(self.check_bundle(), self.record, directory, arm=self.arm, both_world=self.both_world)
+            browser(self.check_bundle(), self.record, directory, arm=self.arm, both_world=self.both_world, experiment=getattr(self,"experiment",None))
         )
         session[0].journal = install(clone)
         immutable_save(directory, "clone", clone)

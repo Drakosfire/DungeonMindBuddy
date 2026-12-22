@@ -86,7 +86,13 @@ SEVEN_WORKERS = (SIX_WORKERS[1], "ad4d1d0975585296bce67c276c60966ad1eb58c0650c61
 SEVEN_INVENTORIES = (INVENTORIES[1], "55bdcf8abe9446a6e4606e4fcfb6259898df6cd83ccbe6d1017c899597386fbc")
 
 
+SLICE_EIGHT = (SLICE_SEVEN[1], "3572142b8e36d07b33661b1ac5e51df72534d1a0")
+EIGHT_REPORT = ROOT + "slice-eight-admission.md"
+
+
 def engine_binding(arm, evidence=SIX_REPORT):
+    if evidence == EIGHT_REPORT:
+        return engine_binding("candidate", SEVEN_REPORT)
     idx = ARMS.index(arm)
     if evidence == SEVEN_REPORT:
         if arm == "control":
@@ -141,7 +147,7 @@ SLICE_FIVE_FILES = (
 
 def check_overlay(releases, arm, paths):
     extra = tuple(p for p in paths if not p.startswith((ROOT, "evals/twm")))
-    if releases in (SLICE_SIX, SLICE_SEVEN) and arm == "control":
+    if releases in (SLICE_SIX, SLICE_SEVEN, SLICE_EIGHT) and arm == "control":
         expected = a.git("diff","--name-only","--no-renames",*releases,"--","evals").splitlines()
         allowed = tuple(x for x in expected if not x.endswith(".md") and not x.startswith((ROOT,"evals/twm")))
         if extra != allowed or a.git("diff","--name-only",releases[1],"HEAD","--",*extra):
@@ -181,7 +187,7 @@ def loop_contract(product):
 
 def options(product):
     loop = loop_contract(product)
-    if product.get("revision") in SLICE_SEVEN:
+    if product.get("revision") in SLICE_SEVEN + SLICE_EIGHT:
         loop["native_calls"] = True
     result = dict(expected_scheduler=product["scheduler"], projection=True)
     if product["registered_reads"]:
@@ -202,6 +208,15 @@ def check_release_options(spec):
     seven = tuple(spec[k]["revision"] for k in ARMS) == SLICE_SEVEN
     if seven != (spec.get("evidence") == SEVEN_REPORT):
         raise ValueError("Wrong Slice 7 evidence")
+    eight = tuple(spec[k]["revision"] for k in ARMS) == SLICE_EIGHT
+    if eight != (spec.get("evidence") == EIGHT_REPORT):
+        raise ValueError("Wrong Slice 8 evidence")
+    if eight:
+        for arm in ARMS:
+            row = spec[arm]
+            if (row["bundle"] != SEVEN_UI[1] or row["scheduler"] != SEVEN_WORKERS[1]
+                    or loop_contract(row) != dict(single_loop=True, max_reviews=2)):
+                raise ValueError("Unexpected Slice 8 build or loop")
     if six or seven:
         workers = SEVEN_WORKERS if seven else SIX_WORKERS
         for arm, scheduler in zip(ARMS, workers, strict=True):
@@ -261,7 +276,7 @@ def products(spec):
         if a.git("cat-file", "-t", rev) != "commit":
             raise ValueError("Expected release commit")
         for path in (*LOCKS, *(ROOT + n for n in FROZEN)):
-            if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT) and path in MANIFESTS:
+            if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT, EIGHT_REPORT) and path in MANIFESTS:
                 continue
             if tree(path) != a.git("rev-parse", BASE + ":" + path) or tree(
                 path
@@ -336,7 +351,7 @@ def inspect_pair(gate, spec, arm):
         ]
         for n in reference["dependencies"]
     }
-    if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT):
+    if spec["evidence"] in (SIX_REPORT, SEVEN_REPORT, EIGHT_REPORT):
         check_engine(arm, freeze["files"], spec["evidence"])
         if deps["generationengine"] != engine_binding(arm, spec["evidence"])["commit"]:
             raise ValueError("Wrong engine")
@@ -345,6 +360,10 @@ def inspect_pair(gate, spec, arm):
         for name in MANIFESTS:
             freeze["files"][name] = freeze["arm_dependencies"]["control"]["manifests"][name]
         deps["generationengine"] = freeze["arm_dependencies"]["control"]["commit"]
+    if spec["evidence"] == EIGHT_REPORT:
+        reference = dict(reference, dependencies=dict(reference["dependencies"], generationengine=engine_binding(arm,EIGHT_REPORT)["commit"]))
+        from evals.think_with_me.observed import PROFILE, PAIRED
+        freeze.update(profile=PROFILE, paired_fixture=PAIRED)
     if spec["evidence"] == SEVEN_REPORT:
         # The historical reference predates both engines. Only its engine moves.
         reference = dict(reference, dependencies=dict(reference["dependencies"], generationengine=ENGINES[1]))
@@ -474,8 +493,10 @@ def matched(spec, arm, pair):
     if spec["pair"]["first"] != "control" or spec["pair"]["arm"] != arm:
         raise ValueError("Unregistered build or schedule")
     releases = tuple(pair[k].get("revision") for k in ARMS)
-    if releases in (SLICE_SIX, SLICE_SEVEN):
+    if releases in (SLICE_SIX, SLICE_SEVEN, SLICE_EIGHT):
         inventories = SEVEN_INVENTORIES if releases == SLICE_SEVEN else INVENTORIES
+        if releases == SLICE_EIGHT:
+            inventories = (SEVEN_INVENTORIES[1],)*2
         deps = dict(spec["runtime"]["dependencies"])
         if deps["generationengine"]["sha256"] != inventories[ARMS.index(arm)]:
             raise ValueError("Wrong installed engine inventory")
@@ -493,9 +514,11 @@ class ReleasePair(c3.LocalPair):
         self.products = freeze["products"]
         self.family = family(self.products, freeze)
         self.options = options(self.products[arm])
+        if spec["evidence"] == EIGHT_REPORT and arm == "candidate":
+            self.experiment = {"version": "world_experiment_v1"}
 
     def verify_browser_entry(self, recipe):
-        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT, SEVEN_REPORT):
+        if self.release_spec["evidence"] not in (STATIC_REPORT, SIX_REPORT, SEVEN_REPORT, EIGHT_REPORT):
             return super().verify_browser_entry(recipe)
         # Byte-for-byte registered UI on both arms, including all lazy chunks.
         from evals.buddy_benchmark.browser_capture import verified_bundle
@@ -527,6 +550,10 @@ class ReleasePair(c3.LocalPair):
             if gate.load(p)["status"] != "blocked"
         ] != ["started"]:
             raise ValueError("Release already attempted")
+        if self.release_spec["evidence"] == EIGHT_REPORT:
+            from evals.think_with_me.observed import PAIRED
+            if gate.load(self.recipe)["logical_sha256"] != PAIRED:
+                raise ValueError("Wrong synthetic template")
         counts = super().construct()
         clone = json.loads((self.current[2] / "clone.json").read_bytes())
         check_schemas(dict(self.spec, app=clone))

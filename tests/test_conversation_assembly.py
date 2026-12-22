@@ -90,7 +90,7 @@ def test_prepare_only(tmp_path, monkeypatch):
         harness="test",
     ) == {"control": "base"}
     assert len(runs) == 3
-    assert [r[4] for r in runs if r[0] == "/fixture/control-python"] == ["control"]
+    assert {r[0] for r in runs} == {assembly.sys.executable}
     assert sorted(r[4] for r in runs if "--prepare" in r) == ["candidate", "control"]
     (single,) = [r for r in runs if "--series" in r]
     assert single[3:6] == ["prepare", "--series", "static"]

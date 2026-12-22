@@ -46,7 +46,7 @@ def environment(folder):
 def interpreter(arm):
     if arm not in (*ARMS,"supplemental"):
         raise ValueError("Unknown arm")
-    return os.environ["DMB_SLICE_FIVE_PYTHON"] if arm=="control" else sys.executable
+    return sys.executable
 
 
 def build(lab, arm):
@@ -55,7 +55,7 @@ def build(lab, arm):
     if arm in ARMS:
         from evals.twm_slices import SEVEN_UI
 
-        env["DMB_LOCAL_UI_DIGEST"] = SEVEN_UI[ARMS.index(arm)]
+        env["DMB_LOCAL_UI_DIGEST"] = SEVEN_UI[1]
     with (lab / (arm + ".log")).open("x") as log:
         for app in ("pi-worker", "live-control-ui"):
             subprocess.run(
@@ -134,7 +134,7 @@ def invoke(lab, arm, mode):
 
 
 def plans(root, lab, *, baseline, candidate, harness):
-    from evals.twm_slices import BASE, SEVEN_REPORT
+    from evals.twm_slices import BASE, EIGHT_REPORT
     from evals.think_with_me.supplemental_run import PRODUCT, PRIOR
 
     if (baseline, candidate) != (PRIOR["revision"], PRODUCT["revision"]):
@@ -147,7 +147,7 @@ def plans(root, lab, *, baseline, candidate, harness):
         spec = {
             arm: json.loads((lab / arm / "release.json").read_bytes()) for arm in ARMS
         }
-        spec["evidence"] = SEVEN_REPORT
+        spec["evidence"] = EIGHT_REPORT
         with (lab / "pair.json").open("x") as out:
             json.dump(spec, out, sort_keys=True)
         (lab / "supplemental").mkdir(mode=0o700)
