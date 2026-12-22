@@ -187,6 +187,7 @@ def stage(root, app, core, rows):
         initialize_empty_world_graph,
     )
 
+    rows = tuple(rows)
     _database(app)
     _database(core, CORE_DSN)
     require(

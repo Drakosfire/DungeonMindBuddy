@@ -3401,3 +3401,25 @@ def test_b08_reopened_page_binding(field):
         pages.verify(row,"d",2,packet)
         with pytest.raises(ValueError,match="saved source"):
             pages.verify(row,"d",2,dict(packet,**{field:"different"}))
+
+
+def test_b08_stage_once(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from evals.families import ingestion_pages as pages
+    from evals.think_with_me import fixture
+    from application_state.world_catalog import service
+    from apps.live_control_server.services import world_graph_binding
+
+    monkeypatch.setattr(fixture, "_database", lambda *args: None)
+    monkeypatch.setattr(service, "list_worlds", lambda: [])
+    monkeypatch.setattr(service, "create_world", lambda **kw: SimpleNamespace(
+        record=SimpleNamespace(world_id=pages.WORLD)))
+    monkeypatch.setattr(world_graph_binding, "initialize_empty_world_graph", lambda *a, **kw: None)
+
+    def imported(root, row):
+        keys = ("work_id", "request_id", "operation_id", "revision_id")
+        return SimpleNamespace(source_id=row["key"]), dict.fromkeys(keys, row["key"])
+
+    monkeypatch.setattr(pages, "_import", imported)
+    jobs = pages.stage(tmp_path, None, None, iter(pages.inputs()))
+    assert tuple(work.source_id for work, _ in jobs) == pages.ORDER
