@@ -56,3 +56,24 @@ def test_dirty_migrations(tmp_path, monkeypatch):
     monkeypatch.setattr(lab.subprocess, "check_output", output)
     with pytest.raises(ValueError, match="migrations"):
         lab.verify_migrations(tmp_path)
+
+
+def test_process_overrides(monkeypatch):
+    for key in ("ALEMBIC_CONFIG", "PYTEST_ADDOPTS", "GIT_DIR", "PGHOSTADDR"):
+        monkeypatch.setenv(key, "--collect-only")
+        lab._settings()
+        assert key not in lab.os.environ
+
+
+@pytest.mark.parametrize("row", ["", "<skipped/>", "<error/>", "<failure/>", None])
+def test_rollback_proof(tmp_path, row):
+    f = tmp_path / "report.xml"
+    case = (
+        f'<testcase name="test_effect_counters_across_rollback">{row or ""}</testcase>'
+    )
+    f.write_text("<testsuite>" + (case if row is not None else "") + "</testsuite>")
+    if row == "":
+        lab._confirm(f)
+    else:
+        with pytest.raises(ValueError, match="rollback"):
+            lab._confirm(f)

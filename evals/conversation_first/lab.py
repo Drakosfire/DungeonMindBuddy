@@ -9,6 +9,7 @@ import re
 import secrets
 import subprocess
 import sys
+from xml.etree import ElementTree
 from time import monotonic, sleep
 from unittest.mock import patch
 
@@ -157,6 +158,27 @@ def verify_migrations(root):
         raise ValueError("Unexpected Core migrations")
 
 
+def _settings():
+    for key in tuple(os.environ):
+        if key.startswith(("PG", "GIT_", "PYTEST_")) or key in (
+            APP_DSN,
+            CORE_DSN,
+            "DUNGEONMIND_DATABASE_URL",
+            "ALEMBIC_CONFIG",
+        ):
+            del os.environ[key]
+
+
+def _confirm(report):
+    rows = ElementTree.parse(report).findall(".//testcase")
+    if (
+        len(rows) != 1
+        or rows[0].get("name") != "test_effect_counters_across_rollback"
+        or any(node.tag in {"skipped", "failure", "error"} for node in rows[0])
+    ):
+        raise ValueError("Expected one successful rollback check")
+
+
 @contextmanager
 def templates(seed_folder: Path, migrations: Path, workspace: Path, *, paired: bool):
     """Run only inside an isolated child process. Never accept a database URL."""
@@ -165,17 +187,12 @@ def templates(seed_folder: Path, migrations: Path, workspace: Path, *, paired: b
 
     if type(paired) is not bool:
         raise ValueError("Choose paired or supplemental")
-    verify_migrations(migrations)
-    seed, dumps = verified_seed(seed_folder)
-    workspace.mkdir(mode=0o700)
     with patch.dict(os.environ):
-        for key in tuple(os.environ):
-            if key.startswith("PG") or key in (
-                APP_DSN,
-                CORE_DSN,
-                "DUNGEONMIND_DATABASE_URL",
-            ):
-                del os.environ[key]
+        _settings()
+        migrations = migrations.resolve(strict=True)
+        verify_migrations(migrations)
+        seed, dumps = verified_seed(seed_folder)
+        workspace.mkdir(mode=0o700)
         os.environ.update(
             DMB_MANAGED_WORLD_DATA_ROOT=str(workspace.resolve()),
             DMB_DEPLOYMENT_ENVIRONMENT="local",
@@ -193,7 +210,15 @@ def templates(seed_folder: Path, migrations: Path, workspace: Path, *, paired: b
             with psycopg.connect(url) as conn:
                 conn.execute("CREATE ROLE dungeonmind_deletion_guard NOLOGIN NOINHERIT")
             subprocess.run(
-                [sys.executable, "-m", "alembic", "upgrade", "head"],
+                [
+                    sys.executable,
+                    "-m",
+                    "alembic",
+                    "-c",
+                    str(migrations / "alembic.ini"),
+                    "upgrade",
+                    "head",
+                ],
                 cwd=migrations,
                 env=dict(os.environ, DUNGEONMIND_DATABASE_URL=url),
                 check=True,
@@ -226,6 +251,8 @@ def templates(seed_folder: Path, migrations: Path, workspace: Path, *, paired: b
                         "pytest",
                         "-q",
                         "--tb=short",
+                        "--junitxml",
+                        str(workspace / "rollback.xml"),
                         "tests/test_think_with_me_worker.py::test_effect_counters_across_rollback",
                     ],
                     env=dict(
@@ -235,4 +262,5 @@ def templates(seed_folder: Path, migrations: Path, workspace: Path, *, paired: b
                     ),
                     check=True,
                 )
+                _confirm(workspace / "rollback.xml")
             yield result
