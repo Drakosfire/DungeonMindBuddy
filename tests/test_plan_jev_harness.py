@@ -1051,6 +1051,7 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
             packet = json.loads(wire.calls[-1].content)
             work, rules, question = [json.loads(row["content"]) for row in packet["input"]]
             assert work["dialogue_reference"] == history
+            assert packet["tools"] == [] and packet["store"] is False
             assert question == {"user_question": message}
             assert "revision_offer" not in str(packet["text"]["format"])
             assert "Use conversation as evidence" in packet["instructions"]
@@ -1062,11 +1063,16 @@ def test_world_discussion_ten_turns(application_state_dsn, monkeypatch, tmp_path
                       retry_probe=inspect, writer_segments=[dict(kind="discussion", text=suggestion)])
 
 
+def test_legacy_world_reclaim(application_state_dsn, monkeypatch, tmp_path, request):
+    _world_discussion(application_state_dsn, monkeypatch, tmp_path, "build", "reclaim", request,
+                      historical_writer=True)
+
+
 def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request, *,
                       message_override=None, legacy_excerpt=None, saved_origin=None, saved_markdown=None, hosted=None, writer_limitations=(),
                       session_kind=None, writer_segments=None, writer_gaps=(), retry_probe=None, review_move=None,
                       lose_reservation_worker=False, reservation_source=False, placement=None, draft_choice=None,
-                      inspect_relationship=False, check_empty_frame=False):
+                      inspect_relationship=False, check_empty_frame=False, historical_writer=False):
     from application_state.agent_conversation.surface_action_catalog import ADVENTURE_EDIT, BUILD_EDIT
     build_placement = placement and surface == "build"
     placement_choice = BUILD_EDIT if build_placement else ADVENTURE_EDIT
@@ -1407,6 +1413,8 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     usage=dict(input_tokens=600,output_tokens=100,total_tokens=700,
                         input_tokens_details=dict(cached_tokens=40),output_tokens_details=dict(reasoning_tokens=60))))
             if check_empty_frame:
+                assert packet["tools"] == [] and packet["parallel_tool_calls"] is False
+                assert packet["store"] is False and packet["text"]["format"]["strict"] is True
                 assert set(json.loads(packet["input"][2]["content"])) == {"user_question"}
             if evidence == "direct" and surface == "workspace" and not reply_relation and not session_kind:
                 if "surface_native_evidence_selectors" in packet["text"]["format"]["name"]:
@@ -1921,7 +1929,13 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
         from apps.live_control_server.services.build_construction_stream import reply_sink
         token = reply_sink.set(lambda *_: None)
         try:
-            lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            with monkeypatch.context() as first:
+                if historical_writer:
+                    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+                    first.setattr(PlanJevWriter, "_pi_direct", False)
+                lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            if evidence == "reclaim":
+                assert bool(lost.graph_context_execution.events[-1].pi_direct) is not historical_writer
             from application_state.agent_conversation import library
             expired = library.read_turn_status(world, request.turn_id, expected_conversation_id=lost.conversation_id)
             assert expired["status"] == "expired" and expired["turn_id"] == lost.turn_id

@@ -26,7 +26,10 @@ class BuildAnswerObserver:
         elif event.type == "response.output_item.done" and (event.item.id, event.output_index) == self.item:
             self.finished = True
         elif event.type == "response.output_text.delta" and (event.item_id, event.output_index) == self.item:
-            self._publish(self.projection.feed(event.delta))
+            self.delta(event.delta)
+
+    def delta(self, text):
+        self._publish(self.projection.feed(text))
 
     def _publish(self, text):
         if text:
