@@ -48,10 +48,10 @@ BOUNDARIES = {
     "services/action_arguments.resolve_arguments": "generate_tool_turn GenerationClient",
     "services/automatic_visual_reader.read_visual_evidence": "GenerationClient",
     "services/build_contextual_reasoning.reason_about_followup": "GenerationClient",
-    "services/build_document_proposal._compose": "GenerationClient",
+    "services/build_document_proposal._compose": "stream_text GenerationClient",
     "services/build_image_writer.prepare_image": "GenerationClient",
     "services/build_jev_harness.BuildJevHarness._write": "GenerationClient",
-    "services/build_jev_harness.BuildJevHarness._stream_plan": "GenerationClient",
+    "services/build_jev_harness.BuildJevHarness._stream_plan": "stream_text GenerationClient",
     "services/build_pdf_capture_review.review_capture": "GenerationClient",
     "services/build_pdf_statblock_extraction.extract_statblock": "GenerationClient",
     "services/build_related_pages.acquire_plan_page.snapshot": "authorize_saved_context",
@@ -78,6 +78,7 @@ BOUNDARIES = {
 }
 # Include calls on existing clients and factory shortcuts.
 DISPATCH = {
+    "services/build_reply_writer.generate_build_reply": "stream_text",
     "routes/media_images.generate_image_preview": "generate_image",
     "routes/media_images.regenerate_image": "generate_image",
     "services/action_arguments.resolve_arguments": "generate_structured",
@@ -182,6 +183,7 @@ class ExecutionOwnership(unittest.TestCase):
             "from generationengine import GenerationClient as Other; Other()",
             "from generationengine.tool_turn import generate_tool_turn as invoke_elsewhere; invoke_elsewhere()",
             "import generationengine as sdk; sdk.GenerationClient()",
+            "client.stream_text(req)",
         ):
             with self.subTest(source=source):
                 self.assertTrue(edges("services/new_page", source) - EXPECTED)
