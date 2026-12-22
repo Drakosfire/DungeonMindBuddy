@@ -84,10 +84,22 @@ def project(record, facts):
                 raise ValueError("foreign mechanics")
             origin = snapshot.snapshot_digest
             block = snapshot.resource["definition"].get("defenses", {})
-            defenses = [
-                Interaction.model_validate(item)
-                for item in block.get("damage_interactions", [])
-            ]
+            items = block.get("damage_interactions")
+            if items is not None:
+                if not isinstance(items, list):
+                    raise TypeError("invalid damage interactions")
+                for item in items:
+                    if not isinstance(item, dict):
+                        raise TypeError("invalid interaction")
+                    defenses.append(
+                        Interaction.model_validate(
+                            {
+                                k: v
+                                for k, v in item.items()
+                                if v is not None or k not in ("qualifiers", "bypasses")
+                            }
+                        )
+                    )
         entries = []
         for source, items in ((origin, defenses), ("gm", row.adjustments)):
             if len({item.key for item in items}) != len(items):
@@ -114,6 +126,8 @@ def project(record, facts):
         if state.cursor != state.processed or state.pending:
             raise ValueError("unsettled boundary")
         for effect in state.active:
+            if effect.rounds_left == 0:
+                raise ValueError("expired branch awaiting cleanup")
             binding = review.effects.get(effect.id)
             effects[effect.id] = {
                 "source": effect.source_id,

@@ -170,3 +170,38 @@ def test_unsettled():
     saved["draft"]["effects"]["cursor"] = 1
     with pytest.raises(ValueError):
         project(saved, review(saved))
+
+
+def test_expired_branch():
+    parent = active("parent", "a", ["b"])
+    parent["rounds_left"] = 0
+    child = active("child", "b", ["a"])
+    child["owner_id"] = "parent"
+    saved = record([{"id": "a"}, {"id": "b"}], [parent, child])
+    with pytest.raises(ValueError, match="expired"):
+        project(saved, review(saved))
+
+
+@pytest.mark.parametrize(
+    "items",
+    [
+        None,
+        [
+            {
+                "key": "d",
+                "kind": "resistance",
+                "damage_types": ["x"],
+                "qualifiers": None,
+                "bypasses": None,
+            }
+        ],
+    ],
+)
+def test_nullable_fields(items):
+    saved = record([{"id": "a", "mechanics_snapshot": mechanics(items)}])
+    row = project(saved, review(saved))["actors"]["a"]
+    assert not row["defenses_complete"]
+    if items is None:
+        assert row["defenses"] == []
+    else:
+        assert row["defenses"][0]["qualifiers"] == row["defenses"][0]["bypasses"] == []
