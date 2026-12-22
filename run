@@ -64,7 +64,7 @@ prepare_buddy_ui_dependencies() {
   fi
   log "installing UI deps (npm ci)…"
   rm -f -- "$stamp" || die "cannot invalidate UI dependency stamp"
-  npm --prefix "$ui" ci "$@" {launch_lock}>&- || die "UI dependency installation failed"
+  npm --prefix "$ui" ci "$@" || die "UI dependency installation failed"
   printf '%s\n' "$fingerprint" >"$stamp"
 }
 
@@ -82,11 +82,11 @@ setup_buddy() {
   require_cmd npm
   lock_checkout
   log "installing locked Buddy Python dependencies"
-  uv sync --locked "${offline[@]}" {launch_lock}>&-
+  uv sync --locked "${offline[@]}"
   log "installing locked Pi worker dependencies"
-  npm --prefix "$ROOT/apps/pi-worker" ci --ignore-scripts "${offline[@]}" {launch_lock}>&-
+  npm --prefix "$ROOT/apps/pi-worker" ci --ignore-scripts "${offline[@]}"
   log "building the Pi worker"
-  npm --prefix "$ROOT/apps/pi-worker" run build {launch_lock}>&-
+  npm --prefix "$ROOT/apps/pi-worker" run build
   prepare_buddy_ui_dependencies "${offline[@]}"
   log "Buddy setup complete"
 }
