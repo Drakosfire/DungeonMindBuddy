@@ -3871,7 +3871,9 @@ def test_world_native_observation(application_state_dsn, monkeypatch, tmp_path, 
         assert tool == dict(READ, type="function", strict=True,
                             description=profile.get("review_read_description", READ["description"]))
         writers = [json.loads(r["data"]["body"]) for r in evidence if r["kind"] == "writer"]
+        from application_state.agent_conversation.first_read import tools
         assert len(writers) == 2
+        assert writers[0]["tools"] == tools() and writers[1]["tools"] == []
         for writer in writers:
             assert writer["instructions"].endswith("Be brief.") == variant
             assert "Check timing." not in writer["instructions"]
