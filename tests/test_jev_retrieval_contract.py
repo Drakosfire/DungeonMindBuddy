@@ -1176,6 +1176,11 @@ def test_optional_research_is_bound_to_a_single_discussion_ballot(work, scope, p
         decode_selection(current, result(answers=answers))
     probabilities = None if probability is None else {"include": probability, "exclude": 1-probability}
     vote = result(answers=dict(answers, source_scope=ChoiceDecisionAnswer(selected=scope, probabilities=probabilities)))
+    if offered:
+        for probabilities in ({"include": .75, "exclude": .75}, {"include": .6, "exclude": .9},
+                              {"include": .75, "exclude": .35}, {"include": .7}):
+            ambiguous = ChoiceDecisionAnswer(selected="include", probabilities=probabilities)
+            assert c.optional_research(current, result(answers=dict(answers, source_scope=ambiguous))) is None
     assert c.optional_research(current, vote) is offered
     assert decode_selection(current, vote).operation == ("discover_more" if work=="read_source" else "finish_retrieval")
     with pytest.raises(ValueError):

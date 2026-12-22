@@ -684,8 +684,12 @@ def optional_research(request, result):
     if type(request) is not NativeRetrievalDecisionInputV2 or not request.source_scope:
         return None
     scope = result.answers["source_scope"]
+    votes = scope.probabilities or {}
     if (result.answers["requested_work"].selected == "discuss" and scope.selected == "include"
-            and scope.probabilities and 0.5 < scope.probabilities.get("include", 0) <= 1):
+            and set(votes) <= {"include", "exclude"}
+            and 0.5 < votes.get("include", 0) <= 1
+            and 0 <= votes.get("exclude", 0) < 0.5
+            and abs(sum(votes.values()) - 1) <= 0.00001):
         return True
     return None
 
