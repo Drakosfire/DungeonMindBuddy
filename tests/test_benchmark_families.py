@@ -1748,3 +1748,85 @@ def test_b04_reporting_keeps_missing_variants_and_unknowns():
             b.coverage(bad)
     with pytest.raises(ValueError):
         b.coverage([(primary, "fail"), (primary, "pass")])
+
+
+@pytest.mark.parametrize("position", range(7))
+def test_agency_editor_submission(position, tmp_path):
+    from hashlib import sha256
+    import json
+    from uuid import uuid4
+    from evals.families.agency_browser import AgencyJourney, schedule
+
+    job = schedule()[position]
+    surface = job["fixture"]["surface"]
+    plan = surface == "plan"
+    world = "test-right-action-plan-cards" if plan else "test-right-action-page-edit"
+    work = dict(
+        kind=surface,
+        object_id=str(uuid4()),
+        expected_revision=2,
+        expected_content_sha256=sha256(job["starter"].encode()).hexdigest(),
+    )
+    if plan:
+        work.update(expected_revision_n=1)
+    with pytest.raises(ValueError, match="starter"):
+        AgencyJourney(job, world, dict(work, expected_revision=3), tmp_path)
+    j = AgencyJourney(job, world, work, tmp_path)
+    spec = j.command()["agency"]
+    assert spec["id"] == work["object_id"] and spec["world"] == world
+    assert spec["path"] == ("/adventure" if plan else "/build")
+    turn, thread = str(uuid4()), str(uuid4())
+    q = job["fixture"]["question"]
+    raw = dict(
+        schema="dmb_agent_turn_request_v1",
+        turn_id=turn,
+        client_thread_id=turn,
+        surface=dict(surface_id=surface, instance_id=str(uuid4())),
+        owner_scope=dict(kind="world", world_id=world),
+        origin_work=dict(work=work),
+        primary_work=None,
+        client_work_state="none",
+        message=q,
+        graph_request=dict(
+            mode="world",
+            world_id=world,
+            campaign_id=None,
+            revision_pin=None,
+            focus=dict(kind="none", campaign_id=None, session_id=None),
+        ),
+        graph_selection=None,
+        conversation_baseline=dict(
+            expected_active_conversation_id=thread,
+            expected_pointer_revision=1,
+            observed_reply_id=None,
+        ),
+    )
+    history = dict(active_conversation_id=thread, pointer_revision=1, turns=[])
+    path = tmp_path / "editor-selection.json"
+    text = job["fixture"].get("selection", "")
+    start = 17 if plan else 29 if text else 1
+    obs = {"from": start, "to": start + len(text), "text": text, "body": spec["body"]}
+    path.write_text(json.dumps(obs))
+
+    def validate(**change):
+        j.validate(dict(raw, **change), history, q, b"return=saved-turn")
+
+    validate()
+    with pytest.raises(ValueError):
+        validate(origin_work=dict(work=dict(work, object_id=str(uuid4()))))
+    with pytest.raises(ValueError):
+        validate(message=q + " extra")
+    with pytest.raises(ValueError):
+        validate(
+            conversation_baseline=dict(
+                raw["conversation_baseline"], expected_pointer_revision=2
+            )
+        )
+    for changed in [
+        dict(obs, body="foreign"),
+        dict(obs, text="another"),
+        dict(obs, to=start + 1),
+    ]:
+        path.write_text(json.dumps(changed))
+        with pytest.raises(ValueError, match="selection"):
+            validate()

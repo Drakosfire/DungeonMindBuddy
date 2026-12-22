@@ -44,3 +44,32 @@ The remaining 90 positions lack a contract in mounted_case_contracts at
 this pin. They remain in the denominator. Some have separate owner evidence
 or historical fixtures. Neither missing registrations nor historical scores
 measure whether the current product can perform those actions.
+
+## Browser boundary
+
+Use the locked checkout and an isolated local operator with a fresh App and
+Core clone per execution. Build the ordinary entry with
+`node tests/buildConversationHost.mjs` in apps/live-control-ui. Seed the two
+starter documents with `evals.buddy_benchmark.right_action_lab._seed_targets`
+on the empty App, initialize their empty World graphs as the fixture owner,
+then switch Core to the read-only role. In that environment, before any
+registered run, check one position per isolated process with
+
+```python
+from evals.families.agency_browser import check_only, schedule
+check_only(bundle, schedule()[position], targets, fresh_output_directory)
+```
+
+The browser intercepts the submission locally and the server mount stays
+unarmed. Do not count that response as delivery. Use fresh fixtures for
+actual grading. The optional agency command selects the exact sentence in
+the visible editor and checks it again after filling the composer. Retain
+the private editor-selection.json alongside the original browser request.
+The direct Build and unstructured Ferry Crossing Plan starters both send
+only the saved work pin in origin_work. Neither includes the selection
+in the first request. The Plan has no existing playable scene.
+
+Verify editor state, requested draft and actual placement independently.
+An editor observation cannot show whether the assistant received the
+selection, requested an operation, changed a draft or persisted anything.
+This adapter does not register a live run or modify historical scores.
