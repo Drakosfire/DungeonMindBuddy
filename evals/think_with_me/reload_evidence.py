@@ -167,6 +167,13 @@ def check_binding(path, saved, turn, *, max_reviews=1):
 
 def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False):
     """Run after final reload counters are closed, before acknowledging the peer."""
+    rows = delivery_rows(directory, cases, arm, world_host=world_host, max_reviews=max_reviews,
+                         creative_partner=creative_partner, campaign=campaign)
+    immutable_save(directory, "delivery", rows)
+
+
+def delivery_rows(directory, cases, arm, *, world_host=False, max_reviews=1, creative_partner=False, campaign=False):
+    """Rebuild the same evidence in a read-only replay."""
     if load(directory, "final-effects") != {"complete": True, "events": []}:
         raise ValueError("Unexpected final editor state")
     final = load(directory / "final-reload", "db-effects")
@@ -225,7 +232,7 @@ def finish_group(directory, cases, arm, *, world_host=False, max_reviews=1, crea
         )
     if previous != final["before"]:
         raise ValueError("Discontinuous reload journal")
-    immutable_save(directory, "delivery", rows)
+    return rows
 
 
 def delivery_report(run, captures, reviews):
