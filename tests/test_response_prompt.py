@@ -151,6 +151,7 @@ def test_direct_dialogue_has_only_applicable_components():
     first = compose_response_prompt(**options)
     later = compose_response_prompt(**options, prior_dialogue=True)
     assert [c.name for c in first.components] == ["voice", "direct_dialogue"]
+    assert "Leave limitations and requested_detail_gaps empty." in first.instructions
     assert later.components[:-1] == first.components
     assert later.components[-1].name == "dialogue_recall"
     for key in ("revision_offers", "graph_guidance", "rules_instructions", "saved_work", "completed_sessions"):
