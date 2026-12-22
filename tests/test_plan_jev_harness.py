@@ -564,12 +564,15 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
 
     reviews = []
 
-    async def witnessed(self):
+    async def witnessed(self, projection):
         from hashlib import sha256
 
+        with pytest.raises(ValueError, match="Changed Pi observation"):
+            await decide(self, projection + " ")
+        assert self.prepared is None
         if move == "revoked":
             monkeypatch.setattr(self.adapter, "authorize_saved_context", lambda _: False)
-        review = await decide(self)
+        review = await decide(self, projection)
         assert review.request_sha256 == sha256(self.prepared.body).hexdigest()
         assert str(review.provider_attempt_id) == self.prepared.attempt_id
         expected = ("finish" if reviews else "read_source") if move == "second" else move
@@ -579,7 +582,7 @@ def test_world_review_from_settled_page(application_state_dsn, monkeypatch, tmp_
         reviews.append(review)
         # A second decision, a substituted decision and a changed grant must all fail closed.
         with pytest.raises(ValueError, match="pending"):
-            await decide(self)
+            await decide(self, projection)
         with pytest.raises(ValueError, match="substituted"):
             self.apply(review.model_copy(update={"response_sha256": "1" * 64}), None)
         with monkeypatch.context() as denied:
