@@ -24,7 +24,7 @@ explicit restore/disposition; never silently overwrite a unique recovery copy.
 
 Exact lease:
 - this handoff
-- Docs/Plans/HANDOFF-AGENT-turn-trace-retention.md (settle merged predecessor)
+- [HANDOFF-AGENT-turn-trace-retention.md](archive/2026-12-22/agent-trace/HANDOFF-AGENT-turn-trace-retention.md) (settle merged predecessor)
 - apps/live-control-ui/src/workspaceDocument/workspaceDocumentRecovery.ts (new local boundary)
 - apps/live-control-ui/src/workspaceDocument/useWorkspaceDocumentAuthoring.ts
 - apps/live-control-ui/src/workspaceDocument/useWorkspaceDocumentAuthoring.markdownFidelity.test.tsx

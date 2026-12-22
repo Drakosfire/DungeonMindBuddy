@@ -22,7 +22,7 @@ does not claim to fix admission or establish References acceptance.
 
 ## Adoption and exclusive write set
 
-- This handoff; consume settlement in HANDOFF-TRACE-retrieval-host-timing.md and
+- This handoff; consume settlement in [HANDOFF-TRACE-retrieval-host-timing.md](archive/2026-12-22/agent-trace/HANDOFF-TRACE-retrieval-host-timing.md) and
   HANDOFF-PLAY-retained-source-references.md.
 - apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx.
 - apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx.
