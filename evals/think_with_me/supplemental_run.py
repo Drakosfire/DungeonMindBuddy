@@ -38,7 +38,7 @@ from . import (
 from .reload_evidence import load
 
 STATIC = Path(__file__).with_name("slice-eight-admission.md")
-FAMILIES = {"static": "buddy-world-default-eight","supplemental": "buddy-pi-composition-supplemental",
+FAMILIES = {"static": "buddy-world-default-eight-recovery","supplemental": "buddy-pi-composition-supplemental",
             "automation": "buddy-pi-composition-automation"}
 AUTOMATION = Path(__file__).with_name("pi-composition-diagnostic-2026-12-21.md")
 
@@ -217,7 +217,7 @@ def registration(gate, actual, frozen):
     if frozen["series"]=="static":
         plan.update(question="How does Slice 8 perform on 52 recall, four attribution and three implicit creative turns?",
             prior_work="Slice 7 reached 35 of 52 recall, two of four attribution and one of three implicit creative turns.",
-            repeat_reason="First Slice 8 default with observation. Whole release only.")
+            repeat_reason="Original assessment lost its environment after 25 supplemental Sends. GM authorized one fresh 99 after recovery checks. No pooling.")
     return record, plan
 
 
