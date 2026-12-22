@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import re
 import subprocess
+import tempfile
 
 
 def git(root, *args, **kwargs):
@@ -15,9 +16,11 @@ def git(root, *args, **kwargs):
         for k, v in env.items()
         if not k.startswith("GIT_") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))
     }
-    return subprocess.check_output(
-        ["git", *args], cwd=root, env=clean, text=True, **kwargs
-    ).strip()
+    kwargs.setdefault("stdout", subprocess.PIPE)
+    result = subprocess.run(
+        ["git", *args], cwd=root, env=clean, text=True, check=True, **kwargs
+    )
+    return result.stdout.strip() if result.stdout is not None else None
 
 
 def revision(root, pin):
@@ -27,6 +30,51 @@ def revision(root, pin):
     ):
         raise ValueError("Expected full release commit")
     return pin
+
+
+def compact(root, target, baseline, candidate, harness, reference):
+    """Materialize only the snapshots and ancestry used by release admission."""
+    pins = {revision(root, p) for p in (baseline, candidate, harness, reference)}
+    if git(root, "merge-base", baseline, candidate) != baseline:
+        raise ValueError("Releases must be ordered ancestors")
+    target.mkdir(mode=0o700)
+    git(target, "init", "--quiet")
+    objects = set(
+        git(
+            root,
+            "rev-list",
+            "--objects",
+            "--no-object-names",
+            "--no-walk",
+            *sorted(pins),
+        ).splitlines()
+    )
+    # Include intervening commit headers for the gate's independent merge-base.
+    history = git(
+        root, "rev-list", "--boundary", baseline + ".." + candidate
+    ).splitlines()
+    boundary = {r[1:] for r in history if r.startswith("-")}
+    lineage = {r for r in history if not r.startswith("-")}
+    objects.update(boundary)
+    objects.update(lineage)
+    # Git writes the pack only inside the new, private lab. Avoid updating
+    # shared pack indexes or moving files from a different filesystem.
+    with tempfile.TemporaryFile(dir=target) as stream:
+        git(
+            root,
+            "pack-objects",
+            "--quiet",
+            "--window=0",
+            "--stdout",
+            stdout=stream,
+            input="\n".join(sorted(objects)) + "\n",
+        )
+        stream.seek(0)
+        git(target, "index-pack", "--stdin", stdin=stream)
+    (target / ".git/shallow").write_text(
+        "\n".join(sorted((pins - lineage) | boundary)) + "\n"
+    )
+    return target
 
 
 def overlay(
@@ -46,15 +94,12 @@ def overlay(
     if git(root, "merge-base", release, candidate) != release:
         raise ValueError("Releases must be ordered ancestors")
     output.mkdir(mode=0o700)
-    git(
-        root,
-        "clone",
-        "--quiet",
-        "--shared",
-        "--no-checkout",
-        str(root.resolve()),
-        str(output.resolve()),
+    git(output, "init", "--quiet")
+    local = output / ".git"
+    (local / "objects/info/alternates").write_text(
+        str(root.resolve() / ".git/objects") + "\n"
     )
+    (local / "shallow").write_bytes((root / ".git/shallow").read_bytes())
     git(output, "read-tree", release)
     # Keep non-suite documentation from the release, just as the paired gate does.
     if release != candidate:
@@ -115,10 +160,28 @@ def overlay(
     return child
 
 
-def prepare(root: Path, lab: Path, baseline: str, candidate: str, harness: str):
+def prepare(
+    root: Path,
+    lab: Path,
+    baseline: str,
+    candidate: str,
+    harness: str,
+    *,
+    reference=None,
+):
     if baseline == candidate:
         raise ValueError("Expected distinct releases")
     lab.mkdir(mode=0o700)
+    if any(ch in str(lab.resolve()) for ch in "\r\n"):
+        raise ValueError("Invalid lab path")
+    root = compact(
+        root,
+        lab / "snapshots",
+        baseline,
+        candidate,
+        harness,
+        baseline if reference is None else reference,
+    )
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = {
             arm: pool.submit(

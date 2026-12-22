@@ -171,8 +171,10 @@ no new copy of an earlier answer, no pooled or qualification score.
 
 [prepare](conversation_first/releases.py) takes an existing trusted local Buddy
 repository, a new private directory and full baseline, candidate and reviewed
-harness commits. It creates three disposable shared clones, leaving the source
-index untouched. Keep the source object store available throughout the run.
+harness commits. Supply the paired gate's BASE as the reference keyword.
+Three disposable checkouts share a private pack of these snapshots and the
+commit headers between releases. Preserve the snapshots directory with the
+checkouts. The source index and original object store are left untouched.
 Both paired clones take executable evaluation files from the candidate and
 the Think With Me and twm launcher paths from the harness. The supplemental
 candidate takes only Think With Me. The resulting single-parent commit IDs

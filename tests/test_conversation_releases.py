@@ -110,3 +110,46 @@ def test_ignore_git_overrides(tmp_path, releases, monkeypatch):
     prepare(repo, tmp_path / "lab", left, right, harness)
     assert source.read_bytes() == original
     assert (repo / "apps/file").read_text() == "uncommitted"
+
+
+def test_private_snapshots_remain_verifiable(tmp_path, releases):
+    repo, left, right, harness = releases
+    final = commit(repo, {"apps/file": "later"})
+    reference = commit(repo, {"apps/file": "reference"})
+    lab = tmp_path / "lab"
+    prepare(repo, lab, left, final, harness, reference=reference)
+    repo.rename(tmp_path / "unavailable")
+    for arm in ("control", "candidate", "supplemental"):
+        d = lab / (arm + "-src")
+        assert git(d, "merge-base", left, final) == left
+        assert git(d, "show", reference + ":apps/file") == "reference"
+        assert git(d, "show", "HEAD:apps/file") == (
+            "old" if arm == "control" else "later"
+        )
+        assert git(d, "status", "--porcelain") == ""
+
+
+def test_prebaseline_branch_boundary(tmp_path, releases):
+    repo, fork, baseline, harness = releases
+    commit(repo, {"scratch": "preserve fixture edit"})
+    git(repo, "checkout", "-q", "--detach", fork)
+    side = commit(repo, {"feature": "work"})
+    git(repo, "checkout", "-q", "--detach", harness)
+    git(
+        repo,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=test@localhost",
+        "merge",
+        "-q",
+        "--no-edit",
+        side,
+    )
+    merged = git(repo, "rev-parse", "HEAD")
+    lab = tmp_path / "lab"
+    prepare(repo, lab, baseline, merged, harness)
+    repo.rename(tmp_path / "unavailable")
+    child = lab / "candidate-src"
+    assert git(child, "merge-base", baseline, merged) == baseline
+    assert fork in git(child, "rev-list", merged).splitlines()
