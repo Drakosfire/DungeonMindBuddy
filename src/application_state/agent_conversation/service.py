@@ -5718,7 +5718,7 @@ class AgentConversationService:
         the claim owner. Replay uses the original read identities and pointers.
         """
         from . import types as t
-        from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
+        from .build_related_pages import PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
             shared_build_page_selection, shared_explicit_page_work, current_page_only)
         from .native_execution import uses_build_source_observation
@@ -5813,13 +5813,9 @@ class AgentConversationService:
         for pointer, selection_id, event_id, read_id in pending:
             try:
                 materialized = materialize_page(pointer.model_copy())
-                if type(materialized) is not dict or set(materialized) != set(PageReference.model_fields) | {'markdown'}:
-                    raise ValueError('Pending page materialization must return the exact public App snapshot')
+                page = PageReference.from_snapshot(pointer, materialized)
                 read = RelatedPageRead(event_id=event_id, sequence=sequence + len(reads), read_id=read_id,
-                    selection_event_id=selection_id, markdown=materialized['markdown'],
-                    page=PageReference.model_validate({key: value for key, value in materialized.items() if key != 'markdown'}))
-                if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
-                    raise ValueError('Pending page materialization changed the selected saved pointer')
+                    selection_event_id=selection_id, markdown=materialized['markdown'], page=page)
                 if (current_page_only(events)
                         and read.page.content_sha256 != before.graph_context_receipt.work_context.source_basis.content_sha256):
                     raise ValueError('Current-page read changed the captured content')

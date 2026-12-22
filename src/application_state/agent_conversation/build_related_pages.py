@@ -34,6 +34,16 @@ class PagePointer(Frozen):
 class PageReference(PagePointer):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
+    @classmethod
+    def from_snapshot(cls, pointer: PagePointer, snapshot: dict):
+        expected = set(pointer.model_dump()) | {"content_sha256", "markdown"}
+        if type(snapshot) is not dict or set(snapshot) != expected:
+            raise ValueError("Pending page materialization must return the exact public App snapshot")
+        page = cls.model_validate({key: value for key, value in snapshot.items() if key != "markdown"})
+        if any(getattr(page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
+            raise ValueError("Pending page materialization changed the selected saved pointer")
+        return page
+
 
 class PlanSessionPin(Frozen):
     world_id: str = Field(min_length=1)

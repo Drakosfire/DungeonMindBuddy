@@ -1585,6 +1585,10 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
     old, = owner.discover_world_pages(request)
     assert old.recap is None and "recap" not in old.model_dump()
     assert PagePointer.model_validate_json(old.model_dump_json()) == old
+    original = owner.materialize(old)
+    assert PageReference.from_snapshot(old, original).recap is None
+    with pytest.raises(ValueError, match="exact public"):
+        PageReference.from_snapshot(old, dict(original, recap=None))
 
     changed = pages.update_page(
         ident(page), world_id=world, expected_revision=committed.page.object_revision,
@@ -1601,6 +1605,11 @@ def test_saved_recap_binding_follows_committed_revision_only(world, tmp_path, mo
         hits = pages.saved_paragraph_matches(world, revisions, {"scouts"}, recaps={pointer.document_id: binding})
         assert hits == ({pointer.document_id: ["scouts"]} if binding == ("east", 31) else {})
     actual = owner.materialize(pointer)
+    assert PageReference.from_snapshot(pointer, actual).recap == pointer.recap
+    with pytest.raises(ValueError, match="exact public"):
+        PageReference.from_snapshot(pointer, original)
+    with pytest.raises(ValueError, match="changed the selected"):
+        PageReference.from_snapshot(pointer, dict(actual, recap=dict(actual["recap"], session=32)))
     assert actual.pop("markdown") == body
     assert PageReference.model_validate(actual).recap == pointer.recap
 
