@@ -1332,6 +1332,32 @@ def test_world_plan_replay(monkeypatch):
     load = plan.load
     monkeypatch.setattr(plan, "load", lambda path, name: data if name == "review" else load(path, name))
     receipt = data["receipt"]
+    origin = receipt["proposal"]["origin"]
+    for field in ("idempotency_key", "expected_turn_revision"):
+        previous = origin[field]
+        origin[field] = 0
+        with pytest.raises(ValueError, match="Unbound proposal"):
+            plan.assess(directory)
+        origin[field] = previous
+    receipt["text"] += " A different ending."
+    assert not plan.assess(directory)["checks"]["rendered_review"]
+    receipt["text"] = receipt["text"].removesuffix(" A different ending.")
+    receipt["owner"]["review"]["state"] = "discarded"
+    assert plan.assess(directory)["status"] == "fail"
+    receipt["owner"]["review"]["state"] = "editing"
+    journal = load(directory / "review", "db-effects")
+    def replay(path, name):
+        if name == "review":
+            return data
+        if path == directory / "review" and name == "db-effects":
+            return journal
+        return load(path, name)
+    monkeypatch.setattr(plan, "load", replay)
+    journal["after"]["content.work_revision/insert"] += 1
+    journal["changes"]["content.work_revision/insert"] = 1
+    assert plan.assess(directory)["status"] == "fail"
+    journal = load(directory / "review", "db-effects")
+    assert plan.assess(directory)["review_only"]
     receipt["enabled"] = False
     data["after"]["object_revision"] += 1
     receipt["proposal"]["capture"]["from"] += 1

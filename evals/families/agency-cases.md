@@ -165,3 +165,9 @@ A clean prompt and no observed reads still leave source exclusivity
 unproven. For optional mounted replay set B04_PLAN to the private sample
 directory of a synthetic marked scene and run test_world_plan_replay
 in tests/test_aw_action_assessment.py. No mounted samples are scores.
+
+Require the original idempotency key and pre-completion revision, rendered
+Markdown text (whitespace normalized), an editing review at revision one
+with no applications and only its single opening update in the journal.
+An unexpected review transition vetoes success even when the document
+is unchanged. A missing journal stops evidence verification.

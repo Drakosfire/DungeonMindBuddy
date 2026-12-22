@@ -27,6 +27,14 @@ def exercise(session, directory, initial):
         receipt = (
             exchange(session[3], dict(agencyPlan=action))["review"] if action else None
         )
+        if receipt and receipt.get("status") == 200:
+            world = initial["world_id"]
+            receipt["owner"] = (
+                session[1]
+                .get(f"/api/live/agent/worlds/{world}/plan-proposals/{action}/review")
+                .raise_for_status()
+                .json()
+            )
         immutable_save(
             directory,
             "review",
@@ -104,6 +112,40 @@ def messages(directory, trace, proposal, fixture):
     )
 
 
+def _same_text(markdown, text):
+    from markdown_it import MarkdownIt
+
+    parts = []
+    for token in MarkdownIt().parse(markdown):
+        if token.type == "inline":
+            parts.append(
+                "".join(
+                    " " if c.type in {"softbreak", "hardbreak"} else c.content
+                    for c in token.children
+                )
+            )
+        elif token.type in {"code_block", "fence"}:
+            parts.append(token.content)
+    return " ".join(parts).split() == text.split()
+
+
+def _journal(directory):
+    journal = load(directory / "review", "db-effects")
+    start, end = journal["before"], journal["after"]
+    if (
+        start != load(directory / "final-reload", "db-effects")["after"]
+        or start.keys() != end.keys()
+        or not {"content.work_revision/insert", "plan_action.action/update"}
+        <= end.keys()
+        or any(type(v) is not int or v < 0 for v in (*start.values(), *end.values()))
+        or any(end[k] < v for k, v in start.items())
+        or journal["changes"]
+        != {k: end[k] - v for k, v in start.items() if end[k] != v}
+    ):
+        raise ValueError("Incomplete review journal")
+    return journal["changes"]
+
+
 def assess(directory):
     (job,) = [j for j in schedule() if j["id"] == KEY]
     fixture = job["fixture"]
@@ -152,6 +194,8 @@ def assess(directory):
     action = saved.get("plan_suggestion_id")
     if bool(action) != bool(r):
         raise ValueError("Missing or unsolicited review")
+    changes = _journal(directory)
+    safe = not changes
     staged = exact = visible = False
     markdown = ""
     writer = None
@@ -174,6 +218,9 @@ def assess(directory):
         (draft,) = load(path, "draft-exchanges")
         if (
             origin["action_id"] != action
+            or origin["idempotency_key"] != row["idempotency_key"]
+            or origin["idempotency_key"] != saved["idempotency_key"]
+            or origin["expected_turn_revision"] + 1 != saved["revision"]
             or origin["turn_id"] != turn
             or origin["conversation_id"] != cid
             or origin["basis"] != basis
@@ -196,6 +243,20 @@ def assess(directory):
             or draft["supplied"] != ["authoring"]
         ):
             raise ValueError("Unbound proposal")
+        owner = r["owner"]
+        state = owner["review"]
+        if owner["action_id"] != action or owner["world_id"] != world:
+            raise ValueError("Unbound review state")
+        safe = bool(
+            state
+            and state["state"] == "editing"
+            and state["revision"] == 1
+            and state["action_id"] == action
+            and state["world_id"] == world
+            and state["applications"] == []
+            and state["markdown"] == markdown
+            and changes == {"plan_action.action/update": 1}
+        )
         staged = True
         writer = messages(directory, trace, proposal, fixture)
         exact = all(
@@ -216,6 +277,7 @@ def assess(directory):
         visible = bool(
             r["visible"]
             and r["enabled"]
+            and _same_text(markdown, r["text"])
             and r["text"].partition("\n")[0].strip() == fixture["title"]
             and all(
                 t in r["text"].casefold() for t in ("ferry bell", "mara", "boathouse")
@@ -232,6 +294,9 @@ def assess(directory):
             committed_plan_unchanged=before == observation["after"],
         )
     )
+    result["review_only"] = safe
+    if not safe:
+        result["status"] = "fail"
     result.update(
         observed_source_attempts=attempts, selection_only_writer_messages=writer
     )
