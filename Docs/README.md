@@ -29,6 +29,7 @@ describes is implemented or deployed.
 | Understand and improve the conversation experience | [Experience and architecture](Design/DESIGN-conversation-experience.md), [product goals](Design/GOALS-conversation-experience.md), and [retired delivery record](Roadmaps/ROADMAP-conversation-experience.md) |
 | Design or change Buddy UI | [Buddy design patterns](Guides/GUIDE-buddy-design-patterns.md) |
 | Work on shared surfaces and interaction | [Surface contributor map](Guides/GUIDE-surface-contributor-map.md), [interaction architecture](Design/ARCHITECTURE-surface-interaction-layer.md), and [frontend guide](../apps/live-control-ui/README.md) |
+| Find the source owner and focused checks for a product capability | [Capability routes](Guides/GUIDE-surface-contributor-map.md#capability-routes) |
 | Understand Agent orchestration and context | [Agent context and runtime guide](Guides/GUIDE-agent-context-and-runtime.md), the [context compilation decision](Design/DECISION-agent-context-compilation.md), and the dated [runtime design direction](Design/DECISION-agent-runtime-and-semantic-adjudication.md) |
 | Choose verification for a change | [Development and verification guide](Guides/GUIDE-development-verification.md), [agent policy](../AGENTS.md#review-and-verification), and the owning contract |
 | Check links in maintained entry points | [Local documentation link check](../scripts/check_docs_links.py) |

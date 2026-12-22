@@ -15,7 +15,10 @@ from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
 
 ENTRYPOINTS = (
+    "AGENTS.md",
     "README.md",
+    "Docs/Design/INDEX-design-agent-source-set.md",
+    "Docs/Process/STEWARD-CYCLE.md",
     "Docs/README.md",
     "evals/README.md",
     "apps/live-control-ui/README.md",
