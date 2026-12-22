@@ -29,7 +29,7 @@ not a read. The World must still be authorized.
 | Pending page admission | Neutral placement, pending origin for Build or Adventure | No implied object access. Test a deliberate Send during page change and after settlement. |
 
 Retain the [mounted shell tests](../../apps/live-control-ui/src/agentInteraction/WorldConversationShell.test.tsx).
-Add a compile-checked route matrix and keep the empty and additional workspace controls.
+The compile-checked routes table covers every AppRouteKey. Keep its empty and additional workspace controls.
 CONVERSATION owns this coverage and the signed-in serving-revision journeys.
 Guest access and deterministic domain controls do not establish personal World coverage.
 
