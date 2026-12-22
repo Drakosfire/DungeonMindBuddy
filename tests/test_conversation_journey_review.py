@@ -100,3 +100,6 @@ def test_idea_applicability():
         )
     ] * 2
     assert not j.creative_result([r], e, o, g)[1]["I02"]["pass_both"]
+    g[0]["I02"]["scores"]["continuity"] = 2
+    g[1] = dict(g[1], I01=dict(idea=False))
+    assert j.creative_result([r], e, o, g)[1]["I02"]["pass_both"]

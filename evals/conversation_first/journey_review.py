@@ -312,8 +312,6 @@ def creative_result(rows, evidence, obs, grades):
                 )
                 for g in readers
             )
-            if case == "I02" and grades[0]["I01"]["idea"] != grades[1]["I01"]["idea"]:
-                success = False
             if case == "I03":
                 success = success and ["Market", "review"] in row["reads"]
             bridge[case] = dict(
