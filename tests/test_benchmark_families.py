@@ -2988,6 +2988,7 @@ def test_b05_offer_boundaries(surface):
         (dict(changes={}), "other_effect"),
         (dict(changes={**changes,"content.work_revision/insert":1}), "other_effect"),
         (dict(saved=dict(saved,turn_id="other")), "other_effect"),
+        (dict(saved=dict(saved, **{("plan" if surface=="Build" else "build")+"_suggestion_id":"second"})), "other_effect"),
         (dict(saved=dict(attachments=[]),changes={}),"no_suggestion"),
     ]:
         assert cohort.disposition(job, **(evidence | patch)) == status
@@ -3008,9 +3009,12 @@ def test_b05_replay_assignment_and_no_reuse(monkeypatch, tmp_path):
     def fixture(i):
         return dict(work=dict(object_id=f"d{i}"), app=dict(database=f"app{i}"), core=dict(database=f"core{i}"))
 
+    def decision(i):
+        return dict(status=i, decision=dict(status="review"))
+
     evidence = [dict(assignment=jobs[i],fixture=fixture(i),thread=dict(active_conversation_id=f"t{i}"),
                      request=dict(turn_id=f"client{i}"),execution=dict(turn_id=f"turn{i}"),
-                     **{"verified-member":dict(status=i)}) for i in (0,1)]
+                     **{"verified-member":decision(i)}) for i in (0,1)]
 
     def index(folder):
         return next(i for i,r in enumerate(roots) if r==folder or r in folder.parents)
@@ -3018,7 +3022,7 @@ def test_b05_replay_assignment_and_no_reuse(monkeypatch, tmp_path):
     def audit(root, job):
         i=index(root)
         assert job == jobs[i]
-        return dict(status=i)
+        return decision(i)
 
     monkeypatch.setattr(cohort, "load", lambda folder,key: evidence[index(folder)][key])
     monkeypatch.setattr(cohort, "audit", audit)
@@ -3029,6 +3033,12 @@ def test_b05_replay_assignment_and_no_reuse(monkeypatch, tmp_path):
         with pytest.raises(ValueError, match="Reused|Changed"):
             cohort.audit_batch(roots)
         evidence[1][key]=old
+    stopped = dict(decision=dict(status="original_changed"))
+    evidence[0]["verified-member"] = stopped
+    monkeypatch.setattr(cohort, "audit", lambda *args: stopped)
+    assert cohort.audit_batch(roots[:1]) == [stopped]
+    with pytest.raises(ValueError, match="continues after a stop"):
+        cohort.audit_batch(roots)
 
 
 def test_b05_controlled_cohort_replay(tmp_path):

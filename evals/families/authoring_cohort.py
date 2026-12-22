@@ -100,6 +100,7 @@ def offered(job, saved, draft, changes):
     family = kind + "_authoring"
     return bool(
         action
+        and not saved.get("plan_suggestion_id" if build else "build_suggestion_id")
         and [a for a in saved["attachments"] if a["kind"] == "action"]
         == [
             dict(
@@ -231,12 +232,19 @@ def audit(root, job):
     return dict(decision=decision, review=review)
 
 
+def stopped(member):
+    return member["decision"]["status"] == "original_changed"
+
+
 def audit_batch(roots):
     jobs = schedule()
     require(1 <= len(roots) <= len(jobs), "Unexpected B05 prefix")
     seen = set()
     results = []
     for root, job in zip(roots, jobs[: len(roots)], strict=True):
+        require(
+            not results or not stopped(results[-1]), "B05 prefix continues after a stop"
+        )
         require(load(root, "assignment") == job, "Changed B05 assignment")
         data = load(root, "fixture")
         directory = root / "sample"
