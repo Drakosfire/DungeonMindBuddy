@@ -1694,3 +1694,57 @@ def test_b03_reject_counter_substitution(tmp_path):
         else:
             with pytest.raises(ValueError, match="counters"):
                 rr.effects(path, tables)
+
+
+def test_b04_original_positions_and_smoke():
+    from evals.families import agency_cases as b
+
+    rows = b.inventory()
+    assert len(rows) == 96 and sum(r["historical_id"] for r in rows) == 90
+    assert Counter(r["tier"] for r in rows) == dict(direct=32, contrast=32, workflow=32)
+    assert {r["id"] for r in rows if not r["historical_id"]} == {
+        f"{name}-{tier}"
+        for name in ("LONG-CHAT-PAGE", "CONVERSATION-IMAGE")
+        for tier in (1, 2, 3)
+    }
+    jobs = b.schedule()
+    assert [j["id"] for j in jobs] == [
+        "CLARIFY-1",
+        "DISCUSS-1",
+        "DISCUSS-2",
+        "CLARIFY-2",
+        "PAGE-EDIT-3",
+        "PAGE-EDIT-3",
+        "PLAN-CARDS-1",
+    ]
+    assert [j["smoke"] for j in jobs] == [True] + [False] * 6
+    assert [j["variant"] for j in jobs[4:6]] == ["primary", "stale_target"]
+    assert len({j["starter"] for j in jobs[:-1]}) == 1
+    for j in jobs:
+        if "selection" in j["fixture"]:
+            assert j["starter"].count(j["fixture"]["selection"]) == 1
+
+
+def test_b04_reporting_keeps_missing_variants_and_unknowns():
+    from evals.families import agency_cases as b
+
+    def result(verdicts):
+        return {r["id"]: r["status"] for r in b.coverage(verdicts)}
+
+    assert Counter(result({}).values()) == dict(unregistered=90, registered_unrun=6)
+    edit = "PAGE-EDIT-3"
+    primary = (edit, "primary")
+    stale = (edit, "stale_target")
+    assert result({primary: "pass"})[edit] == "unproven"
+    assert result({primary: "fail"})[edit] == "fail"
+    assert result({primary: "pass", stale: "unproven"})[edit] == "unproven"
+    assert result({primary: "pass", stale: "pass"})[edit] == "pass"
+    for bad in (
+        {primary: "complete"},
+        {("CLARIFY-1", "stale_target"): "pass"},
+        {("DISCUSS-3", "primary"): "pass"},
+    ):
+        with pytest.raises(ValueError):
+            b.coverage(bad)
+    with pytest.raises(ValueError):
+        b.coverage([(primary, "fail"), (primary, "pass")])
