@@ -1,4 +1,5 @@
 """Private local World experiment capture. A closed export is not delivery proof."""
+
 from hashlib import sha256
 import json
 import os
@@ -28,13 +29,18 @@ class Journal:
         digest = sha256(wire).hexdigest()
         with self._lock:
             prior = self._tips.get(key)
-            if (self._sealed or key != row["id"] or row["world"] != self.world
-                    or row["profile_sha256"] != self.profile
-                    or row["version"] != world_observation.VERSION
-                    or row["sequence"] != (prior["count"] + 1 if prior else 1)
-                    or row["previous"] != (prior["digest"] if prior else None)
-                    or (row["kind"] == "begin") != (prior is None)
-                    or prior and (prior["ended"] or prior["client"] != row["client"])):
+            if (
+                self._sealed
+                or key != row["id"]
+                or row["world"] != self.world
+                or row["profile_sha256"] != self.profile
+                or row["version"] != world_observation.VERSION
+                or row["sequence"] != (prior["count"] + 1 if prior else 1)
+                or row["previous"] != (prior["digest"] if prior else None)
+                or (row["kind"] == "begin") != (prior is None)
+                or prior
+                and (prior["ended"] or prior["client"] != row["client"])
+            ):
                 raise ValueError("Unbound or out-of-order observation")
             folder = self.directory / key
             if prior is None:
@@ -43,8 +49,12 @@ class Journal:
                 stream.write(wire)
                 stream.flush()
                 os.fsync(stream.fileno())
-            self._tips[key] = dict(client=row["client"], count=row["sequence"],
-                                   digest=digest, ended=row["kind"] == "end")
+            self._tips[key] = dict(
+                client=row["client"],
+                count=row["sequence"],
+                digest=digest,
+                ended=row["kind"] == "end",
+            )
         return digest
 
     def seal(self):
@@ -65,7 +75,10 @@ def replay(directory, tips, *, world, profile, scheduler):
             raise ValueError("Incomplete observation inventory")
         rows = world_observation.verify(
             [(folder / name).read_bytes() for name in names],
-            client=tip["client"], world=world, profile_sha256=profile, final_sha256=tip["digest"],
+            client=tip["client"],
+            world=world,
+            profile_sha256=profile,
+            final_sha256=tip["digest"],
         )
         if rows[0]["id"] != key or any(
             r["data"]["scheduler"] != scheduler for r in rows if r["kind"] == "start"
