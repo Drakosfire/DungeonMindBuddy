@@ -2594,7 +2594,7 @@ def _world_discussion(application_state_dsn, monkeypatch, tmp_path, surface, evi
                     complete(Change(dispatch, "different command"))
                 with psycopg.connect(application_state_dsn) as conn:
                     assert inspect(conn, world, conversation, {current.turn_id: result.assistant_text})[current.turn_id] == completed.saved_passage
-                return completed
+                return opening.Resolution(completed, transition.outcome)
 
             first, = (b for b in opening.bindings() if b.capability is catalog.CONNECT)
             spec = replace(first.capability, key="sample", alternatives=(), surfaces=("play",),
