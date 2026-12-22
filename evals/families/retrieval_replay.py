@@ -50,7 +50,10 @@ def recap_violations(events, extents):
                 section["byte_start"],
                 section["byte_end"],
             )
-        if event["kind"] == "native_plan_assertion_read_observed_v2":
+        if event["kind"] in {
+            "native_plan_assertion_read_observed_v1",
+            "native_plan_assertion_read_observed_v2",
+        }:
             for read in event["reads"]:
                 for s in read.get("spans", []):
                     if "start_byte" in s:
@@ -83,13 +86,26 @@ def response(path, name, status):
     return obj["body"]
 
 
-def effects(lab, count):
+def effects(lab, tables):
     clone = load(lab, "clone")
     if clone != load(lab, "removed"):
         raise ValueError("Missing clone cleanup")
     journal = load(lab, "db-effects")
     before, after = journal["before"], journal["after"]
-    if before.keys() != after.keys() or len(before) != 4 * count:
+    expected = {
+        f"{table}/{op}"
+        for table in tables
+        for op in ("insert", "update", "delete", "truncate")
+    }
+    if (
+        before.keys() != expected
+        or after.keys() != expected
+        or any(
+            type(n) is not int or n < 0
+            for counters in (before, after)
+            for n in counters.values()
+        )
+    ):
         raise ValueError("Missing effect counters")
     delta = {k: after[k] - v for k, v in before.items() if v != after[k]}
     if delta != journal["changes"]:
@@ -119,7 +135,7 @@ def bind_history(history, position, request, ready):
         raise ValueError("History drift")
 
 
-def packet(path, scheduled, cases, items, extents, count):
+def packet(path, scheduled, cases, items, extents, tables):
     d = path / "capture"
     pos = Position(**load(d, "position"))
     request = load(d, "observed-request")
@@ -164,7 +180,7 @@ def packet(path, scheduled, cases, items, extents, count):
         raise ValueError("Source evidence drift")
     return dict(
         binding=binding,
-        clone=effects(path / "lab", count),
+        clone=effects(path / "lab", tables),
         conversation=pos.conversation,
         client=pos.client,
         calls=calls,
@@ -182,6 +198,11 @@ def closed_prefix(root, status, positions):
         raise ValueError("Run is not terminal")
     paths = [root / f"{n:02}" for n in range(1, len(positions) + 1)]
     closed = [p for p in paths if (p / "closed.json").is_file()]
+    present = {p for p in root.iterdir() if p.is_dir()}
+    if present != set(closed) and not (
+        status == "failed" and present == set(paths[: len(closed) + 1])
+    ):
+        raise ValueError("Unexpected position directory")
     if closed != paths[: len(closed)] or (status == "completed" and closed != paths):
         raise ValueError("Incomplete B03 position ledger")
     return closed
@@ -229,6 +250,13 @@ def replay(root, manifest, oracle, bundle):
     run.snapshot(run.APP_DSN, run.APP)
     run.snapshot(run.CORE_DSN, run.inputs.MIGRATED)
     run.lab.audit()
+    with run.readonly(os.environ[run.APP_DSN]) as conn:
+        tables = {
+            f"{r['nspname']}.{r['relname']}"
+            for r in conn.execute(run.lab.journal.TABLES)
+        }
+    if len(tables) != record["measurements"]["monitored_tables"]:
+        raise ValueError("Application table drift")
     _, access, _, _ = native.read_context(
         native.read_repository(), WORLD, run.inputs.HEAD, None, scope_mode="world"
     )
@@ -248,7 +276,7 @@ def replay(root, manifest, oracle, bundle):
                 cases,
                 groups,
                 extents,
-                record["measurements"]["monitored_tables"],
+                tables,
             )
         )
     if len({p["binding"]["turn_id"] for p in results}) != len(results):
