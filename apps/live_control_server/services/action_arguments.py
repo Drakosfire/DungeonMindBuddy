@@ -33,12 +33,13 @@ async def resolve_arguments(action, state, *, instructions, schema, name, effort
             text={"format": dict(type="json_schema", name=name, schema=schema, strict=True)},
         )
         if turn is not None:
-            from .pi_evidence_review import READ
+            from .world_experiment import review_prompt
+            expected["instructions"], read = review_prompt(evidence.trace)
             frames = [m.model_dump() for m in turn.messages]
             for exchange in turn.history:
                 frames.extend([dict(type="function_call", **exchange.call.model_dump()),
                     dict(type="function_call_output", call_id=exchange.call.call_id, output=exchange.output)])
-            expected.update(input=frames, tools=[dict(type="function", strict=True, **READ)],
+            expected.update(input=frames, tools=[dict(type="function", strict=True, **read)],
                             store=False, parallel_tool_calls=False)
         if (
             admitted is not None

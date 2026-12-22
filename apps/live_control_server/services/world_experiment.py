@@ -3,11 +3,14 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from application_state.agent_conversation.response_prompt import VOICE, ResponsePrompt, ResponsePromptComponent
+
+
+Section = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"[^\s]")]
 
 
 class Profile(BaseModel):
@@ -16,8 +19,20 @@ class Profile(BaseModel):
     version: Literal["world_experiment_v1"]
     writer_voice: str = Field(default=VOICE.text, min_length=1, max_length=4096)
 
+    synthesis: Section | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning: Section | None = Field(default=None, exclude_if=lambda value: value is None)
+    review_read_description: Section | None = Field(default=None, exclude_if=lambda value: value is None)
+
     @model_validator(mode="after")
-    def validate_voice(self):
+    def validate_sections(self):
+        for name in self.model_fields_set & {"reasoning", "synthesis", "review_read_description"}:
+            value = getattr(self, name)
+            if value is None or "\x00" in value or not value.strip():
+                raise ValueError("Missing experiment section")
+        if self.review_read_description is not None:
+            from .pi_evidence_review import READ
+            if self.review_read_description == READ["description"]:
+                raise ValueError("Redundant tool override")
         if not self.writer_voice.strip() or "\x00" in self.writer_voice:
             raise ValueError("Invalid writer voice")
         if "writer_voice" in self.model_fields_set and self.writer_voice == VOICE.text:
@@ -73,10 +88,29 @@ def bind(app, principal, body, trace):
 
 def writer_prompt(trace, prompt: ResponsePrompt | None) -> ResponsePrompt | None:
     run = getattr(trace, "world_experiment", None)
-    if run is None or run.profile.writer_voice == VOICE.text:
+    if run is None or (run.profile.writer_voice == VOICE.text and run.profile.synthesis is None):
         return prompt
     _local()
     if prompt is None or prompt.components.count(VOICE) != 1:
         raise ValueError("Writer voice unavailable for this prompt")
-    replacement = ResponsePromptComponent("voice", "local-v1", run.profile.writer_voice)
-    return ResponsePrompt(tuple(replacement if item == VOICE else item for item in prompt.components))
+    components = prompt.components
+    if run.profile.writer_voice != VOICE.text:
+        replacement = ResponsePromptComponent("voice", "local-v1", run.profile.writer_voice)
+        components = tuple(replacement if item == VOICE else item for item in components)
+    if run.profile.synthesis is not None:
+        components += (ResponsePromptComponent("synthesis", "local-v1", run.profile.synthesis),)
+    return ResponsePrompt(components)
+
+
+def review_prompt(trace):
+    from .pi_evidence_review import INSTRUCTIONS, READ
+    run = getattr(trace, "world_experiment", None)
+    if run is None:
+        return INSTRUCTIONS, READ
+    _local()
+    instructions, tool = INSTRUCTIONS, READ
+    if run.profile.reasoning is not None:
+        instructions += "\n\n" + run.profile.reasoning
+    if run.profile.review_read_description is not None:
+        tool = dict(READ, description=run.profile.review_read_description)
+    return instructions, tool

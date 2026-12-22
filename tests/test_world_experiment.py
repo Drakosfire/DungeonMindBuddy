@@ -129,3 +129,17 @@ def test_reject_observation_loss(app):
     with pytest.raises(RuntimeError, match="acknowledgment"):
         obs.end(token, True)
     assert obs.current() is None
+
+
+@pytest.mark.parametrize("field", ["reasoning", "synthesis", "review_read_description"])
+@pytest.mark.parametrize("value", [" ", None, 1, "a" * 2049, "b\x00"])
+def test_section_rejections(app, field, value):
+    with pytest.raises(ValueError):
+        install(app, world_id="a", manifest={**DEFAULT, field: value})
+
+
+def test_legacy_dump_and_redundant_tool(app):
+    from apps.live_control_server.services.pi_evidence_review import READ
+    assert Profile.model_validate(DEFAULT).model_dump() == {**DEFAULT, "writer_voice": VOICE.text}
+    with pytest.raises(ValueError, match="Redundant"):
+        install(app, world_id="a", manifest={**DEFAULT, "review_read_description": READ["description"]})

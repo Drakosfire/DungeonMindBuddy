@@ -103,3 +103,20 @@ local_operator and paired boolean, plus plan Markdown and sources for the
 paired family only. See synthetic.fingerprint for exact keys. Bind the
 checkout and physical evidence independently. Keep historical dump-based
 registrations on lab.templates.
+
+## Local instruction sections
+
+Three optional strings extend world_experiment_v1. Omit an unused key.
+Empty, blank, null, NUL-containing and over 2,048 character values fail
+validation. Omitting all three preserves existing voice-only digests.
+
+| Key | Stage | Check on the authorized request |
+| --- | --- | --- |
+| synthesis | writer | The composed prompt ends with the supplied component after the required instructions. Applies to each ordinary writer, including one that may ask to read. |
+| reasoning | review | The supplied section follows the fixed evidence and authority instructions. |
+| review_read_description | review | Only the description on the existing read_source function changes. Its name, argument schema and permission checks stay fixed. |
+
+A review override cannot cause a review. If that stage never runs, report
+the override as unused and reject the comparison. Verify the change on the
+actual ordered bodies and join to provider receipts before claiming use.
+Keep the initial writer's optional lookup and the later review tool separate.

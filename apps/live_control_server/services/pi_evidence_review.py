@@ -283,11 +283,13 @@ class EvidenceReview:
         elif self.previous is not None:
             objective = _compact(self.previous)
             history = (ToolExchange(call=self.previous_call, output=_compact(_additional(self.previous, self.state))),)
-        turn = ToolTurn(model=MODEL, instructions=INSTRUCTIONS, service_tier="fast", max_output_tokens=1024,
+        from .world_experiment import review_prompt
+        instructions, read = review_prompt(self.trace)
+        turn = ToolTurn(model=MODEL, instructions=instructions, service_tier="fast", max_output_tokens=1024,
             messages=(Message(role="user", content=objective),),
-            tools=(ToolDefinition(**READ),), history=history,
+            tools=(ToolDefinition(**read),), history=history,
             answer_format=AnswerFormat(name=FORMAT, parameters=SCHEMA))
-        return await resolve_arguments(self, None, instructions=INSTRUCTIONS, name=FORMAT,
+        return await resolve_arguments(self, None, instructions=instructions, name=FORMAT,
                                        schema=SCHEMA, effort="low", validate=None, evidence=self, turn=turn)
 
     def apply(self, review, rounds):
