@@ -262,6 +262,14 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
                             "DMB_BENCHMARK_CHROMIUM",
                         )
                     }
+                    static = {}
+                    if os.environ.get("DMB_BENCHMARK_STATIC_PIN"):
+                        import hashlib
+                        path = Path(os.environ["DMB_BENCHMARK_STATIC_PIN"])
+                        data = path.read_bytes()
+                        if hashlib.sha256(data).hexdigest() != os.environ["DMB_BENCHMARK_STATIC_SHA"]:
+                            raise ValueError("Unbound static inventory")
+                        static = dict(staticInventory=json.loads(data), staticFolder=str(mount.bundle))
                     with subprocess.Popen(
                         [
                             os.environ["DMB_BENCHMARK_NODE"],
@@ -280,6 +288,7 @@ def browser(bundle, record, directory, *, arm=None, both_world=False, journey=No
                                     open=dict(
                                         origin=origin,
                                         token=token,
+                                        **static,
                                         world=world,
                                         **(dict(target=journey.initial) if journey else dict(documentId=record["work"]["object_id"])),
                                     ),
