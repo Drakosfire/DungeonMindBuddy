@@ -3080,3 +3080,160 @@ def _check_b05_copies(tmp_path, cohort, immutable_save):
     assert len(cohort.audit_batch(roots)) == 8
     with pytest.raises(ValueError, match="assignment"):
         cohort.audit_batch(roots[::-1])
+
+
+def test_b05_registration_and_receipt(tmp_path, monkeypatch):
+    import os
+    import json
+    from evals.families import authoring_run as run
+
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = run.admission.policy()
+    gate.ROOT = tmp_path
+    inventory = tmp_path / "inventory"
+    inventory.write_text("test")
+    static = gate.digest(inventory)
+    monkeypatch.setenv("DMB_BENCHMARK_STATIC_SHA", static)
+    monkeypatch.setenv("DMB_BENCHMARK_STATIC_PIN", str(inventory))
+    observed = dict(run.BASE)
+    monkeypatch.setattr(run.home_run, "identity", lambda *args: (dict(observed), {"bundle": static}))
+    actual, frozen = run.identity(gate, tmp_path)
+    assert frozen["sends"] == 54 and sum(frozen["max_requests_per_send"]) == 1458
+    entry, plan = run.registration(gate, actual, frozen)
+    gate.validate(entry, plan, actual, frozen)
+    with pytest.raises(ValueError, match="Frozen"):
+        gate.validate(entry, plan, actual, dict(frozen, sends=8))
+    with pytest.raises(ValueError, match="Inheritance"):
+        gate.validate(entry, plan, dict(actual, writer="other"), frozen)
+    counts = {k: 1 for k in gate.requirements(entry, actual)}
+    with pytest.raises(ValueError):
+        gate.verify_measurements(set(counts), dict(counts, monitored_tables=0))
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(plan))
+    catalog = tmp_path / "catalog.json"
+    catalog.write_text(json.dumps({run.FAMILY: dict(entry, known=["drift"])}))
+    with pytest.raises(ValueError, match="Unreviewed"):
+        run.admitted(gate, path, tmp_path)
+    catalog.write_text(json.dumps({run.FAMILY: entry}))
+    expected = run.admitted(gate, path, tmp_path)
+    params = run.FAMILY, path, run.EVIDENCE, actual, frozen
+    inventory.write_text("changed")
+    with pytest.raises(ValueError, match="Static route"):
+        run.admitted(gate, path, tmp_path)
+    inventory.write_text("test")
+    with gate.experiment(*params, check=True):
+        assert not (tmp_path / "receipts").exists()
+    with gate.experiment(*params, construct=lambda: counts) as receipt:
+        run.require_receipt(gate, receipt, expected, counts)
+        with pytest.raises(ValueError, match="receipt"):
+            run.require_receipt(gate, receipt, expected, dict(counts, sends=0))
+        with pytest.raises(ValueError):
+            run.unused(receipt.parent, gate)
+    with pytest.raises(ValueError, match="receipt"):
+        run.require_receipt(gate, receipt, expected, counts)
+    with pytest.raises(ValueError):
+        run.unused(receipt.parent, gate)
+
+
+@pytest.mark.parametrize("stop", [None, 0, 3, 53])
+def test_b05_release_order(tmp_path, monkeypatch, stop):
+    import argparse
+    from contextlib import contextmanager
+    import json
+    import os
+    from evals.families import authoring_run as run
+
+    if not os.getenv("DUNGEON_RESEARCH_ROOT"):
+        pytest.skip("Shared policy unavailable")
+    gate = run.admission.policy()
+    gate.ROOT = tmp_path
+    monkeypatch.setattr(run.admission, "policy", lambda: gate)
+    actual = dict(run.BASE, history="h", surface="w")
+    frozen = dict(sends=54)
+    monkeypatch.setattr(run, "identity", lambda *_: (actual, frozen))
+    entry, plan = run.registration(gate, actual, frozen)
+    args = argparse.Namespace(mode="run", plan=tmp_path / "plan.json", bundle=tmp_path,
+                              templates=tmp_path / "t.json", output=tmp_path / "result")
+    args.plan.write_text(json.dumps(plan))
+    args.templates.write_text("{}")
+    (tmp_path / "catalog.json").write_text(json.dumps({run.FAMILY: entry}))
+    counts = {k: 1 for k in gate.requirements(entry, actual)}
+    events = []
+
+    @contextmanager
+    def ready(args, position, expected, seen):
+        assert len(events) == 2 * position
+
+        def send(receipt):
+            run.require_receipt(gate, receipt, expected, counts)
+            events.append(("released", position))
+
+        yield argparse.Namespace(send=send), counts
+        (args.output / f"member-{position}").mkdir()
+
+    def audit(roots):
+        position = len(roots) - 1
+        events.append(("audit", position))
+        if position == stop == 53:
+            return [dict(decision=dict(status="original_changed"))] * len(roots)
+        if position == stop:
+            raise ValueError("Stop on incomplete evidence")
+        return [dict(decision=dict(status="review"))] * len(roots)
+
+    monkeypatch.setattr(run, "ready", ready)
+    monkeypatch.setattr(run.lab, "audit_batch", audit)
+    if stop is None:
+        run.execute(args)
+    else:
+        with pytest.raises(ValueError, match="incomplete evidence|original changed"):
+            run.execute(args)
+    n = 54 if stop is None else stop + 1
+    expected = [(k, i) for i in range(n) for k in ("released", "audit")]
+    assert events == expected
+    receipt, = (tmp_path / "receipts").glob("*/*.json")
+    assert gate.load(receipt)["status"] == ("completed" if stop is None else "failed")
+    with pytest.raises(ValueError, match="Previously dispatched"):
+        run.execute(args)
+    assert events == expected
+
+
+@pytest.mark.parametrize("fault", ["revocation", "browser", "wire", "stop", "app", "core", "work", "thread", None])
+def test_b05_release_rechecks_after_audit(tmp_path, monkeypatch, fault):
+    from types import SimpleNamespace
+    from evals.families import authoring_run as run
+
+    args = SimpleNamespace(plan=None, bundle=None, output=tmp_path)
+    wire = SimpleNamespace(used=set(), active=None, refused=False)
+    browser = SimpleNamespace(poll=lambda: None)
+    monkeypatch.setattr(run, "admitted", lambda *args: {})
+    state = ["verified"]
+
+    def receipt(*args):
+        if state[0] != "verified":
+            raise ValueError("revoked")
+
+    def audit(previous):
+        if fault == "revocation":
+            state[0] = "failed"
+        elif fault == "browser":
+            browser.poll = lambda: 1
+        elif fault == "wire":
+            wire.refused = True
+        return [dict(decision=dict(status="original_changed" if fault == "stop" else "review"))]
+
+    for i in range(2):
+        def identity(name):
+            return name + str(0 if name == fault else i)
+        root = tmp_path / f"member-{i}"
+        (root / "sample").mkdir(parents=True)
+        run.save(root, "fixture", dict(work=dict(object_id=identity("work")),
+                  app=dict(database=identity("app")), core=dict(database=identity("core"))))
+        run.save(root / "sample", "thread", dict(active_conversation_id=identity("thread")))
+
+    monkeypatch.setattr(run, "require_receipt", receipt)
+    monkeypatch.setattr(run.lab, "audit_batch", audit)
+    if fault is None:
+        return run._release(None, "receipt", {}, {}, args, 1, browser, wire)
+    with pytest.raises(ValueError, match="revoked|Closed browser|Provider attempt|Missing previous|Reused B05"):
+        run._release(None, "receipt", {}, {}, args, 1, browser, wire)

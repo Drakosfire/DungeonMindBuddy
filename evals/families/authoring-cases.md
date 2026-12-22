@@ -284,3 +284,39 @@ For offline tests run the focused family tests under the frontend lock.
 The controlled cohort check reconstructs assignment metadata only on
 temporary copies of the first eight synthetic journeys, deletes them
 on exit and never supplies registration credit.
+
+## Local editor launcher
+
+Use a clean evaluator-only commit with sole parent 674202bd304d548134841920d44e0b625ca7c412.
+Use the Home lab environment and its scheduler and browser builds. Set
+DMB_BENCHMARK_STATIC_PIN to a private JSON object mapping each relative
+bundle filename to its SHA256, serialized with Python json.dumps and
+sort_keys=True without a trailing newline. DMB_BENCHMARK_STATIC_SHA
+must equal the digest of those bytes and the registered bundle inventory.
+Only static assets use this route. Requests and saves still reach Buddy.
+
+Under the shared frontend lock, prepare the plan in a fresh private
+directory and review the registration separately in OverMind. B04 is
+the reference for the product capabilities only. Its observed replies
+do not contribute any B05 results.
+
+```sh
+python -m evals.families.authoring_run prepare --plan "$lab/plan.json" --bundle "$bundle"
+python -m evals.families.authoring_run check --plan "$lab/plan.json" --bundle "$bundle"
+```
+
+After reviewed admission only, supply the fresh local App and Core
+template identities in the B04 format. Run once under the same lock.
+
+```sh
+python -m evals.families.authoring_run run --plan "$lab/plan.json" --bundle "$bundle" \
+  --templates "$lab/templates.json" --output "$lab/observed"
+```
+
+The first worker constructs the real browser and blank thread before
+release. Each later process checks the same verified receipt and replays
+all previous member evidence before its Send. Keep each member directory
+private. Replay authoring_cohort.audit_batch in numeric order, then use
+authoring_reader.inspect on each completed discussion or verified owner
+packet. Keep the read-only rendering check separate from product delivery.
+Never resume an interrupted schedule or infer missing reader observations.
