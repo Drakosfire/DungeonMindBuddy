@@ -954,3 +954,150 @@ def test_b03_historical_plan_requires_exact_frame(monkeypatch):
     )
     with pytest.raises(ValueError, match="frame mismatch"):
         _evidence(packet, None)
+
+
+def test_b03_coverage_requires_contiguous_bytes_and_one_source():
+    from evals.families.retrieval_score import _case
+
+    item = dict(
+        id="target", groups={"one": [[dict(source=["a", "r", "d"], start=2, end=9)]]}
+    )
+    span = dict(artifact="a", revision="r", body_sha256="d", start=2, end=6)
+    left = dict(kind="passage", whole=False, proofs=[span])
+    right = dict(kind="native_assertions", proofs=[span | dict(start=6, end=9)])
+    assert _case([item], [right, left]) == dict(
+        required=1,
+        covered=1,
+        missing=[],
+        graph_added=["target"],
+        reopened=2,
+        direct=0,
+        passages=1,
+        whole=0,
+    )
+    assert _case([item], [])["missing"] == ["target"]
+    for change in [
+        dict(start=7),
+        dict(revision="other"),
+        dict(artifact="other"),
+        dict(body_sha256="other"),
+    ]:
+        broken = right | dict(proofs=[right["proofs"][0] | change])
+        assert _case([item], [left, broken])["covered"] == 0
+    full = left | dict(whole=True, proofs=[span | dict(start=0, end=10)])
+    result = _case([item], [full, right])
+    assert result["direct"] == result["whole"] == 1 and not result["graph_added"]
+
+
+def test_b03_group_alternatives_do_not_pool_partial_bundles():
+    from evals.families.retrieval_score import _case
+
+    def part(n):
+        return dict(source=["a", "r", "d"], start=n, end=n + 1)
+
+    item = dict(
+        id="target",
+        groups={"one": [[part(1), part(2)], [part(3), part(4)]], "two": [[part(5)]]},
+    )
+
+    def row(*indices):
+        return dict(
+            kind="native_assertions",
+            proofs=[
+                dict(artifact="a", revision="r", body_sha256="d", start=n, end=n + 1)
+                for n in indices
+            ],
+        )
+
+    assert not _case([item], [row(1, 3, 5)])["covered"]
+    assert not _case([item], [row(1, 2, 3, 4)])["covered"]
+    score = _case([item], [row(3, 4, 5)])
+    assert score["covered"] == score["direct"] == 1
+
+
+def test_b03_route_score_fails_on_missing_reused_or_changed_inputs(
+    tmp_path, monkeypatch
+):
+    from evals.families import retrieval_score as score
+
+    cases = [dict(id="Q01"), dict(id="Q02")]
+    oracle = tmp_path / "oracle"
+    oracle.write_bytes(b"[]")
+    monkeypatch.setattr(score, "CASES", score.digest(cases))
+    monkeypatch.setattr(score, "ORACLE", score.sha256(oracle.read_bytes()).hexdigest())
+    packet = dict(turn_id="first", rows=[])
+    for packets in [{"Q01": packet}, {"Q01": packet, "Q02": packet}]:
+        with pytest.raises(ValueError, match="Incomplete or reused"):
+            score._matrix(oracle, cases, packets)
+    oracle.write_bytes(b"[ ]")
+    with pytest.raises(ValueError, match="Changed"):
+        score._matrix(oracle, cases, {})
+
+
+@pytest.mark.parametrize("field", ["turn_id", "body", "frame"])
+def test_b03_mismatched_readback_blocks_credit(monkeypatch, field):
+    from unittest.mock import Mock
+    from evals.families import retrieval_readback as reader, retrieval_score as scorer
+
+    position = Mock()
+    position.verify.return_value = {"turn_id": "t"}
+    proof = dict(turn_id="t", body="body", frame="frame", rows=[])
+    monkeypatch.setattr(reader, "reopen", lambda *args: proof | {field: "different"})
+    monkeypatch.setattr(
+        scorer, "_groups", lambda *args: pytest.fail("unexpected grading")
+    )
+    with pytest.raises(ValueError, match="changed packet"):
+        scorer.score_position(
+            None,
+            [],
+            position,
+            {},
+            {},
+            {"frame_sha256": "frame"},
+            {"body_sha256": "body"},
+            {},
+        )
+
+
+def test_b03_single_packet_scores_only_its_question(monkeypatch, tmp_path):
+    import json
+    from unittest.mock import Mock
+    from evals.families import retrieval_readback as reader, retrieval_score as scorer
+
+    cases = [dict(id="Q01"), dict(id="Q02")]
+    oracle = tmp_path / "oracle"
+    oracle.write_text(
+        json.dumps(
+            [
+                dict(
+                    case=c["id"],
+                    id=c["id"],
+                    groups={
+                        "required": [[dict(source=["a", "r", "d"], start=i, end=i + 1)]]
+                    },
+                )
+                for i, c in enumerate(cases)
+            ]
+        )
+    )
+    monkeypatch.setattr(scorer, "CASES", scorer.digest(cases))
+    monkeypatch.setattr(
+        scorer, "ORACLE", scorer.sha256(oracle.read_bytes()).hexdigest()
+    )
+    span = dict(artifact="a", revision="r", body_sha256="d", start=1, end=2)
+    proof = dict(
+        turn_id="t",
+        body="b",
+        frame="f",
+        rows=[dict(kind="passage", whole=False, proofs=[span])],
+    )
+    monkeypatch.setattr(reader, "reopen", lambda *args: proof)
+    for key, covered in [("Q01", 0), ("Q02", 1)]:
+        pos = Mock(case=key)
+        pos.verify.return_value = {"turn_id": "t", "case": key}
+        result = scorer.score_position(
+            oracle, cases, pos, {}, {}, {"frame_sha256": "f"}, {"body_sha256": "b"}, {}
+        )
+        score = result["evidence_coverage"]
+        assert score["required"] == 1 and score["covered"] == covered
+        assert score["missing"] == ([] if covered else [key])
