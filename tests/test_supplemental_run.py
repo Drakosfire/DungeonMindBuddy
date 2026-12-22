@@ -156,7 +156,7 @@ def test_single_loop_supplement_has_one_schedule_and_a_frozen_prior():
     )
     frozen = dict(series="static", schedule=run.ORIGINAL)
     record, plan = run.registration(gate, values, frozen)
-    assert record["baseline"] == "9b47f646517c4a0d7d51e23a19e0df1e04693ff2"
+    assert record["baseline"] == "d3408baead2326ab8c679ceef0c7877db7bf9fbd"
     assert record["capabilities"] == dict(
         values, apps=run.PRIOR["apps"], src=run.PRIOR["src"]
     )

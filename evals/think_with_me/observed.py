@@ -8,6 +8,24 @@ EMPTY = "280f0ff3040b564ba32dc55e3ef36d815ecc036012c6b143874445836c7c23a0"
 SCHEDULER = "ad4d1d0975585296bce67c276c60966ad1eb58c0650c6154e192418510a94db5"
 
 
+def order(events, capture, references):
+    expected = {}
+    for kind in ("opening", "ballot", "writer", "review"):
+        for item in capture.get(kind + "s", []):
+            key = item["provider"]
+            if not key or key in expected or key not in references:
+                raise ValueError("Unbound Pi authorization")
+            expected[key] = kind
+    # Resolution may have independent decisions outside the Pi read ballots.
+    observed = [
+        (row["data"]["provider_attempt_id"], row["kind"])
+        for row in events
+        if row["kind"] in ("opening", "ballot", "review", "writer")
+    ]
+    if observed != [(key, expected[key]) for key in references if key in expected]:
+        raise ValueError("World provider order changed")
+
+
 def check(events, client, attempt, summary, references):
     if (
         events[0]["client"] != client
@@ -83,6 +101,7 @@ def audit(run, count):
                     "review_request_sha256"
                 ):
                     refs[item["provider_attempt_id"]] = item["review_request_sha256"]
+            order(events, load(path, "pi-capture"), refs)
             check(events, client, attempt, load(path, "pi-verified"), refs)
             if client in result:
                 raise ValueError("Repeated client")

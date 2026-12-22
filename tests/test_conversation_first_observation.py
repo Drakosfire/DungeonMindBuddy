@@ -98,14 +98,40 @@ def test_candidate_default_and_prior_worker():
     assert observed.PAIRED == fingerprint(paired=True)
     assert observed.EMPTY == fingerprint(paired=False)
     assert observed.PROFILE == Profile(version="world_experiment_v1").digest()
-    spec = {arm:dict(revision=rev,scheduler=observed.SCHEDULER,bundle=s.SEVEN_UI[1],
-                     registered_reads=True,single_loop=True,max_reviews=2)
-            for arm,rev in zip(s.ARMS,s.SLICE_EIGHT,strict=True)}
-    spec["evidence"]=s.EIGHT_REPORT
+    spec = {
+        arm: dict(
+            revision=rev,
+            scheduler=observed.SCHEDULER,
+            bundle=s.SEVEN_UI[1],
+            registered_reads=True,
+            single_loop=True,
+            max_reviews=2,
+        )
+        for arm, rev in zip(s.ARMS, s.SLICE_EIGHT, strict=True)
+    }
+    spec["evidence"] = s.EIGHT_REPORT
     s.check_release_options(spec)
     for arm in s.ARMS:
         assert s.options(spec[arm])["native_calls"]
         with pytest.raises(ValueError):
-            s.check_release_options(dict(spec,**{arm:dict(spec[arm],scheduler="0"*64)}))
+            s.check_release_options(
+                dict(spec, **{arm: dict(spec[arm], scheduler="0" * 64)})
+            )
     with pytest.raises(ValueError):
-        s.check_release_options(dict(spec,evidence=s.SEVEN_REPORT))
+        s.check_release_options(dict(spec, evidence=s.SEVEN_REPORT))
+
+
+def test_ballot_coverage_and_order():
+    from evals.think_with_me.observed import order
+
+    keys = ["opening", "ballot", "review", "writer"]
+    events = [dict(kind=k, data=dict(provider_attempt_id=k)) for k in keys]
+    capture = {k + "s": [dict(provider=k)] for k in keys}
+    refs = dict.fromkeys(keys + ["resolution"])
+    order(events, capture, refs)
+    for bad in [
+        events[:1] + events[2:],
+        events[:1] + events[2:3] + events[1:2] + events[3:],
+    ]:
+        with pytest.raises(ValueError, match="order"):
+            order(bad, capture, refs)
