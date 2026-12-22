@@ -2196,3 +2196,9 @@ def test_b04_completed_study_replay():
         "jev-1.14.0": dict(calls=9, input_tokens=7910, output_tokens=1281),
         "gpt-6-luna": dict(calls=7, input_tokens=6563, output_tokens=931),
     }
+
+
+def test_b04_changed_original_vetoes_owner_pass():
+    from evals.families.agency_score import owner_status
+
+    assert owner_status(dict(owner=dict(status="pass"), original_unchanged=False)) == "fail"

@@ -48,6 +48,10 @@ def verify_files(obs, blind):
     )
 
 
+def owner_status(result):
+    return result["owner"]["status"] if result["original_unchanged"] else "fail"
+
+
 def replay(obs):
     blind = obs.parent / "blind"
     verify_files(obs, blind)
@@ -115,7 +119,7 @@ def replay(obs):
                 review=lake[i],
             )["status"]
         else:
-            status = z["owner"]["status"]
+            status = owner_status(z)
         verdicts[key, job["variant"]] = status
         display = load(p, "verified-display")
         calls = load(p, "answer-http")["body"]["answer"]["trace"]["model_calls"]
