@@ -59,6 +59,7 @@ def test_direct_manifest_mismatch():
 
 
 def test_prepare_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("DMB_SLICE_FIVE_PYTHON", "/fixture/control-python")
     runs = []
     lab = tmp_path / "lab"
 
@@ -89,6 +90,7 @@ def test_prepare_only(tmp_path, monkeypatch):
         harness="test",
     ) == {"control": "base"}
     assert len(runs) == 3
+    assert [r[4] for r in runs if r[0] == "/fixture/control-python"] == ["control"]
     assert sorted(r[4] for r in runs if "--prepare" in r) == ["candidate", "control"]
     (single,) = [r for r in runs if "--series" in r]
     assert single[3:6] == ["prepare", "--series", "static"]

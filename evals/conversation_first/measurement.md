@@ -24,3 +24,12 @@ The static family automatically locates private UI builds by the registered inve
 Queue each closed B pair against a single balanced order, then the entire closed A conversation. Queue recall batches after both databases close at conversation boundaries. Final replay rebuilds the packets from the validated original histories and rejects mismatches. A partial group cannot contribute a score.
 
 The worker overlay uses the reviewed #8386 head (9c8398ea2dd8bbd1d746586911f828658a856d75). Fetch that commit if absent. Record the launcher and evaluator separately to preserve the #200 inventory across concurrent studies.
+
+## Slice 6
+
+Run the command from a clean Buddy checkout using the candidate Python and
+the registered OverMind revision. Supply DMB_SLICE_FIVE_PYTHON with the absolute
+path of the control interpreter. Use --check before release. The frozen evaluator
+is f9829e8c0c04. Both workers and the supplemental build are constructed again
+for the one admitted dispatch. Keep prior runs separate. Report measured overhead
+without treating timing as a release decision.

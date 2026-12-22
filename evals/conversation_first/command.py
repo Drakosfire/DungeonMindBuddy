@@ -21,8 +21,8 @@ from evals.think_with_me import score, journey_replay
 
 HOME = Path.home()
 SOURCE = Path(__file__).resolve().parents[2]
-OM = "4980fc60796e7e7513f1a985b557369fa14cabed"
-EVALUATOR = "9c8398ea2dd8bbd1d746586911f828658a856d75"  # reviewed #8386 before B05
+OM = "d88478760453e9f397b841f32311d95221f1a940"
+EVALUATOR = "f9829e8c0c048a52095e6b8ca5dc185e962ebed9"
 
 
 def clean():
@@ -38,7 +38,7 @@ def clean():
 
 def prepare(root):
     lab = root / "lab"
-    base, candidate = twm_slices.SLICE_FIVE
+    base, candidate = twm_slices.SLICE_SIX
     pins = assembly.plans(
         SOURCE, lab, baseline=base, candidate=candidate, harness=EVALUATOR
     )
@@ -55,6 +55,7 @@ def prepare(root):
 def child(root, name, args, stack):
     log = stack.enter_context((root / (name + ".log")).open("x"))
     env = assembly.environment(SOURCE)
+    env["DMB_SLICE_FIVE_PYTHON"] = os.environ["DMB_SLICE_FIVE_PYTHON"]
     env["TMPDIR"] = str(root)
     return subprocess.Popen(
         [

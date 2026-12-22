@@ -14,7 +14,7 @@ from evals import twm_slices
 from evals.buddy_benchmark.artifacts import immutable_save, row_inventory
 from evals.buddy_benchmark.cohort_capture import readonly
 from evals.think_with_me import admission
-from .assembly import ARMS, environment
+from .assembly import ARMS, environment, interpreter
 from .lab import templates, APP_DSN, CORE_DSN
 
 
@@ -99,7 +99,7 @@ def spawn(stack, lab, arm, config, channel=None):
     log = stack.enter_context((root / "worker.log").open("x"))
     return subprocess.Popen(
         [
-            sys.executable,
+            interpreter(arm),
             str(Path(__file__).with_name("provider_wait.py")),
             str(root / "wait.jsonl"),
             *args,
