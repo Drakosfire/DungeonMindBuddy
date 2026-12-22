@@ -68,14 +68,14 @@ function withField(parts: unknown, name: string, value: unknown) {
   return "{" + Object.keys(all).sort().map(k => JSON.stringify(k) + ":" + all[k]).join(",") + "}";
 }
 
-function writerMessages(messages: Message[], material: unknown, historyRead?: ReturnType<typeof textEntries>): Message[] {
+function writerMessages(messages: Message[], material: unknown): Message[] {
   fields(material, "work", "rules", "evidence");
   if (typeof material.rules !== "string") throw Error();
   const dialogue = textEntries(messages);
   const question = dialogue.pop();
   if (question?.role !== "user") throw Error();
   // Preserve the existing World provider schema and attribution.
-  const history = (historyRead ?? dialogue).map(({role, content}) => ({content, role}));
+  const history = dialogue.map(({role, content}) => ({content, role}));
   return [
     withField(material.work, "dialogue_reference", history),
     material.rules,
@@ -256,19 +256,6 @@ async function invoke(start: unknown) {
         },
       };
     }
-    // Discussion can consult only the speaker history already admitted by
-    // this Send. No origin, source, editor or second host request is involved.
-    const conversation: AgentTool = {
-      name: "read_conversation", label: "Conversation", replay: "never",
-      description: "Read the admitted earlier exchanges with their original speakers.",
-      parameters: obj({}),
-      async execute() {
-        const history = prompts.slice(0, -1);
-        if (!history.length || (!bound && history.length % 2)) throw Error();
-        const pairs = textEntries(history);
-        return {content:[{type:"text",text:JSON.stringify(pairs)}], details:pairs};
-      },
-    };
     // The settled opening is the only source of placement authority. The
     // editor and the reservation stay with the host even after a successful call.
     let pendingProposal = false;
@@ -447,11 +434,9 @@ async function invoke(start: unknown) {
       initialTools.push(...activeTools);
     }
     if (revisionOffered) initialTools.push(resolveRevision);
-    if (withDialogue) initialTools.push(conversation);
     if (proposals.length) initialTools.push(placement);
     initialTools.push(...actions.map(actionTool), ...documentTools);
     if (new Set(initialTools.map(t => t.name)).size !== initialTools.length) throw Error();
-    let admitted: ReturnType<typeof textEntries> | undefined;
     await runAgentLoop(prompts, { messages: [], tools: initialTools }, {
       model, toolExecution: "sequential",
       prepareNextTurn: async ({context, toolResults}) => {
@@ -465,13 +450,6 @@ async function invoke(start: unknown) {
         if (toolResults[0]?.toolName === resolveRevision.name) {
           binding = digestOf([binding, toolResults[0].details]);
           stage = "revision_write";
-        } else if (toolResults[0]?.toolName === conversation.name) {
-          if (!withDialogue || stage !== "opening" || admitted) throw Error();
-          const pairs = toolResults[0].details;
-          if (!Array.isArray(pairs) || pairs.length !== prompts.length - 1) throw Error();
-          admitted = pairs as ReturnType<typeof textEntries>;
-          binding = digestOf([binding, {conversation:admitted}]);
-          stage = "reply";
         } else if (toolResults[0]?.toolName === placement.name) {
           if (!pendingProposal) throw Error();
           pendingProposal = false;
@@ -514,7 +492,7 @@ async function invoke(start: unknown) {
       // to the final provider. A source never becomes a speaker.
       transformContext: async messages => messages.filter(m => m.role !== "system").slice(0, prompts.length),
       convertToLlm: async messages => stage === "reply" && !bound
-        ? writerMessages(messages, await ask("context", binding), admitted) : messages,
+        ? writerMessages(messages, await ask("context", binding)) : messages,
       finishTurn: async ({message, toolResults}) => {
         controller.signal.throwIfAborted();
         if (message.stopReason === "toolUse") {
@@ -570,10 +548,13 @@ async function invoke(start: unknown) {
         } else if (!revision && work && reads.includes(work)) {
           call = work;
           sourceScope = ["read_source","read_draft_and_source","read_saved_work_and_source"].includes(work);
-        }
-        else if (!revision && work === "discuss" && withDialogue) call = conversation.name;
-        else if (work === "discuss" || responses.includes(work)) stage = "reply";
-        else throw Error();
+        } else if (work === "discuss" || responses.includes(work)) {
+          // Bind the original speakers without inventing a tool call for
+          // conversation that is already in Pi's admitted prefix.
+          if (work === "discuss" && withDialogue)
+            binding = digestOf([binding, {conversation:textEntries(prompts.slice(0, -1))}]);
+          stage = "reply";
+        } else throw Error();
       } else if (stage === "revision") {
         call = resolveRevision.name;
       } else if (stage === "revision_write" || stage === "revision_reassess") {
