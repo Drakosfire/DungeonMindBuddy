@@ -248,3 +248,14 @@ were lost to ambiguous titles. On twelve, lifting rose from 57 to 64 of
 74 with two unsupported consequences. Test role-specific resolution of
 repeated titles and relevance of unique matches separately. Require new
 blind qualification. No authority to execute or change saved encounters.
+
+### SL8 · Resolve a repeated name by its role
+
+**Research only.** Starting from the SL7 occurrence index, distinguish
+Darkvision the spell from the sense it grants. Preserve the source for
+each role and relationship. Require six supported requirements, correct
+scope, valid citations and zero invented consequences. Test ambiguity,
+withdrawal, the 233 retained links, ten lost links and Animal Friendship.
+Compare the same 36 closed cases before independent qualification. Measure
+local resolution separately from ingestion. No cast-time inference, graph
+admission, resolver change or production promotion.
