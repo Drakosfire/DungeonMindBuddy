@@ -151,6 +151,8 @@ async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.DMB_BENCHMARK_CHROMIUM, headless: true,
   });
+  let receiptPath;
+  const turnPosts = [];
   try {
     const context = await browser.newContext({ serviceWorkers: "block" });
     await context.addInitScript(require("./effects.cjs").installEffects);
@@ -182,6 +184,16 @@ async function main() {
           if (new URL(route.request().url()).origin !== origin) return route.abort();
           return route.continue({ headers: { ...route.request().headers(), authorization: "Bearer " + token } });
         });
+        if (cmd.open.target?.postReceipt) {
+          receiptPath = cmd.open.target.postReceipt;
+          context.on("request", request => {
+            const url = new URL(request.url());
+            if (request.method() === "POST" && url.pathname.replace(/\/+$/, "") === "/api/live/agent/turn") {
+              const body = request.postData();
+              turnPosts.push(url.origin === origin && body ? JSON.parse(body) : null);
+            }
+          });
+        }
         if (cmd.open.target) {
           journey = require("./journey.cjs").journey(page, origin, composer, launcher, ready, ensureComposer, cleanBoundary);
           return journey.start(cmd.open.target);
@@ -253,6 +265,10 @@ async function main() {
         break;
       }
     }
-  } finally { await browser.close(); }
+  } finally {
+    await browser.close();
+    if (receiptPath) require("node:fs").writeFileSync(receiptPath,
+      JSON.stringify({turnPosts}), {flag:"wx", mode:0o600});
+  }
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

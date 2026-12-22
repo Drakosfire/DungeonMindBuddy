@@ -1291,7 +1291,13 @@ def test_b04_synthetic_smoke_replay(monkeypatch):
         return smoke.require_smoke(directory, root / "wire" / key, targets)
 
     assert replay()["status"] == "passed"
+    drift=load(source,"context-trace")["body"]
+    drift["attempts"][0]["effective_retrieval_selections"][0]["operation"]="changed"
     for file, change in (
+        ("context-trace",dict(body=drift)),
+        ("context-trace",dict(raw_body_sha256="0"*64)),
+        ("browser-posts",dict(turnPosts=[])),
+        ("browser-posts",dict(turnPosts=[request,request])),
         ("submission-header", dict(client="other")),
         ("submission-header", dict(prefer="")),
         ("original-outcome", dict(status="missing")),

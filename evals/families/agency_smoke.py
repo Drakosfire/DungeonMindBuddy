@@ -1,5 +1,8 @@
 """Fail closed before a second B04 submission. No dispatch or grade here."""
 
+from hashlib import sha256
+import json
+
 from evals.buddy_benchmark.artifacts import immutable_save
 from evals.buddy_benchmark.browser_capture import build_browser_terminal
 from evals.buddy_benchmark.workflow import first_requested_work
@@ -12,6 +15,11 @@ from .agency_cases import schedule
 
 class RecordingJourney(AgencyJourney):
     """Capture the real header after validation for strict offline replay."""
+
+    def __init__(self, job, world, work, directory):
+        super().__init__(job, world, work, directory)
+        self.step["reload"] = False
+        self.initial["postReceipt"] = str(directory / "browser-posts.json")
 
     def validate(self, raw, history, question, prefer):
         super().validate(raw, history, question, prefer)
@@ -105,6 +113,14 @@ def require_smoke(directory, wire, targets):
     thread = history["active_conversation_id"]
     tid = turn["turn_id"]
     trace = load(path, "context-trace")
+    raw = bytes.fromhex(trace["raw_body_hex"])
+    if (
+        sha256(raw).hexdigest() != trace["raw_body_sha256"]
+        or json.dumps(json.loads(raw), sort_keys=True)
+        != json.dumps(trace["body"], sort_keys=True)
+        or load(path, "browser-posts") != {"turnPosts": [request]}
+    ):
+        raise ValueError("Changed trace or browser POSTs")
     if (
         request != load(path, "browser")["submission"]
         or history != load(directory, "thread")
