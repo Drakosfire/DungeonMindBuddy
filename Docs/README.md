@@ -22,6 +22,7 @@ describes is implemented or deployed.
 | Track concentration and recurring effects in Combat | [Ongoing Effects](Roadmaps/ROADMAP-combat-ongoing-effects.md) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
 | See what a GM can delegate and which actions exist only in the app | [Agent action matrix](Reports/REPORT-agent-actions.md) · [Filterable CSV](Reports/agent-actions.csv) |
+| Compose model requests for first and continuing turns | [Canonical philosophy of prompt composition](Design/DESIGN-prompt-composition.md) |
 | Implement Jev-first Pi action selection and verify J01 | [Canonical action contract](Design/DESIGN-jev-first-pi.md) and [delivery roadmap](Roadmaps/ROADMAP-jev-first-pi.md) |
 | Find Buddy operations and their implementation owners | [Application inventory](Reports/REPORT-buddy-operation-inventory.md) |
 | Check which operations Pi can reach and where execution stops | [Pi access audit](Reports/REPORT-pi-operation-access.md) · [Operation matrix](Reports/pi-operation-access.csv) |

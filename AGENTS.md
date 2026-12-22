@@ -16,6 +16,7 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
 
 - Before implementation, use the [documentation index](Docs/README.md) to identify and read the architectural decisions and contracts that govern the change.
 - Consult the [canonical Jev-first action contract](Docs/Design/DESIGN-jev-first-pi.md) for agent behavior, including how the UI and runtime interpret requests and select actions.
+- Read and apply the [canonical philosophy of prompt composition](Docs/Design/DESIGN-prompt-composition.md) when changing model instructions, context, tools or output contracts. Verify what reaches the model on both first and continuing turns.
 - Check the proposed implementation against the established design principles before coding and verify the result during review.
 - Flag conflicts between existing code and governing contracts. Cite the relevant rule, describe the conflicting behavior and explain how the change addresses it or what remains unresolved.
 
