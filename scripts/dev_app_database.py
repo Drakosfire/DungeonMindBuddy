@@ -274,7 +274,8 @@ def operate(action: str, socket: Path) -> dict:
     if STATE.stat().st_uid != os.getuid() or STATE.stat().st_mode & 0o077:
         raise ValueError("The App database state directory must be private")
     with (STATE / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        mode = fcntl.LOCK_SH if action == "status" else fcntl.LOCK_EX
+        fcntl.flock(lock, mode | fcntl.LOCK_NB)
         owner = read_owner(receipt, socket) if receipt.exists() else None
         validate_private_directory(STATE / "environment", create=action == "start")
         if action == "start":

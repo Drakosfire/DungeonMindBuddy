@@ -64,6 +64,10 @@ Python and npm dependencies. Run setup again after dependency or Pi worker
 changes. The setup command shares the checkout's launcher lock with `./run`
 and does not start services or prepare a database.
 
+To exercise the Plan surface with synthetic data, start the
+[disposable fixture website](Docs/Runbooks/RUNBOOK-local-play-dogfood.md#disposable-fixture-website).
+It uses the real Buddy UI and API and an isolated App database.
+
 Set up a local DungeonMindServer checkout beside Buddy, or point
 `DUNGEONMIND_SERVER_ROOT` at it. The server has its own dependencies and
 configuration, including authentication, trusted hosts, Firebase and enabled
