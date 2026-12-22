@@ -106,7 +106,7 @@ Ordered JSON array (order = display order in prompt, not priority):
 
 ### 3.3 Relationship to “discovery” rules
 
-- **Product / planner** flows must not provision per-task recap navigation in the user channel (see `.cursor/rules/llm-context-discovery.mdc`).
+- **Product / planner** flows must not provision per-task recap navigation in the user channel (see [historical context discovery rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/llm-context-discovery.mdc)).
 - **This benchmark** may inject the manifest as a **structured block in the harness-built instruction payload** (same moral category as eval `detail` blobs): it is not simulating a GM ask; it is the grading contract.
 
 ---

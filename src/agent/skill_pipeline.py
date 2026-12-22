@@ -1,4 +1,4 @@
-"""Intent → Cursor skill routing (target orchestration; planner integration TBD).
+"""Intent → benchmark skill routing (target orchestration; planner integration TBD).
 
 The **product** flow we want:
 
@@ -11,7 +11,7 @@ The **product** flow we want:
 7. Combine (bundle for downstream generator / store — future)
 
 Benchmark evals exercise (4)–(6) inside a single planner turn (tools + gold gates); scenario-specific
-instruction appendices are intentionally not injected—workflow lives in Cursor skills.
+instruction appendices are not injected.
 This module formalizes (2)–(3) for callers that run **before** the planner.
 """
 
@@ -22,13 +22,12 @@ from typing import Any
 
 from npc_statblock_pipeline.canonical_intent import IntentClassification, classify_intent
 
-# Cursor skill folder under ``.cursor/skills/<id>/SKILL.md`` in this repo.
 NPC_POWER_INCREASE_SKILL_ID = "npc-power-increase"
 
 
 @dataclass(frozen=True)
 class RoutedTurn:
-    """Intent classification plus optional Cursor skill id for preprompting."""
+    """Intent classification plus optional workflow identifier."""
 
     intent: IntentClassification
     skill_cursor_id: str | None
@@ -64,7 +63,7 @@ def route_user_line_to_skill(
 ) -> RoutedTurn:
     """
     **Runtime / product path:** ``classify_intent`` (GenerationEngine structured
-    generation; model from ``MODEL_POLICY`` by default) then Cursor skill selection.
+    generation; model from ``MODEL_POLICY`` by default) then workflow selection.
 
     Today only **upgrade_request** maps to ``npc-power-increase``; other modes
     return ``skill_cursor_id=None`` until additional skills exist.

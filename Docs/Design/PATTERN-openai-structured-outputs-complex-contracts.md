@@ -44,7 +44,7 @@ Prior art lives on Server branches `feat/statblocks-v1-pr13-contract-models` (sc
 | Recursion | Supported (`#` root or explicit `$ref`) | Available if phase trees ever recurse |
 | Unsupported schema | `strict: true` + unsupported construct → **request-time API error** | Fail-closed compilation beats a 400 at generation time |
 
-Non-goals confirmed by the same source: JSON mode guarantees only parseable JSON, not schema adherence; function calling shares this constraint subset; prompt-only "return strict JSON" is rejected by `.cursor/rules/responses-api-structured-extraction.mdc` for extraction and by the same logic for generation authority.
+Non-goals confirmed by the same source: JSON mode guarantees only parseable JSON, not schema adherence; function calling shares this constraint subset; prompt-only "return strict JSON" fails the schema guarantee for both extraction and generation. The [historical strict extraction rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/responses-api-structured-extraction.mdc) records the original extraction decision.
 
 ---
 
@@ -154,7 +154,7 @@ When a single schema gets too complex for reliable one-shot generation, the answ
 
 ### 6.8 API surface divergence (resolve or document)
 
-Server provider (`openai_provider.py`) uses Chat Completions `response_format`; Buddy's `.cursor/rules/responses-api-structured-extraction.mdc` mandates Responses API `text.format` for extraction paths, with refusal/incomplete as first-class outcomes. Both enforce `strict` JSON Schema. New provider work should standardize on Responses API or this document must carry an explicit reason generation differs (reasoning-model support and outcome-shape parity argue for Responses).
+Server provider (`openai_provider.py`) uses Chat Completions `response_format`; the [historical strict extraction rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/responses-api-structured-extraction.mdc) called for Responses API `text.format` on extraction paths, with refusal/incomplete as first-class outcomes. Both enforce `strict` JSON Schema. New provider work should standardize on Responses API or this document must carry an explicit reason generation differs (reasoning-model support and outcome-shape parity argue for Responses).
 
 ---
 
@@ -198,7 +198,7 @@ Server provider (`openai_provider.py`) uses Chat Completions `response_format`; 
 | `…/domain/receipts.py` | `ValidationIssueV1` / `ValidationReceiptV1` (Z4 packet) |
 | `…/domain/profiles.py`, `…/domain/primitives.py` | `@model_validator` Z3 invariants |
 | Server branches `feat/statblocks-v1-pr13-contract-models`, `feat/statblocks-v1-pr16-generation`; commits `1c062b1`, `9b4d628`, `06a1f5f`, `0e34dd4` | prior art lineage |
-| Buddy `.cursor/rules/responses-api-structured-extraction.mdc` | extraction-side strict-JSON rule |
+| [historical strict extraction rule](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/rules/responses-api-structured-extraction.mdc) | original extraction-side strict-JSON rationale |
 | Buddy `apps/live_control_server/integrations/dungeonmind_statblocks/client.py` | `ErrorEnvelopeV1.error.details` already preserved at transport (dropped in orchestration — `BUDDY-VAL-01`) |
 | PR `#449` | failure classification + `DMS-VAL-01` handoff |
 | OpenAI Structured Outputs guide (fetched 2026-07-29) | §2 constraint matrix |

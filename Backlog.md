@@ -4,7 +4,7 @@ This file is the **root dispatch inventory** for independent DungeonMindBuddy wo
 
 See the [Maintenance queue](Docs/Backlog/MAINTENANCE.md) for technical follow-ups, the [release rehearsal checklist](Docs/Runbooks/RELEASE-REHEARSAL-buddy-checklist.md) for deployment evidence, and [Backlog-DONE.md](Backlog-DONE.md) for retained implementation history.
 
-Cross-project / AI-tooling items live in `~/.cursor/learnings/Backlog.md` instead. Completed and superseded history remains in Git history and, when intentionally archived as a terminal implementation record, `Backlog-DONE.md`.
+Track cross-repository engineering decisions in [DungeonOverMind](https://github.com/Drakosfire/DungeonOverMind/issues). Completed and superseded history remains in Git history and, when intentionally archived as a terminal implementation record, `Backlog-DONE.md`.
 
 ## Status contract
 

@@ -70,7 +70,6 @@ implementation sequence. Buddy product execution is sequenced by DEMO.
 
 - [`../../AGENTS.md`](../../AGENTS.md) → `PROCESS/AGENTS.md`
 - [`../Process/STEWARD-CYCLE.md`](../Process/STEWARD-CYCLE.md) → `PROCESS/STEWARD-CYCLE.md`
-- [`../../.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md`](../../.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md) → `PROCESS/HANDOFF.template.md`
 
 ## Explicitly retired from the immediate source bundle
 
@@ -86,7 +85,7 @@ and must not be uploaded as current authority.
 | `PLAN-surface-interaction-hoist-build-first.md` | **SUPERSEDED** | Construction target landed; DOGFOOD-POLISH closeout owns evidence |
 | `INDEX-hermes-campaign-authoring-foundation.md` | **SUPERSEDED** | Hermes is an AgentRuntime adapter, not product architecture |
 | `JUMPSTART-docs-relevance-first.md` | **SUPERSEDED** | Use the bounded assignment process |
-| old download-suffixed HANDOFF template | **SUPERSEDED** | Use canonical current template |
+| Editor-specific HANDOFF templates | **HISTORICAL** | Preserve the [original template](https://github.com/Drakosfire/DungeonMindBuddy/blob/17c6bcfa389607e2e81efbd30d81e1bbb74010d5/.cursor/skills/external-agent-pr-loop/templates/HANDOFF.template.md) for reference. Current assignment policy lives in [AGENTS.md](../../AGENTS.md). |
 
 These files may remain reachable for historical links. They must not be
 uploaded as current Project Sources.
