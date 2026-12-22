@@ -27,26 +27,24 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def clean():
+    require(
+        git("rev-parse", "HEAD") == PRODUCT
+        and not git("status", "--porcelain", "--untracked-files=all", "--ignored"),
+        "dirty or wrong product",
+    )
+
+
+def verify_inventory(gate, path, digest, observed):
+    require(digest == gate.digest(path) and observed == gate.load(path), "inventory")
+
+
 def identify(gate, runner):
     from contracts import schema_validation
     from reducer import canon_projection, projection_compare, scope_relevance
 
     root = Path.cwd()
-    require(
-        git("rev-parse", "HEAD") == PRODUCT
-        and not git(
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-            "--ignored",
-            "--",
-            *COMPONENTS,
-            "uv.lock",
-            "evals/srd_research.py",
-            str(EVIDENCE),
-        ),
-        "dirty or wrong product",
-    )
+    clean()
     require(
         not git("diff", "--name-only", BASE, PRODUCT, "--", *COMPONENTS),
         "changed component",
@@ -185,7 +183,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=["prepare", "check", "run", "replay"])
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--inventory-sha256")
     args = parser.parse_args()
+    clean()
     from evals import srd_research
     from evals.canon_layering import run_benchmarks as runner
 
@@ -229,10 +229,12 @@ def main():
         return result
 
     if args.mode == "replay":
+        verify_inventory(
+            gate, out / "inventory.json", args.inventory_sha256, inventory()
+        )
         (receipt,) = history.glob("*.json")
         require(
-            inventory() == gate.load(out / "inventory.json")
-            and gate.load(receipt)
+            gate.load(receipt)
             == dict(
                 plan=plan,
                 family=FAMILY,
@@ -278,7 +280,7 @@ def main():
 
         require(code == int(not audit()["phase_pass"]), "exit")
         write(out / "inventory.json", inventory())
-    print(receipt.stem)
+    print(receipt.stem, gate.digest(out / "inventory.json"))
 
 
 if __name__ == "__main__":

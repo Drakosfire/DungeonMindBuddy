@@ -26,7 +26,7 @@ before the single registered run. Never repeat a spent registration.
 ```sh
 python "$adapter" check "$STUDY"
 python "$adapter" run "$STUDY"
-python "$adapter" replay "$STUDY"
+python "$adapter" replay "$STUDY" --inventory-sha256 "$RETAINED_SHA256"
 ```
 
 The original runner computes seven primary results then five complete

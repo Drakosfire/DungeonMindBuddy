@@ -2204,7 +2204,7 @@ def test_b04_changed_original_vetoes_owner_pass():
     assert owner_status(dict(owner=dict(status="pass"), original_unchanged=False)) == "fail"
 
 
-@pytest.mark.parametrize("fault", ["missing", "order", "gold", "verdict", None])
+@pytest.mark.parametrize("fault", ["missing", "order", "gold", "verdict", "unstable", None])
 def test_b06_offline_scoring(tmp_path, monkeypatch, fault):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     from evals.canon_layering import run_benchmarks as runner
@@ -2237,9 +2237,48 @@ def test_b06_offline_scoring(tmp_path, monkeypatch, fault):
         "conflict_detection_seeded", "determinism_hash_match_rate",
     ), 1.0)
     thresholds["determinism_runs"] = 5
-    if fault:
+    if fault == "unstable":
+        rows[-1]["world_projection"] = dict(empty, campaign_id="drift")
+        rows[-1]["pass"] = rows[-1]["world_match"] = False
+        score, det = evaluate(*args, thresholds)
+        assert not score["phase_pass"] and not det["stable"]
+    elif fault:
         with pytest.raises(ValueError, match="B06"):
             evaluate(*args, thresholds)
     else:
         score, det = evaluate(*args, thresholds)
         assert score["phase_pass"] and det["stable"] and len(det["hashes"]) == 5
+
+
+def test_b06_dirty_initializer(monkeypatch):
+    from evals.families import canon_run
+
+    def git(*args):
+        if args[0] == "rev-parse":
+            return canon_run.PRODUCT
+        return " M src/reducer/__init__.py" if "--" not in args else ""
+
+    monkeypatch.setattr(canon_run, "git", git)
+    with pytest.raises(ValueError, match="dirty"):
+        canon_run.clean()
+
+
+def test_b06_replaced_inventory(tmp_path):
+    from hashlib import sha256
+    import json
+    from types import SimpleNamespace
+    from evals.families.canon_run import verify_inventory
+
+    gate = SimpleNamespace(digest=lambda p: sha256(p.read_bytes()).hexdigest(),
+                           load=lambda p: json.loads(p.read_bytes()))
+    case = tmp_path / "case-0.json"
+    path = tmp_path / "inventory.json"
+    for timing in (1, 2):
+        case.write_text(json.dumps(dict(elapsed_ms=timing)))
+        observed = {case.name: gate.digest(case)}
+        path.write_text(json.dumps(observed))
+        if timing == 1:
+            retained = gate.digest(path)
+            verify_inventory(gate, path, retained, observed)
+    with pytest.raises(ValueError, match="inventory"):
+        verify_inventory(gate, path, retained, observed)
