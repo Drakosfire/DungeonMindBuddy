@@ -152,3 +152,17 @@ Run the [59 supplements](think_with_me/supplemental.md) separately on the
 candidate against retained Slice 4. Use the candidate's exact evaluator child
 for these if all changes are under think_with_me, otherwise construct a
 separate child containing only the reviewed think_with_me overlay.
+
+## Slice 5 unused-position diagnostic
+
+The original pair remains failed. Use the same two shipped revisions and
+the private overlay recipe above, starting with #8351's evaluator. Restore
+only twm_slices.py, think_with_me/{worker,paired}.py and the
+[stop report](think_with_me/pi-composition-2026-12-21.md) from this review.
+Set that report as evidence. Both original failed receipt digests must
+match. Before dispatch verify the private exclusion audit against both
+receipts and all ten original request, attempt, outcome and history rows.
+The registration binds the audit digest. Preserve the socket checks and
+original group indices. The candidate opens B05 first, control B07.
+Each arm continues through B10 and then its intact A01–10 thread. No retry,
+no new copy of an earlier answer, no pooled or qualification score.

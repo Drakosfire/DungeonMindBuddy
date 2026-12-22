@@ -19,7 +19,7 @@ from . import admission, fixture, native
 from .mount import browser
 from .turns import record_group
 from .journal import install
-from .paired import run_pair
+from .paired import FIRST_UNUSED, UNREACHED, run_pair
 
 
 async def clients():
@@ -122,7 +122,7 @@ class Worker:
         immutable_save(self.output, "native-access", self.access)
         self.inventory()
         counts = asyncio.run(clients())
-        self.current = self.open_group(0)
+        self.current = self.open_group(self.first_group())
         return dict(
             counts,
             runtime_files=count(runtime["source_tree"]),
@@ -139,6 +139,9 @@ class Worker:
             empty_thread=1,
             monitored_tables=len(self.current[1][0].journal.tables),
         )
+
+    def first_group(self):
+        return FIRST_UNUSED[self.arm] if self.family == UNREACHED else 0
 
     def check_seed(self, dsn):
         actual = row_inventory(dsn, readonly=readonly, project_in_database=True)
@@ -233,7 +236,9 @@ class Worker:
         def run_group(i):
             if self.channel is not None:
                 self.check_after_wait(gate, verified)
-            stack, session, directory = self.current if i == 0 else self.open_group(i)
+            if i < self.first_group():
+                raise ValueError("Previously submitted diagnostic group")
+            stack, session, directory = self.current if i == self.first_group() else self.open_group(i)
             try:
                 record_group(session, turns[i], directory)
                 self.after_group(directory, turns[i])
@@ -248,6 +253,7 @@ class Worker:
                 self.spec["pins"],
                 self.output,
                 run_group,
+                diagnostic=self.family == UNREACHED,
             )
         else:
             for i in range(len(turns)):
